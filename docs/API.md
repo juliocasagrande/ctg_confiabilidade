@@ -1,0 +1,52 @@
+# API do dashboard
+
+Base local: `http://localhost:3000`
+
+Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.
+
+## Endpoints
+
+### `GET /api/dashboard`
+
+Retorna o payload completo da tela: identificação da usina, perfil, KPIs, status operacional, séries dos gráficos, unidades geradoras e modernizações.
+
+Aceita `plant` na query string. Exemplo: `GET /api/dashboard?plant=salto-santiago`.
+
+### `GET /api/executive`
+
+Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, destaques, resumo e composição da capacidade instalada.
+
+### `GET /api/availability`
+
+Retorna apenas as séries temporais:
+
+```json
+{
+  "months": ["mai/25", "jun/25"],
+  "plant": [98.15, 97.82],
+  "target": [98, 98],
+  "company": [94.1, 94.5]
+}
+```
+
+### `GET /api/generators`
+
+Retorna a lista das unidades geradoras.
+
+### `GET /api/modernizations`
+
+Retorna a linha do tempo de modernizações.
+
+### `GET /api/health`
+
+Verificação simples de disponibilidade do servidor:
+
+```json
+{ "status": "ok", "timestamp": "2026-05-26T11:30:00.000Z" }
+```
+
+## Erros
+
+- `403`: tentativa de acessar um arquivo fora da pasta pública.
+- `404`: rota ou arquivo inexistente.
+- `405`: método HTTP não permitido.

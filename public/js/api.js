@@ -1,0 +1,22 @@
+/**
+ * Cliente HTTP do dashboard.
+ * Mantém toda comunicação com o back-end isolada da camada de interface.
+ */
+
+/** Busca um recurso JSON e converte falhas HTTP em erros legíveis. */
+export async function getJson(endpoint) {
+  const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`Falha ao consultar ${endpoint}: HTTP ${response.status}`);
+  return response.json();
+}
+
+/** Retorna o conjunto completo de dados exibidos na visão geral. */
+export function fetchDashboard() {
+  const selectedPlant = new URLSearchParams(window.location.search).get('plant') || 'jupia';
+  return getJson(`/api/dashboard?plant=${encodeURIComponent(selectedPlant)}`);
+}
+
+/** Retorna os indicadores consolidados de todas as usinas. */
+export function fetchExecutiveDashboard() {
+  return getJson('/api/executive');
+}

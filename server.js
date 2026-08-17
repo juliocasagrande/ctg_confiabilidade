@@ -1,0 +1,70 @@
+const http = require('node:http');
+const path = require('node:path');
+const fs = require('node:fs');
+const { handleApiRequest } = require('./backend/controllers/dashboardController');
+
+const PORT = Number(process.env.PORT) || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+/** Envia uma resposta JSON padronizada. */
+function sendJson(response, statusCode, payload) {
+  response.writeHead(statusCode, {
+    'Content-Type': MIME_TYPES['.json'],
+    'Cache-Control': 'no-store'
+  });
+  response.end(JSON.stringify(payload));
+}
+
+/** Resolve e entrega arquivos públicos, impedindo acesso fora de /public. */
+function serveStatic(requestPath, response) {
+  const normalizedPath = requestPath === '/' ? '/dashboard.html' : requestPath;
+  const filePath = path.resolve(PUBLIC_DIR, `.${normalizedPath}`);
+
+  if (!filePath.startsWith(PUBLIC_DIR)) {
+    sendJson(response, 403, { error: 'Acesso negado.' });
+    return;
+  }
+
+  fs.stat(filePath, (statError, stats) => {
+    if (statError || !stats.isFile()) {
+      sendJson(response, 404, { error: 'Recurso não encontrado.' });
+      return;
+    }
+
+    const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+    response.writeHead(200, { 'Content-Type': contentType });
+    fs.createReadStream(filePath).pipe(response);
+  });
+}
+
+/** Servidor HTTP principal: roteia API e arquivos estáticos. */
+const server = http.createServer((request, response) => {
+  const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+
+  if (url.pathname.startsWith('/api/')) {
+    const handled = handleApiRequest(request, response, url, sendJson);
+    if (!handled) sendJson(response, 404, { error: 'Endpoint não encontrado.' });
+    return;
+  }
+
+  if (request.method !== 'GET') {
+    sendJson(response, 405, { error: 'Método não permitido.' });
+    return;
+  }
+
+  serveStatic(decodeURIComponent(url.pathname), response);
+});
+
+server.listen(PORT, () => {
+  console.log(`Dashboard disponível em http://localhost:${PORT}`);
+});
