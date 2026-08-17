@@ -1,5 +1,6 @@
 import { fetchDashboard } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts } from './charts.js';
+import { replaceLocalIcons } from './icons.js';
 
 let dashboardData = null;
 let toastTimer = null;
@@ -23,10 +24,10 @@ function showToast(message) {
   toastTimer = window.setTimeout(() => toast.classList.remove('visible'), 2800);
 }
 
-/** Aguarda a carga das bibliotecas globais fornecidas por CDN. */
+/** Aguarda a carga da biblioteca de gráficos fornecida por CDN. */
 async function waitForLibraries() {
   const deadline = Date.now() + 8000;
-  while ((!window.echarts || !window.lucide) && Date.now() < deadline) {
+  while (!window.echarts && Date.now() < deadline) {
     await new Promise((resolve) => window.setTimeout(resolve, 50));
   }
   if (!window.echarts) throw new Error('Não foi possível carregar a biblioteca ECharts.');
@@ -49,7 +50,7 @@ function renderMetadata(meta) {
 function renderProfile(items) {
   document.querySelector('#profile-list').innerHTML = items.map((item) => `
     <div class="profile-row">
-      <i data-lucide="${escapeHtml(item.icon)}"></i>
+      <i data-local-icon="${escapeHtml(item.icon)}"></i>
       <span>${escapeHtml(item.label)}</span>
       <strong>${escapeHtml(item.value)}</strong>
     </div>`).join('');
@@ -141,7 +142,7 @@ async function loadDashboard() {
   renderOperational(dashboardData.operational);
   renderGenerators(dashboardData.generators, dashboardData.generatorTotals);
   renderModernizations(dashboardData.modernizations);
-  if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.7 } });
+  replaceLocalIcons();
   if (refreshIcon) refreshIcon.style.animation = '';
 }
 

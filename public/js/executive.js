@@ -1,8 +1,20 @@
-import { fetchExecutiveDashboard } from './api.js';
+import { fetchExecutiveDashboard, fetchActiveUhes } from './api.js';
+import { replaceLocalIcons } from './icons.js';
 
 const charts = [];
 let executiveData = null;
+let uheData = { items: [], complexes: [] };
 let toastTimer = null;
+let plantMap = null;
+let plantMarkerLayer = null;
+let plantMarkers = new Map();
+let plantLegendElement = null;
+
+const PREFIX_COLORS = {
+  UHE: '#63b932',
+  PCH: '#168fd1'
+};
+const FALLBACK_PREFIX_COLORS = ['#f0a916', '#8b5cf6', '#ef5da8', '#2dd4bf', '#f97316', '#94a3b8'];
 
 /** Escapa conteúdo recebido pela API antes de montar HTML dinâmico. */
 function escapeHtml(value) {
@@ -20,13 +32,14 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove('visible'), 2500);
 }
 
-/** Aguarda as bibliotecas globais carregadas por CDN. */
+/** Aguarda a biblioteca de gráficos carregada por CDN. */
 async function waitForLibraries() {
   const timeoutAt = Date.now() + 8000;
-  while ((!window.echarts || !window.lucide) && Date.now() < timeoutAt) {
+  while ((!window.echarts || !window.L) && Date.now() < timeoutAt) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   if (!window.echarts) throw new Error('Não foi possível carregar o ECharts.');
+  if (!window.L) throw new Error('Não foi possível carregar o Leaflet.');
 }
 
 /** Atualiza o cabeçalho e os filtros com os metadados retornados pela API. */
@@ -36,7 +49,8 @@ function renderHeader(meta) {
   document.querySelector('#start-date').firstChild.textContent = meta.referenceStart;
   document.querySelector('#end-date').firstChild.textContent = `${meta.referenceEnd} `;
   document.querySelector('#comparison').textContent = meta.comparison;
-  document.querySelector('#complex').textContent = meta.complex;
+  const legacyComplexLabel = document.querySelector('#complex');
+  if (legacyComplexLabel) legacyComplexLabel.textContent = meta.complex;
   document.querySelector('#executive-update').textContent = meta.lastUpdate;
 }
 
@@ -75,36 +89,153 @@ function renderKpis(kpis) {
   });
 }
 
-/** Converte as posições percentuais das usinas em marcadores no SVG do mapa. */
-function markerSvg(plant) {
-  const x = (plant.marker[0] / 100) * 350;
-  const y = (plant.marker[1] / 100) * 286;
-  return `<a href="/index.html?plant=${encodeURIComponent(plant.slug)}" aria-label="Abrir ${escapeHtml(plant.name)}">
-    <g class="map-marker ${plant.type === 'PCH' ? 'pch' : ''}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
-      <path d="M0,-10 C-6,-10 -9,-5 -9,0 C-9,6 0,14 0,14 C0,14 9,6 9,0 C9,-5 6,-10 0,-10Z"></path><circle cx="0" cy="0" r="3"></circle>
-      <title>${escapeHtml(plant.name)}</title>
-    </g></a>`;
+/** Formata potência para o padrão brasileiro sem impor casas decimais desnecessárias. */
+function formatPower(value) {
+  if (!Number.isFinite(value)) return '—';
+  return value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 }
 
-/** Monta o mapa vetorial, a legenda e a lista numerada de usinas. */
-function renderMap(plants) {
-  document.querySelector('#plant-map').innerHTML = `<svg viewBox="0 0 350 286" role="img" aria-label="Mapa das regiões Centro-Oeste, Sudeste e Sul">
-    <path class="map-region" d="M0 22 L99 18 121 0 203 2 201 54 178 73 125 67 92 99 29 95 0 75Z"/>
-    <path class="map-region" d="M0 76 L29 95 92 99 117 139 86 174 22 175 0 149Z"/>
-    <path class="map-region" d="M92 99 L125 67 178 73 205 108 197 145 160 165 117 139Z"/>
-    <path class="map-region" d="M178 73 L201 54 267 48 350 77 337 125 287 139 242 128 205 108Z"/>
-    <path class="map-region" d="M117 139 L160 165 197 145 242 128 255 169 211 193 141 188 86 174Z"/>
-    <path class="map-region" d="M86 174 L141 188 152 221 117 244 55 225 22 175Z"/>
-    <path class="map-region" d="M55 225 L117 244 111 286 42 276 13 246Z"/>
-    <path class="map-border" d="M267 48 L297 12 M337 125 L350 143 M255 169 L288 187 M211 193 L224 224"/>
-    <path class="map-water" d="M128 60 C143 91 128 112 151 130 C166 143 154 164 177 184 C188 194 181 218 194 237"/>
-    <text class="map-state-label" x="126" y="27">GO</text><text class="map-state-label" x="28" y="112">MS</text>
-    <text class="map-state-label" x="245" y="91">MG</text><text class="map-state-label" x="146" y="130">SP</text>
-    <text class="map-state-label" x="92" y="213">PR</text><text class="map-state-label" x="117" y="265">SC</text>
-    ${plants.map(markerSvg).join('')}
-  </svg><div class="map-legend"><span><i></i>UHE</span><span><i></i>PCH</span></div>`;
+/** Normaliza o tipo cadastrado em PREFIXO para agrupamento e legenda. */
+function normalizePrefix(prefix) {
+  const value = String(prefix || '').trim();
+  return value ? value.toUpperCase() : 'SEM PREFIXO';
+}
 
-  document.querySelector('#map-list').innerHTML = plants.map((plant) => `<a href="/index.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === 'PCH' ? 'pch' : ''}">${plant.rank}</span><span>${escapeHtml(plant.name)}</span></a>`).join('');
+/** Retorna uma cor estável para cada PREFIXO, incluindo tipos futuros. */
+function getPrefixColor(prefix) {
+  const normalized = normalizePrefix(prefix);
+  if (PREFIX_COLORS[normalized]) return PREFIX_COLORS[normalized];
+  const hash = [...normalized].reduce((total, character) => total + character.charCodeAt(0), 0);
+  return FALLBACK_PREFIX_COLORS[hash % FALLBACK_PREFIX_COLORS.length];
+}
+
+/** Atualiza a legenda do mapa com uma esfera colorida para cada PREFIXO ativo. */
+function renderMapLegend(plants) {
+  const types = [...new Set(plants.map((plant) => normalizePrefix(plant.prefix)))].sort();
+  plantLegendElement.innerHTML = `<strong>TIPO</strong>${types.map((type) => `
+    <span class="uhe-map-legend-item"><i style="background:${getPrefixColor(type)}"></i><b>${escapeHtml(type)}</b></span>
+  `).join('')}`;
+}
+
+/** Inicializa uma única instância Leaflet com a camada pública do OpenStreetMap. */
+function ensurePlantMap() {
+  if (plantMap) return plantMap;
+
+  plantMap = window.L.map('plant-map', { zoomControl: true, minZoom: 3, maxZoom: 18 })
+    .setView([-22.4, -50.6], 5);
+  window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(plantMap);
+  plantMarkerLayer = window.L.layerGroup().addTo(plantMap);
+  const legendControl = window.L.control({ position: 'bottomright' });
+  legendControl.onAdd = () => {
+    plantLegendElement = window.L.DomUtil.create('div', 'uhe-map-legend');
+    window.L.DomEvent.disableClickPropagation(plantLegendElement);
+    return plantLegendElement;
+  };
+  legendControl.addTo(plantMap);
+  return plantMap;
+}
+
+/** Monta o conteúdo seguro exibido ao clicar em um marcador. */
+function createPlantPopup(plant) {
+  return `<div class="uhe-popup">
+    <strong>${escapeHtml(plant.name || plant.shortName || plant.acronym || `UHE ${plant.id}`)}</strong>
+    <span>${escapeHtml(plant.complexName || 'Complexo não informado')}</span>
+    <dl>
+      <dt>Sigla</dt><dd>${escapeHtml(plant.acronym || '—')}</dd>
+      <dt>Tipo</dt><dd>${escapeHtml(normalizePrefix(plant.prefix))}</dd>
+      <dt>Rio</dt><dd>${escapeHtml(plant.river || '—')}</dd>
+      <dt>Potência</dt><dd>${formatPower(plant.installedPower)} MW</dd>
+      <dt>UGs</dt><dd>${escapeHtml(plant.generatingUnits ?? '—')}</dd>
+    </dl>
+  </div>`;
+}
+
+/** Atualiza os marcadores e a lista lateral com as UHEs filtradas. */
+function renderUheMap(plants) {
+  const map = ensurePlantMap();
+  const mapList = document.querySelector('#map-list');
+  const loading = document.querySelector('#map-loading');
+  plantMarkerLayer.clearLayers();
+  plantMarkers = new Map();
+  renderMapLegend(uheData.items);
+
+  const bounds = window.L.latLngBounds();
+  const locatedPlants = plants.filter((plant) => Number.isFinite(plant.latitude) && Number.isFinite(plant.longitude));
+
+  locatedPlants.forEach((plant, index) => {
+    const markerColor = getPrefixColor(plant.prefix);
+    const icon = window.L.divIcon({
+      className: 'uhe-marker-shell',
+      html: `<span class="uhe-marker-pin" style="--marker-color:${markerColor}"><b>${index + 1}</b></span>`,
+      iconSize: [28, 34],
+      iconAnchor: [14, 31],
+      popupAnchor: [0, -28]
+    });
+    const marker = window.L.marker([plant.latitude, plant.longitude], { icon, title: plant.name })
+      .bindPopup(createPlantPopup(plant), { maxWidth: 240 })
+      .addTo(plantMarkerLayer);
+    plantMarkers.set(String(plant.id), marker);
+    bounds.extend([plant.latitude, plant.longitude]);
+  });
+
+  mapList.innerHTML = plants.map((plant, index) => `<button class="map-plant-item" type="button" data-uhe-id="${escapeHtml(plant.id)}">
+    <span class="rank-number" style="background:${getPrefixColor(plant.prefix)}">${index + 1}</span>
+    <span><strong>${escapeHtml(plant.shortName || plant.name)}</strong><small>${escapeHtml(plant.complexName || 'Sem complexo')}</small></span>
+  </button>`).join('') || '<p class="map-empty">Nenhuma UHE encontrada para este complexo.</p>';
+
+  mapList.querySelectorAll('[data-uhe-id]').forEach((button) => button.addEventListener('click', () => {
+    const marker = plantMarkers.get(button.dataset.uheId);
+    if (!marker) return;
+    map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 8), { duration: .6 });
+    marker.openPopup();
+  }));
+
+  if (bounds.isValid()) {
+    map.fitBounds(bounds, { padding: [28, 28], maxZoom: locatedPlants.length === 1 ? 9 : 7 });
+  } else {
+    map.setView([-22.4, -50.6], 5);
+  }
+  window.setTimeout(() => map.invalidateSize(), 0);
+  loading.hidden = true;
+}
+
+/** Preenche o filtro com os valores distintos de POLO_NOME. */
+function renderComplexFilter(complexes) {
+  const select = document.querySelector('#complex-filter');
+  const previousValue = select.value;
+  select.innerHTML = `<option value="">Todos (${uheData.items.length})</option>${complexes.map((name) => {
+    const count = uheData.items.filter((plant) => plant.complexName === name).length;
+    return `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${count})</option>`;
+  }).join('')}`;
+  select.value = complexes.includes(previousValue) ? previousValue : '';
+}
+
+/** Aplica o complexo selecionado sem realizar uma nova consulta ao banco. */
+function applyComplexFilter() {
+  const complexName = document.querySelector('#complex-filter').value;
+  const filteredPlants = complexName
+    ? uheData.items.filter((plant) => plant.complexName === complexName)
+    : uheData.items;
+  renderUheMap(filteredPlants);
+}
+
+/** Consulta a lista atual no banco e atualiza mapa e opções de complexo. */
+async function loadUhes() {
+  const loading = document.querySelector('#map-loading');
+  loading.hidden = false;
+  loading.textContent = 'Carregando usinas...';
+  try {
+    uheData = await fetchActiveUhes();
+    renderComplexFilter(uheData.complexes);
+    applyComplexFilter();
+  } catch (error) {
+    loading.hidden = false;
+    loading.textContent = 'Não foi possível consultar as UHEs.';
+    throw error;
+  }
 }
 
 /** Monta o ranking de disponibilidade com barras normalizadas. */
@@ -121,7 +252,7 @@ function renderRanking(plants) {
 /** Monta os quatro destaques qualitativos do período. */
 function renderHighlights(items) {
   document.querySelector('#highlights-list').innerHTML = items.map((item) => `<div class="highlight-item">
-    <span class="highlight-icon ${escapeHtml(item.tone)}"><i data-lucide="${escapeHtml(item.icon)}"></i></span>
+    <span class="highlight-icon ${escapeHtml(item.tone)}"><i data-local-icon="${escapeHtml(item.icon)}"></i></span>
     <div class="highlight-copy"><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.text)}</p></div>
   </div>`).join('');
 }
@@ -206,7 +337,6 @@ function renderDashboard(data) {
   disposeCharts();
   renderHeader(data.meta);
   renderKpis(data.kpis);
-  renderMap(data.plants);
   renderRanking(data.plants);
   renderHighlights(data.highlights);
   renderSummary(data.summary);
@@ -214,7 +344,7 @@ function renderDashboard(data) {
   renderAvailabilityChart(data.availabilityHistory);
   renderOutageChart(data.outageHistory);
   renderCapacity(data.capacity);
-  window.lucide?.createIcons({ attrs: { 'stroke-width': 1.7 } });
+  replaceLocalIcons();
 }
 
 /** Registra navegação responsiva, atualização e controles de filtro. */
@@ -224,16 +354,25 @@ function bindInteractions() {
   document.querySelector('#executive-refresh').addEventListener('click', async () => {
     const button = document.querySelector('#executive-refresh');
     button.style.animation = 'spin .7s linear infinite';
-    try { executiveData = await fetchExecutiveDashboard(); renderDashboard(executiveData); showToast('Painel atualizado.'); }
+    try {
+      executiveData = await fetchExecutiveDashboard();
+      renderDashboard(executiveData);
+      await loadUhes();
+      showToast('Painel e lista de UHEs atualizados.');
+    }
     catch (error) { showToast(error.message); }
     finally { button.style.animation = ''; }
   });
-  document.querySelector('#clear-filters').addEventListener('click', () => {
+  document.querySelector('#clear-filters')?.addEventListener('click', () => {
     renderHeader(executiveData.meta);
     showToast('Filtros restaurados para o período padrão.');
   });
   document.querySelectorAll('.executive-filters button').forEach((button) => button.addEventListener('click', () => showToast('Filtro demonstrativo — dados fictícios do período selecionado.')));
-  window.addEventListener('resize', () => charts.forEach((chart) => chart.resize()), { passive: true });
+  document.querySelector('#complex-filter').addEventListener('change', applyComplexFilter);
+  window.addEventListener('resize', () => {
+    charts.forEach((chart) => chart.resize());
+    plantMap?.invalidateSize();
+  }, { passive: true });
 }
 
 /** Ponto de entrada da visão executiva. */
@@ -243,6 +382,7 @@ async function init() {
     executiveData = await fetchExecutiveDashboard();
     renderDashboard(executiveData);
     bindInteractions();
+    await loadUhes();
   } catch (error) {
     console.error(error);
     showToast(error.message || 'Não foi possível carregar o painel executivo.');

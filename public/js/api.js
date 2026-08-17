@@ -20,3 +20,8 @@ export function fetchDashboard() {
 export function fetchExecutiveDashboard() {
   return getJson('/api/executive');
 }
+
+/** Retorna as UHEs ativas e os complexos distintos consultados no SQL Server. */
+export function fetchActiveUhes() {
+  return getJson('/api/uhes');
+}

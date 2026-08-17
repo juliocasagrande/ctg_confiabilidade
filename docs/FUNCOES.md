@@ -36,7 +36,11 @@ Exibe feedback temporário no canto inferior direito e reinicia o temporizador c
 
 ### `waitForLibraries()`
 
-Aguarda por até oito segundos a disponibilidade de ECharts e Lucide, carregados via CDN.
+Aguarda por até oito segundos a disponibilidade do ECharts, carregado do bundle local `public/vendor/echarts/echarts.min.js`.
+
+### `replaceLocalIcons(root)` — `public/js/icons.js`
+
+Substitui marcadores `data-local-icon` por elementos que usam os arquivos SVG de `public/assets/icons` como máscaras CSS. Dessa forma, os ícones são locais e herdam a cor visual do componente.
 
 ### `renderMetadata(meta)`
 
@@ -83,6 +87,44 @@ Ponto de entrada: valida bibliotecas, carrega os dados, inicializa gráficos e a
 As funções de `public/js/executive.js` seguem a mesma separação por componente. `renderKpis` cria os seis cards e minigráficos; `renderMap` monta o SVG navegável; `renderRanking`, `renderHighlights`, `renderSummary` e `renderFleet` cuidam das listas e tabelas. `renderAvailabilityChart`, `renderOutageChart` e `renderCapacity` configuram os gráficos ECharts. `renderDashboard` coordena a renderização e `init` é o ponto de entrada da nova tela.
 
 No back-end, `getSelectedDashboard(slug)` cria o payload de detalhe de acordo com a usina selecionada no painel principal.
+
+## Banco de dados e mapa de usinas
+
+### `getPool()` — `backend/config/database.js`
+
+Cria ou reutiliza um pool de conexões SQL Server configurado pelas variáveis do `.env`.
+
+### `listActiveUhes()` — `backend/repositories/uheRepository.js`
+
+Consulta `dbo.ENG_UHES`, restringe `ATIVO = 1` e normaliza identificação, potência, rio, coordenadas e complexo para o contrato da API.
+
+### `listActiveComplexes()`
+
+Retorna os valores distintos e não vazios de `POLO_NOME` das UHEs ativas.
+
+### `ensurePlantMap()` — `public/js/executive.js`
+
+Inicializa o Leaflet uma única vez e adiciona a camada de tiles do OpenStreetMap com atribuição.
+
+### `renderUheMap(plants)`
+
+Substitui os marcadores atuais, enquadra as coordenadas disponíveis e atualiza a lista lateral do card.
+
+### `normalizePrefix(prefix)` e `getPrefixColor(prefix)`
+
+Normalizam o campo `PREFIXO` e atribuem uma cor estável para cada tipo de usina. `UHE` e `PCH` possuem cores fixas; novos tipos recebem uma cor determinística da paleta auxiliar.
+
+### `renderMapLegend(plants)`
+
+Cria uma legenda Leaflet com uma esfera e um label para cada valor distinto de `PREFIXO`. A mesma cor é aplicada aos marcadores e números da lista lateral.
+
+### `renderComplexFilter(complexes)` e `applyComplexFilter()`
+
+Preenchem o seletor de complexos a partir de `POLO_NOME` e filtram mapa e lista localmente ao selecionar uma opção.
+
+### `loadUhes()`
+
+Consulta `/api/uhes`, atualiza as opções do filtro e renderiza as UHEs ativas no mapa.
 
 ## Gráficos
 

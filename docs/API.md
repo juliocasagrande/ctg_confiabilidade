@@ -16,6 +16,33 @@ Aceita `plant` na query string. Exemplo: `GET /api/dashboard?plant=salto-santiag
 
 Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, destaques, resumo e composição da capacidade instalada.
 
+### `GET /api/uhes`
+
+Consulta o SQL Server e retorna apenas registros de `dbo.ENG_UHES` com `ATIVO = 1`:
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "name": "Usina Hidrelétrica Exemplo",
+      "shortName": "Exemplo",
+      "acronym": "UHE-EX",
+      "installedPower": 1000,
+      "generatingUnits": 4,
+      "river": "Rio Exemplo",
+      "latitude": -22.1,
+      "longitude": -51.2,
+      "complexName": "Complexo Exemplo"
+    }
+  ],
+  "complexes": ["Complexo Exemplo"],
+  "total": 1
+}
+```
+
+`complexes` corresponde aos valores distintos, não vazios, de `POLO_NOME`.
+
 ### `GET /api/availability`
 
 Retorna apenas as séries temporais:

@@ -1,5 +1,6 @@
 const dashboard = require('../data/dashboard');
 const executive = require('../data/executive');
+const { listActiveUhes, listActiveComplexes } = require('../repositories/uheRepository');
 
 /** Cria uma visão de detalhe coerente com a usina selecionada no painel. */
 function getSelectedDashboard(slug) {
@@ -23,7 +24,7 @@ function getSelectedDashboard(slug) {
  * Roteia os endpoints de leitura do dashboard.
  * Retorna true quando a rota foi reconhecida.
  */
-function handleApiRequest(request, response, url, sendJson) {
+async function handleApiRequest(request, response, url, sendJson) {
   if (request.method !== 'GET') {
     sendJson(response, 405, { error: 'A API aceita apenas consultas GET.' });
     return true;
@@ -32,6 +33,10 @@ function handleApiRequest(request, response, url, sendJson) {
   const routes = {
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant') || 'jupia'),
     '/api/executive': () => executive,
+    '/api/uhes': async () => {
+      const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);
+      return { items, complexes, total: items.length };
+    },
     '/api/availability': () => dashboard.availability,
     '/api/generators': () => dashboard.generators,
     '/api/modernizations': () => dashboard.modernizations,
@@ -41,7 +46,7 @@ function handleApiRequest(request, response, url, sendJson) {
   const resolver = routes[url.pathname];
   if (!resolver) return false;
 
-  sendJson(response, 200, resolver());
+  sendJson(response, 200, await resolver());
   return true;
 }
 

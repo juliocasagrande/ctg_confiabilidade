@@ -4,13 +4,19 @@ Projeto responsivo com duas visões operacionais: um painel executivo multiusina
 
 ## Executar
 
-Requisito: Node.js 18 ou superior.
+Requisito: Node.js 18 ou superior e acesso ao SQL Server configurado no `.env`.
+
+Na primeira execução, instale as dependências:
+
+```powershell
+npm install
+```
 
 ```powershell
 npm start
 ```
 
-Abra [http://localhost:3000](http://localhost:3000) para acessar o painel executivo. O projeto não exige instalação de pacotes: o servidor usa apenas módulos nativos do Node.js. ECharts, Lucide e as fontes são carregados por CDN no navegador.
+Abra [http://localhost:3000](http://localhost:3000) para acessar o painel executivo. ECharts, Leaflet e os ícones Lucide são servidos localmente.
 
 - `/` ou `/dashboard.html`: visão executiva consolidada.
 - `/index.html?plant=jupia`: visão detalhada da usina selecionada.
@@ -33,6 +39,9 @@ npm run check
 Dashboard/
 ├── backend/
 │   ├── controllers/dashboardController.js  # rotas e respostas da API
+│   ├── config/database.js                   # pool e configuração SQL Server
+│   ├── repositories/uheRepository.js        # consultas à ENG_UHES
+│   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
 │   └── data/
 │       ├── dashboard.js                    # detalhe operacional fictício
 │       └── executive.js                    # consolidação e cadastro de usinas
@@ -41,12 +50,16 @@ Dashboard/
 │   └── FUNCOES.md                           # documentação das funções
 ├── public/
 │   ├── assets/uhe-jupia.png                 # imagem local da usina
+│   ├── assets/icons/                        # SVGs locais do Lucide
+│   ├── vendor/echarts/echarts.min.js         # ECharts 5.5.1 local
+│   ├── vendor/leaflet/                        # Leaflet 1.9.4 local
 │   ├── css/styles.css                       # tema e layout responsivo
 │   ├── css/executive.css                    # componentes da visão executiva
 │   ├── js/api.js                            # cliente HTTP
 │   ├── js/app.js                            # renderização e interações
 │   ├── js/charts.js                         # configurações ECharts
 │   ├── js/executive.js                      # painel consolidado e seus gráficos
+│   ├── js/icons.js                          # carregador dos SVGs locais
 │   ├── dashboard.html                       # visão principal multiusinas
 │   └── index.html                           # detalhe da usina selecionada
 ├── package.json
@@ -55,7 +68,7 @@ Dashboard/
 
 ## Personalização dos dados
 
-Edite `backend/data/executive.js` para o painel consolidado e `backend/data/dashboard.js` para o detalhe. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`; a interface executiva usa `GET /api/executive`.
+O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>` e a interface executiva usa também `GET /api/executive`.
 
 ## Recursos implementados
 
@@ -67,7 +80,10 @@ Edite `backend/data/executive.js` para o painel consolidado e `backend/data/dash
 - Exportação dos dados atuais para JSON.
 - Atualização manual, navegação por âncoras, feedback por toast e modo de impressão.
 - Navegação do mapa, ranking e tabela para o detalhe da usina selecionada.
+- Mapa OpenStreetMap com marcadores baseados em `LATITUDE` e `LONGITUDE`.
+- Filtro de complexos gerado dinamicamente pelos valores distintos de `POLO_NOME`.
+- Legenda e marcadores coloridos dinamicamente de acordo com o campo `PREFIXO`.
 
 ## Observação sobre conectividade
 
-Na primeira abertura, o navegador precisa de internet para carregar ECharts, Lucide e as fontes externas. A imagem principal e todo o código da aplicação são locais.
+Na primeira abertura, o navegador precisa de internet para carregar as fontes e os tiles públicos do OpenStreetMap. A imagem principal, ECharts, Leaflet, os ícones Lucide e todo o código da aplicação são locais.

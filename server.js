@@ -48,12 +48,17 @@ function serveStatic(requestPath, response) {
 }
 
 /** Servidor HTTP principal: roteia API e arquivos estáticos. */
-const server = http.createServer((request, response) => {
+const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
 
   if (url.pathname.startsWith('/api/')) {
-    const handled = handleApiRequest(request, response, url, sendJson);
-    if (!handled) sendJson(response, 404, { error: 'Endpoint não encontrado.' });
+    try {
+      const handled = await handleApiRequest(request, response, url, sendJson);
+      if (!handled) sendJson(response, 404, { error: 'Endpoint não encontrado.' });
+    } catch (error) {
+      console.error(`Falha na API ${url.pathname}:`, error.message);
+      if (!response.headersSent) sendJson(response, 500, { error: 'Não foi possível consultar os dados do dashboard.' });
+    }
     return;
   }
 
