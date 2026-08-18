@@ -1,12 +1,21 @@
-const palette = {
-  text: '#c7d3df',
-  muted: '#8fa2b3',
-  grid: '#173247',
-  blue: '#2d92ee',
-  green: '#65b43d',
-  purple: '#5949c8',
-  amber: '#f0a916'
-};
+/** Retorna cores adequadas ao tema ativo sem alterar a paleta original do dark. */
+function getChartPalette() {
+  const isLight = document.documentElement.dataset.theme === 'light';
+  return {
+    text: isLight ? '#36556e' : '#c7d3df',
+    muted: isLight ? '#626366' : '#8fa2b3',
+    grid: isLight ? '#d9e4ec' : '#173247',
+    axis: isLight ? '#9fb6c7' : '#385065',
+    tooltip: isLight ? '#ffffff' : '#0b2031',
+    tooltipBorder: isLight ? '#9fc4dc' : '#2b506b',
+    tooltipText: isLight ? '#18364f' : '#e7eff6',
+    panel: isLight ? '#ffffff' : '#0a1b2a',
+    blue: isLight ? '#005bac' : '#2d92ee',
+    green: isLight ? '#6ebe44' : '#65b43d',
+    purple: '#5949c8',
+    amber: isLight ? '#f59721' : '#f0a916'
+  };
+}
 
 const chartInstances = [];
 
@@ -17,15 +26,16 @@ function percent(value) {
 
 /** Cria o gráfico de linhas de disponibilidade, meta e média CTG. */
 export function renderAvailabilityChart(element, data) {
+  const palette = getChartPalette();
   const chart = window.echarts.init(element);
   chart.setOption({
     animationDuration: 650,
     color: [palette.blue, '#cad5df', palette.green],
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#0b2031',
-      borderColor: '#2b506b',
-      textStyle: { color: '#e7eff6', fontFamily: 'Inter', fontSize: 11 },
+      backgroundColor: palette.tooltip,
+      borderColor: palette.tooltipBorder,
+      textStyle: { color: palette.tooltipText, fontFamily: 'Inter', fontSize: 11 },
       valueFormatter: percent
     },
     legend: {
@@ -43,7 +53,7 @@ export function renderAvailabilityChart(element, data) {
       boundaryGap: false,
       data: data.months,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: '#385065' } },
+      axisLine: { lineStyle: { color: palette.axis } },
       axisLabel: { color: palette.text, fontFamily: 'Barlow Condensed', fontSize: 12, interval: 0 }
     },
     yAxis: {
@@ -76,11 +86,12 @@ export function renderAvailabilityChart(element, data) {
 
 /** Cria o gráfico de rosca que distribui paradas por sistema. */
 export function renderSystemsChart(element, systems, total) {
+  const palette = getChartPalette();
   const colors = [palette.blue, palette.purple, palette.amber, '#6551dc', palette.green];
   const chart = window.echarts.init(element);
   chart.setOption({
     color: colors,
-    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)', backgroundColor: '#0b2031', borderColor: '#2b506b', textStyle: { color: '#fff' } },
+    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)', backgroundColor: palette.tooltip, borderColor: palette.tooltipBorder, textStyle: { color: palette.tooltipText } },
     legend: {
       orient: 'vertical', left: '44%', top: 43, itemWidth: 8, itemHeight: 8, itemGap: 12,
       textStyle: { color: palette.text, fontFamily: 'Barlow Condensed', fontSize: 10 },
@@ -91,13 +102,13 @@ export function renderSystemsChart(element, systems, total) {
       }
     },
     graphic: [
-      { type: 'text', left: '18.4%', top: '44%', style: { text: String(total), fill: '#e5edf4', font: '600 22px Barlow Condensed', textAlign: 'center' } },
-      { type: 'text', left: '16.8%', top: '56%', style: { text: 'Total', fill: '#e5edf4', font: '12px Barlow Condensed', textAlign: 'center' } }
+      { type: 'text', left: '18.4%', top: '44%', style: { text: String(total), fill: palette.text, font: '600 22px Barlow Condensed', textAlign: 'center' } },
+      { type: 'text', left: '16.8%', top: '56%', style: { text: 'Total', fill: palette.text, font: '12px Barlow Condensed', textAlign: 'center' } }
     ],
     series: [{
       name: 'Paradas', type: 'pie', radius: ['35%', '53%'], center: ['21%', '54%'], startAngle: 90,
       avoidLabelOverlap: true, label: { show: false }, labelLine: { show: false },
-      itemStyle: { borderColor: '#0a1b2a', borderWidth: 1 }, data: systems
+      itemStyle: { borderColor: palette.panel, borderWidth: 1 }, data: systems
     }]
   });
   chartInstances.push(chart);
@@ -106,23 +117,24 @@ export function renderSystemsChart(element, systems, total) {
 
 /** Cria o gráfico horizontal de frequência das causas de parada. */
 export function renderCausesChart(element, causes, total) {
+  const palette = getChartPalette();
   const chart = window.echarts.init(element);
   const names = causes.map((item) => item.name);
   const values = causes.map((item) => item.value);
   chart.setOption({
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: '#0b2031', borderColor: '#2b506b', textStyle: { color: '#fff' } },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: palette.tooltip, borderColor: palette.tooltipBorder, textStyle: { color: palette.tooltipText } },
     grid: { top: 35, right: 43, bottom: 10, left: 128 },
     xAxis: { type: 'value', max: 4, show: false },
     yAxis: {
       type: 'category', inverse: true, data: names,
-      axisTick: { show: false }, axisLine: { lineStyle: { color: '#215070' } },
+      axisTick: { show: false }, axisLine: { lineStyle: { color: palette.axis } },
       axisLabel: { color: palette.text, fontFamily: 'Barlow Condensed', fontSize: 12, margin: 9 }
     },
     series: [{
       type: 'bar', data: values, barWidth: 19,
-      itemStyle: { color: '#217bd0' },
+      itemStyle: { color: palette.blue },
       label: {
-        show: true, position: 'right', distance: 12, color: '#e0e8ef', fontSize: 11,
+        show: true, position: 'right', distance: 12, color: palette.text, fontSize: 11,
         formatter: ({ value }) => `${value} (${total ? ((value / total) * 100).toFixed(1).replace('.', ',') : '0,0'}%)`
       }
     }]
@@ -134,4 +146,9 @@ export function renderCausesChart(element, causes, total) {
 /** Redimensiona todas as instâncias quando o layout muda. */
 export function resizeCharts() {
   chartInstances.forEach((chart) => chart.resize());
+}
+
+/** Libera as instâncias antes de recriá-las com outra paleta. */
+export function disposeCharts() {
+  chartInstances.splice(0).forEach((chart) => chart.dispose());
 }

@@ -1,0 +1,500 @@
+/*
+ * Temas compartilhados
+ * --------------------
+ * O tema escuro continua definido nos arquivos originais. Este arquivo reúne
+ * a paleta institucional, o seletor de tema e apenas as adaptações do modo claro.
+ */
+:root {
+  --ctg-navy: #124680;
+  --ctg-blue: #005bac;
+  --ctg-sky: #1e74bb;
+  --ctg-cyan: #3eb4e4;
+  --ctg-gray: #626366;
+  --ctg-green: #6ebe44;
+  --ctg-orange: #f59721;
+  --ctg-red: #ec4023;
+  --theme-transition: 180ms ease;
+}
+
+/* Evita que versões do logotipo com proporções diferentes ultrapassem a sidebar. */
+.brand .logo {
+  max-width: 100%;
+  height: auto;
+  max-height: 60px;
+  object-fit: contain;
+}
+
+.sidebar-theme-footer {
+  padding: 10px 12px 16px;
+  border-top: 1px solid #112c3d;
+}
+
+.theme-toggle {
+  width: 100%;
+  min-height: 42px;
+  display: grid;
+  grid-template-columns: 28px 1fr 34px;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: 1px solid #29495d;
+  border-radius: 7px;
+  color: #dce7f2;
+  background: #071d2d;
+  cursor: pointer;
+  transition:
+    color var(--theme-transition),
+    border-color var(--theme-transition),
+    background var(--theme-transition);
+}
+
+.theme-toggle:hover {
+  border-color: #3eb4e4;
+  background: #0a2940;
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--ctg-cyan);
+  outline-offset: 2px;
+}
+
+.theme-toggle-icons {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ctg-orange);
+  background: rgba(245, 151, 33, 0.12);
+}
+
+.theme-toggle-icons .theme-icon {
+  grid-area: 1 / 1;
+  width: 17px;
+  height: 17px;
+  transition: opacity var(--theme-transition), transform var(--theme-transition);
+}
+
+.theme-icon-sun {
+  opacity: 0;
+  transform: rotate(-45deg) scale(0.7);
+}
+
+.theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0) scale(1);
+}
+
+.theme-toggle-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.05;
+}
+
+.theme-toggle-copy strong {
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.theme-toggle-copy small {
+  margin-top: 3px;
+  color: #91a6b6;
+  font-size: 10px;
+}
+
+.theme-toggle-track {
+  width: 32px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: #29495d;
+}
+
+.theme-toggle-track i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #dce7f2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transform: translateX(0);
+  transition: transform var(--theme-transition), background var(--theme-transition);
+}
+
+.sidebar-footer .theme-toggle {
+  margin-bottom: 13px;
+}
+
+/* Tema claro: paleta baseada nos Pantones 301, 2145, 3005 e 298. */
+html[data-theme="light"] {
+  --bg: #f4f7fa;
+  --bg-deep: #e8eff5;
+  --panel: #ffffff;
+  --panel-soft: #f5f9fc;
+  --line: #c7d7e4;
+  --line-soft: #dbe5ed;
+  --text: #18364f;
+  --muted: #626366;
+  --blue: var(--ctg-blue);
+  --blue-bright: var(--ctg-sky);
+  --green: var(--ctg-green);
+  --red: var(--ctg-red);
+  --amber: var(--ctg-orange);
+}
+
+html[data-theme="light"] body,
+html[data-theme="light"] .executive-body {
+  color: var(--text);
+  background: var(--bg-deep);
+}
+
+html[data-theme="light"] .sidebar,
+html[data-theme="light"] .executive-sidebar {
+  color: var(--text);
+  background: #ffffff;
+  border-right-color: #cbd9e4;
+  box-shadow: 8px 0 28px rgba(18, 70, 128, 0.09);
+}
+
+html[data-theme="light"] .nav-item {
+  color: #36556e;
+}
+
+html[data-theme="light"] .nav-item:hover {
+  color: var(--ctg-navy);
+  background: #eaf3fa;
+}
+
+html[data-theme="light"] .nav-item.active,
+html[data-theme="light"] .executive-sidebar .nav-item.active {
+  color: #ffffff;
+  background: linear-gradient(90deg, var(--ctg-navy), var(--ctg-blue));
+  border-left-color: var(--ctg-cyan);
+}
+
+html[data-theme="light"] .nav-separated,
+html[data-theme="light"] .executive-sidebar .nav-separated,
+html[data-theme="light"] .sidebar-theme-footer {
+  border-color: #d6e2eb;
+}
+
+html[data-theme="light"] .sidebar-footer,
+html[data-theme="light"] .sidebar-footer strong {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] .theme-toggle {
+  color: var(--ctg-navy);
+  border-color: #bfd1df;
+  background: #f3f8fc;
+}
+
+html[data-theme="light"] .theme-toggle:hover {
+  border-color: var(--ctg-sky);
+  background: #e7f3fb;
+}
+
+html[data-theme="light"] .theme-toggle-copy small {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] .theme-toggle-track {
+  background: var(--ctg-blue);
+}
+
+html[data-theme="light"] .theme-toggle-track i {
+  background: #ffffff;
+  transform: translateX(14px);
+}
+
+html[data-theme="light"] .theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0) scale(1);
+}
+
+html[data-theme="light"] .theme-icon-moon {
+  opacity: 0;
+  transform: rotate(45deg) scale(0.7);
+}
+
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .executive-main {
+  background: radial-gradient(circle at 45% 0, #ffffff 0, #f4f7fa 48%, #eaf1f6 100%);
+}
+
+html[data-theme="light"] .topbar,
+html[data-theme="light"] .executive-header {
+  color: var(--text);
+  border-bottom-color: #cbd9e4;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+html[data-theme="light"] .breadcrumbs,
+html[data-theme="light"] .breadcrumbs a,
+html[data-theme="light"] .breadcrumbs strong,
+html[data-theme="light"] .executive-title p,
+html[data-theme="light"] .executive-filters label,
+html[data-theme="light"] .header-update {
+  color: #294c68;
+}
+
+html[data-theme="light"] .header-update small,
+html[data-theme="light"] .plant-meta,
+html[data-theme="light"] .kpi-label,
+html[data-theme="light"] .kpi-target,
+html[data-theme="light"] .progress-label {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] h1,
+html[data-theme="light"] .executive-title h1,
+html[data-theme="light"] .panel h2,
+html[data-theme="light"] .executive-kpi h3,
+html[data-theme="light"] .executive-kpi strong {
+  color: var(--ctg-navy);
+  text-shadow: none;
+}
+
+html[data-theme="light"] .control,
+html[data-theme="light"] .executive-filters button,
+html[data-theme="light"] .executive-filters select,
+html[data-theme="light"] .refresh-ring,
+html[data-theme="light"] .clear-button {
+  color: #25465f;
+  border-color: #b8cddd;
+  background: #ffffff;
+}
+
+html[data-theme="light"] .control:hover,
+html[data-theme="light"] .executive-filters button:hover,
+html[data-theme="light"] .refresh-ring:hover,
+html[data-theme="light"] .clear-button:hover {
+  border-color: var(--ctg-sky);
+  background: #eaf5fb;
+}
+
+html[data-theme="light"] .executive-filters select option {
+  color: var(--text);
+  background: #ffffff;
+}
+
+html[data-theme="light"] .action-control.primary {
+  color: #ffffff;
+  border-color: var(--ctg-blue);
+  background: var(--ctg-blue);
+}
+
+html[data-theme="light"] .panel,
+html[data-theme="light"] .executive-page .panel,
+html[data-theme="light"] .executive-kpi {
+  color: var(--text);
+  border-color: #bfd2e0;
+  background: #ffffff;
+  box-shadow: 0 3px 12px rgba(18, 70, 128, 0.06);
+}
+
+html[data-theme="light"] .executive-kpi.featured {
+  border-color: var(--ctg-green);
+  background: linear-gradient(155deg, #f2faed, #ffffff);
+  box-shadow: inset 0 0 0 1px rgba(110, 190, 68, 0.2);
+}
+
+html[data-theme="light"] .panel h2,
+html[data-theme="light"] .executive-page .panel h2,
+html[data-theme="light"] .profile-row,
+html[data-theme="light"] .operational-row,
+html[data-theme="light"] .kpi-card,
+html[data-theme="light"] .chart-box,
+html[data-theme="light"] .highlight-item,
+html[data-theme="light"] .summary-row,
+html[data-theme="light"] .capacity-counts,
+html[data-theme="light"] .capacity-counts div + div {
+  border-color: #d9e4ec;
+}
+
+html[data-theme="light"] .profile-row span,
+html[data-theme="light"] .operational-row .label,
+html[data-theme="light"] .highlight-copy p,
+html[data-theme="light"] .summary-row,
+html[data-theme="light"] .capacity-legend-row,
+html[data-theme="light"] .capacity-counts span {
+  color: #526b7e;
+}
+
+html[data-theme="light"] .profile-row strong,
+html[data-theme="light"] .operational-row .value,
+html[data-theme="light"] .kpi-value,
+html[data-theme="light"] .highlight-copy strong,
+html[data-theme="light"] .summary-row .value,
+html[data-theme="light"] .ranking-value,
+html[data-theme="light"] .capacity-counts strong {
+  color: var(--ctg-navy);
+}
+
+html[data-theme="light"] .progress-track,
+html[data-theme="light"] .ranking-track {
+  background: #dce8f0;
+}
+
+html[data-theme="light"] .chart-box h3,
+html[data-theme="light"] .summary-row.header {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] table,
+html[data-theme="light"] th,
+html[data-theme="light"] td,
+html[data-theme="light"] .executive-table th,
+html[data-theme="light"] .executive-table td {
+  border-color: #cadbe7;
+}
+
+html[data-theme="light"] th,
+html[data-theme="light"] .executive-table th,
+html[data-theme="light"] .executive-table .subhead th,
+html[data-theme="light"] .executive-table .subhead th:first-child {
+  color: var(--ctg-navy);
+  background: #e6f0f7;
+}
+
+html[data-theme="light"] td,
+html[data-theme="light"] .executive-table td,
+html[data-theme="light"] .plant-cell {
+  color: #294c68;
+  background: #ffffff;
+}
+
+html[data-theme="light"] tbody tr:nth-child(even) td {
+  background: #f7fafc;
+}
+
+html[data-theme="light"] tfoot td {
+  color: var(--ctg-navy);
+  background: #edf4f8;
+}
+
+html[data-theme="light"] .timeline::before,
+html[data-theme="light"] .timeline-item::before {
+  border-color: var(--ctg-sky);
+  background: #ffffff;
+}
+
+html[data-theme="light"] .timeline-year,
+html[data-theme="light"] .timeline-copy span {
+  color: var(--ctg-navy);
+}
+
+html[data-theme="light"] .timeline-copy small {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] .done-pill {
+  color: #285f16;
+  background: #dff2d5;
+}
+
+html[data-theme="light"] .toast {
+  color: #ffffff;
+  border-color: var(--ctg-sky);
+  background: var(--ctg-navy);
+}
+
+/* Componentes exclusivos da visão executiva. */
+html[data-theme="light"] .executive-kpi .kpi-caption,
+html[data-theme="light"] .ranking-row,
+html[data-theme="light"] .map-list a,
+html[data-theme="light"] .map-plant-item {
+  color: #294c68;
+}
+
+html[data-theme="light"] .map-plant-item {
+  border-color: #d6e3ec;
+}
+
+html[data-theme="light"] .map-plant-item:hover {
+  color: var(--ctg-navy);
+  background: #eaf4fa;
+}
+
+html[data-theme="light"] .map-plant-item small,
+html[data-theme="light"] .map-empty {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] .plant-map.leaflet-container {
+  color: var(--text);
+  background: #dbeaf3;
+}
+
+html[data-theme="light"] .plant-map .leaflet-tile-pane {
+  filter: none;
+}
+
+html[data-theme="light"] .plant-map .leaflet-control-zoom a,
+html[data-theme="light"] .plant-map .leaflet-popup-content-wrapper,
+html[data-theme="light"] .plant-map .leaflet-popup-tip {
+  color: var(--ctg-navy);
+  border-color: #b8ccda;
+  background: #ffffff;
+}
+
+html[data-theme="light"] .plant-map .leaflet-control-attribution,
+html[data-theme="light"] .uhe-map-legend {
+  color: #465e70;
+  border-color: #b8ccda;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+html[data-theme="light"] .uhe-map-legend > strong,
+html[data-theme="light"] .uhe-map-legend-item b,
+html[data-theme="light"] .uhe-popup strong {
+  color: var(--ctg-navy);
+}
+
+html[data-theme="light"] .uhe-popup dt {
+  color: var(--ctg-gray);
+}
+
+html[data-theme="light"] .map-loading {
+  color: var(--ctg-navy);
+  background: rgba(240, 246, 250, 0.84);
+}
+
+html[data-theme="light"] .capacity-counts {
+  border-top-color: #d8e4ec;
+}
+
+@media (max-width: 1080px) {
+  .theme-toggle {
+    width: 42px;
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 6px;
+  }
+
+  .theme-toggle-copy,
+  .theme-toggle-track {
+    display: none;
+  }
+
+  .sidebar-theme-footer,
+  .sidebar-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle,
+  .theme-toggle-icons .theme-icon,
+  .theme-toggle-track i {
+    transition: none;
+  }
+}

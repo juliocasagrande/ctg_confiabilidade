@@ -202,6 +202,11 @@ button {
   font-size: 14px;
   font-weight: 500;
 }
+.logo{
+  height: 60px;
+  width: auto;
+  display: flex;
+}
 .icon-button,
 .menu-button {
   border: 0;

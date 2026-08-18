@@ -53,13 +53,15 @@ Dashboard/
 │   ├── assets/icons/                        # SVGs locais do Lucide
 │   ├── vendor/echarts/echarts.min.js         # ECharts 5.5.1 local
 │   ├── vendor/leaflet/                        # Leaflet 1.9.4 local
-│   ├── css/styles.css                       # tema e layout responsivo
+│   ├── css/styles.css                       # layout e tema escuro original
 │   ├── css/executive.css                    # componentes da visão executiva
+│   ├── css/themes.css                       # paleta institucional e tema claro
 │   ├── js/api.js                            # cliente HTTP
 │   ├── js/app.js                            # renderização e interações
 │   ├── js/charts.js                         # configurações ECharts
 │   ├── js/executive.js                      # painel consolidado e seus gráficos
 │   ├── js/icons.js                          # carregador dos SVGs locais
+│   ├── js/theme.js                          # alternância e persistência do tema
 │   ├── dashboard.html                       # visão principal multiusinas
 │   └── index.html                           # detalhe da usina selecionada
 ├── package.json
@@ -73,6 +75,7 @@ O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES 
 ## Recursos implementados
 
 - Layout escuro fiel à composição da referência, com sidebar recolhível em telas pequenas.
+- Tema claro baseado na paleta institucional, com preferência persistida e gráficos sincronizados.
 - Indicadores técnicos e operacionais alimentados pela API.
 - Gráfico temporal, gráfico de rosca e barras horizontais em ECharts.
 - Tabela com unidades geradoras e totalizadores.

@@ -147,3 +147,25 @@ Cria barras horizontais por causa e mostra quantidade e participação percentua
 ### `resizeCharts()`
 
 Solicita recálculo de dimensões de todas as instâncias ECharts após mudanças no viewport.
+
+### `disposeCharts()`
+
+Libera as instâncias ECharts existentes antes de recriá-las com a paleta do novo tema.
+
+## Temas
+
+### `getSavedTheme()` — `public/js/theme.js`
+
+Lê a preferência persistida em `localStorage`. Na ausência de uma escolha, mantém `dark` como padrão para preservar a aparência original.
+
+### `applyTheme(theme, persist)`
+
+Aplica `data-theme` ao elemento raiz, ajusta `color-scheme`, a cor do navegador e o logotipo, e emite o evento `themechange` para atualizar os gráficos.
+
+### `syncThemeElements(theme)`
+
+Sincroniza label, acessibilidade, posição do seletor e versão clara ou escura do logotipo.
+
+### `bindThemeControls()`
+
+Registra os botões do rodapé das barras laterais e alterna entre `light` e `dark`.

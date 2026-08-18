@@ -1,5 +1,5 @@
 import { fetchDashboard } from './api.js';
-import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts } from './charts.js';
+import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
 
 let dashboardData = null;
@@ -104,6 +104,15 @@ function renderModernizations(items) {
     </div>`).join('');
 }
 
+/** Recria os gráficos usando as cores correspondentes ao tema ativo. */
+function renderCharts() {
+  if (!dashboardData) return;
+  disposeCharts();
+  renderAvailabilityChart(document.querySelector('#availability-chart'), dashboardData.availability);
+  renderSystemsChart(document.querySelector('#systems-chart'), dashboardData.outages.systems, dashboardData.outages.total);
+  renderCausesChart(document.querySelector('#causes-chart'), dashboardData.outages.causes, dashboardData.outages.total);
+}
+
 /** Baixa uma cópia dos dados fictícios em JSON. */
 function exportDashboard() {
   if (!dashboardData) return;
@@ -128,6 +137,7 @@ function bindInteractions(reload) {
   document.querySelector('#refresh-button').addEventListener('click', reload);
   document.querySelector('#export-button').addEventListener('click', exportDashboard);
   document.querySelector('#filter-button').addEventListener('click', () => showToast('Os dados exibidos já correspondem ao período selecionado.'));
+  window.addEventListener('themechange', renderCharts);
   window.addEventListener('resize', resizeCharts, { passive: true });
 }
 
@@ -151,9 +161,7 @@ async function init() {
   try {
     await waitForLibraries();
     await loadDashboard();
-    renderAvailabilityChart(document.querySelector('#availability-chart'), dashboardData.availability);
-    renderSystemsChart(document.querySelector('#systems-chart'), dashboardData.outages.systems, dashboardData.outages.total);
-    renderCausesChart(document.querySelector('#causes-chart'), dashboardData.outages.causes, dashboardData.outages.total);
+    renderCharts();
     bindInteractions(async () => {
       try { await loadDashboard(); showToast('Dados atualizados.'); }
       catch (error) { showToast(error.message); }

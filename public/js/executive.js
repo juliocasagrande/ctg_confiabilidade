@@ -59,8 +59,30 @@ function disposeCharts() {
   charts.splice(0).forEach((chart) => chart.dispose());
 }
 
+/** Centraliza as cores usadas pelo ECharts em cada modo de visualização. */
+function getChartTheme() {
+  const isLight = document.documentElement.dataset.theme === 'light';
+  return {
+    text: isLight ? '#36556e' : '#d5e0e8',
+    label: isLight ? '#124680' : '#eef2f4',
+    muted: isLight ? '#526b7e' : '#c8d4dd',
+    axis: isLight ? '#9fb6c7' : '#385569',
+    grid: isLight ? '#d9e4ec' : '#15354a',
+    tooltip: isLight ? '#ffffff' : '#09243a',
+    tooltipBorder: isLight ? '#9fc4dc' : '#2b5067',
+    tooltipText: isLight ? '#18364f' : '#ffffff',
+    panel: isLight ? '#ffffff' : '#082033',
+    green: isLight ? '#6ebe44' : '#63b62f',
+    blue: isLight ? '#005bac' : '#167fbd',
+    target: isLight ? '#626366' : '#d1d9df',
+    greenArea: isLight ? 'rgba(110,190,68,.18)' : 'rgba(100,190,47,.16)',
+    blueArea: isLight ? 'rgba(0,91,172,.15)' : 'rgba(20,132,205,.18)'
+  };
+}
+
 /** Cria os seis cartões principais e seus minigráficos ECharts. */
 function renderKpis(kpis) {
+  const theme = getChartTheme();
   const container = document.querySelector('#executive-kpis');
   container.innerHTML = kpis.map((kpi, index) => `
     <article class="executive-kpi ${kpi.featured ? 'featured' : ''}">
@@ -80,9 +102,9 @@ function renderKpis(kpis) {
       yAxis: { type: 'value', show: false, scale: !isBar, min: isBar ? 0 : 'dataMin', max: isBar ? undefined : 'dataMax' },
       series: [{
         type: isBar ? 'bar' : 'line', data: kpi.spark, symbol: 'none', smooth: .28, barWidth: '58%',
-        lineStyle: { width: 1.2, color: index === 2 ? '#168ed6' : '#68c72f' },
-        itemStyle: { color: index === 2 ? '#168ed6' : '#63b72f' },
-        areaStyle: isBar ? undefined : { color: index === 2 ? 'rgba(20,132,205,.18)' : 'rgba(100,190,47,.16)' }
+        lineStyle: { width: 1.2, color: index === 2 ? theme.blue : theme.green },
+        itemStyle: { color: index === 2 ? theme.blue : theme.green },
+        areaStyle: isBar ? undefined : { color: index === 2 ? theme.blueArea : theme.greenArea }
       }]
     });
     charts.push(chart);
@@ -275,17 +297,18 @@ function renderFleet(plants) {
 
 /** Cria o histórico de disponibilidade global. */
 function renderAvailabilityChart(data) {
+  const theme = getChartTheme();
   const chart = window.echarts.init(document.querySelector('#global-availability-chart'));
   chart.setOption({
-    color: ['#63b62f', '#c9d6df'],
-    tooltip: { trigger: 'axis', backgroundColor: '#09243a', borderColor: '#2b5067', textStyle: { color: '#fff' } },
-    legend: { top: 4, left: 8, itemWidth: 22, itemHeight: 6, textStyle: { color: '#d5e0e8', fontFamily: 'Barlow Condensed', fontSize: 11 }, data: ['Disponibilidade', 'Meta'] },
+    color: [theme.green, theme.target],
+    tooltip: { trigger: 'axis', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
+    legend: { top: 4, left: 8, itemWidth: 22, itemHeight: 6, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 11 }, data: ['Disponibilidade', 'Meta'] },
     grid: { top: 58, left: 42, right: 12, bottom: 28 },
-    xAxis: { type: 'category', boundaryGap: false, data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: '#385569' } }, axisLabel: { color: '#c8d4dd', fontSize: 10, interval: 1 } },
-    yAxis: { type: 'value', min: 85, max: 100, interval: 5, axisLabel: { color: '#d5dfe6', formatter: '{value}%', fontSize: 10 }, splitLine: { lineStyle: { color: '#15354a' } } },
+    xAxis: { type: 'category', boundaryGap: false, data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 10, interval: 1 } },
+    yAxis: { type: 'value', min: 85, max: 100, interval: 5, axisLabel: { color: theme.text, formatter: '{value}%', fontSize: 10 }, splitLine: { lineStyle: { color: theme.grid } } },
     series: [
-      { name: 'Disponibilidade', type: 'line', data: data.values, smooth: .18, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, itemStyle: { color: '#65b832' }, label: { show: true, position: 'top', distance: 5, color: '#eef2f4', fontSize: 8, formatter: ({ value, dataIndex }) => dataIndex % 2 === 0 ? `${String(value).replace('.', ',')}%` : '' } },
-      { name: 'Meta', type: 'line', data: data.target, symbol: 'none', lineStyle: { type: 'dashed', width: 1.2, color: '#d1d9df' } }
+      { name: 'Disponibilidade', type: 'line', data: data.values, smooth: .18, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, itemStyle: { color: theme.green }, label: { show: true, position: 'top', distance: 5, color: theme.label, fontSize: 8, formatter: ({ value, dataIndex }) => dataIndex % 2 === 0 ? `${String(value).replace('.', ',')}%` : '' } },
+      { name: 'Meta', type: 'line', data: data.target, symbol: 'none', lineStyle: { type: 'dashed', width: 1.2, color: theme.target } }
     ]
   });
   charts.push(chart);
@@ -293,20 +316,21 @@ function renderAvailabilityChart(data) {
 
 /** Cria o histórico combinado de ocorrências e horas indisponíveis. */
 function renderOutageChart(data) {
+  const theme = getChartTheme();
   const chart = window.echarts.init(document.querySelector('#outage-history-chart'));
   chart.setOption({
-    color: ['#5aae2c', '#167fbd'],
-    tooltip: { trigger: 'axis', backgroundColor: '#09243a', borderColor: '#2b5067', textStyle: { color: '#fff' } },
-    legend: { top: 4, left: 8, itemWidth: 22, itemHeight: 7, textStyle: { color: '#d5e0e8', fontFamily: 'Barlow Condensed', fontSize: 11 }, data: ['Nº de Ocorrências', 'Horas de Indisponibilidade (h)'] },
+    color: [theme.green, theme.blue],
+    tooltip: { trigger: 'axis', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
+    legend: { top: 4, left: 8, itemWidth: 22, itemHeight: 7, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 11 }, data: ['Nº de Ocorrências', 'Horas de Indisponibilidade (h)'] },
     grid: { top: 56, left: 39, right: 40, bottom: 28 },
-    xAxis: { type: 'category', data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: '#385569' } }, axisLabel: { color: '#c8d4dd', fontSize: 10, interval: 1 } },
+    xAxis: { type: 'category', data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 10, interval: 1 } },
     yAxis: [
-      { type: 'value', min: 0, max: 200, interval: 50, axisLabel: { color: '#d4dee5', fontSize: 9 }, splitLine: { lineStyle: { color: '#15354a' } } },
-      { type: 'value', min: 0, max: 8000, interval: 2000, axisLabel: { color: '#d4dee5', fontSize: 9 }, splitLine: { show: false } }
+      { type: 'value', min: 0, max: 200, interval: 50, axisLabel: { color: theme.text, fontSize: 9 }, splitLine: { lineStyle: { color: theme.grid } } },
+      { type: 'value', min: 0, max: 8000, interval: 2000, axisLabel: { color: theme.text, fontSize: 9 }, splitLine: { show: false } }
     ],
     series: [
-      { name: 'Nº de Ocorrências', type: 'bar', data: data.occurrences, barWidth: 15, itemStyle: { color: '#56a72b' }, label: { show: true, position: 'top', color: '#e7edf1', fontSize: 8 } },
-      { name: 'Horas de Indisponibilidade (h)', type: 'line', yAxisIndex: 1, data: data.hours, symbol: 'circle', symbolSize: 4, lineStyle: { width: 2, color: '#167fbd' }, itemStyle: { color: '#167fbd' } }
+      { name: 'Nº de Ocorrências', type: 'bar', data: data.occurrences, barWidth: 15, itemStyle: { color: theme.green }, label: { show: true, position: 'top', color: theme.label, fontSize: 8 } },
+      { name: 'Horas de Indisponibilidade (h)', type: 'line', yAxisIndex: 1, data: data.hours, symbol: 'circle', symbolSize: 4, lineStyle: { width: 2, color: theme.blue }, itemStyle: { color: theme.blue } }
     ]
   });
   charts.push(chart);
@@ -314,16 +338,17 @@ function renderOutageChart(data) {
 
 /** Cria a rosca de capacidade e sua legenda numérica. */
 function renderCapacity(capacity) {
+  const theme = getChartTheme();
   const total = capacity.reduce((sum, item) => sum + item.value, 0);
   const chart = window.echarts.init(document.querySelector('#capacity-chart'));
   chart.setOption({
-    color: ['#59a92c', '#147eb9'],
-    tooltip: { trigger: 'item', formatter: '{b}: {c} MW ({d}%)', backgroundColor: '#09243a', borderColor: '#2b5067', textStyle: { color: '#fff' } },
+    color: [theme.green, theme.blue],
+    tooltip: { trigger: 'item', formatter: '{b}: {c} MW ({d}%)', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
     graphic: [
-      { type: 'text', left: '42%', top: '43%', style: { text: total.toLocaleString('pt-BR'), fill: '#eef2f4', font: '600 18px Barlow Condensed', textAlign: 'center' } },
-      { type: 'text', left: '46%', top: '58%', style: { text: 'MW', fill: '#c6d2da', font: '11px Barlow Condensed', textAlign: 'center' } }
+      { type: 'text', left: '42%', top: '43%', style: { text: total.toLocaleString('pt-BR'), fill: theme.label, font: '600 18px Barlow Condensed', textAlign: 'center' } },
+      { type: 'text', left: '46%', top: '58%', style: { text: 'MW', fill: theme.muted, font: '11px Barlow Condensed', textAlign: 'center' } }
     ],
-    series: [{ type: 'pie', radius: ['57%', '82%'], center: ['50%', '55%'], startAngle: 90, label: { show: false }, data: capacity, itemStyle: { borderColor: '#082033', borderWidth: 1 } }]
+    series: [{ type: 'pie', radius: ['57%', '82%'], center: ['50%', '55%'], startAngle: 90, label: { show: false }, data: capacity, itemStyle: { borderColor: theme.panel, borderWidth: 1 } }]
   });
   charts.push(chart);
   document.querySelector('#capacity-legend').innerHTML = capacity.map((item) => {
@@ -369,6 +394,10 @@ function bindInteractions() {
   });
   document.querySelectorAll('.executive-filters button').forEach((button) => button.addEventListener('click', () => showToast('Filtro demonstrativo — dados fictícios do período selecionado.')));
   document.querySelector('#complex-filter').addEventListener('change', applyComplexFilter);
+  window.addEventListener('themechange', () => {
+    if (executiveData) renderDashboard(executiveData);
+    plantMap?.invalidateSize();
+  });
   window.addEventListener('resize', () => {
     charts.forEach((chart) => chart.resize());
     plantMap?.invalidateSize();

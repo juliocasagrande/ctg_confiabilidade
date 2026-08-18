@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#06131f">
   <title>Dashboard Executivo — UHE Jupiá</title>
+  <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/themes.css">
   <link rel="icon" type="image/x-icon" href="assets/Confiabilidade.png">
   <script src="/vendor/echarts/echarts.min.js" defer></script>
   <script type="module" src="/js/app.js"></script>
@@ -17,8 +19,7 @@
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand" aria-label="CTG Brasil">
-        <span class="brand-mark"><i></i><i></i><i></i></span>
-        <span class="brand-ctg">CTG</span><span class="brand-brasil">Brasil</span>
+        <img class="logo" src="assets/ctg-dark.png" alt="CTG Brasil" />
       </div>
 
       <nav class="side-nav" aria-label="Navegação principal">
@@ -38,6 +39,14 @@
       </nav>
 
       <div class="sidebar-footer">
+        <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+          <span class="theme-toggle-icons" aria-hidden="true">
+            <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
+            <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
+          </span>
+          <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
+          <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+        </button>
         <p>Última atualização</p>
         <div><strong id="last-update">—</strong><button class="icon-button" id="refresh-button" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
       </div>
