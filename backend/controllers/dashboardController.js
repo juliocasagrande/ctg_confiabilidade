@@ -1,6 +1,10 @@
 const dashboard = require('../data/dashboard');
 const executive = require('../data/executive');
-const { listActiveUhes, listActiveComplexes } = require('../repositories/uheRepository');
+const {
+  listActiveUhes,
+  listActiveComplexes,
+  listActiveCapacityByPrefix
+} = require('../repositories/uheRepository');
 
 /** Cria uma visão de detalhe coerente com a usina selecionada no painel. */
 function getSelectedDashboard(slug) {
@@ -20,6 +24,12 @@ function getSelectedDashboard(slug) {
   return result;
 }
 
+/** Combina os indicadores executivos com a capacidade instalada atual do banco. */
+async function getExecutiveDashboard() {
+  const capacity = await listActiveCapacityByPrefix();
+  return { ...executive, capacity };
+}
+
 /**
  * Roteia os endpoints de leitura do dashboard.
  * Retorna true quando a rota foi reconhecida.
@@ -32,7 +42,7 @@ async function handleApiRequest(request, response, url, sendJson) {
 
   const routes = {
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant') || 'jupia'),
-    '/api/executive': () => executive,
+    '/api/executive': getExecutiveDashboard,
     '/api/uhes': async () => {
       const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);
       return { items, complexes, total: items.length };

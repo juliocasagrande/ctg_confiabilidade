@@ -71,5 +71,25 @@ async function listActiveComplexes() {
   return result.recordset.map((row) => row.name);
 }
 
-module.exports = { listActiveUhes, listActiveComplexes };
+/** Soma a potência instalada e conta as usinas ativas de cada PREFIXO. */
+async function listActiveCapacityByPrefix() {
+  const pool = await getPool();
+  const result = await pool.request().query(`
+    SELECT
+      COALESCE(NULLIF(UPPER(LTRIM(RTRIM(PREFIXO))), ''), 'SEM PREFIXO') AS prefix,
+      SUM(COALESCE(POTENCIA, 0)) AS installedPower,
+      COUNT(*) AS quantity
+    FROM dbo.ENG_UHES
+    WHERE ATIVO = 1
+    GROUP BY COALESCE(NULLIF(UPPER(LTRIM(RTRIM(PREFIXO))), ''), 'SEM PREFIXO')
+    ORDER BY installedPower DESC, prefix
+  `);
 
+  return result.recordset.map((row) => ({
+    name: row.prefix,
+    value: nullableNumber(row.installedPower) ?? 0,
+    quantity: Number(row.quantity) || 0
+  }));
+}
+
+module.exports = { listActiveUhes, listActiveComplexes, listActiveCapacityByPrefix };

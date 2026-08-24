@@ -340,20 +340,33 @@ function renderOutageChart(data) {
 function renderCapacity(capacity) {
   const theme = getChartTheme();
   const total = capacity.reduce((sum, item) => sum + item.value, 0);
+  const chartData = capacity.map((item) => ({
+    name: item.name,
+    value: item.value,
+    itemStyle: { color: getPrefixColor(item.name) }
+  }));
   const chart = window.echarts.init(document.querySelector('#capacity-chart'));
   chart.setOption({
-    color: [theme.green, theme.blue],
     tooltip: { trigger: 'item', formatter: '{b}: {c} MW ({d}%)', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
     graphic: [
       { type: 'text', left: '42%', top: '43%', style: { text: total.toLocaleString('pt-BR'), fill: theme.label, font: '600 18px Barlow Condensed', textAlign: 'center' } },
       { type: 'text', left: '46%', top: '58%', style: { text: 'MW', fill: theme.muted, font: '11px Barlow Condensed', textAlign: 'center' } }
     ],
-    series: [{ type: 'pie', radius: ['57%', '82%'], center: ['50%', '55%'], startAngle: 90, label: { show: false }, data: capacity, itemStyle: { borderColor: theme.panel, borderWidth: 1 } }]
+    series: [{ type: 'pie', radius: ['57%', '82%'], center: ['50%', '55%'], startAngle: 90, label: { show: false }, data: chartData, itemStyle: { borderColor: theme.panel, borderWidth: 1 } }]
   });
   charts.push(chart);
   document.querySelector('#capacity-legend').innerHTML = capacity.map((item) => {
-    const percentage = ((item.value / total) * 100).toFixed(1).replace('.', ',');
-    return `<div class="capacity-legend-row"><i></i><strong>${escapeHtml(item.name)}</strong><span>${item.value.toLocaleString('pt-BR')} MW (${percentage}%)</span></div>`;
+    const percentage = total > 0 ? ((item.value / total) * 100).toFixed(1).replace('.', ',') : '0,0';
+    const power = item.value.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+    return `<div class="capacity-legend-row"><i style="background:${getPrefixColor(item.name)}"></i><strong>${escapeHtml(item.name)}</strong><span>${power} MW (${percentage}%)</span></div>`;
+  }).join('');
+
+  const counts = document.querySelector('#capacity-counts');
+  counts.style.setProperty('--capacity-groups', Math.max(capacity.length, 1));
+  counts.innerHTML = capacity.map((item) => {
+    const prefix = normalizePrefix(item.name);
+    const icon = prefix === 'UHE' ? 'landmark' : prefix === 'PCH' ? 'warehouse' : 'building-2';
+    return `<div><i data-local-icon="${icon}"></i><strong>${item.quantity.toLocaleString('pt-BR')}</strong><span>${escapeHtml(prefix)}</span></div>`;
   }).join('');
 }
 

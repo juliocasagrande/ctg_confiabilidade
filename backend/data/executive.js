@@ -58,9 +58,5 @@ module.exports = {
     { indicator: 'Perda por Indisponibilidade (MWh)', value: '1.125.342', variation: '▼ -12,3%', tone: 'down-good' },
     { indicator: 'MTBF (h)', value: '2.845', variation: '▲ 8,4%', tone: 'up' },
     { indicator: 'MTTR (h)', value: '45,38', variation: '▼ -6,7%', tone: 'down-good' }
-  ],
-  capacity: [
-    { name: 'UHEs', value: 13415 },
-    { name: 'PCHs', value: 1474 }
   ]
 };

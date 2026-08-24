@@ -18,7 +18,7 @@
     <link rel="icon" type="image/x-icon" href="assets/Confiabilidade.png" />
     <script src="/vendor/echarts/echarts.min.js" defer></script>
     <script src="/vendor/leaflet/leaflet.js" defer></script>
-    <script type="module" src="/js/executive.js"></script>
+    <script type="module" src="/js/index.js"></script>
   </head>
   <body class="executive-body">
     <div class="app-shell">
@@ -142,7 +142,7 @@
             </article>
 
             <article class="panel ranking-panel">
-              <h2 id="ranking-list">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
+              <h2>PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
               <div class="ranking-list" id="ranking-list"></div>
             </article>
 
@@ -150,6 +150,7 @@
               <h2>DESTAQUES DO PERÍODO</h2>
               <div class="highlights-list" id="highlights-list"></div>
             </article>
+
           </div>
 
           <div class="executive-history-row">
@@ -221,16 +222,7 @@
                 ></div>
                 <div class="capacity-legend" id="capacity-legend"></div>
               </div>
-              <div class="capacity-counts">
-                <div>
-                  <i data-local-icon="landmark"></i><strong>12</strong
-                  ><span>UHEs</span>
-                </div>
-                <div>
-                  <i data-local-icon="warehouse"></i><strong>2</strong
-                  ><span>PCHs</span>
-                </div>
-              </div>
+              <div class="capacity-counts" id="capacity-counts"></div>
             </article>
           </div>
         </section>

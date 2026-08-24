@@ -70,7 +70,7 @@ Dashboard/
 
 ## Personalização dos dados
 
-O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>` e a interface executiva usa também `GET /api/executive`.
+O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O card "Composição da Capacidade Instalada" recebe de `GET /api/executive` a soma de `POTENCIA` e a quantidade de registros ativos agrupadas por `PREFIXO`. Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`.
 
 ## Recursos implementados
 
