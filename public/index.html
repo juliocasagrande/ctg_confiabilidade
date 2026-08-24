@@ -1,136 +1,241 @@
 <!doctype html>
 <html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#06131f">
-  <title>Dashboard Executivo — UHE Jupiá</title>
-  <script src="/js/theme.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/css/themes.css">
-  <link rel="icon" type="image/x-icon" href="assets/Confiabilidade.png">
-  <script src="/vendor/echarts/echarts.min.js" defer></script>
-  <script type="module" src="/js/app.js"></script>
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand" aria-label="CTG Brasil">
-        <img class="logo" src="assets/ctg-dark.png" alt="CTG Brasil" />
-      </div>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#04111d" />
+    <title>Painel Executivo — CTG Brasil</title>
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/css/themes-CTG.css" />
+    <link rel="stylesheet" href="/css/index.css" />
+    <link rel="icon" type="image/x-icon" href="assets/Confiabilidade.png" />
+    <script src="/vendor/echarts/echarts.min.js" defer></script>
+    <script src="/vendor/leaflet/leaflet.js" defer></script>
+    <script type="module" src="/js/executive.js"></script>
+  </head>
+  <body class="executive-body">
+    <div class="app-shell">
+      <aside class="sidebar executive-sidebar" id="sidebar">
+        <a class="brand" href="/index.html" aria-label="CTG Brasil">
+          <img class="logo" src="assets/ctg-dark.png" alt="CTG Brasil" />
+        </a>
 
-      <nav class="side-nav" aria-label="Navegação principal">
-        <a class="nav-item active" href="/." title="Home"><i data-local-icon="house"></i><span>Visão Geral</span></a>
-        <a class="nav-item" href="#availability"><i data-local-icon="clock-3"></i><span>Disponibilidade</span></a>
-        <a class="nav-item" href="#outages"><i data-local-icon="triangle-alert"></i><span>Paradas Forçadas</span></a>
-        <a class="nav-item" href="#generators"><i data-local-icon="calendar-clock"></i><span>Paradas Programadas</span></a>
-        <a class="nav-item" href="#availability"><i data-local-icon="badge-check"></i><span>Confiabilidade</span></a>
-        <a class="nav-item" href="#availability"><i data-local-icon="chart-no-axes-combined"></i><span>Performance Energética</span></a>
-        <a class="nav-item" href="#generators"><i data-local-icon="settings"></i><span>Unidades Geradoras</span></a>
-        <a class="nav-item" href="#overview"><i data-local-icon="cog"></i><span>Sistemas e Equipamentos</span></a>
-        <a class="nav-item" href="#modernizations"><i data-local-icon="workflow"></i><span>Modernizações</span></a>
-        <a class="nav-item" href="#"><i data-local-icon="file-text"></i><span>Relatórios</span></a>
-        <a class="nav-item" href="#"><i data-local-icon="folder-kanban"></i><span>Documentos</span></a>
-        <a class="nav-item" href="#"><i data-local-icon="bell"></i><span>Alertas</span><b class="alert-badge">8</b></a>
-        <a class="nav-item" href="#"><i data-local-icon="settings-2"></i><span>Configurações</span></a>
-      </nav>
+        <nav class="side-nav" aria-label="Navegação principal">
+          <a class="nav-item active" href="#overview"
+            ><i data-local-icon="panels-top-left"></i
+            ><span>Visão Geral</span></a
+          >
+          <a class="nav-item" href="#availability"
+            ><i data-local-icon="clock-3"></i><span>Disponibilidade</span></a
+          >
+          <a class="nav-item" href="#outages"
+            ><i data-local-icon="clock-alert"></i
+            ><span>Paradas Forçadas</span></a
+          >
+          <a class="nav-item" href="#outages"
+            ><i data-local-icon="calendar-clock"></i
+            ><span>Paradas Programadas</span></a
+          >
+          <a class="nav-item" href="#highlights"
+            ><i data-local-icon="badge-check"></i><span>Confiabilidade</span></a
+          >
+          <a class="nav-item" href="#performance"
+            ><i data-local-icon="orbit"></i
+            ><span>Desempenho Energético</span></a
+          >
+          <a class="nav-item" href="#plants"
+            ><i data-local-icon="power"></i><span>Usinas</span></a
+          >
+          <a class="nav-item" href="/uhe.html?plant=jupia"
+            ><i data-local-icon="circle-gauge"></i
+            ><span>Unidades Geradoras</span></a
+          >
+          <a class="nav-item" href="/uhe.html?plant=jupia#modernizations"
+            ><i data-local-icon="clock-arrow-up"></i
+            ><span>Modernizações</span></a
+          >
+          <a class="nav-item nav-separated" href="#"
+            ><i data-local-icon="clipboard-list"></i><span>Relatórios</span></a
+          >
+          <a class="nav-item" href="#"
+            ><i data-local-icon="bell"></i><span>Alertas</span
+            ><b class="alert-badge alert">8</b></a
+          >
 
-      <div class="sidebar-footer">
-        <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-          <span class="theme-toggle-icons" aria-hidden="true">
-            <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
-            <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
-          </span>
-          <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
-          <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-        </button>
-        <p>Última atualização</p>
-        <div><strong id="last-update">—</strong><button class="icon-button" id="refresh-button" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
-      </div>
-    </aside>
+          <a class="nav-item nav-separated" href="#">
+            <img id="userimg" class="avatar" src="assets/avatar-default.svg" />
+            <span id="username">Usuário</span>
+            <i id="logout-button" title="Sair" aria-label="Sair">
+              <i data-local-icon="logout"></i>
+            </i>
+          </a>
+        </nav>
 
-    <main class="main-content">
-      <header class="topbar">
-        <button class="menu-button" id="menu-button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
-        <div class="breadcrumbs"><a href="/dashboard.html">Dashboard Executivo</a><i data-local-icon="chevron-right"></i><span>Usinas</span><i data-local-icon="chevron-right"></i><strong id="selected-plant-breadcrumb">UHE Jupiá</strong></div>
-      </header>
+        <div class="sidebar-theme-footer">
+          <p>Última atualização</p>
+          <div style="margin-bottom: 10px"><strong id="executive-update">02/06/2025 08:30</strong><button class="icon-button" id="executive-refresh" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
+          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+            <span class="theme-toggle-icons" aria-hidden="true">
+              <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
+              <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
+            </span>
+            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
+            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+          </button>
+        </div>
+      </aside>
 
-      <section class="page" id="overview">
-        <div class="page-heading">
-          <div>
-            <div class="title-row"><h1 id="plant-name">UHE JUPIÁ</h1><span class="status-pill" id="plant-status">EM OPERAÇÃO</span></div>
-            <p class="plant-meta"><span id="river">Rio Paraná</span><i></i><span id="city">Município: Três Lagoas / MS</span><i></i><span id="ons-code">Código ONS: JPI</span></p>
+      <main class="executive-main" id="overview">
+        <header class="executive-header">
+          <button class="menu-button" id="menu-button" aria-label="Abrir menu">
+            <i data-local-icon="menu"></i>
+          </button>
+          <div class="executive-title">
+            <h1 id="executive-title">Painel Executivo</h1>
+            <p id="executive-subtitle">Visão Geral da Operação</p>
           </div>
-          <div class="toolbar">
-            <button class="control date-control"><span id="reference-period">01/01/2025 até 26/05/2026</span><i data-local-icon="calendar-days"></i></button>
-            <button class="control compare-control"><span>Comparar com</span><em></em><small id="comparison-period">01/01/2024 até 26/05/2025</small><i data-local-icon="chevron-down"></i></button>
-            <button class="control action-control" id="export-button"><i data-local-icon="upload"></i><span>Exportar</span></button>
-            <button class="control action-control primary" id="filter-button"><i data-local-icon="list-filter"></i><span>Filtros</span></button>
+          <div class="executive-filters">
+            <label
+              >Período de Referência
+              <div class="date-range">
+                <button id="start-date">01/01/2025</button
+                ><button id="end-date">
+                  31/05/2025 <i data-local-icon="calendar-days"></i>
+                </button></div
+            ></label>
+            <label
+              >Comparação<button class="filter-select">
+                <span id="comparison">Ano Anterior</span
+                ><i data-local-icon="chevron-down"></i></button
+            ></label>
+            <label
+              >Complexo<select id="complex-filter" class="filter-select complex-select" aria-label="Filtrar usinas por complexo">
+                <option value="">Todos</option>
+              </select></label
+            >
           </div>
-        </div>
 
-        <div class="overview-grid">
-          <article class="plant-photo-card panel" aria-label="Fotografia da UHE Jupiá">
-            <img src="/assets/uhe-jupia.png" alt="Vista aérea de uma usina hidrelétrica e seu reservatório">
-            <div class="photo-overlay"><span>UHE Jupiá</span><small>2.551,20 MW</small></div>
-          </article>
+        </header>
 
-          <article class="panel profile-panel">
-            <h2>PERFIL DA USINA</h2>
-            <div id="profile-list" class="profile-list"></div>
-          </article>
+        <section class="executive-page">
+          <div class="executive-kpis" id="executive-kpis"></div>
 
-          <article class="panel indicators-panel">
-            <h2>INDICADORES TÉCNICOS</h2>
-            <div class="kpi-grid" id="kpi-grid"></div>
-          </article>
+          <div class="executive-overview-row">
+            <article class="panel map-panel" id="plants">
+              <h2>MAPA DAS USINAS</h2>
+              <div class="map-panel-body">
+                <div
+                  class="plant-map"
+                  id="plant-map"
+                  aria-label="Mapa das usinas CTG"
+                ></div>
+                <div class="map-loading" id="map-loading">Carregando usinas...</div>
+                <div class="map-list" id="map-list"></div>
+              </div>
+            </article>
 
-          <article class="panel operational-panel">
-            <h2>STATUS OPERACIONAL</h2>
-            <div id="operational-list" class="operational-list"></div>
-          </article>
-        </div>
+            <article class="panel ranking-panel">
+              <h2 id="ranking-list">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
+              <div class="ranking-list" id="ranking-list"></div>
+            </article>
 
-        <div class="analytics-grid">
-          <article class="panel availability-panel" id="availability">
-            <h2>EVOLUÇÃO DA DISPONIBILIDADE (%)</h2>
-            <div class="chart" id="availability-chart" role="img" aria-label="Gráfico de evolução da disponibilidade"></div>
-          </article>
+            <article class="panel highlights-panel" id="highlights">
+              <h2>DESTAQUES DO PERÍODO</h2>
+              <div class="highlights-list" id="highlights-list"></div>
+            </article>
+          </div>
 
-          <article class="panel outage-panel" id="outages">
-            <h2>DISTRIBUIÇÃO DE PARADAS FORÇADAS (YTD)</h2>
-            <div class="outage-charts">
-              <section class="chart-box"><h3>POR SISTEMA</h3><div class="chart" id="systems-chart" role="img" aria-label="Gráfico de paradas por sistema"></div></section>
-              <section class="chart-box"><h3>POR CAUSA</h3><div class="chart" id="causes-chart" role="img" aria-label="Gráfico de paradas por causa"></div></section>
-            </div>
-          </article>
-        </div>
+          <div class="executive-history-row">
+            <article class="panel executive-chart-panel" id="availability">
+              <h2>EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)</h2>
+              <div
+                class="chart"
+                id="global-availability-chart"
+                role="img"
+                aria-label="Evolução da disponibilidade global"
+              ></div>
+            </article>
+            <article class="panel executive-chart-panel" id="outages">
+              <h2>PARADAS FORÇADAS - HISTÓRICO</h2>
+              <div
+                class="chart"
+                id="outage-history-chart"
+                role="img"
+                aria-label="Histórico de paradas forçadas"
+              ></div>
+            </article>
+            <article class="panel summary-panel">
+              <h2>
+                RESUMO DO PERÍODO <small>(01/01/2025 a 31/05/2025)</small>
+              </h2>
+              <div class="summary-table" id="summary-table"></div>
+            </article>
+          </div>
 
-        <div class="detail-grid">
-          <article class="panel generators-panel" id="generators">
-            <h2>UNIDADES GERADORAS</h2>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>UG</th><th>Potência (MW)</th><th>Tipo</th><th>Status</th><th>Disponibilidade<br>(YTD)</th><th>Horas Operadas<br>(YTD)</th><th>Paradas Forçadas<br>(YTD)</th><th>Horas de PF<br>(YTD)</th><th>MTBF<br>(h)</th><th>Próxima Parada<br>Programada</th></tr></thead>
-                <tbody id="generators-body"></tbody>
-                <tfoot id="generators-foot"></tfoot>
-              </table>
-            </div>
-          </article>
+          <div class="executive-bottom-row" id="performance">
+            <article class="panel fleet-panel">
+              <h2>DESEMPENHO POR USINA</h2>
+              <div class="executive-table-wrap">
+                <table class="executive-table">
+                  <thead>
+                    <tr>
+                      <th>Usina</th>
+                      <th>Tipo</th>
+                      <th>Potência<br />Instalada (MW)</th>
+                      <th>Disp. (%)</th>
+                      <th>Energia Gerada<br />(MWh)</th>
+                      <th>FC (%)</th>
+                      <th colspan="3">PARADAS FORÇADAS</th>
+                      <th>MTBF (h)</th>
+                      <th>MTTR (h)</th>
+                      <th>Última Modernização</th>
+                    </tr>
+                    <tr class="subhead">
+                      <th colspan="6"></th>
+                      <th>Nº Ocorrências</th>
+                      <th>Horas</th>
+                      <th>MWh Perdidos</th>
+                      <th colspan="3"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="fleet-body"></tbody>
+                </table>
+              </div>
+            </article>
 
-          <article class="panel modernization-panel" id="modernizations">
-            <h2>HISTÓRICO DE MODERNIZAÇÕES</h2>
-            <div class="timeline" id="timeline"></div>
-            <a href="#modernizations" class="history-link">Ver histórico completo <i data-local-icon="chevron-right"></i></a>
-          </article>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-</body>
+            <article class="panel capacity-panel">
+              <h2>COMPOSIÇÃO DA CAPACIDADE INSTALADA</h2>
+              <div class="capacity-body">
+                <div
+                  class="chart"
+                  id="capacity-chart"
+                  role="img"
+                  aria-label="Composição da capacidade instalada"
+                ></div>
+                <div class="capacity-legend" id="capacity-legend"></div>
+              </div>
+              <div class="capacity-counts">
+                <div>
+                  <i data-local-icon="landmark"></i><strong>12</strong
+                  ><span>UHEs</span>
+                </div>
+                <div>
+                  <i data-local-icon="warehouse"></i><strong>2</strong
+                  ><span>PCHs</span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
 </html>

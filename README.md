@@ -18,8 +18,8 @@ npm start
 
 Abra [http://localhost:3000](http://localhost:3000) para acessar o painel executivo. ECharts, Leaflet e os ícones Lucide são servidos localmente.
 
-- `/` ou `/dashboard.html`: visão executiva consolidada.
-- `/index.html?plant=jupia`: visão detalhada da usina selecionada.
+- `/` ou `/index.html`: visão executiva consolidada.
+- `/uhe.html?plant=jupia`: visão detalhada da usina selecionada.
 
 Para desenvolvimento com reinício automático:
 
@@ -62,8 +62,8 @@ Dashboard/
 │   ├── js/executive.js                      # painel consolidado e seus gráficos
 │   ├── js/icons.js                          # carregador dos SVGs locais
 │   ├── js/theme.js                          # alternância e persistência do tema
-│   ├── dashboard.html                       # visão principal multiusinas
-│   └── index.html                           # detalhe da usina selecionada
+│   ├── index.html                       # visão principal multiusinas
+│   └── uhe.html                           # detalhe da usina selecionada
 ├── package.json
 └── server.js
 ```

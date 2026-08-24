@@ -27,7 +27,7 @@ function sendJson(response, statusCode, payload) {
 
 /** Resolve e entrega arquivos públicos, impedindo acesso fora de /public. */
 function serveStatic(requestPath, response) {
-  const normalizedPath = requestPath === '/' ? '/dashboard.html' : requestPath;
+  const normalizedPath = requestPath === '/' ? '/index.html' : requestPath;
   const filePath = path.resolve(PUBLIC_DIR, `.${normalizedPath}`);
 
   if (!filePath.startsWith(PUBLIC_DIR)) {

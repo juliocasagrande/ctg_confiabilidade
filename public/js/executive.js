@@ -264,7 +264,7 @@ async function loadUhes() {
 function renderRanking(plants) {
   document.querySelector('#ranking-list').innerHTML = plants.map((plant) => {
     const width = Math.max(55, ((plant.availability - 92) / 8) * 100);
-    return `<a class="ranking-row ${plant.type === 'PCH' ? 'pch' : ''}" href="/index.html?plant=${encodeURIComponent(plant.slug)}">
+    return `<a class="ranking-row ${plant.type === 'PCH' ? 'pch' : ''}" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}">
       <span class="rank-number ${plant.type === 'PCH' ? 'pch' : ''}">${plant.rank}</span><span class="ranking-name">${escapeHtml(plant.name)}</span>
       <span class="ranking-track"><i style="width:${width.toFixed(1)}%"></i></span><strong class="ranking-value">${plant.availability.toFixed(2).replace('.', ',')}%</strong>
     </a>`;
@@ -288,7 +288,7 @@ function renderSummary(items) {
 /** Monta a tabela operacional; cada linha abre a visão detalhada da usina. */
 function renderFleet(plants) {
   document.querySelector('#fleet-body').innerHTML = plants.map((plant) => `<tr>
-    <td><a class="plant-cell" href="/index.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === 'PCH' ? 'pch' : ''}">${plant.rank}</span>${escapeHtml(plant.name)}</a></td>
+    <td><a class="plant-cell" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === 'PCH' ? 'pch' : ''}">${plant.rank}</span>${escapeHtml(plant.name)}</a></td>
     <td>${escapeHtml(plant.type)}</td><td>${escapeHtml(plant.power)}</td><td>${plant.availability.toFixed(2).replace('.', ',')}%</td>
     <td>${escapeHtml(plant.energy)}</td><td>${escapeHtml(plant.capacity)}</td><td>${plant.occurrences}</td><td>${plant.hours}</td>
     <td>${escapeHtml(plant.lost)}</td><td>${escapeHtml(plant.mtbf)}</td><td>${escapeHtml(plant.mttr)}</td><td>${escapeHtml(plant.modernization)}</td>
