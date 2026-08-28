@@ -43,9 +43,6 @@
             ><i data-local-icon="calendar-clock"></i
             ><span>Paradas Programadas</span></a
           >
-          <a class="nav-item" href="#highlights"
-            ><i data-local-icon="badge-check"></i><span>Confiabilidade</span></a
-          >
           <a class="nav-item" href="#performance"
             ><i data-local-icon="orbit"></i
             ><span>Desempenho Energético</span></a
@@ -94,7 +91,7 @@
 
       <main class="executive-main" id="overview">
         <header class="executive-header">
-          <button class="menu-button" id="menu-button" aria-label="Abrir menu">
+          <button class="menu-button hidden" id="menu-button" aria-label="Abrir menu">
             <i data-local-icon="menu"></i>
           </button>
           <div class="executive-title">
@@ -142,20 +139,22 @@
             </article>
 
             <article class="panel ranking-panel">
-              <h2>PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
+              <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
               <div class="ranking-list" id="ranking-list"></div>
             </article>
 
-            <article class="panel highlights-panel" id="highlights">
-              <h2>DESTAQUES DO PERÍODO</h2>
-              <div class="highlights-list" id="highlights-list"></div>
+            <article class="panel summary-panel">
+              <h2>
+                RESUMO DO PERÍODO <small>(01/01/2025 a 31/05/2025)</small>
+              </h2>
+              <div class="summary-table" id="summary-table"></div>
             </article>
 
           </div>
 
           <div class="executive-history-row">
             <article class="panel executive-chart-panel" id="availability">
-              <h2>EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)</h2>
+              <h2 id="global-availability-title">EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)</h2>
               <div
                 class="chart"
                 id="global-availability-chart"
@@ -171,12 +170,6 @@
                 role="img"
                 aria-label="Histórico de paradas forçadas"
               ></div>
-            </article>
-            <article class="panel summary-panel">
-              <h2>
-                RESUMO DO PERÍODO <small>(01/01/2025 a 31/05/2025)</small>
-              </h2>
-              <div class="summary-table" id="summary-table"></div>
             </article>
           </div>
 

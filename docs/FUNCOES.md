@@ -84,7 +84,7 @@ Ponto de entrada: valida bibliotecas, carrega os dados, inicializa gráficos e a
 
 ## Painel executivo
 
-As funções de `public/js/executive.js` seguem a mesma separação por componente. `renderKpis` cria os seis cards e minigráficos; `renderMap` monta o SVG navegável; `renderRanking`, `renderHighlights`, `renderSummary` e `renderFleet` cuidam das listas e tabelas. `renderAvailabilityChart`, `renderOutageChart` e `renderCapacity` configuram os gráficos ECharts. `renderDashboard` coordena a renderização e `init` é o ponto de entrada da nova tela.
+As funções de `public/js/index.js` seguem a mesma separação por componente. `renderKpis` cria os seis cards e minigráficos; `renderSummary` e `renderFleet` cuidam das tabelas. `renderAvailabilityProjection`, `renderAvailabilityChart`, `renderOutageChart` e `renderCapacity` configuram os gráficos ECharts. `renderDashboard` coordena a renderização e `init` é o ponto de entrada da tela.
 
 No back-end, `getSelectedDashboard(slug)` cria o payload de detalhe de acordo com a usina selecionada no painel principal.
 

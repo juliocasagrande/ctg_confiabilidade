@@ -70,7 +70,7 @@ Dashboard/
 
 ## Personalização dos dados
 
-O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O card "Composição da Capacidade Instalada" recebe de `GET /api/executive` a soma de `POTENCIA` e a quantidade de registros ativos agrupadas por `PREFIXO`. Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`.
+O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada na `ENG_UHES` e os indicadores anuais na `vPERF_KPI_PARAMETROS_ANUAL`: `ID_DEZ` por UHE, os índices mensais consolidados da CTG e os goals 80/100/120 do ano corrente. Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`.
 
 ## Recursos implementados
 

@@ -14,7 +14,7 @@ Aceita `plant` na query string. Exemplo: `GET /api/dashboard?plant=salto-santiag
 
 ### `GET /api/executive`
 
-Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, destaques, resumo e composição da capacidade instalada.
+Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, resumo e composição da capacidade instalada. Os seis itens de `kpis` são consultados dinamicamente no SQL Server e incluem os valores usados nos minigráficos em `spark`.
 
 ### `GET /api/uhes`
 

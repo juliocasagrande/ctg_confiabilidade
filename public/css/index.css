@@ -28,6 +28,9 @@ body {
 .app-shell {
   min-height: 100vh;
 }
+.hidden {
+  display: none !important;
+}
 
 .local-icon {
   --icon: none;
@@ -581,6 +584,15 @@ td.availability {
   color: var(--color-success);
   white-space: nowrap;
 }
+.executive-kpi.tone-red .variation {
+  color: var(--color-error);
+}
+.executive-kpi.tone-neutral .variation {
+  color: var(--color-on-surface-variant);
+}
+.executive-kpi.without-spark .kpi-caption {
+  margin-top: 14px;
+}
 .executive-kpi .sparkline {
   position: absolute;
   left: 10px;
@@ -915,8 +927,7 @@ td.availability {
 .map-plant-item strong { font-size: 11px; font-weight: 500; }
 .map-plant-item small { color: var(--color-on-surface-variant); font-size: 9px; }
 .map-empty { margin: 18px 4px; color: var(--color-on-surface-variant); text-align: center; }
-.map-list a,
-.ranking-row {
+.map-list a {
   height: 21px;
   display: grid;
   align-items: center;
@@ -946,103 +957,19 @@ td.availability {
 }
 
 .ranking-list {
-  padding: 7px 11px;
+  width: 100%;
+  height: calc(100% - 31px);
 }
-.ranking-row {
-  grid-template-columns: 19px 121px 1fr 46px;
-  gap: 5px;
-  height: 19px;
-  font-size: 11px;
-}
-.ranking-row .rank-number {
-  width: 15px;
-  height: 15px;
-  border-radius: 4px;
-  font-size: 9px;
-}
-.ranking-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ranking-track {
-  height: 14px;
-  background: var(--color-surface-container-high);
-}
-.ranking-track i {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--color-success-container), var(--color-success));
-}
-.ranking-row.pch .ranking-track i {
-  background: linear-gradient(90deg, var(--color-primary-container), var(--color-secondary));
-}
-.ranking-value {
-  color: var(--color-on-surface);
-  text-align: right;
-  font-weight: 600;
-}
-
-.highlights-list {
-  padding: 3px 10px;
-}
-.highlight-item {
-  min-height: 68px;
-  display: grid;
-  grid-template-columns: 52px 1fr;
-  align-items: center;
-  border-bottom: 1px solid var(--color-outline-variant);
-}
-.highlight-item:last-child {
-  border: 0;
-}
-.highlight-icon {
-  width: 45px;
-  height: 45px;
-  display: grid;
-  place-items: center;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-}
-.highlight-icon svg {
-  width: 27px;
-  height: 27px;
-}
-.highlight-icon .local-icon {
-  width: 27px;
-  height: 27px;
-}
-.highlight-icon.lime {
-  color: var(--color-success);
-}
-.highlight-icon.blue {
-  color: var(--color-secondary);
-}
-.highlight-icon.green {
-  color: var(--color-success);
-}
-.highlight-icon.amber {
-  color: var(--color-attention);
-}
-.highlight-copy strong {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--color-on-surface);
-  font-size: 13px;
-}
-.highlight-copy p {
-  margin: 0;
+.projection-empty {
+  margin: 30px 8px;
   color: var(--color-on-surface-variant);
-  font-size: 12px;
-  line-height: 1.25;
-  white-space: pre-line;
+  text-align: center;
 }
 
 .executive-history-row {
-  height: 226px;
+  height: 340px;
   display: grid;
-  grid-template-columns: 1fr 1.07fr 0.82fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-top: 8px;
 }
@@ -1055,16 +982,16 @@ td.availability {
   font-weight: 400;
 }
 .summary-table {
-  padding: 3px 9px;
+  padding: 8px 12px;
 }
 .summary-row {
-  height: 20px;
+  height: 29px;
   display: grid;
   grid-template-columns: 1fr 90px 80px;
   align-items: center;
   border-bottom: 1px solid var(--color-outline-variant);
   color: var(--color-on-surface);
-  font-size: 11px;
+  font-size: 12px;
 }
 .summary-row.header {
   color: var(--color-on-surface-variant);
@@ -1277,27 +1204,15 @@ td.availability {
     height: auto;
     grid-template-columns: 1.35fr 1fr;
   }
-  .highlights-panel {
-    grid-column: 1 / -1;
-  }
-  .highlights-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
   .executive-history-row {
     height: auto;
     grid-template-columns: 1fr 1fr;
   }
   .executive-chart-panel {
-    height: 250px;
+    height: 320px;
   }
   .summary-panel {
     grid-column: 1 / -1;
-  }
-  .summary-table {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 20px;
   }
 }
 
@@ -1364,12 +1279,6 @@ td.availability {
   }
   .map-list {
     display: none;
-  }
-  .highlights-panel {
-    height: auto;
-  }
-  .highlights-list {
-    grid-template-columns: 1fr;
   }
   .summary-panel {
     min-height: 240px;

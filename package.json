@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --check backend/config/database.js && node --check backend/repositories/uheRepository.js && node --check backend/data/dashboard.js && node --check backend/data/executive.js && node --check backend/controllers/dashboardController.js"
+    "check": "node --check server.js && node --check backend/config/database.js && node --check backend/repositories/uheRepository.js && node --check backend/repositories/performanceRepository.js && node --check backend/data/dashboard.js && node --check backend/data/executive.js && node --check backend/controllers/dashboardController.js"
   },
   "engines": {
     "node": ">=18"

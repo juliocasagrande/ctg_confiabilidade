@@ -10,11 +10,11 @@ module.exports = {
     lastUpdate: '02/06/2025 08:30'
   },
   kpis: [
-    { label: 'DISPONIBILIDADE GLOBAL', value: '97,85%', note: 'Meta: 97,00%', variation: '▲ 0,85 p.p.', tone: 'green', featured: true, spark: [97.2,97.5,97.4,97.1,97.5,97.2,97.7,97.5,97.1,97.6,97.7,97.3,97.6,97.4,97.8,97.9,97.5,97.3,97.7,97.5,97.8,97.6] },
+    { label: `DISPONIBILIDADE DEZ/${new Date().getFullYear()}`, value: '97,85%', note: 'Meta: 97,00%', variation: '▲ 0,85 p.p.', tone: 'green', featured: true, spark: [97.2,97.5,97.4,97.1,97.5,97.2,97.7,97.5,97.1,97.6,97.7,97.3,97.6,97.4,97.8,97.9,97.5,97.3,97.7,97.5,97.8,97.6] },
     { label: 'PARADAS FORÇADAS (ANO)', value: '128', variation: '▼ -18,2%', suffix: 'vs. ano anterior', tone: 'green', sparkType: 'bar', spark: [2,4,7,3,10,5,8,5,3,4,6,5,7,8,6,5,10,6,12,7,4,8] },
-    { label: 'ENERGIA GERADA (MWh)', value: '23.682.512', variation: '▲ 6,4%', suffix: 'vs. ano anterior', tone: 'green', spark: [4,7,5,8,4,6,3,7,4,2,3,7,5,9,6,10,6,8,4,6,3,7,5,7,4,6] },
+    { label: 'MANUTENÇÕES PROGRAMADAS (ANO)', value: '155', suffix: '100 Executadas', tone: 'green', sparkType: 'bar', spark: [4,7,5,8,4,6,3,7,4,2,3,7] },
     { label: 'POTÊNCIA INSTALADA (MW)', value: '14.889', note: '12 UHEs e 2 PCHs', tone: 'neutral', sparkType: 'bar', spark: [5,9,7,8,9,10,8,9,7,10,8,9,10,7,9,11,8,10,7,9,6,9,7,8] },
-    { label: 'FATOR DE CAPACIDADE', value: '68,45%', variation: '▲ 3,7 p.p.', suffix: 'vs. ano anterior', tone: 'green', spark: [6,9,7,6,8,5,9,7,10,6,10,7,11,7,9,5,9,6,8,6,8,7,9,6,8,5] },
+    { label: 'GESTÃO DE RISCOS (DESVIOS)', value: '802', suffix: 'Mecânica » 554', note: 'Eletroeletrônica » 248', tone: 'green', sparkType: 'bar', spark: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] },
     { label: 'INDISPONIBILIDADE (h)', value: '5.812', variation: '▼ -15,6%', suffix: 'vs. ano anterior', tone: 'green', spark: [5,10,6,7,5,4,9,2,10,5,8,3,7,5,8,4,6,5,9,11,6,5,3,5,4,6] }
   ],
   plants: [
@@ -33,22 +33,11 @@ module.exports = {
     { rank: 13, slug: 'pery', name: 'Pery', type: 'PCH', power: '30', availability: 93.85, energy: '41.920', capacity: '58,4%', occurrences: 2, hours: 92, lost: '6.882', mtbf: '4.102', mttr: '30,7', modernization: '2020', marker: [54, 70] },
     { rank: 14, slug: 'passo-fundo', name: 'Passo Fundo', type: 'PCH', power: '226', availability: 93.12, energy: '318.205', capacity: '57,8%', occurrences: 3, hours: 105, lost: '8.440', mtbf: '3.882', mttr: '31,5', modernization: '2019', marker: [51, 79] }
   ],
-  availabilityHistory: {
-    months: ['jan/24','fev/24','mar/24','abr/24','mai/24','jun/24','jul/24','ago/24','set/24','out/24','nov/24','dez/24','jan/25','fev/25','mar/25','abr/25','mai/25'],
-    values: [95.2,96.1,95.0,96.3,97.0,97.6,97.1,96.8,97.6,97.9,97.9,97.1,97.6,98.0,97.9,97.0,97.9],
-    target: Array(17).fill(97)
-  },
   outageHistory: {
     months: ['jan/24','fev/24','mar/24','abr/24','mai/24','jun/24','jul/24','ago/24','set/24','out/24','nov/24','dez/24','jan/25','fev/25','mar/25','abr/25','mai/25'],
     occurrences: [142,138,126,115,147,139,133,121,128,119,117,128,132,125,120,128],
     hours: [1800,3400,1700,1200,1900,4300,3600,1700,2500,1400,2300,1300,1900,3500,4100,2500,1800]
   },
-  highlights: [
-    { icon: 'circle-check-big', tone: 'lime', title: 'Disponibilidade Global', text: 'Acima da meta em 0,85 p.p.\nMelhor resultado dos últimos 12 meses.' },
-    { icon: 'trending-up', tone: 'blue', title: 'Energia Gerada', text: 'Aumento de 6,4% comparado ao\nmesmo período do ano anterior.' },
-    { icon: 'cog', tone: 'green', title: 'Paradas Forçadas', text: 'Redução de 18,2% no número de\nocorrências comparado ao ano anterior.' },
-    { icon: 'trophy', tone: 'amber', title: 'Usina Destaque', text: 'Salto Santiago apresentou a maior\ndisponibilidade do período (99,42%).' }
-  ],
   summary: [
     { indicator: 'Energia Gerada (MWh)', value: '23.682.512', variation: '▲ 6,4%', tone: 'up' },
     { indicator: 'Disponibilidade Global (%)', value: '97,85%', variation: '▲ 0,85 p.p.', tone: 'up' },

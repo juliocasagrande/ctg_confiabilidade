@@ -74,6 +74,8 @@ function getChartTheme() {
     panel: isLight ? '#ffffff' : '#082033',
     green: isLight ? '#6ebe44' : '#63b62f',
     blue: isLight ? '#005bac' : '#167fbd',
+    danger: isLight ? '#b42318' : '#ff8a80',
+    attention: isLight ? '#94600b' : '#ffb95e',
     target: isLight ? '#626366' : '#d1d9df',
     greenArea: isLight ? 'rgba(110,190,68,.18)' : 'rgba(100,190,47,.16)',
     blueArea: isLight ? 'rgba(0,91,172,.15)' : 'rgba(20,132,205,.18)'
@@ -85,7 +87,7 @@ function renderKpis(kpis) {
   const theme = getChartTheme();
   const container = document.querySelector('#executive-kpis');
   container.innerHTML = kpis.map((kpi, index) => `
-    <article class="executive-kpi ${kpi.featured ? 'featured' : ''}">
+    <article class="executive-kpi tone-${escapeHtml(kpi.tone || 'neutral')} ${kpi.featured ? 'featured' : ''} ${kpi.spark?.length ? '' : 'without-spark'}">
       <h3>${escapeHtml(kpi.label)}</h3>
       <strong>${escapeHtml(kpi.value)}</strong>
       <div class="kpi-caption">${kpi.note ? `<span>${escapeHtml(kpi.note)}</span>` : ''}${kpi.variation ? `<span class="variation">${escapeHtml(kpi.variation)}</span>` : ''}${kpi.suffix ? `<span>${escapeHtml(kpi.suffix)}</span>` : ''}</div>
@@ -93,18 +95,21 @@ function renderKpis(kpis) {
     </article>`).join('');
 
   kpis.forEach((kpi, index) => {
+    if (!kpi.spark?.length) return;
     const chart = window.echarts.init(document.querySelector(`#sparkline-${index}`));
     const isBar = kpi.sparkType === 'bar';
+    const color = kpi.tone === 'red' ? theme.danger : kpi.tone === 'neutral' ? theme.blue : theme.green;
+    const areaColor = kpi.tone === 'neutral' ? theme.blueArea : theme.greenArea;
     chart.setOption({
-      animation: false,
+      animation: true,
       grid: { left: 2, right: 2, top: 2, bottom: 0 },
       xAxis: { type: 'category', show: false, data: kpi.spark.map((_, itemIndex) => itemIndex) },
       yAxis: { type: 'value', show: false, scale: !isBar, min: isBar ? 0 : 'dataMin', max: isBar ? undefined : 'dataMax' },
       series: [{
         type: isBar ? 'bar' : 'line', data: kpi.spark, symbol: 'none', smooth: .28, barWidth: '58%',
-        lineStyle: { width: 1.2, color: index === 2 ? theme.blue : theme.green },
-        itemStyle: { color: index === 2 ? theme.blue : theme.green },
-        areaStyle: isBar ? undefined : { color: index === 2 ? theme.blueArea : theme.greenArea }
+        lineStyle: { width: 1.2, color },
+        itemStyle: { color },
+        areaStyle: isBar ? undefined : { color: areaColor }
       }]
     });
     charts.push(chart);
@@ -260,23 +265,134 @@ async function loadUhes() {
   }
 }
 
-/** Monta o ranking de disponibilidade com barras normalizadas. */
-function renderRanking(plants) {
-  document.querySelector('#ranking-list').innerHTML = plants.map((plant) => {
-    const width = Math.max(55, ((plant.availability - 92) / 8) * 100);
-    return `<a class="ranking-row ${plant.type === 'PCH' ? 'pch' : ''}" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}">
-      <span class="rank-number ${plant.type === 'PCH' ? 'pch' : ''}">${plant.rank}</span><span class="ranking-name">${escapeHtml(plant.name)}</span>
-      <span class="ranking-track"><i style="width:${width.toFixed(1)}%"></i></span><strong class="ranking-value">${plant.availability.toFixed(2).replace('.', ',')}%</strong>
-    </a>`;
-  }).join('');
+/** Formata índices percentuais com duas casas decimais. */
+function formatPercentage(value) {
+  return Number.isFinite(value)
+    ? `${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+    : '—';
 }
 
-/** Monta os quatro destaques qualitativos do período. */
-function renderHighlights(items) {
-  document.querySelector('#highlights-list').innerHTML = items.map((item) => `<div class="highlight-item">
-    <span class="highlight-icon ${escapeHtml(item.tone)}"><i data-local-icon="${escapeHtml(item.icon)}"></i></span>
-    <div class="highlight-copy"><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.text)}</p></div>
-  </div>`).join('');
+/** Monta em ECharts a projeção de dezembro e os três goals de cada UHE. */
+function renderAvailabilityProjection(projection) {
+  const items = projection?.items || [];
+  const title = document.querySelector('#availability-projection-title');
+  const container = document.querySelector('#ranking-list');
+  title.textContent = `PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ/${projection?.year || new Date().getFullYear()}`;
+
+  if (!items.length) {
+    container.innerHTML = '<p class="projection-empty">Nenhuma projeção disponível para o ano atual.</p>';
+    return;
+  }
+
+  container.innerHTML = '';
+  const theme = getChartTheme();
+  const values = items.flatMap((item) => [item.value, item.goals.goal80, item.goals.goal100, item.goals.goal120]).filter(Number.isFinite);
+  let scaleMin = Math.max(0, Math.floor(Math.min(...values)) - 1);
+  let scaleMax = Math.min(100, Math.ceil(Math.max(...values)) + 1);
+  if (scaleMax - scaleMin < 2) {
+    scaleMin = Math.max(0, scaleMin - 1);
+    scaleMax = Math.min(100, scaleMax + 1);
+  }
+  const categories = items.map((item) => String(item.acronym || item.name || '—').trim().toUpperCase());
+  const chart = window.echarts.init(container, null, {
+    renderer: 'canvas',
+    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2)
+  });
+  const goalSeries = (name, goalKey, color) => ({
+    name,
+    type: 'scatter',
+    data: items.map((item, index) => [categories[index], item.goals[goalKey]]),
+    symbol: 'circle',
+    symbolSize: 8,
+    itemStyle: { color, borderColor: theme.panel, borderWidth: 1 },
+    emphasis: { scale: 1.25 },
+    z: 5
+  });
+
+  chart.setOption({
+    animation: false,
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: theme.tooltip,
+      borderColor: theme.tooltipBorder,
+      textStyle: { color: theme.tooltipText, fontSize: 12 },
+      formatter: (params) => {
+        const item = items[params[0]?.dataIndex];
+        if (!item) return '';
+        return `<strong>${escapeHtml(item.name)}</strong><br>`
+          + `ID_DEZ: ${formatPercentage(item.value)}<br>`
+          + `Goal 80: ${formatPercentage(item.goals.goal80)}<br>`
+          + `Goal 100: ${formatPercentage(item.goals.goal100)}<br>`
+          + `Goal 120: ${formatPercentage(item.goals.goal120)}`;
+      }
+    },
+    legend: {
+      top: 3,
+      left: 'center',
+      itemWidth: 14,
+      itemHeight: 7,
+      itemGap: 8,
+      textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 9 },
+      data: ['ID_DEZ', 'Goal 80', 'Goal 100', 'Goal 120']
+    },
+    grid: { top: 38, left: 42, right: 10, bottom: 46 },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisTick: { show: false },
+      axisLine: { lineStyle: { color: theme.axis } },
+      axisLabel: {
+        interval: 0,
+        color: theme.text,
+        fontSize: 9,
+        formatter: (value) => value === 'CTG' ? `{ctg|${value}}` : value,
+        rich: { ctg: { color: theme.blue, fontWeight: 700 } }
+      }
+    },
+    yAxis: {
+      type: 'value',
+      min: scaleMin,
+      max: scaleMax,
+      interval: 1,
+      axisLabel: { color: theme.muted, fontSize: 9, formatter: '{value}%', margin: 10 },
+      splitLine: { lineStyle: { color: theme.grid } }
+    },
+    series: [
+      {
+        name: 'ID_DEZ',
+        type: 'bar',
+        barMaxWidth: 18,
+        data: items.map((item, index) => ({
+          value: item.value,
+          itemStyle: {
+            color: item.isCtg ? theme.blue : theme.green,
+            borderColor: item.isCtg ? theme.label : theme.green,
+            borderWidth: item.isCtg ? 2 : 0,
+            borderRadius: [3, 3, 0, 0]
+          },
+          label: {
+            color: item.isCtg ? theme.blue : theme.label,
+            fontWeight: item.isCtg ? 700 : 600,
+            offset: [0, index % 2 === 0 ? 0 : -8]
+          }
+        })),
+        label: {
+          show: true,
+          position: 'top',
+          distance: 4,
+          fontSize: 9,
+          fontWeight: 600,
+          formatter: ({ value }) => `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+        },
+        z: 2
+      },
+      goalSeries('Goal 80', 'goal80', theme.attention),
+      goalSeries('Goal 100', 'goal100', theme.blue),
+      goalSeries('Goal 120', 'goal120', theme.green)
+    ]
+  });
+  charts.push(chart);
 }
 
 /** Monta a tabela compacta de resumo do período. */
@@ -295,20 +411,40 @@ function renderFleet(plants) {
   </tr>`).join('');
 }
 
-/** Cria o histórico de disponibilidade global. */
+/** Cria a evolução mensal da disponibilidade CTG com os três goals anuais. */
 function renderAvailabilityChart(data) {
   const theme = getChartTheme();
-  const chart = window.echarts.init(document.querySelector('#global-availability-chart'));
+  const container = document.querySelector('#global-availability-chart');
+  document.querySelector('#global-availability-title').textContent = `EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%) — CTG/${data.year}`;
+  const chart = window.echarts.init(container, null, {
+    renderer: 'canvas',
+    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2)
+  });
+  const goalValues = [data.goals.goal80, data.goals.goal100, data.goals.goal120];
+  const plottedValues = [...data.values, ...goalValues].filter(Number.isFinite);
+  const scaleMin = Math.max(0, Math.floor(Math.min(...plottedValues)) - 1);
+  const scaleMax = Math.min(100, Math.ceil(Math.max(...plottedValues)) + 1);
+  const goalLine = (name, value, color, type = 'dashed') => ({
+    name,
+    type: 'line',
+    data: Array(data.months.length).fill(value),
+    symbol: 'none',
+    lineStyle: { type, width: 1.3, color },
+    emphasis: { disabled: true },
+    z: 2
+  });
   chart.setOption({
-    color: [theme.green, theme.target],
+    color: [theme.blue, theme.attention, theme.target, theme.green],
     tooltip: { trigger: 'axis', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
-    legend: { top: 4, left: 8, itemWidth: 22, itemHeight: 6, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 11 }, data: ['Disponibilidade', 'Meta'] },
-    grid: { top: 58, left: 42, right: 12, bottom: 28 },
-    xAxis: { type: 'category', boundaryGap: false, data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 10, interval: 1 } },
-    yAxis: { type: 'value', min: 85, max: 100, interval: 5, axisLabel: { color: theme.text, formatter: '{value}%', fontSize: 10 }, splitLine: { lineStyle: { color: theme.grid } } },
+    legend: { top: 8, left: 'center', itemWidth: 22, itemHeight: 8, itemGap: 14, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 12 }, data: ['CTG', 'Goal 80', 'Goal 100', 'Goal 120'] },
+    grid: { top: 66, left: 52, right: 22, bottom: 42 },
+    xAxis: { type: 'category', boundaryGap: false, data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 11, interval: 0, margin: 14 } },
+    yAxis: { type: 'value', min: scaleMin, max: scaleMax, interval: 1, axisLabel: { color: theme.text, formatter: '{value}%', fontSize: 11, margin: 12 }, splitLine: { lineStyle: { color: theme.grid } } },
     series: [
-      { name: 'Disponibilidade', type: 'line', data: data.values, smooth: .18, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, itemStyle: { color: theme.green }, label: { show: true, position: 'top', distance: 5, color: theme.label, fontSize: 8, formatter: ({ value, dataIndex }) => dataIndex % 2 === 0 ? `${String(value).replace('.', ',')}%` : '' } },
-      { name: 'Meta', type: 'line', data: data.target, symbol: 'none', lineStyle: { type: 'dashed', width: 1.2, color: theme.target } }
+      { name: 'CTG', type: 'line', data: data.values, smooth: .18, symbol: 'circle', symbolSize: 8, lineStyle: { width: 2.8, color: theme.blue }, itemStyle: { color: theme.blue }, areaStyle: { color: theme.blueArea }, label: { show: true, position: 'top', distance: 8, color: theme.label, fontSize: 10, fontWeight: 600, formatter: ({ value }) => Number.isFinite(value) ? `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : '' }, z: 4 },
+      goalLine('Goal 80', data.goals.goal80, theme.attention),
+      goalLine('Goal 100', data.goals.goal100, theme.target, 'dotted'),
+      goalLine('Goal 120', data.goals.goal120, theme.green)
     ]
   });
   charts.push(chart);
@@ -317,20 +453,23 @@ function renderAvailabilityChart(data) {
 /** Cria o histórico combinado de ocorrências e horas indisponíveis. */
 function renderOutageChart(data) {
   const theme = getChartTheme();
-  const chart = window.echarts.init(document.querySelector('#outage-history-chart'));
+  const chart = window.echarts.init(document.querySelector('#outage-history-chart'), null, {
+    renderer: 'canvas',
+    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2)
+  });
   chart.setOption({
     color: [theme.green, theme.blue],
     tooltip: { trigger: 'axis', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
-    legend: { top: 4, left: 8, itemWidth: 22, itemHeight: 7, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 11 }, data: ['Nº de Ocorrências', 'Horas de Indisponibilidade (h)'] },
-    grid: { top: 56, left: 39, right: 40, bottom: 28 },
-    xAxis: { type: 'category', data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 10, interval: 1 } },
+    legend: { top: 8, left: 14, itemWidth: 26, itemHeight: 9, itemGap: 18, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 12 }, data: ['Nº de Ocorrências', 'Horas de Indisponibilidade (h)'] },
+    grid: { top: 66, left: 52, right: 58, bottom: 42 },
+    xAxis: { type: 'category', data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 11, interval: 1, margin: 14 } },
     yAxis: [
-      { type: 'value', min: 0, max: 200, interval: 50, axisLabel: { color: theme.text, fontSize: 9 }, splitLine: { lineStyle: { color: theme.grid } } },
-      { type: 'value', min: 0, max: 8000, interval: 2000, axisLabel: { color: theme.text, fontSize: 9 }, splitLine: { show: false } }
+      { type: 'value', min: 0, max: 200, interval: 50, axisLabel: { color: theme.text, fontSize: 11, margin: 12 }, splitLine: { lineStyle: { color: theme.grid } } },
+      { type: 'value', min: 0, max: 8000, interval: 2000, axisLabel: { color: theme.text, fontSize: 11, margin: 12 }, splitLine: { show: false } }
     ],
     series: [
-      { name: 'Nº de Ocorrências', type: 'bar', data: data.occurrences, barWidth: 15, itemStyle: { color: theme.green }, label: { show: true, position: 'top', color: theme.label, fontSize: 8 } },
-      { name: 'Horas de Indisponibilidade (h)', type: 'line', yAxisIndex: 1, data: data.hours, symbol: 'circle', symbolSize: 4, lineStyle: { width: 2, color: theme.blue }, itemStyle: { color: theme.blue } }
+      { name: 'Nº de Ocorrências', type: 'bar', data: data.occurrences, barMaxWidth: 24, itemStyle: { color: theme.green }, label: { show: true, position: 'top', distance: 6, color: theme.label, fontSize: 10, fontWeight: 600 } },
+      { name: 'Horas de Indisponibilidade (h)', type: 'line', yAxisIndex: 1, data: data.hours, symbol: 'circle', symbolSize: 7, lineStyle: { width: 2.8, color: theme.blue }, itemStyle: { color: theme.blue } }
     ]
   });
   charts.push(chart);
@@ -375,8 +514,7 @@ function renderDashboard(data) {
   disposeCharts();
   renderHeader(data.meta);
   renderKpis(data.kpis);
-  renderRanking(data.plants);
-  renderHighlights(data.highlights);
+  renderAvailabilityProjection(data.availabilityProjection);
   renderSummary(data.summary);
   renderFleet(data.plants);
   renderAvailabilityChart(data.availabilityHistory);

@@ -5,6 +5,10 @@ const {
   listActiveComplexes,
   listActiveCapacityByPrefix
 } = require('../repositories/uheRepository');
+const {
+  listCurrentYearAvailabilityProjection,
+  listExecutiveKpis
+} = require('../repositories/performanceRepository');
 
 /** Cria uma visão de detalhe coerente com a usina selecionada no painel. */
 function getSelectedDashboard(slug) {
@@ -26,8 +30,18 @@ function getSelectedDashboard(slug) {
 
 /** Combina os indicadores executivos com a capacidade instalada atual do banco. */
 async function getExecutiveDashboard() {
-  const capacity = await listActiveCapacityByPrefix();
-  return { ...executive, capacity };
+  const [capacity, annualAvailability, kpis] = await Promise.all([
+    listActiveCapacityByPrefix(),
+    listCurrentYearAvailabilityProjection(),
+    listExecutiveKpis()
+  ]);
+  return {
+    ...executive,
+    kpis,
+    capacity,
+    availabilityProjection: { year: annualAvailability.year, items: annualAvailability.items },
+    availabilityHistory: annualAvailability.history
+  };
 }
 
 /**
