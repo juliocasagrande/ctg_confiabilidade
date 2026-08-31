@@ -450,30 +450,376 @@ function renderAvailabilityChart(data) {
   charts.push(chart);
 }
 
-/** Cria o histórico combinado de ocorrências e horas indisponíveis. */
-function renderOutageChart(data) {
-  const theme = getChartTheme();
-  const chart = window.echarts.init(document.querySelector('#outage-history-chart'), null, {
-    renderer: 'canvas',
-    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2)
-  });
-  chart.setOption({
-    color: [theme.green, theme.blue],
-    tooltip: { trigger: 'axis', backgroundColor: theme.tooltip, borderColor: theme.tooltipBorder, textStyle: { color: theme.tooltipText } },
-    legend: { top: 8, left: 14, itemWidth: 26, itemHeight: 9, itemGap: 18, textStyle: { color: theme.text, fontFamily: 'Barlow Condensed', fontSize: 12 }, data: ['Nº de Ocorrências', 'Horas de Indisponibilidade (h)'] },
-    grid: { top: 66, left: 52, right: 58, bottom: 42 },
-    xAxis: { type: 'category', data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: theme.axis } }, axisLabel: { color: theme.muted, fontSize: 11, interval: 1, margin: 14 } },
-    yAxis: [
-      { type: 'value', min: 0, max: 200, interval: 50, axisLabel: { color: theme.text, fontSize: 11, margin: 12 }, splitLine: { lineStyle: { color: theme.grid } } },
-      { type: 'value', min: 0, max: 8000, interval: 2000, axisLabel: { color: theme.text, fontSize: 11, margin: 12 }, splitLine: { show: false } }
+/** Compara as paradas forçadas por usina com as metas e o ano anterior. */
+function renderOutageChart(outageHistory) {
+const theme = getChartTheme();
+const grupos = [
+    outageHistory.filter((d) => ["ILS", "JUP"].includes(d.uhe)),
+
+    outageHistory.filter((d) => !["ILS", "JUP", "CTG Brasil"].includes(d.uhe)),
+
+    outageHistory.filter((d) => d.uhe === "CTG Brasil"),
+];
+const dadosPorUhe = Object.fromEntries(outageHistory.map((d) => [d.uhe, d]));
+
+const option = {
+    animationDuration: 700,
+
+    title: [
+        {
+            text: "ILS e JUP",
+            left: "10%",
+            top: 5,
+            textAlign: "center",
+            textStyle: {
+                fontSize: 13,
+                color: theme.text,
+            },
+        },
+        {
+            text: "Demais UHEs",
+            left: "51.5%",
+            top: 5,
+            textAlign: "center",
+            textStyle: {
+                fontSize: 13,
+                color: theme.text,
+            },
+        },
+        {
+            text: "CTG Brasil",
+            left: "92%",
+            top: 5,
+            textAlign: "center",
+            textStyle: {
+                fontSize: 13,
+                color: theme.text,
+            },
+        },
     ],
-    series: [
-      { name: 'Nº de Ocorrências', type: 'bar', data: data.occurrences, barMaxWidth: 24, itemStyle: { color: theme.green }, label: { show: true, position: 'top', distance: 6, color: theme.label, fontSize: 10, fontWeight: 600 } },
-      { name: 'Horas de Indisponibilidade (h)', type: 'line', yAxisIndex: 1, data: data.hours, symbol: 'circle', symbolSize: 7, lineStyle: { width: 2.8, color: theme.blue }, itemStyle: { color: theme.blue } }
-    ]
-  });
-  charts.push(chart);
+
+    grid: [
+        {
+            left: "2%",
+            width: "16%",
+            top: 55,
+            bottom: 80,
+            containLabel: true,
+        },
+        {
+            left: "21%",
+            width: "61%",
+            top: 55,
+            bottom: 80,
+            containLabel: true,
+        },
+        {
+            left: "86%",
+            right: "2%",
+            top: 55,
+            bottom: 80,
+            containLabel: true,
+        },
+    ],
+
+    legend: {
+        bottom: 10,
+        textStyle: {
+            color: theme.text,
+            fontFamily: "Barlow Condensed",
+        },
+
+        data: [
+            "FO ano anterior",
+            "Meta 120%",
+            "Meta 100%",
+            "Meta 80%",
+            "FO atual",
+        ],
+    },
+
+    tooltip: {
+        trigger: "axis",
+        backgroundColor: theme.tooltip,
+        borderColor: theme.tooltipBorder,
+        textStyle: {
+            color: theme.tooltipText,
+        },
+
+        axisPointer: {
+            type: "shadow",
+        },
+
+        formatter(params) {
+            const nomeUhe = params[0].axisValue;
+            const d = dadosPorUhe[nomeUhe];
+
+            if (!d) {
+                return "";
+            }
+
+            return `
+                        <strong>${escapeHtml(d.uhe)}</strong><br>
+                        FO ano anterior: ${escapeHtml(d.foAnterior)}<br>
+                        Meta 120%: ${escapeHtml(d.meta120)}<br>
+                        Meta 100%: ${escapeHtml(d.meta100)}<br>
+                        Meta 80%: ${escapeHtml(d.meta80)}<br>
+                        FO atual: ${escapeHtml(d.foAtual ?? "-")}<br>
+                        Referência anterior:
+                        ${escapeHtml(d.referenciaAnterior)}
+                    `;
+        },
+    },
+
+    xAxis: grupos.map((grupo, indice) => ({
+        type: "category",
+        gridIndex: indice,
+        data: grupo.map((d) => d.uhe),
+
+        axisTick: {
+            show: false,
+        },
+
+        axisLine: {
+            lineStyle: {
+                color: theme.axis,
+            },
+        },
+
+        axisLabel: {
+            color: theme.text,
+            fontWeight: 600,
+            interval: 0,
+        },
+    })),
+
+    yAxis: grupos.map((grupo, indice) => ({
+        type: "value",
+        gridIndex: indice,
+        show: false,
+        min: 0,
+
+        max(value) {
+            return Math.max(1, Math.ceil(value.max * 1.22));
+        },
+    })),
+
+    series: grupos.flatMap((grupo, indice) => criarSeries(indice, grupo)),
+};
+
+const elementoGrafico = document.getElementById("outage-history-chart");
+
+const grafico = window.echarts.init(elementoGrafico, null, {
+    renderer: "canvas",
+    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+});
+
+grafico.setOption(option);
+
+charts.push(grafico);
+function criarSeries(indiceGrid, grupo) {
+    const stackMetas = `metas-${indiceGrid}`;
+
+    return [
+        {
+            name: "FO ano anterior",
+            type: "bar",
+            xAxisIndex: indiceGrid,
+            yAxisIndex: indiceGrid,
+            data: grupo.map((d) => d.foAnterior),
+            barWidth: "22%",
+            z: 2,
+
+            itemStyle: {
+                color: "#176783",
+            },
+
+            label: {
+                show: true,
+                position: "top",
+                color: "#176783",
+                fontFamily: "Inter",
+                fontSize: 10,
+                fontWeight: 600,
+
+                formatter(params) {
+                    return params.value > 0 ? params.value : "";
+                },
+            },
+        },
+
+        {
+            name: "Meta 120%",
+            type: "bar",
+            stack: stackMetas,
+            xAxisIndex: indiceGrid,
+            yAxisIndex: indiceGrid,
+            data: grupo.map((d) => d.meta120),
+            barWidth: "40%",
+            barGap: "25%",
+
+            itemStyle: {
+                color: "#a9dc91",
+            },
+
+            label: {
+                show: true,
+                position: "inside",
+                color: "#000",
+                fontFamily: "Inter",
+                fontSize: 10,
+                fontWeight: 600,
+
+                formatter(params) {
+                    return grupo[params.dataIndex].meta120;
+                },
+            },
+        },
+
+        {
+            name: "Meta 100%",
+            type: "bar",
+            stack: stackMetas,
+            xAxisIndex: indiceGrid,
+            yAxisIndex: indiceGrid,
+
+            data: grupo.map((d) => d.meta100 - d.meta120),
+
+            barWidth: "40%",
+
+            itemStyle: {
+                color: "#98bee2",
+            },
+
+            label: {
+                show: true,
+                position: "inside",
+                color: "#000",
+                fontFamily: "Inter",
+                fontSize: 10,
+                fontWeight: 600,
+
+                formatter(params) {
+                    return grupo[params.dataIndex].meta100;
+                },
+            },
+        },
+
+        {
+            name: "Meta 80%",
+            type: "bar",
+            stack: stackMetas,
+            xAxisIndex: indiceGrid,
+            yAxisIndex: indiceGrid,
+
+            data: grupo.map((d) => d.meta80 - d.meta100),
+
+            barWidth: "40%",
+
+            itemStyle: {
+                color: "#aaaaaa",
+            },
+
+            label: {
+                show: true,
+                position: "inside",
+                color: "#000",
+                fontFamily: "Inter",
+                fontSize: 10,
+                fontWeight: 600,
+
+                formatter(params) {
+                    return grupo[params.dataIndex].meta80;
+                },
+            },
+
+            markPoint: {
+                silent: true,
+
+                tooltip: {
+                    show: false,
+                },
+
+                symbol: "rect",
+                symbolSize: [24, 20],
+                symbolOffset: [0, -18],
+
+                itemStyle: {
+                    color: "#ffc000",
+                    borderColor: "#111",
+                    borderWidth: 2,
+                },
+
+                label: {
+                    show: true,
+                    color: "#000",
+                    fontFamily: "Inter",
+                    fontSize: 10,
+                    fontWeight: 600,
+
+                    formatter(params) {
+                        return params.value;
+                    },
+                },
+
+                data: grupo.map((d) => ({
+                    coord: [d.uhe, d.meta80],
+                    value: d.referenciaAnterior,
+                })),
+            },
+        },
+
+        {
+            name: "FO atual",
+            type: "scatter",
+            xAxisIndex: indiceGrid,
+            yAxisIndex: indiceGrid,
+
+            data: grupo.map((d) => {
+                if (d.foAtual === null) {
+                    return null;
+                }
+
+                return {
+                    value: [d.uhe, d.foAtual === 0 ? 0.001 : d.foAtual],
+
+                    valorReal: d.foAtual,
+                };
+            }),
+
+            symbol: "rect",
+            symbolSize: [14, 6],
+            symbolOffset: [5, -3],
+
+            itemStyle: {
+                color: "#ff1010",
+            },
+
+            label: {
+                show: true,
+                position: "top",
+                distance: 4,
+                offset: [2, 0],
+
+                color: "#ff0000",
+                fontFamily: "Inter",
+                fontSize: 10,
+                fontWeight: 600,
+
+                formatter(params) {
+                    return typeof params.data === "object"
+                        ? params.data.valorReal
+                        : "";
+                },
+            },
+
+            z: 20,
+        },
+    ];
 }
+}
+
+
 
 /** Cria a rosca de capacidade e sua legenda numérica. */
 function renderCapacity(capacity) {

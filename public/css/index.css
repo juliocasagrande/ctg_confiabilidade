@@ -43,6 +43,7 @@ body {
   mask: var(--icon) center / contain no-repeat;
 }
 
+
 button,
 input,
 select {
