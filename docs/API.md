@@ -14,7 +14,7 @@ Aceita `plant` na query string. Exemplo: `GET /api/dashboard?plant=salto-santiag
 
 ### `GET /api/executive`
 
-Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, resumo e composição da capacidade instalada. Os seis itens de `kpis` são consultados dinamicamente no SQL Server e incluem os valores usados nos minigráficos em `spark`.
+Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, resumo e composição da capacidade instalada. Os seis itens de `kpis` são consultados dinamicamente no SQL Server e incluem os valores usados nos minigráficos em `spark`. O campo `outageHistory` também vem do SQL Server e contém, por UHE, as paradas do ano atual, do ano anterior, da referência equivalente e as metas de 80%, 100% e 120%. A linha `CTG Brasil` apresenta a soma das demais UHEs em todos esses campos.
 
 ### `GET /api/uhes`
 

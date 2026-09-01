@@ -7,7 +7,8 @@ const {
 } = require('../repositories/uheRepository');
 const {
   listCurrentYearAvailabilityProjection,
-  listExecutiveKpis
+  listExecutiveKpis,
+  listForcedOutageHistory
 } = require('../repositories/performanceRepository');
 
 /** Cria uma visão de detalhe coerente com a usina selecionada no painel. */
@@ -30,17 +31,19 @@ function getSelectedDashboard(slug) {
 
 /** Combina os indicadores executivos com a capacidade instalada atual do banco. */
 async function getExecutiveDashboard() {
-  const [capacity, annualAvailability, kpis] = await Promise.all([
+  const [capacity, annualAvailability, kpis, outageHistory] = await Promise.all([
     listActiveCapacityByPrefix(),
     listCurrentYearAvailabilityProjection(),
-    listExecutiveKpis()
+    listExecutiveKpis(),
+    listForcedOutageHistory()
   ]);
   return {
     ...executive,
     kpis,
     capacity,
     availabilityProjection: { year: annualAvailability.year, items: annualAvailability.items },
-    availabilityHistory: annualAvailability.history
+    availabilityHistory: annualAvailability.history,
+    outageHistory
   };
 }
 

@@ -413,4 +413,125 @@ async function listCurrentYearAvailabilityProjection() {
   };
 }
 
-module.exports = { listCurrentYearAvailabilityProjection, listExecutiveKpis };
+/** Retorna as paradas forçadas e metas por UHE, incluindo o total da CTG Brasil. */
+async function listForcedOutageHistory() {
+  const pool = await getPool();
+  const result = await pool.request().query(`
+    DECLARE @Hoje date = CONVERT(date, SYSDATETIME());
+    DECLARE @Ano int = YEAR(@Hoje);
+    DECLARE @InicioAno date = DATEFROMPARTS(@Ano, 1, 1);
+    DECLARE @InicioAnoAnterior date = DATEADD(YEAR, -1, @InicioAno);
+    DECLARE @InicioProximoAno date = DATEADD(YEAR, 1, @InicioAno);
+
+    -- Limite exclusivo correspondente ao dia atual no ano anterior.
+    DECLARE @FimReferencia date = DATEADD(DAY, 1, DATEADD(YEAR, -1, @Hoje));
+
+    ;WITH FO AS
+    (
+      SELECT
+        ATV.UHE_ID,
+        SUM(
+          CASE
+            WHEN PFO.DATA_INICIO >= @InicioAno
+             AND PFO.DATA_INICIO < @InicioProximoAno
+            THEN 1 ELSE 0
+          END
+        ) AS FO_ATUAL,
+        SUM(
+          CASE
+            WHEN PFO.DATA_INICIO >= @InicioAnoAnterior
+             AND PFO.DATA_INICIO < @InicioAno
+            THEN 1 ELSE 0
+          END
+        ) AS FO_ANTERIOR,
+        SUM(
+          CASE
+            WHEN PFO.DATA_INICIO >= @InicioAnoAnterior
+             AND PFO.DATA_INICIO < @FimReferencia
+            THEN 1 ELSE 0
+          END
+        ) AS FO_REFERENCIA
+      FROM dbo.PERF_FORCED_OUTAGES AS PFO
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
+        ON ATV.ATIVO_UHE_ID = PFO.ATIVO_UHE_ID
+      WHERE PFO.CONTABILIZADO_CTG = 1
+        AND PFO.DATA_INICIO >= @InicioAnoAnterior
+        AND PFO.DATA_INICIO < @InicioProximoAno
+      GROUP BY ATV.UHE_ID
+    ),
+    PorUhe AS
+    (
+      SELECT
+        UH.SIGLA AS uhe,
+        MT.ANO AS [year],
+        ISNULL(FO.FO_ATUAL, 0) AS foAtual,
+        ISNULL(FO.FO_ANTERIOR, 0) AS foAnterior,
+        ISNULL(FO.FO_REFERENCIA, 0) AS referenciaAnterior,
+        ISNULL(MT.[GOAL 80%], 0) AS meta80,
+        ISNULL(MT.[GOAL 100%], 0) AS meta100,
+        ISNULL(MT.[GOAL 120%], 0) AS meta120
+      FROM dbo.PERF_METAS_CTG AS MT
+      INNER JOIN dbo.ENG_UHES AS UH
+        ON UH.UP_COD = MT.UHE_ID
+      LEFT JOIN FO
+        ON FO.UHE_ID = MT.UHE_ID
+      WHERE MT.ANO = @Ano
+        AND UPPER(LTRIM(RTRIM(UH.SIGLA))) NOT IN ('CTG', 'CTG BRASIL')
+    )
+    SELECT
+      Dados.uhe,
+      Dados.[year],
+      Dados.foAtual,
+      Dados.foAnterior,
+      Dados.referenciaAnterior,
+      Dados.meta80,
+      Dados.meta100,
+      Dados.meta120
+    FROM
+    (
+      SELECT
+        uhe,
+        [year],
+        foAtual,
+        foAnterior,
+        referenciaAnterior,
+        meta80,
+        meta100,
+        meta120,
+        0 AS ordem
+      FROM PorUhe
+
+      UNION ALL
+
+      SELECT
+        N'CTG Brasil',
+        @Ano,
+        ISNULL(SUM(foAtual), 0),
+        ISNULL(SUM(foAnterior), 0),
+        ISNULL(SUM(referenciaAnterior), 0),
+        ISNULL(SUM(meta80), 0),
+        ISNULL(SUM(meta100), 0),
+        ISNULL(SUM(meta120), 0),
+        1
+      FROM PorUhe
+    ) AS Dados
+    ORDER BY Dados.ordem, Dados.uhe;
+  `);
+
+  return result.recordset.map((row) => ({
+    uhe: String(row.uhe || '').trim(),
+    year: Number(row.year),
+    foAtual: Number(row.foAtual) || 0,
+    foAnterior: Number(row.foAnterior) || 0,
+    referenciaAnterior: Number(row.referenciaAnterior) || 0,
+    meta80: Number(row.meta80) || 0,
+    meta100: Number(row.meta100) || 0,
+    meta120: Number(row.meta120) || 0
+  }));
+}
+
+module.exports = {
+  listCurrentYearAvailabilityProjection,
+  listExecutiveKpis,
+  listForcedOutageHistory
+};

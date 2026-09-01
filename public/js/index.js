@@ -467,13 +467,13 @@ function renderAvailabilityProjection(projection) {
         data: items.map((item, index) => ({
           value: item.value,
           itemStyle: {
-            color: item.isCtg ? theme.blue : theme.green,
-            borderColor: item.isCtg ? theme.label : theme.green,
+            color: item.isCtg ? theme.tooltipText : theme.blue,
+            borderColor: item.isCtg ? theme.label : theme.blue,
             borderWidth: item.isCtg ? 2 : 0,
             borderRadius: [3, 3, 0, 0],
           },
           label: {
-            color: item.isCtg ? theme.blue : theme.label,
+            color: item.isCtg ? theme.tooltipText : theme.label,
             fontWeight: item.isCtg ? 700 : 600,
             offset: [0, index % 2 === 0 ? 0 : -8],
           },
@@ -629,74 +629,49 @@ function renderAvailabilityChart(data) {
 /** Compara as paradas forçadas por usina com as metas e o ano anterior. */
 function renderOutageChart(outageHistory) {
   const theme = getChartTheme();
+  const isCtg = (item) => ["CTG", "CTG BRASIL"].includes(item.uhe.toUpperCase());
+  const ctg = outageHistory.filter(isCtg);
   const grupos = [
     outageHistory.filter((d) => ["ILS", "JUP"].includes(d.uhe)),
-
-    outageHistory.filter((d) => !["ILS", "JUP", "CTG Brasil"].includes(d.uhe)),
-
-    outageHistory.filter((d) => d.uhe === "CTG Brasil"),
+    outageHistory.filter((d) => !["ILS", "JUP"].includes(d.uhe) && !isCtg(d)),
   ];
+  if (ctg.length) grupos.push(ctg);
+
+  const sectionTitles = [
+    { text: "ILS e JUP", left: "10%" },
+    { text: "Demais UHEs", left: ctg.length ? "51.5%" : "59.5%" },
+  ];
+  const sectionGrids = [
+    { left: "2%", width: "16%" },
+    ctg.length
+      ? { left: "21%", width: "61%" }
+      : { left: "21%", right: "2%" },
+  ];
+  if (ctg.length) {
+    sectionTitles.push({ text: "CTG Brasil", left: "92%" });
+    sectionGrids.push({ left: "86%", right: "2%" });
+  }
   const dadosPorUhe = Object.fromEntries(outageHistory.map((d) => [d.uhe, d]));
 
   const option = {
     animationDuration: 700,
 
-    title: [
-      {
-        text: "ILS e JUP",
-        left: "10%",
-        top: 5,
-        textAlign: "center",
-        textStyle: {
-          fontSize: 13,
-          color: theme.text,
-        },
+    title: sectionTitles.map((title) => ({
+      ...title,
+      top: 5,
+      textAlign: "center",
+      textStyle: {
+        fontSize: 13,
+        color: theme.text,
       },
-      {
-        text: "Demais UHEs",
-        left: "51.5%",
-        top: 5,
-        textAlign: "center",
-        textStyle: {
-          fontSize: 13,
-          color: theme.text,
-        },
-      },
-      {
-        text: "CTG Brasil",
-        left: "92%",
-        top: 5,
-        textAlign: "center",
-        textStyle: {
-          fontSize: 13,
-          color: theme.text,
-        },
-      },
-    ],
+    })),
 
-    grid: [
-      {
-        left: "2%",
-        width: "16%",
-        top: 55,
-        bottom: 80,
-        containLabel: true,
-      },
-      {
-        left: "21%",
-        width: "61%",
-        top: 55,
-        bottom: 80,
-        containLabel: true,
-      },
-      {
-        left: "86%",
-        right: "2%",
-        top: 55,
-        bottom: 80,
-        containLabel: true,
-      },
-    ],
+    grid: sectionGrids.map((grid) => ({
+      ...grid,
+      top: 55,
+      bottom: 80,
+      containLabel: true,
+    })),
 
     legend: {
       bottom: 10,

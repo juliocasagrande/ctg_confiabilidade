@@ -33,21 +33,6 @@ module.exports = {
     { rank: 13, slug: 'pery', name: 'Pery', type: 'PCH', power: '30', availability: 93.85, energy: '41.920', capacity: '58,4%', occurrences: 2, hours: 92, lost: '6.882', mtbf: '4.102', mttr: '30,7', modernization: '2020', marker: [54, 70] },
     { rank: 14, slug: 'passo-fundo', name: 'Passo Fundo', type: 'PCH', power: '226', availability: 93.12, energy: '318.205', capacity: '57,8%', occurrences: 3, hours: 105, lost: '8.440', mtbf: '3.882', mttr: '31,5', modernization: '2019', marker: [51, 79] }
   ],
-  outageHistory: [
-    { uhe: "ILS", foAnterior: 6, meta120: 8, meta100: 10, meta80: 12, referenciaAnterior: 2, foAtual: 10 },
-    { uhe: "JUP", foAnterior: 2, meta120: 6, meta100: 8, meta80: 11, referenciaAnterior: 6, foAtual: 5 },
-    { uhe: "STO", foAnterior: 1, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 3, foAtual: 1 },
-    { uhe: "JUR", foAnterior: 1, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 1, foAtual: 1 },
-    { uhe: "CHV", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 4, foAtual: 0 },
-    { uhe: "SAG", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: "-", foAtual: 0 },
-    { uhe: "CN2", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 2, foAtual: 1 },
-    { uhe: "CN1", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 1, foAtual: 0 },
-    { uhe: "CPV", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 1, foAtual: 0 },
-    { uhe: "TAQ", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 1, foAtual: 2 },
-    { uhe: "ROS", foAnterior: 0, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 1, foAtual: 0 },
-    { uhe: "GAR", foAnterior: 3, meta120: 1, meta100: 2, meta80: 3, referenciaAnterior: 1, foAtual: 0 },
-    { uhe: "CTG Brasil", foAnterior: 18, meta120: 24, meta100: 38, meta80: 53, referenciaAnterior: 23, foAtual: 4 },
-  ],
   summary: [
     { indicator: 'Energia Gerada (MWh)', value: '23.682.512', variation: '▲ 6,4%', tone: 'up' },
     { indicator: 'Disponibilidade Global (%)', value: '97,85%', variation: '▲ 0,85 p.p.', tone: 'up' },
