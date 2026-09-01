@@ -612,6 +612,10 @@ td.availability {
   gap: 8px;
   margin-top: 8px;
 }
+.outage-chart-panel {
+  min-width: 0;
+  grid-column: 2 / -1;
+}
 .map-panel-body {
   position: relative;
   height: calc(100% - 31px);
@@ -974,6 +978,16 @@ td.availability {
   gap: 8px;
   margin-top: 8px;
 }
+.executive-detail-panels {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 8px;
+}
+.executive-detail-panels > .panel {
+  min-width: 0;
+  height: 100%;
+}
 .executive-chart-panel .chart {
   height: calc(100% - 31px);
 }
@@ -1202,8 +1216,11 @@ td.availability {
     justify-self: end;
   }
   .executive-overview-row {
-    height: auto;
-    grid-template-columns: 1.35fr 1fr;
+    height: 320px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+  .outage-chart-panel {
+    grid-column: auto;
   }
   .executive-history-row {
     height: auto;
@@ -1211,9 +1228,6 @@ td.availability {
   }
   .executive-chart-panel {
     height: 320px;
-  }
-  .summary-panel {
-    grid-column: 1 / -1;
   }
 }
 
@@ -1231,6 +1245,12 @@ td.availability {
   .executive-bottom-row {
     height: auto;
     grid-template-columns: 1fr;
+  }
+  .executive-history-row {
+    grid-template-columns: 1fr;
+  }
+  .executive-detail-panels {
+    height: 320px;
   }
   .fleet-panel {
     height: 300px;
@@ -1264,8 +1284,19 @@ td.availability {
   }
   .executive-overview-row,
   .executive-history-row {
+    height: auto;
     display: flex;
     flex-direction: column;
+  }
+  .executive-detail-panels {
+    height: auto;
+    grid-template-columns: 1fr;
+  }
+  .executive-detail-panels > .ranking-panel {
+    height: 360px;
+  }
+  .executive-detail-panels > .summary-panel {
+    height: auto;
   }
   .map-panel,
   .ranking-panel {

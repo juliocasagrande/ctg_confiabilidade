@@ -138,16 +138,14 @@
               </div>
             </article>
 
-            <article class="panel ranking-panel">
-              <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
-              <div class="ranking-list" id="ranking-list"></div>
-            </article>
-
-            <article class="panel summary-panel">
-              <h2>
-                RESUMO DO PERÍODO <small>(01/01/2025 a 31/05/2025)</small>
-              </h2>
-              <div class="summary-table" id="summary-table"></div>
+            <article class="panel executive-chart-panel outage-chart-panel" id="outages">
+              <h2>PARADAS FORÇADAS - HISTÓRICO</h2>
+              <div
+                class="chart"
+                id="outage-history-chart"
+                role="img"
+                aria-label="Histórico de paradas forçadas"
+              ></div>
             </article>
 
           </div>
@@ -162,15 +160,19 @@
                 aria-label="Evolução da disponibilidade global"
               ></div>
             </article>
-            <article class="panel executive-chart-panel" id="outages">
-              <h2>PARADAS FORÇADAS - HISTÓRICO</h2>
-              <div
-                class="chart"
-                id="outage-history-chart"
-                role="img"
-                aria-label="Histórico de paradas forçadas"
-              ></div>
-            </article>
+            <div class="executive-detail-panels">
+              <article class="panel ranking-panel">
+                <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
+                <div class="ranking-list" id="ranking-list"></div>
+              </article>
+
+              <article class="panel summary-panel">
+                <h2>
+                  RESUMO DO PERÍODO <small>(01/01/2025 a 31/05/2025)</small>
+                </h2>
+                <div class="summary-table" id="summary-table"></div>
+              </article>
+            </div>
           </div>
 
           <div class="executive-bottom-row" id="performance">
