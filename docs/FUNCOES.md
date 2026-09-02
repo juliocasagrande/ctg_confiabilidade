@@ -102,7 +102,7 @@ Consulta `dbo.ENG_UHES`, restringe `ATIVO = 1` e normaliza identificação, pot�
 
 Retorna os valores distintos e não vazios de `POLO_NOME` das UHEs ativas.
 
-### `ensurePlantMap()` — `public/js/executive.js`
+### `ensurePlantMap()` — `public/js/index.js`
 
 Inicializa o Leaflet uma única vez e adiciona a camada de tiles do OpenStreetMap com atribuição.
 

@@ -43,27 +43,27 @@ Dashboard/
 │   ├── repositories/uheRepository.js        # consultas à ENG_UHES
 │   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
 │   └── data/
-│       ├── dashboard.js                    # detalhe operacional fictício
-│       └── executive.js                    # consolidação e cadastro de usinas
+│       ├── uhe.js                    # detalhe operacional fictício
+│       └── index.js                    # consolidação e cadastro de usinas
 ├── docs/
 │   ├── API.md                               # contratos HTTP
 │   └── FUNCOES.md                           # documentação das funções
 ├── public/
 │   ├── assets/uhe-jupia.png                 # imagem local da usina
 │   ├── assets/icons/                        # SVGs locais do Lucide
-│   ├── vendor/echarts/echarts.min.js         # ECharts 5.5.1 local
-│   ├── vendor/leaflet/                        # Leaflet 1.9.4 local
+│   ├── vendor/echarts/echarts.min.js        # ECharts 5.5.1 local
+│   ├── vendor/leaflet/                      # Leaflet 1.9.4 local
 │   ├── css/styles.css                       # layout e tema escuro original
 │   ├── css/executive.css                    # componentes da visão executiva
 │   ├── css/themes.css                       # paleta institucional e tema claro
 │   ├── js/api.js                            # cliente HTTP
 │   ├── js/app.js                            # renderização e interações
 │   ├── js/charts.js                         # configurações ECharts
-│   ├── js/executive.js                      # painel consolidado e seus gráficos
+│   ├── js/index.js                          # painel consolidado e seus gráficos
 │   ├── js/icons.js                          # carregador dos SVGs locais
 │   ├── js/theme.js                          # alternância e persistência do tema
-│   ├── index.html                       # visão principal multiusinas
-│   └── uhe.html                           # detalhe da usina selecionada
+│   ├── index.html                           # visão principal multiusinas
+│   └── uhe.html                             # detalhe da usina selecionada
 ├── package.json
 └── server.js
 ```

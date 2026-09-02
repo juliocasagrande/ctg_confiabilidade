@@ -1,5 +1,5 @@
-const dashboard = require('../data/dashboard');
-const executive = require('../data/executive');
+const dashboard = require('../data/uhe');
+const executive = require('../data/index');
 const {
   listActiveUhes,
   listActiveComplexes,

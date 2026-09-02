@@ -516,8 +516,8 @@ function renderFleet(plants) {
       (plant) => `<tr>
     <td><a class="plant-cell" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === "PCH" ? "pch" : ""}">${plant.rank}</span>${escapeHtml(plant.name)}</a></td>
     <td>${escapeHtml(plant.type)}</td><td>${escapeHtml(plant.power)}</td><td>${plant.availability.toFixed(2).replace(".", ",")}%</td>
-    <td>${escapeHtml(plant.energy)}</td><td>${escapeHtml(plant.capacity)}</td><td>${plant.occurrences}</td><td>${plant.hours}</td>
-    <td>${escapeHtml(plant.lost)}</td><td>${escapeHtml(plant.mtbf)}</td><td>${escapeHtml(plant.mttr)}</td><td>${escapeHtml(plant.modernization)}</td>
+    <td>${plant.occurrences}</td><td>${plant.hours}</td><td>${escapeHtml(plant.mtbf)}</td><td>${escapeHtml(plant.mttr)}</td>
+    <td>${plant.manProg}</td><td>${plant.manExec}</td><td>${escapeHtml(plant.modernization)}</td>
   </tr>`,
     )
     .join("");
