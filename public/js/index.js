@@ -318,13 +318,24 @@ function renderComplexFilter(complexes) {
   select.value = complexes.includes(previousValue) ? previousValue : "";
 }
 
-/** Aplica o complexo selecionado sem realizar uma nova consulta ao banco. */
+/** Aplica o complexo selecionado ao mapa e à tabela de desempenho. */
 function applyComplexFilter() {
   const complexName = document.querySelector("#complex-filter").value;
   const filteredPlants = complexName
     ? uheData.items.filter((plant) => plant.complexName === complexName)
     : uheData.items;
+  const visiblePlantIds = new Set(
+    filteredPlants.map((plant) => String(plant.id)),
+  );
+  const performanceRows = Array.isArray(executiveData?.plants)
+    ? executiveData.plants
+    : [];
+  const filteredPerformanceRows = complexName
+    ? performanceRows.filter((plant) => visiblePlantIds.has(String(plant.id)))
+    : performanceRows;
+
   renderUheMap(filteredPlants);
+  renderFleet(filteredPerformanceRows);
 }
 
 /** Consulta a lista atual no banco e atualiza mapa e opções de complexo. */
@@ -509,18 +520,36 @@ function renderSummary(items) {
     `<div class="summary-row header"><span>Indicador</span><span>Valor</span><span>vs. Ano Anterior</span></div>${rows}`;
 }
 
+/** Formata um valor numérico da tabela ou exibe NA quando ele não se aplica. */
+function formatFleetNumber(value, options = {}) {
+  if (value === null || value === undefined || value === "") return "NA";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "NA";
+  return number.toLocaleString("pt-BR", options);
+}
+
 /** Monta a tabela operacional; cada linha abre a visão detalhada da usina. */
 function renderFleet(plants) {
-  document.querySelector("#fleet-body").innerHTML = plants
-    .map(
-      (plant) => `<tr>
-    <td><a class="plant-cell" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === "PCH" ? "pch" : ""}">${plant.rank}</span>${escapeHtml(plant.name)}</a></td>
-    <td>${escapeHtml(plant.type)}</td><td>${escapeHtml(plant.power)}</td><td>${plant.availability.toFixed(2).replace(".", ",")}%</td>
-    <td>${plant.occurrences}</td><td>${plant.hours}</td><td>${escapeHtml(plant.mtbf)}</td><td>${escapeHtml(plant.mttr)}</td>
-    <td>${plant.manProg}</td><td>${plant.manExec}</td><td>${escapeHtml(plant.modernization)}</td>
+  const rows = Array.isArray(plants) ? plants : [];
+  document.querySelector("#fleet-body").innerHTML = rows.length
+    ? rows
+      .map(
+        (plant) => `<tr>
+    <td><a class="plant-cell" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === "PCH" ? "pch" : ""}">${plant.rank}</span>${escapeHtml(plant.name || "NA")}</a></td>
+    <td>${escapeHtml(plant.type || "NA")}</td>
+    <td>${formatFleetNumber(plant.power, { maximumFractionDigits: 2 })}</td>
+    <td>${plant.availability === null || plant.availability === undefined ? "NA" : `${formatFleetNumber(plant.availability, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</td>
+    <td>${formatFleetNumber(plant.occurrences, { maximumFractionDigits: 0 })}</td>
+    <td>${formatFleetNumber(plant.hours, { maximumFractionDigits: 2 })}</td>
+    <td>${formatFleetNumber(plant.mtbf, { maximumFractionDigits: 2 })}</td>
+    <td>${formatFleetNumber(plant.mttr, { maximumFractionDigits: 2 })}</td>
+    <td>${formatFleetNumber(plant.manProg, { maximumFractionDigits: 0 })}</td>
+    <td>${formatFleetNumber(plant.manExec, { maximumFractionDigits: 0 })}</td>
+    <td>${formatFleetNumber(plant.modernization, { maximumFractionDigits: 0, useGrouping: false })}</td>
   </tr>`,
-    )
-    .join("");
+      )
+      .join("")
+    : '<tr><td colspan="11">Nenhum dado de desempenho encontrado.</td></tr>';
 }
 
 /** Cria a evolução mensal da disponibilidade CTG com os três goals anuais. */
@@ -638,8 +667,8 @@ function renderOutageChart(outageHistory) {
   if (ctg.length) grupos.push(ctg);
 
   const sectionTitles = [
-    { text: "ILS e JUP", left: "10%" },
-    { text: "Demais UHEs", left: ctg.length ? "51.5%" : "59.5%" },
+    { text: "", left: "10%" },
+    { text: "", left: ctg.length ? "51.5%" : "59.5%" },
   ];
   const sectionGrids = [
     { left: "2%", width: "16%" },
@@ -648,7 +677,7 @@ function renderOutageChart(outageHistory) {
       : { left: "21%", right: "2%" },
   ];
   if (ctg.length) {
-    sectionTitles.push({ text: "CTG Brasil", left: "92%" });
+    sectionTitles.push({ text: "", left: "92%" });
     sectionGrids.push({ left: "86%", right: "2%" });
   }
   const dadosPorUhe = Object.fromEntries(outageHistory.map((d) => [d.uhe, d]));

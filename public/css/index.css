@@ -243,6 +243,11 @@ td {
   border-bottom: 1px solid var(--color-outline-variant);
   white-space: nowrap;
 }
+.executive-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
 th {
   height: 37px;
   background: var(--color-surface-container-high);
@@ -1042,6 +1047,8 @@ td.availability {
   min-width: 900px;
   table-layout: auto;
   font-size: 10px;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .executive-table th,
 .executive-table td {

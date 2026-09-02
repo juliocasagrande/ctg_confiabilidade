@@ -530,8 +530,155 @@ async function listForcedOutageHistory() {
   }));
 }
 
+/** Converte um nome de usina em um identificador seguro para a URL de detalhe. */
+function toSlug(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+}
+
+/** Converte valores do driver SQL em números finitos, preservando null. */
+function nullableNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Retorna os indicadores da tabela Desempenho por Usina. */
+async function listPlantPerformance() {
+  const pool = await getPool();
+  const result = await pool.request().query(`
+    WITH UHES AS (
+      SELECT
+        UH.UP_COD AS UHE_ID,
+        UH.PREFIXO AS TIPO,
+        UH.NOME_CURTO AS UHE,
+        UH.POTENCIA AS [POTENCIA INSTALADA]
+      FROM dbo.ENG_UHES AS UH
+      WHERE UH.ATIVO = 1
+    ),
+    UGS AS (
+      SELECT
+        ATV.UHE_ID,
+        UGS.UG_COD AS UG_ID,
+        ATV.NOME AS UG
+      FROM dbo.ENG_UGS AS UGS
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
+        ON ATV.ATIVO_UHE_ID = UGS.UG_COD
+    ),
+    ULTIMA_MODERNIZACAO AS (
+      SELECT
+        ATV.UHE_ID,
+        YEAR(MAX(PM.TERMINO)) AS TERMINO
+      FROM dbo.PLAN_HORIMETRO_MANUTENCOES AS PM
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
+        ON ATV.ATIVO_UHE_ID = PM.ATIVO_UHE_ID
+       AND PM.TIPO_COD IN (2, 6)
+      GROUP BY ATV.UHE_ID
+    ),
+    DISP_MES_ATUAL AS (
+      SELECT
+        KPI.UHE_ID,
+        KPI.IDV * 100 AS DISP
+      FROM dbo.PERF_KPI_PARAMETROS AS KPI
+      WHERE KPI.ANO = YEAR(SYSDATETIME())
+        AND KPI.MES = MONTH(SYSDATETIME())
+    ),
+    MANUTENCOES AS (
+      SELECT
+        UHE_ID,
+        COUNT(*) AS PROGRAMADAS,
+        SUM(CASE WHEN UPPER(LTRIM(RTRIM(STATUS))) = 'EXECUTADO' THEN 1 ELSE 0 END) AS EXECUTADAS,
+        SUM(
+          CASE
+            WHEN UPPER(LTRIM(RTRIM(STATUS))) != 'EXECUTADO'
+             AND CAST(SYSDATETIME() AS date) BETWEEN INICIO AND TERMINO
+            THEN 1 ELSE 0
+          END
+        ) AS EXECUTANDO
+      FROM dbo.vPLAN_MANUTENCAO_UGS
+      WHERE ANO = YEAR(SYSDATETIME())
+        AND PLANO = 'sim'
+        AND TIPO_ID IN (2, 3, 4, 5, 6, 7)
+      GROUP BY UHE_ID
+    ),
+    FO_TEMPOS AS (
+      SELECT
+        SG.UG_ID,
+        ISNULL(
+          SUM(
+            CASE
+              WHEN SG.ESTADO = 'LIG'
+              THEN CAST(DATEDIFF(SECOND, SG.INICIO, SG.TERMINO) / 3600.0 AS decimal(10, 2))
+            END
+          ),
+          0
+        ) AS TEMPO_OPERACAO,
+        SUM(SG.HDF) AS TEMPO_FALHA,
+        SUM(CASE WHEN SG.HDF > 0 THEN 1 ELSE 0 END) AS NUMERO_FALHAS
+      FROM Engenharia.dbo.vPERF_ONS_SAGER_PARAMETROS AS SG
+      GROUP BY SG.UG_ID
+    ),
+    FORCED_OUTAGES AS (
+      SELECT
+        U.UHE_ID,
+        SUM(T.NUMERO_FALHAS) AS [NUMERO FALHAS],
+        SUM(T.TEMPO_FALHA) AS [TEMPO FALHA],
+        SUM(T.TEMPO_OPERACAO) AS [TEMPO OPERACAO],
+        SUM(T.TEMPO_FALHA) / NULLIF(SUM(T.NUMERO_FALHAS), 0) AS MTTR,
+        SUM(T.TEMPO_OPERACAO) / NULLIF(SUM(T.NUMERO_FALHAS), 0) AS MTBF
+      FROM UGS AS U
+      LEFT JOIN FO_TEMPOS AS T ON T.UG_ID = U.UG_ID
+      GROUP BY U.UHE_ID
+    )
+    SELECT
+      UH.UHE_ID AS id,
+      UH.TIPO AS type,
+      UH.UHE AS name,
+      UH.[POTENCIA INSTALADA] AS installedPower,
+      UM.TERMINO AS lastModernization,
+      ISNULL(DP.DISP, 100.0) AS availability,
+      ISNULL(FO.[NUMERO FALHAS], 0) AS occurrences,
+      ISNULL(FO.[TEMPO FALHA], 0) AS outageHours,
+      MN.PROGRAMADAS AS scheduledMaintenances,
+      CASE
+        WHEN MN.UHE_ID IS NULL THEN NULL
+        ELSE ISNULL(MN.EXECUTADAS, 0) + ISNULL(MN.EXECUTANDO, 0)
+      END AS executedMaintenances,
+      FO.MTBF AS mtbf,
+      FO.MTTR AS mttr
+    FROM UHES AS UH
+    LEFT JOIN DISP_MES_ATUAL AS DP ON DP.UHE_ID = UH.UHE_ID
+    LEFT JOIN ULTIMA_MODERNIZACAO AS UM ON UM.UHE_ID = UH.UHE_ID
+    LEFT JOIN FORCED_OUTAGES AS FO ON FO.UHE_ID = UH.UHE_ID
+    LEFT JOIN MANUTENCOES AS MN ON MN.UHE_ID = UH.UHE_ID
+    ORDER BY ISNULL(DP.DISP, 100.0) DESC, UH.UHE;
+  `);
+
+  return result.recordset.map((row, index) => ({
+    id: row.id,
+    rank: index + 1,
+    slug: toSlug(row.name) || String(row.id),
+    name: String(row.name || '').trim(),
+    type: row.type === null || row.type === undefined ? null : String(row.type).trim(),
+    power: nullableNumber(row.installedPower),
+    availability: nullableNumber(row.availability),
+    occurrences: nullableNumber(row.occurrences),
+    hours: nullableNumber(row.outageHours),
+    mtbf: nullableNumber(row.mtbf),
+    mttr: nullableNumber(row.mttr),
+    manProg: nullableNumber(row.scheduledMaintenances),
+    manExec: nullableNumber(row.executedMaintenances),
+    modernization: nullableNumber(row.lastModernization)
+  }));
+}
+
 module.exports = {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
-  listForcedOutageHistory
+  listForcedOutageHistory,
+  listPlantPerformance
 };

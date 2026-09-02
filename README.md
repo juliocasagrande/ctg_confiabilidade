@@ -70,7 +70,7 @@ Dashboard/
 
 ## Personalização dos dados
 
-O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada na `ENG_UHES`, os indicadores anuais na `vPERF_KPI_PARAMETROS_ANUAL` e o histórico de paradas forçadas nas tabelas `PERF_FORCED_OUTAGES` e `PERF_METAS_CTG`. Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`.
+O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada na `ENG_UHES`, os indicadores anuais na `vPERF_KPI_PARAMETROS_ANUAL`, o histórico de paradas forçadas nas tabelas `PERF_FORCED_OUTAGES` e `PERF_METAS_CTG` e os valores da tabela "Desempenho por Usina". Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`.
 
 ## Recursos implementados
 

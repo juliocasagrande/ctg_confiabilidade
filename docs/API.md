@@ -16,6 +16,8 @@ Aceita `plant` na query string. Exemplo: `GET /api/dashboard?plant=salto-santiag
 
 Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, resumo e composição da capacidade instalada. Os seis itens de `kpis` são consultados dinamicamente no SQL Server e incluem os valores usados nos minigráficos em `spark`. O campo `outageHistory` também vem do SQL Server e contém, por UHE, as paradas do ano atual, do ano anterior, da referência equivalente e as metas de 80%, 100% e 120%. A linha `CTG Brasil` apresenta a soma das demais UHEs em todos esses campos.
 
+O campo `plants`, usado pela tabela **Desempenho por Usina**, vem do SQL Server. Ele consolida cadastro ativo, disponibilidade do mês atual, paradas forçadas, manutenções do ano, MTBF, MTTR e o ano da última modernização. Campos nulos são mantidos como `null` no JSON e exibidos como `NA` na tabela.
+
 ### `GET /api/uhes`
 
 Consulta o SQL Server e retorna apenas registros de `dbo.ENG_UHES` com `ATIVO = 1`:
