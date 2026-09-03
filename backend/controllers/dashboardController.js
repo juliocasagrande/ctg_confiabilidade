@@ -9,7 +9,8 @@ const {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
   listForcedOutageHistory,
-  listPlantPerformance
+  listPlantPerformance,
+  listPeriodSummary
 } = require('../repositories/performanceRepository');
 
 /** Cria uma visão de detalhe coerente com a usina selecionada no painel. */
@@ -31,22 +32,41 @@ function getSelectedDashboard(slug) {
 }
 
 /** Combina os indicadores executivos com a capacidade instalada atual do banco. */
-async function getExecutiveDashboard() {
-  const [capacity, annualAvailability, kpis, outageHistory, plants] = await Promise.all([
+async function getExecutiveDashboard(complexName = '') {
+  const selectedComplex = String(complexName || '').trim() || null;
+  const [capacity, ctgCapacity, annualAvailability, kpis, ctgKpis, outageHistory, plants, summary] = await Promise.all([
+    listActiveCapacityByPrefix(selectedComplex),
     listActiveCapacityByPrefix(),
-    listCurrentYearAvailabilityProjection(),
-    listExecutiveKpis(),
-    listForcedOutageHistory(),
-    listPlantPerformance()
+    listCurrentYearAvailabilityProjection(selectedComplex),
+    listExecutiveKpis(selectedComplex),
+    selectedComplex ? listExecutiveKpis() : Promise.resolve(null),
+    listForcedOutageHistory(selectedComplex),
+    listPlantPerformance(selectedComplex),
+    listPeriodSummary(selectedComplex)
   ]);
+  const contextualKpis = kpis.map((kpi, index) => ({
+    ...kpi,
+    ...(ctgKpis?.[index] ? {
+      ctgValue: ctgKpis[index].value,
+      ctgSpark: ctgKpis[index].spark
+    } : {})
+  }));
   return {
     ...executive,
-    kpis,
+    meta: { ...executive.meta, complex: selectedComplex || 'Todos' },
+    activeComplex: selectedComplex,
+    kpis: contextualKpis,
     plants,
     capacity,
-    availabilityProjection: { year: annualAvailability.year, items: annualAvailability.items },
+    ctgCapacity,
+    availabilityProjection: {
+      year: annualAvailability.year,
+      items: annualAvailability.items,
+      activeComplex: selectedComplex
+    },
     availabilityHistory: annualAvailability.history,
-    outageHistory
+    outageHistory,
+    summary
   };
 }
 
@@ -62,7 +82,7 @@ async function handleApiRequest(request, response, url, sendJson) {
 
   const routes = {
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant') || 'jupia'),
-    '/api/executive': getExecutiveDashboard,
+    '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
     '/api/uhes': async () => {
       const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);
       return { items, complexes, total: items.length };

@@ -85,6 +85,7 @@ O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES 
 - Navegação do mapa, ranking e tabela para o detalhe da usina selecionada.
 - Mapa OpenStreetMap com marcadores baseados em `LATITUDE` e `LONGITUDE`.
 - Filtro de complexos gerado dinamicamente pelos valores distintos de `POLO_NOME`.
+- Filtro de complexos aplicado aos cards, resumo, mapa, gráficos e tabela de desempenho, mantendo o consolidado CTG como referência visual.
 - Legenda e marcadores coloridos dinamicamente de acordo com o campo `PREFIXO`.
 
 ## Observação sobre conectividade

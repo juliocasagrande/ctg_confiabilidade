@@ -596,6 +596,19 @@ td.availability {
 .executive-kpi.tone-neutral .variation {
   color: var(--color-on-surface-variant);
 }
+.executive-kpi .ctg-reference {
+  color: var(--color-on-surface-variant);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.executive-kpi.has-ctg-reference .kpi-caption {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1.05;
+}
 .executive-kpi.without-spark .kpi-caption {
   margin-top: 14px;
 }
@@ -1029,6 +1042,11 @@ td.availability {
   color: var(--color-success);
   font-weight: 600;
 }
+.summary-row .up-bad,
+.summary-row .down-bad {
+  color: var(--color-error);
+  font-weight: 600;
+}
 
 .executive-bottom-row {
   height: 210px;
@@ -1111,6 +1129,16 @@ td.availability {
   flex-direction: column;
   justify-content: center;
   padding-right: 10px;
+}
+.capacity-context {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-on-surface-variant);
+  font-size: 11px;
+}
+.capacity-context strong {
+  color: var(--color-on-surface);
 }
 .capacity-legend-row {
   display: grid;

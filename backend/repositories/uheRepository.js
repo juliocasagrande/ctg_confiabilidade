@@ -1,4 +1,4 @@
-const { getPool } = require('../config/database');
+const { sql, getPool } = require('../config/database');
 
 /** Converte valores do driver para números finitos ou null. */
 function nullableNumber(value) {
@@ -72,15 +72,18 @@ async function listActiveComplexes() {
 }
 
 /** Soma a potência instalada e conta as usinas ativas de cada PREFIXO. */
-async function listActiveCapacityByPrefix() {
+async function listActiveCapacityByPrefix(complexName = null) {
   const pool = await getPool();
-  const result = await pool.request().query(`
+  const result = await pool.request()
+    .input('complexName', sql.NVarChar(255), complexName || null)
+    .query(`
     SELECT
       COALESCE(NULLIF(UPPER(LTRIM(RTRIM(PREFIXO))), ''), 'SEM PREFIXO') AS prefix,
       SUM(COALESCE(POTENCIA, 0)) AS installedPower,
       COUNT(*) AS quantity
     FROM dbo.ENG_UHES
     WHERE ATIVO = 1
+      AND (@complexName IS NULL OR LTRIM(RTRIM(POLO_NOME)) = @complexName)
     GROUP BY COALESCE(NULLIF(UPPER(LTRIM(RTRIM(PREFIXO))), ''), 'SEM PREFIXO')
     ORDER BY installedPower DESC, prefix
   `);

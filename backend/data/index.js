@@ -38,9 +38,9 @@ module.exports = {
     { indicator: 'Disponibilidade Global (%)', value: '97,85%', variation: '▲ 0,85 p.p.', tone: 'up' },
     { indicator: 'Paradas Forçadas (Nº)', value: '128', variation: '▼ -18,2%', tone: 'down-good' },
     { indicator: 'Horas de Indisponibilidade (h)', value: '5.812', variation: '▼ -15,6%', tone: 'down-good' },
-    // { indicator: 'Fator de Capacidade (%)', value: '68,45%', variation: '▲ 3,7 p.p.', tone: 'up' },
-    // { indicator: 'Perda por Indisponibilidade (MWh)', value: '1.125.342', variation: '▼ -12,3%', tone: 'down-good' },
     { indicator: 'MTBF (h)', value: '2.845', variation: '▲ 8,4%', tone: 'up' },
-    { indicator: 'MTTR (h)', value: '45,38', variation: '▼ -6,7%', tone: 'down-good' }
+    { indicator: 'MTTR (h)', value: '45,38', variation: '▼ -6,7%', tone: 'down-good' },
+    { indicator: 'Manutenções Executadas', value: '41', variation: '▲ 3,7 p.p.', tone: 'up' }
+    // { indicator: 'Perda por Indisponibilidade (MWh)', value: '1.125.342', variation: '▼ -12,3%', tone: 'down-good' },
   ]
 };

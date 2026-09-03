@@ -1,4 +1,4 @@
-const { getPool } = require('../config/database');
+const { sql, getPool } = require('../config/database');
 
 /** Converte índices armazenados como fração e metas já percentuais para %. */
 function toPercentage(value) {
@@ -18,9 +18,11 @@ function parseSparkList(value) {
 }
 
 /** Normaliza os seis KPIs executivos retornados pelas fontes operacionais. */
-async function listExecutiveKpis() {
+async function listExecutiveKpis(complexName = null) {
   const pool = await getPool();
-  const result = await pool.request().query(`
+  const result = await pool.request()
+    .input('complexName', sql.NVarChar(255), complexName || null)
+    .query(`
     DECLARE @Agora datetime2 = SYSDATETIME();
     DECLARE @Hoje date = CAST(@Agora AS date);
     DECLARE @MesAtual date = DATEFROMPARTS(YEAR(@Hoje), MONTH(@Hoje), 1);
@@ -56,11 +58,16 @@ async function listExecutiveKpis() {
         DATEFROMPARTS(YEAR(DATA_INICIO), MONTH(DATA_INICIO), 1) AS DATA_MES,
         COUNT(*) AS DESLIGAMENTOS,
         CAST(SUM(DATEDIFF(MINUTE, DATA_INICIO, COALESCE(DATA_FINAL, @Agora))) / 60.0 AS decimal(18, 2)) AS HORAS
-      FROM dbo.PERF_FORCED_OUTAGES
-      WHERE CONTABILIZADO_CTG = 1
-        AND DATA_INICIO >= @InicioConsulta
-        AND DATA_INICIO < @FimConsulta
-      GROUP BY DATEFROMPARTS(YEAR(DATA_INICIO), MONTH(DATA_INICIO), 1)
+      FROM dbo.PERF_FORCED_OUTAGES AS PFO
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
+        ON ATV.ATIVO_UHE_ID = PFO.ATIVO_UHE_ID
+      INNER JOIN dbo.ENG_UHES AS UH
+        ON UH.UP_COD = ATV.UHE_ID
+      WHERE PFO.CONTABILIZADO_CTG = 1
+        AND PFO.DATA_INICIO >= @InicioConsulta
+        AND PFO.DATA_INICIO < @FimConsulta
+        AND (@complexName IS NULL OR LTRIM(RTRIM(UH.POLO_NOME)) = @complexName)
+      GROUP BY DATEFROMPARTS(YEAR(PFO.DATA_INICIO), MONTH(PFO.DATA_INICIO), 1)
     ),
     Base AS
     (
@@ -145,33 +152,74 @@ async function listExecutiveKpis() {
       )
     ) V(sortOrder, label, value, variation, tone, sparkType, sparkList);
 
+    ;WITH Disponibilidade AS
+    (
+      SELECT
+        YEAR(@Hoje) AS ANO,
+        CASE
+          WHEN @complexName IS NULL
+          THEN MAX(CASE WHEN UPPER(LTRIM(RTRIM(D.UHE_SIGLA))) = 'CTG' THEN D.ID_DEZ END)
+          ELSE SUM(CASE WHEN LTRIM(RTRIM(U.POLO_NOME)) = @complexName THEN D.ID_DEZ * U.POTENCIA_ONS END)
+            / NULLIF(SUM(CASE WHEN LTRIM(RTRIM(U.POLO_NOME)) = @complexName THEN U.POTENCIA_ONS END), 0)
+        END AS ID_DEZ,
+        CASE
+          WHEN @complexName IS NULL
+          THEN MAX(CASE WHEN UPPER(LTRIM(RTRIM(D.UHE_SIGLA))) = 'CTG' THEN D.[ID GOAL 120%] END)
+          ELSE SUM(CASE WHEN LTRIM(RTRIM(U.POLO_NOME)) = @complexName THEN D.[ID GOAL 120%] * U.POTENCIA_ONS END)
+            / NULLIF(SUM(CASE WHEN LTRIM(RTRIM(U.POLO_NOME)) = @complexName THEN U.POTENCIA_ONS END), 0)
+        END AS GOAL_120
+      FROM dbo.vPERF_KPI_PARAMETROS_ANUAL AS D
+      LEFT JOIN dbo.ENG_UHES AS U
+        ON U.UP_COD = D.UHE_ID
+       AND U.ATIVO = 1
+      WHERE D.ANO = YEAR(@Hoje)
+    ),
+    DisponibilidadeMensal AS
+    (
+      SELECT
+        M.ANO,
+        M.MES,
+        CASE
+          WHEN @complexName IS NULL
+          THEN MAX(CASE WHEN UPPER(LTRIM(RTRIM(M.UHE_SIGLA))) = 'CTG' THEN M.[ID %] END)
+          ELSE SUM(CASE WHEN LTRIM(RTRIM(U.POLO_NOME)) = @complexName THEN M.[ID %] * U.POTENCIA_ONS END)
+            / NULLIF(SUM(CASE WHEN LTRIM(RTRIM(U.POLO_NOME)) = @complexName THEN U.POTENCIA_ONS END), 0)
+        END AS ID_PERCENTUAL
+      FROM dbo.vPERF_KPI_PARAMETROS_MENSAL AS M
+      LEFT JOIN dbo.ENG_UHES AS U
+        ON U.SIGLA = M.UHE_SIGLA
+       AND U.ATIVO = 1
+      WHERE DATEFROMPARTS(M.ANO, M.MES, 1)
+        BETWEEN DATEFROMPARTS(YEAR(@Hoje) - 1, MONTH(@Hoje), 1) AND @MesAtual
+      GROUP BY M.ANO, M.MES
+    ),
+    SparkDisponibilidade AS
+    (
+      SELECT STUFF((
+        SELECT ',' + CONVERT(varchar(30), CAST(M.ID_PERCENTUAL AS decimal(10, 2)))
+        FROM DisponibilidadeMensal AS M
+        WHERE M.ID_PERCENTUAL IS NOT NULL
+        ORDER BY M.ANO, M.MES
+        FOR XML PATH(''), TYPE
+      ).value('.', 'varchar(max)'), 1, 1, '') AS VALORES
+    )
     INSERT INTO @Kpis
     SELECT
       1,
       CONCAT(N'DISPONIBILIDADE DEZ/', D.ANO),
       CONCAT(FORMAT(D.ID_DEZ * 100, 'N2', 'pt-BR'), N'%'),
-      CONCAT(N'Meta: ', FORMAT(D.[ID GOAL 120%], 'N2', 'pt-BR'), N'%'),
+      CONCAT(N'Meta: ', FORMAT(D.GOAL_120, 'N2', 'pt-BR'), N'%'),
       CASE
-        WHEN (D.ID_DEZ * 100) - D.[ID GOAL 120%] >= 0 THEN CONCAT(N'▲ ', FORMAT((D.ID_DEZ * 100) - D.[ID GOAL 120%], 'N2', 'pt-BR'), N' p.p.')
-        ELSE CONCAT(N'▼ ', FORMAT((D.ID_DEZ * 100) - D.[ID GOAL 120%], 'N2', 'pt-BR'), N' p.p.')
+        WHEN (D.ID_DEZ * 100) - D.GOAL_120 >= 0 THEN CONCAT(N'▲ ', FORMAT((D.ID_DEZ * 100) - D.GOAL_120, 'N2', 'pt-BR'), N' p.p.')
+        ELSE CONCAT(N'▼ ', FORMAT((D.ID_DEZ * 100) - D.GOAL_120, 'N2', 'pt-BR'), N' p.p.')
       END,
       NULL,
-      CASE WHEN (D.ID_DEZ * 100) - D.[ID GOAL 120%] >= 0 THEN 'green' ELSE 'red' END,
+      CASE WHEN (D.ID_DEZ * 100) - D.GOAL_120 >= 0 THEN 'green' ELSE 'red' END,
       1,
       NULL,
-      (
-        SELECT STUFF((
-          SELECT ',' + CONVERT(varchar(30), CAST(M.[ID %] AS decimal(10, 2)))
-          FROM dbo.vPERF_KPI_PARAMETROS_MENSAL M
-          WHERE DATEFROMPARTS(M.ANO, M.MES, 1) BETWEEN DATEFROMPARTS(YEAR(@Hoje) - 1, MONTH(@Hoje), 1) AND @MesAtual
-            AND M.UHE_SIGLA = D.UHE_SIGLA
-          ORDER BY M.ANO, M.MES
-          FOR XML PATH(''), TYPE
-        ).value('.', 'varchar(max)'), 1, 1, '')
-      )
-    FROM dbo.vPERF_KPI_PARAMETROS_ANUAL D
-    WHERE D.ANO = YEAR(@Hoje)
-      AND UPPER(LTRIM(RTRIM(D.UHE_SIGLA))) = 'CTG';
+      S.VALORES
+    FROM Disponibilidade AS D
+    CROSS JOIN SparkDisponibilidade AS S;
 
     ;WITH Spark AS
     (
@@ -179,6 +227,7 @@ async function listExecutiveKpis() {
         SELECT ',' + CONVERT(varchar(30), CONVERT(decimal(10, 2), U.POTENCIA))
         FROM dbo.ENG_UHES U
         WHERE U.ATIVO = 1
+          AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
         ORDER BY U.SIGLA
         FOR XML PATH(''), TYPE
       ).value('.', 'varchar(max)'), 1, 1, '') AS VALORES
@@ -201,6 +250,7 @@ async function listExecutiveKpis() {
         'bar' AS sparkType
       FROM dbo.ENG_UHES
       WHERE ATIVO = 1
+        AND (@complexName IS NULL OR LTRIM(RTRIM(POLO_NOME)) = @complexName)
     )
     INSERT INTO @Kpis
     SELECT
@@ -226,9 +276,12 @@ async function listExecutiveKpis() {
     Manutencoes AS
     (
       SELECT MES, COUNT(*) AS QUANTIDADE
-      FROM dbo.vPLAN_MANUTENCAO_UGS
-      WHERE ANO = YEAR(@Hoje)
-      GROUP BY MES
+      FROM dbo.vPLAN_MANUTENCAO_UGS AS PM
+      INNER JOIN dbo.ENG_UHES AS U
+        ON U.UP_COD = PM.UHE_ID
+      WHERE PM.ANO = YEAR(@Hoje)
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
+      GROUP BY PM.MES
     ),
     Totais AS
     (
@@ -236,8 +289,13 @@ async function listExecutiveKpis() {
         COUNT(*) AS PLANEJADAS,
         SUM(CASE WHEN UPPER(LTRIM(RTRIM(STATUS))) = 'EXECUTADO' THEN 1 ELSE 0 END) AS EXECUTADAS,
         SUM(CASE WHEN UPPER(LTRIM(RTRIM(STATUS))) != 'EXECUTADO' AND @Hoje between INICIO and TERMINO THEN 1 ELSE 0 END) AS EXECUTANDO
-      FROM dbo.vPLAN_MANUTENCAO_UGS
-      WHERE ANO = YEAR(@Hoje) AND PLANO = 'SIM' AND TIPO_ID IN (2, 3, 4, 5, 6, 7)
+      FROM dbo.vPLAN_MANUTENCAO_UGS AS PM
+      INNER JOIN dbo.ENG_UHES AS U
+        ON U.UP_COD = PM.UHE_ID
+      WHERE PM.ANO = YEAR(@Hoje)
+        AND PM.PLANO = 'SIM'
+        AND PM.TIPO_ID IN (2, 3, 4, 5, 6, 7)
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
     ),
     Spark AS
     (
@@ -270,18 +328,24 @@ async function listExecutiveKpis() {
         COUNT(*) AS TOTAL_DESVIOS,
         SUM(CASE WHEN ESPECIALIDADE_ID = 2 THEN 1 ELSE 0 END) AS TOTAL_MECANICA,
         SUM(CASE WHEN ESPECIALIDADE_ID = 1 THEN 1 ELSE 0 END) AS TOTAL_ELETROELETRONICA
-      FROM Engenharia.dbo.vPERF_CONTROLE_RISCOS
-      WHERE STATUS = 'em aberto'
-        AND CRITICIDADE = 1
+      FROM Engenharia.dbo.vPERF_CONTROLE_RISCOS AS R
+      INNER JOIN dbo.ENG_UHES AS U
+        ON UPPER(LTRIM(RTRIM(U.SIGLA))) = UPPER(LTRIM(RTRIM(R.UHE)))
+      WHERE R.STATUS = 'em aberto'
+        AND R.CRITICIDADE = 1
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
     ),
     RiscosPorUHE AS
     (
       SELECT
         UHE,
         CONVERT(decimal(10, 2), 100.0 * SUM(CASE WHEN STATUS_ID = 1 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)) AS PERCENTUAL
-      FROM Engenharia.dbo.vPERF_CONTROLE_RISCOS
-      WHERE CRITICIDADE = 1
-      GROUP BY UHE
+      FROM Engenharia.dbo.vPERF_CONTROLE_RISCOS AS R
+      INNER JOIN dbo.ENG_UHES AS U
+        ON UPPER(LTRIM(RTRIM(U.SIGLA))) = UPPER(LTRIM(RTRIM(R.UHE)))
+      WHERE R.CRITICIDADE = 1
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
+      GROUP BY R.UHE
     ),
     Spark AS
     (
@@ -340,44 +404,50 @@ async function listExecutiveKpis() {
  * Retorna a projeção de dezembro por UHE e o histórico mensal consolidado da CTG.
  * A view contém uma linha adicional (UHE_ID = 0) consolidando toda a empresa.
  */
-async function listCurrentYearAvailabilityProjection() {
+async function listCurrentYearAvailabilityProjection(complexName = null) {
   const pool = await getPool();
   const result = await pool.request().query(`
     SELECT
-      ORDEM AS sortOrder,
-      UHE_ID AS id,
-      UHE AS name,
-      UHE_SIGLA AS acronym,
-      ANO AS year,
-      ID_JAN AS januaryIndex,
-      ID_FEV AS februaryIndex,
-      ID_MAR AS marchIndex,
-      ID_ABR AS aprilIndex,
-      ID_MAI AS mayIndex,
-      ID_JUN AS juneIndex,
-      ID_JUL AS julyIndex,
-      ID_AGO AS augustIndex,
-      ID_SET AS septemberIndex,
-      ID_OUT AS octoberIndex,
-      ID_NOV AS novemberIndex,
-      ID_DEZ AS decemberIndex,
-      [ID GOAL 80%] AS goal80,
-      [ID GOAL 100%] AS goal100,
-      [ID GOAL 120%] AS goal120
-    FROM dbo.vPERF_KPI_PARAMETROS_ANUAL
-    WHERE ANO = YEAR(GETDATE())
-      AND ID_DEZ IS NOT NULL
+      D.ORDEM AS sortOrder,
+      D.UHE_ID AS id,
+      D.UHE AS name,
+      D.UHE_SIGLA AS acronym,
+      D.ANO AS year,
+      D.ID_JAN AS januaryIndex,
+      D.ID_FEV AS februaryIndex,
+      D.ID_MAR AS marchIndex,
+      D.ID_ABR AS aprilIndex,
+      D.ID_MAI AS mayIndex,
+      D.ID_JUN AS juneIndex,
+      D.ID_JUL AS julyIndex,
+      D.ID_AGO AS augustIndex,
+      D.ID_SET AS septemberIndex,
+      D.ID_OUT AS octoberIndex,
+      D.ID_NOV AS novemberIndex,
+      D.ID_DEZ AS decemberIndex,
+      D.[ID GOAL 80%] AS goal80,
+      D.[ID GOAL 100%] AS goal100,
+      D.[ID GOAL 120%] AS goal120,
+      LTRIM(RTRIM(U.POLO_NOME)) AS complexName,
+      COALESCE(U.POTENCIA_ONS, U.POTENCIA, 0) AS weight
+    FROM dbo.vPERF_KPI_PARAMETROS_ANUAL AS D
+    LEFT JOIN dbo.ENG_UHES AS U
+      ON U.UP_COD = D.UHE_ID
+    WHERE D.ANO = YEAR(GETDATE())
+      AND D.ID_DEZ IS NOT NULL
     ORDER BY
-      CASE WHEN UHE_ID = 0 OR UPPER(LTRIM(RTRIM(UHE_SIGLA))) = 'CTG' THEN 1 ELSE 0 END,
-      ORDEM,
-      UHE
+      CASE WHEN D.UHE_ID = 0 OR UPPER(LTRIM(RTRIM(D.UHE_SIGLA))) = 'CTG' THEN 1 ELSE 0 END,
+      D.ORDEM,
+      D.UHE
   `);
 
-  const items = result.recordset.map((row) => ({
+  const allItems = result.recordset.map((row) => ({
     order: Number(row.sortOrder) || 0,
     id: Number(row.id),
     name: row.name,
     acronym: row.acronym,
+    complexName: row.complexName,
+    weight: nullableNumber(row.weight) || 0,
     value: toPercentage(row.decemberIndex),
     goals: {
       goal80: toPercentage(row.goal80),
@@ -386,6 +456,9 @@ async function listCurrentYearAvailabilityProjection() {
     },
     isCtg: Number(row.id) === 0 || String(row.acronym || '').trim().toUpperCase() === 'CTG'
   }));
+  const items = complexName
+    ? allItems.filter((item) => item.isCtg || item.complexName === complexName)
+    : allItems;
 
   const year = result.recordset[0]?.year || new Date().getFullYear();
   const ctgRow = result.recordset.find((row) => Number(row.id) === 0
@@ -396,25 +469,47 @@ async function listCurrentYearAvailabilityProjection() {
     ['jul', 'julyIndex'], ['ago', 'augustIndex'], ['set', 'septemberIndex'],
     ['out', 'octoberIndex'], ['nov', 'novemberIndex'], ['dez', 'decemberIndex']
   ];
+  const selectedRows = complexName
+    ? result.recordset.filter((row) => row.complexName === complexName)
+    : [];
+  const weightedPercentage = (rows, field) => {
+    const usableRows = rows.filter((row) => nullableNumber(row[field]) !== null && nullableNumber(row.weight) > 0);
+    const totalWeight = usableRows.reduce((sum, row) => sum + Number(row.weight), 0);
+    if (!totalWeight) return null;
+    const weightedValue = usableRows.reduce((sum, row) => sum + Number(row[field]) * Number(row.weight), 0) / totalWeight;
+    return toPercentage(weightedValue);
+  };
+  const ctgGoals = {
+    goal80: toPercentage(ctgRow?.goal80),
+    goal100: toPercentage(ctgRow?.goal100),
+    goal120: toPercentage(ctgRow?.goal120)
+  };
+  const selectedGoals = complexName ? {
+    goal80: weightedPercentage(selectedRows, 'goal80'),
+    goal100: weightedPercentage(selectedRows, 'goal100'),
+    goal120: weightedPercentage(selectedRows, 'goal120')
+  } : ctgGoals;
+  const ctgValues = monthFields.map(([, field]) => toPercentage(ctgRow?.[field]));
 
   return {
     year,
     items,
     history: {
       year,
+      label: complexName || 'CTG',
       months: monthFields.map(([month]) => `${month}/${String(year).slice(-2)}`),
-      values: monthFields.map(([, field]) => toPercentage(ctgRow?.[field])),
-      goals: {
-        goal80: toPercentage(ctgRow?.goal80),
-        goal100: toPercentage(ctgRow?.goal100),
-        goal120: toPercentage(ctgRow?.goal120)
-      }
+      values: complexName
+        ? monthFields.map(([, field]) => weightedPercentage(selectedRows, field))
+        : ctgValues,
+      goals: selectedGoals,
+      ctgValues,
+      ctgGoals
     }
   };
 }
 
 /** Retorna as paradas forçadas e metas por UHE, incluindo o total da CTG Brasil. */
-async function listForcedOutageHistory() {
+async function listForcedOutageHistory(complexName = null) {
   const pool = await getPool();
   const result = await pool.request().query(`
     DECLARE @Hoje date = CONVERT(date, SYSDATETIME());
@@ -469,7 +564,8 @@ async function listForcedOutageHistory() {
         ISNULL(FO.FO_REFERENCIA, 0) AS referenciaAnterior,
         ISNULL(MT.[GOAL 80%], 0) AS meta80,
         ISNULL(MT.[GOAL 100%], 0) AS meta100,
-        ISNULL(MT.[GOAL 120%], 0) AS meta120
+        ISNULL(MT.[GOAL 120%], 0) AS meta120,
+        LTRIM(RTRIM(UH.POLO_NOME)) AS complexName
       FROM dbo.PERF_METAS_CTG AS MT
       INNER JOIN dbo.ENG_UHES AS UH
         ON UH.UP_COD = MT.UHE_ID
@@ -486,7 +582,8 @@ async function listForcedOutageHistory() {
       Dados.referenciaAnterior,
       Dados.meta80,
       Dados.meta100,
-      Dados.meta120
+      Dados.meta120,
+      Dados.complexName
     FROM
     (
       SELECT
@@ -498,6 +595,7 @@ async function listForcedOutageHistory() {
         meta80,
         meta100,
         meta120,
+        complexName,
         0 AS ordem
       FROM PorUhe
 
@@ -512,14 +610,16 @@ async function listForcedOutageHistory() {
         ISNULL(SUM(meta80), 0),
         ISNULL(SUM(meta100), 0),
         ISNULL(SUM(meta120), 0),
+        NULL,
         1
       FROM PorUhe
     ) AS Dados
     ORDER BY Dados.ordem, Dados.uhe;
   `);
 
-  return result.recordset.map((row) => ({
+  const rows = result.recordset.map((row) => ({
     uhe: String(row.uhe || '').trim(),
+    complexName: row.complexName,
     year: Number(row.year),
     foAtual: Number(row.foAtual) || 0,
     foAnterior: Number(row.foAnterior) || 0,
@@ -528,6 +628,9 @@ async function listForcedOutageHistory() {
     meta100: Number(row.meta100) || 0,
     meta120: Number(row.meta120) || 0
   }));
+  return complexName
+    ? rows.filter((row) => row.complexName === complexName || ['CTG', 'CTG BRASIL'].includes(row.uhe.toUpperCase()))
+    : rows;
 }
 
 /** Converte um nome de usina em um identificador seguro para a URL de detalhe. */
@@ -547,10 +650,228 @@ function nullableNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-/** Retorna os indicadores da tabela Desempenho por Usina. */
-async function listPlantPerformance() {
+/** Formata números do resumo com a convenção brasileira. */
+function formatSummaryNumber(value, fractionDigits = 2) {
+  const number = nullableNumber(value);
+  if (number === null) return 'NA';
+  return number.toLocaleString('pt-BR', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits
+  });
+}
+
+/** Compara o valor atual com o período equivalente do ano anterior. */
+function formatSummaryVariation(currentValue, previousValue, options = {}) {
+  const current = nullableNumber(currentValue);
+  const previous = nullableNumber(previousValue);
+  if (current === null || previous === null) return { variation: '—', tone: 'neutral' };
+
+  const difference = current - previous;
+  if (difference === 0) return { variation: '→ 0,00' + (options.points ? ' p.p.' : '%'), tone: 'neutral' };
+
+  const variation = options.points
+    ? difference
+    : previous === 0
+      ? null
+      : (difference * 100) / Math.abs(previous);
+  if (variation === null) return { variation: '—', tone: 'neutral' };
+
+  const increased = difference > 0;
+  const isGood = options.lowerIsBetter ? !increased : increased;
+  return {
+    variation: `${increased ? '▲' : '▼'} ${formatSummaryNumber(variation, 2)}${options.points ? ' p.p.' : '%'}`,
+    tone: isGood ? (increased ? 'up' : 'down-good') : (increased ? 'up-bad' : 'down-bad')
+  };
+}
+
+/** Retorna o resumo consolidado do ano atual e sua comparação equivalente. */
+async function listPeriodSummary(complexName = null) {
   const pool = await getPool();
-  const result = await pool.request().query(`
+  const result = await pool.request()
+    .input('complexName', sql.NVarChar(255), complexName || null)
+    .query(`
+    DECLARE @Agora              DATETIME2(7) = SYSDATETIME();
+    DECLARE @AnoAtual           INT          = YEAR(@Agora);
+    DECLARE @AnoAnterior        INT          = YEAR(@Agora) - 1;
+    DECLARE @MesAtual           INT          = MONTH(@Agora);
+
+    DECLARE @InicioAtual        DATETIME2(7) =
+      DATETIME2FROMPARTS(@AnoAtual, 1, 1, 0, 0, 0, 0, 7);
+
+    DECLARE @InicioAnterior     DATETIME2(7) =
+      DATETIME2FROMPARTS(@AnoAnterior, 1, 1, 0, 0, 0, 0, 7);
+
+    DECLARE @LimiteAnterior     DATETIME2(7) =
+      DATEADD(YEAR, -1, @Agora);
+
+    ;WITH DISPONIBILIDADE AS
+    (
+      SELECT
+        DISPONIBILIDADE_ATUAL =
+          100.0 *
+          SUM(CASE WHEN P.ANO = @AnoAtual THEN P.IDV * U.POTENCIA_ONS END) /
+          NULLIF(SUM(CASE WHEN P.ANO = @AnoAtual THEN U.POTENCIA_ONS END), 0),
+
+        DISPONIBILIDADE_ANTERIOR =
+          100.0 *
+          SUM(CASE WHEN P.ANO = @AnoAnterior THEN P.IDV * U.POTENCIA_ONS END) /
+          NULLIF(SUM(CASE WHEN P.ANO = @AnoAnterior THEN U.POTENCIA_ONS END), 0)
+      FROM Engenharia.dbo.PERF_KPI_PARAMETROS AS P
+      INNER JOIN Engenharia.dbo.ENG_UHES AS U
+        ON U.UP_COD = P.UHE_ID
+      WHERE P.MES = @MesAtual
+        AND P.ANO BETWEEN @AnoAnterior AND @AnoAtual
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
+    ),
+    SAGER AS
+    (
+      SELECT
+        NUMERO_FALHAS_ATUAL =
+          SUM(CASE
+            WHEN SG.INICIO >= @InicioAtual
+             AND SG.TERMINO <= @Agora
+             AND SG.HDF > 0
+            THEN 1 ELSE 0
+          END),
+
+        NUMERO_FALHAS_ANTERIOR =
+          SUM(CASE
+            WHEN SG.INICIO >= @InicioAnterior
+             AND SG.TERMINO <= @LimiteAnterior
+             AND SG.HDF > 0
+            THEN 1 ELSE 0
+          END),
+
+        HORAS_INDISPONIBILIDADE_ATUAL =
+          SUM(CASE
+            WHEN SG.INICIO >= @InicioAtual
+             AND SG.TERMINO <= @Agora
+            THEN SG.HDF ELSE 0
+          END),
+
+        HORAS_INDISPONIBILIDADE_ANTERIOR =
+          SUM(CASE
+            WHEN SG.INICIO >= @InicioAnterior
+             AND SG.TERMINO <= @LimiteAnterior
+            THEN SG.HDF ELSE 0
+          END),
+
+        TEMPO_OPERACAO_ATUAL =
+          SUM(CASE
+            WHEN SG.INICIO >= @InicioAtual
+             AND SG.TERMINO <= @Agora
+             AND SG.ESTADO = 'LIG'
+            THEN DATEDIFF_BIG(SECOND, SG.INICIO, SG.TERMINO) / 3600.0 ELSE 0
+          END),
+
+        TEMPO_OPERACAO_ANTERIOR =
+          SUM(CASE
+            WHEN SG.INICIO >= @InicioAnterior
+             AND SG.TERMINO <= @LimiteAnterior
+             AND SG.ESTADO = 'LIG'
+            THEN DATEDIFF_BIG(SECOND, SG.INICIO, SG.TERMINO) / 3600.0 ELSE 0
+          END)
+      FROM Engenharia.dbo.vPERF_ONS_SAGER_PARAMETROS AS SG
+      INNER JOIN Engenharia.dbo.ENG_ATIVOS_UHE AS ATV
+        ON ATV.ATIVO_UHE_ID = SG.UG_ID
+      INNER JOIN Engenharia.dbo.ENG_UHES AS U
+        ON U.UP_COD = ATV.UHE_ID
+      WHERE
+        (
+          (SG.INICIO >= @InicioAnterior AND SG.TERMINO <= @LimiteAnterior)
+          OR
+          (SG.INICIO >= @InicioAtual AND SG.TERMINO <= @Agora)
+        )
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
+    ),
+    MANUTENCOES_BASE AS
+    (
+      SELECT
+        PM.INICIO,
+        PM.TERMINO,
+        STATUS_NORMALIZADO = UPPER(LTRIM(RTRIM(PM.STATUS)))
+      FROM Engenharia.dbo.vPLAN_MANUTENCAO_UGS AS PM
+      INNER JOIN Engenharia.dbo.ENG_UHES AS U
+        ON U.UP_COD = PM.UHE_ID
+      WHERE PM.PLANO = 'sim'
+        AND PM.TIPO_ID IN (2, 3, 4, 5, 6, 7)
+        AND PM.INICIO >= @InicioAnterior
+        AND PM.INICIO <= @Agora
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
+    ),
+    MANUTENCOES AS
+    (
+      SELECT
+        MANUTENCAO_EXECUTADAS_ANTERIOR =
+          SUM(CASE
+            WHEN PM.INICIO >= @InicioAnterior
+             AND PM.TERMINO <= @LimiteAnterior
+             AND PM.STATUS_NORMALIZADO = 'EXECUTADO'
+            THEN 1 ELSE 0
+          END),
+
+        MANUTENCAO_EXECUTADAS_ATUAL =
+          SUM(CASE
+            WHEN PM.INICIO >= @InicioAtual
+             AND
+               (
+                 (PM.STATUS_NORMALIZADO = 'EXECUTADO' AND PM.TERMINO <= @Agora)
+                 OR
+                 (PM.STATUS_NORMALIZADO <> 'EXECUTADO' AND @Agora BETWEEN PM.INICIO AND PM.TERMINO)
+               )
+            THEN 1 ELSE 0
+          END)
+      FROM MANUTENCOES_BASE AS PM
+    )
+    SELECT
+      CONVERT(VARCHAR(10), @InicioAnterior, 103) + ' a ' +
+        CONVERT(VARCHAR(10), @LimiteAnterior, 103) AS Periodo_Anterior,
+      CONVERT(VARCHAR(10), @InicioAtual, 103) + ' a ' +
+        CONVERT(VARCHAR(10), @Agora, 103) AS Periodo_Atual,
+      S.NUMERO_FALHAS_ATUAL,
+      S.NUMERO_FALHAS_ANTERIOR,
+      D.DISPONIBILIDADE_ATUAL,
+      D.DISPONIBILIDADE_ANTERIOR,
+      S.HORAS_INDISPONIBILIDADE_ATUAL,
+      S.HORAS_INDISPONIBILIDADE_ANTERIOR,
+      MTBF_ATUAL = S.TEMPO_OPERACAO_ATUAL / NULLIF(S.NUMERO_FALHAS_ATUAL, 0),
+      MTTR_ATUAL = S.HORAS_INDISPONIBILIDADE_ATUAL / NULLIF(S.NUMERO_FALHAS_ATUAL, 0),
+      MTBF_ANTERIOR = S.TEMPO_OPERACAO_ANTERIOR / NULLIF(S.NUMERO_FALHAS_ANTERIOR, 0),
+      MTTR_ANTERIOR = S.HORAS_INDISPONIBILIDADE_ANTERIOR / NULLIF(S.NUMERO_FALHAS_ANTERIOR, 0),
+      M.MANUTENCAO_EXECUTADAS_ATUAL,
+      M.MANUTENCAO_EXECUTADAS_ANTERIOR
+    FROM SAGER AS S
+    CROSS JOIN DISPONIBILIDADE AS D
+    CROSS JOIN MANUTENCOES AS M;
+  `);
+
+  const row = result.recordset[0] || {};
+  const definitions = [
+    { indicator: 'Disponibilidade Global (%)', current: row.DISPONIBILIDADE_ATUAL, previous: row.DISPONIBILIDADE_ANTERIOR, digits: 2, suffix: '%', points: true },
+    { indicator: 'Paradas Forçadas (Nº)', current: row.NUMERO_FALHAS_ATUAL, previous: row.NUMERO_FALHAS_ANTERIOR, digits: 0, lowerIsBetter: true },
+    { indicator: 'Horas de Indisponibilidade (h)', current: row.HORAS_INDISPONIBILIDADE_ATUAL, previous: row.HORAS_INDISPONIBILIDADE_ANTERIOR, digits: 2, lowerIsBetter: true },
+    { indicator: 'MTBF (h)', current: row.MTBF_ATUAL, previous: row.MTBF_ANTERIOR, digits: 2 },
+    { indicator: 'MTTR (h)', current: row.MTTR_ATUAL, previous: row.MTTR_ANTERIOR, digits: 2, lowerIsBetter: true },
+    { indicator: 'Manutenções Executadas', current: row.MANUTENCAO_EXECUTADAS_ATUAL, previous: row.MANUTENCAO_EXECUTADAS_ANTERIOR, digits: 0 }
+  ];
+
+  return {
+    periodCurrent: row.Periodo_Atual || '',
+    periodPrevious: row.Periodo_Anterior || '',
+    items: definitions.map((item) => ({
+      indicator: item.indicator,
+      value: `${formatSummaryNumber(item.current, item.digits)}${item.suffix || ''}`,
+      ...formatSummaryVariation(item.current, item.previous, item)
+    }))
+  };
+}
+
+/** Retorna os indicadores da tabela Desempenho por Usina. */
+async function listPlantPerformance(complexName = null) {
+  const pool = await getPool();
+  const result = await pool.request()
+    .input('complexName', sql.NVarChar(255), complexName || null)
+    .query(`
     WITH UHES AS (
       SELECT
         UH.UP_COD AS UHE_ID,
@@ -559,6 +880,7 @@ async function listPlantPerformance() {
         UH.POTENCIA AS [POTENCIA INSTALADA]
       FROM dbo.ENG_UHES AS UH
       WHERE UH.ATIVO = 1
+        AND (@complexName IS NULL OR LTRIM(RTRIM(UH.POLO_NOME)) = @complexName)
     ),
     UGS AS (
       SELECT
@@ -680,5 +1002,6 @@ module.exports = {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
   listForcedOutageHistory,
-  listPlantPerformance
+  listPlantPerformance,
+  listPeriodSummary
 };

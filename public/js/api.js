@@ -17,8 +17,11 @@ export function fetchDashboard() {
 }
 
 /** Retorna os indicadores consolidados de todas as usinas. */
-export function fetchExecutiveDashboard() {
-  return getJson('/api/executive');
+export function fetchExecutiveDashboard(complexName = '') {
+  const query = complexName
+    ? `?complex=${encodeURIComponent(complexName)}`
+    : '';
+  return getJson(`/api/executive${query}`);
 }
 
 /** Retorna as UHEs ativas e os complexos distintos consultados no SQL Server. */

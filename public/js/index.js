@@ -9,6 +9,7 @@ let plantMap = null;
 let plantMarkerLayer = null;
 let plantMarkers = new Map();
 let plantLegendElement = null;
+let executiveRequestId = 0;
 
 const PREFIX_COLORS = {
   UHE: "#63b932",
@@ -101,10 +102,10 @@ function renderKpis(kpis) {
   container.innerHTML = kpis
     .map(
       (kpi, index) => `
-    <article class="executive-kpi tone-${escapeHtml(kpi.tone || "neutral")} ${kpi.featured ? "featured" : ""} ${kpi.spark?.length ? "" : "without-spark"}">
+    <article class="executive-kpi tone-${escapeHtml(kpi.tone || "neutral")} ${kpi.featured ? "featured" : ""} ${kpi.spark?.length ? "" : "without-spark"} ${kpi.ctgValue ? "has-ctg-reference" : ""}">
       <h3>${escapeHtml(kpi.label)}</h3>
       <strong>${escapeHtml(kpi.value)}</strong>
-      <div class="kpi-caption">${kpi.note ? `<span>${escapeHtml(kpi.note)}</span>` : ""}${kpi.variation ? `<span class="variation">${escapeHtml(kpi.variation)}</span>` : ""}${kpi.suffix ? `<span>${escapeHtml(kpi.suffix)}</span>` : ""}</div>
+      <div class="kpi-caption">${kpi.note ? `<span>${escapeHtml(kpi.note)}</span>` : ""}${kpi.variation ? `<span class="variation">${escapeHtml(kpi.variation)}</span>` : ""}${kpi.suffix ? `<span>${escapeHtml(kpi.suffix)}</span>` : ""}${kpi.ctgValue ? `<span class="ctg-reference">CTG: ${escapeHtml(kpi.ctgValue)}</span>` : ""}</div>
       <div class="sparkline" id="sparkline-${index}"></div>
     </article>`,
     )
@@ -116,6 +117,8 @@ function renderKpis(kpis) {
       document.querySelector(`#sparkline-${index}`),
     );
     const isBar = kpi.sparkType === "bar";
+    const hasComparableCtgSpark = kpi.ctgSpark?.length
+      && !/POTÊNCIA INSTALADA|GESTÃO DE RISCOS/.test(kpi.label);
     const color =
       kpi.tone === "red"
         ? theme.danger
@@ -129,7 +132,10 @@ function renderKpis(kpis) {
       xAxis: {
         type: "category",
         show: false,
-        data: kpi.spark.map((_, itemIndex) => itemIndex),
+        data: Array.from(
+          { length: Math.max(kpi.spark.length, kpi.ctgSpark?.length || 0) },
+          (_, itemIndex) => itemIndex,
+        ),
       },
       yAxis: {
         type: "value",
@@ -139,15 +145,30 @@ function renderKpis(kpis) {
         max: isBar ? undefined : "dataMax",
       },
       series: [
+        ...(hasComparableCtgSpark
+          ? [{
+            name: "CTG",
+            type: isBar ? "bar" : "line",
+            data: kpi.ctgSpark,
+            symbol: "none",
+            smooth: 0.28,
+            barWidth: "34%",
+            lineStyle: { width: 1, type: "dashed", color: theme.target },
+            itemStyle: { color: theme.target, opacity: 0.5 },
+            z: 1,
+          }]
+          : []),
         {
+          name: kpi.ctgValue ? "Complexo" : "CTG",
           type: isBar ? "bar" : "line",
           data: kpi.spark,
           symbol: "none",
           smooth: 0.28,
-          barWidth: "58%",
+          barWidth: hasComparableCtgSpark ? "34%" : "58%",
           lineStyle: { width: 1.2, color },
           itemStyle: { color },
           areaStyle: isBar ? undefined : { color: areaColor },
+          z: 2,
         },
       ],
     });
@@ -239,7 +260,7 @@ function renderUheMap(plants) {
   const loading = document.querySelector("#map-loading");
   plantMarkerLayer.clearLayers();
   plantMarkers = new Map();
-  renderMapLegend(uheData.items);
+  renderMapLegend(plants);
 
   const bounds = window.L.latLngBounds();
   const locatedPlants = plants.filter(
@@ -318,24 +339,32 @@ function renderComplexFilter(complexes) {
   select.value = complexes.includes(previousValue) ? previousValue : "";
 }
 
-/** Aplica o complexo selecionado ao mapa e à tabela de desempenho. */
-function applyComplexFilter() {
+/** Retorna as usinas pertencentes ao complexo atualmente selecionado. */
+function getSelectedComplexPlants() {
   const complexName = document.querySelector("#complex-filter").value;
-  const filteredPlants = complexName
+  return complexName
     ? uheData.items.filter((plant) => plant.complexName === complexName)
     : uheData.items;
-  const visiblePlantIds = new Set(
-    filteredPlants.map((plant) => String(plant.id)),
-  );
-  const performanceRows = Array.isArray(executiveData?.plants)
-    ? executiveData.plants
-    : [];
-  const filteredPerformanceRows = complexName
-    ? performanceRows.filter((plant) => visiblePlantIds.has(String(plant.id)))
-    : performanceRows;
+}
 
-  renderUheMap(filteredPlants);
-  renderFleet(filteredPerformanceRows);
+/** Reconsulta todos os dados compatíveis e aplica o complexo selecionado. */
+async function applyComplexFilter() {
+  const select = document.querySelector("#complex-filter");
+  const complexName = select.value;
+  const requestId = ++executiveRequestId;
+  renderUheMap(getSelectedComplexPlants());
+  select.disabled = true;
+  try {
+    const data = await fetchExecutiveDashboard(complexName);
+    if (requestId !== executiveRequestId) return;
+    executiveData = data;
+    renderDashboard(executiveData);
+    renderUheMap(getSelectedComplexPlants());
+  } catch (error) {
+    if (requestId === executiveRequestId) showToast(error.message);
+  } finally {
+    if (requestId === executiveRequestId) select.disabled = false;
+  }
 }
 
 /** Consulta a lista atual no banco e atualiza mapa e opções de complexo. */
@@ -346,7 +375,7 @@ async function loadUhes() {
   try {
     uheData = await fetchActiveUhes();
     renderComplexFilter(uheData.complexes);
-    applyComplexFilter();
+    renderUheMap(getSelectedComplexPlants());
   } catch (error) {
     loading.hidden = false;
     loading.textContent = "Não foi possível consultar as UHEs.";
@@ -366,7 +395,7 @@ function renderAvailabilityProjection(projection) {
   const items = projection?.items || [];
   const title = document.querySelector("#availability-projection-title");
   const container = document.querySelector("#ranking-list");
-  title.textContent = `PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ/${projection?.year || new Date().getFullYear()}`;
+  title.textContent = `PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ/${projection?.year || new Date().getFullYear()}${projection?.activeComplex ? ` — ${projection.activeComplex} + CTG` : ""}`;
 
   if (!items.length) {
     container.innerHTML =
@@ -508,8 +537,12 @@ function renderAvailabilityProjection(projection) {
   charts.push(chart);
 }
 
-/** Monta a tabela compacta de resumo do período. */
-function renderSummary(items) {
+/** Monta a tabela compacta e o período atual do resumo. */
+function renderSummary(summary) {
+  const items = Array.isArray(summary?.items) ? summary.items : [];
+  document.querySelector("#summary-period").textContent = summary?.periodCurrent
+    ? `(${summary.periodCurrent})`
+    : "";
   const rows = items
     .map(
       (item) =>
@@ -552,12 +585,13 @@ function renderFleet(plants) {
     : '<tr><td colspan="11">Nenhum dado de desempenho encontrado.</td></tr>';
 }
 
-/** Cria a evolução mensal da disponibilidade CTG com os três goals anuais. */
+/** Cria a evolução mensal do complexo sem remover a referência consolidada da CTG. */
 function renderAvailabilityChart(data) {
   const theme = getChartTheme();
   const container = document.querySelector("#global-availability-chart");
+  const hasComplexFilter = data.label && data.label !== "CTG";
   document.querySelector("#global-availability-title").textContent =
-    `EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%) — CTG/${data.year}`;
+    `EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%) — ${hasComplexFilter ? `${data.label} + CTG` : "CTG"}/${data.year}`;
   const chart = window.echarts.init(container, null, {
     renderer: "canvas",
     devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
@@ -567,7 +601,11 @@ function renderAvailabilityChart(data) {
     data.goals.goal100,
     data.goals.goal120,
   ];
-  const plottedValues = [...data.values, ...goalValues].filter(Number.isFinite);
+  const plottedValues = [
+    ...data.values,
+    ...(hasComplexFilter ? data.ctgValues || [] : []),
+    ...goalValues,
+  ].filter(Number.isFinite);
   const scaleMin = Math.max(0, Math.floor(Math.min(...plottedValues)) - 1);
   const scaleMax = Math.min(100, Math.ceil(Math.max(...plottedValues)) + 1);
   const goalLine = (name, value, color, type = "dashed") => ({
@@ -580,7 +618,7 @@ function renderAvailabilityChart(data) {
     z: 2,
   });
   chart.setOption({
-    color: [theme.blue, theme.attention, theme.target, theme.green],
+    color: [theme.green, theme.blue, theme.attention, theme.target],
     tooltip: {
       trigger: "axis",
       backgroundColor: theme.tooltip,
@@ -598,7 +636,13 @@ function renderAvailabilityChart(data) {
         fontFamily: "Barlow Condensed",
         fontSize: 12,
       },
-      data: ["CTG", "Goal 80", "Goal 100", "Goal 120"],
+      data: [
+        ...(hasComplexFilter ? [data.label] : []),
+        "CTG",
+        "Goal 80",
+        "Goal 100",
+        "Goal 120",
+      ],
     },
     grid: { top: 66, left: 52, right: 22, bottom: 42 },
     xAxis: {
@@ -624,15 +668,15 @@ function renderAvailabilityChart(data) {
     },
     series: [
       {
-        name: "CTG",
+        name: hasComplexFilter ? data.label : "CTG",
         type: "line",
         data: data.values,
         smooth: 0.18,
         symbol: "circle",
         symbolSize: 8,
-        lineStyle: { width: 2.8, color: theme.blue },
-        itemStyle: { color: theme.blue },
-        areaStyle: { color: theme.blueArea },
+        lineStyle: { width: 2.8, color: hasComplexFilter ? theme.green : theme.blue },
+        itemStyle: { color: hasComplexFilter ? theme.green : theme.blue },
+        areaStyle: { color: hasComplexFilter ? theme.greenArea : theme.blueArea },
         label: {
           show: true,
           position: "top",
@@ -647,6 +691,20 @@ function renderAvailabilityChart(data) {
         },
         z: 4,
       },
+      ...(hasComplexFilter
+        ? [{
+          name: "CTG",
+          type: "line",
+          data: data.ctgValues,
+          smooth: 0.18,
+          symbol: "circle",
+          symbolSize: 5,
+          lineStyle: { width: 2, type: "dashed", color: theme.blue },
+          itemStyle: { color: theme.blue },
+          emphasis: { focus: "series" },
+          z: 3,
+        }]
+        : []),
       goalLine("Goal 80", data.goals.goal80, theme.attention),
       goalLine("Goal 100", data.goals.goal100, theme.target, "dotted"),
       goalLine("Goal 120", data.goals.goal120, theme.green),
@@ -655,31 +713,30 @@ function renderAvailabilityChart(data) {
   charts.push(chart);
 }
 
-/** Compara as paradas forçadas por usina com as metas e o ano anterior. */
-function renderOutageChart(outageHistory) {
+/** Compara as paradas por usina e mantém o consolidado CTG após o filtro. */
+function renderOutageChart(outageHistory, activeComplex = null) {
   const theme = getChartTheme();
   const isCtg = (item) => ["CTG", "CTG BRASIL"].includes(item.uhe.toUpperCase());
   const ctg = outageHistory.filter(isCtg);
-  const grupos = [
-    outageHistory.filter((d) => ["ILS", "JUP"].includes(d.uhe)),
-    outageHistory.filter((d) => !["ILS", "JUP"].includes(d.uhe) && !isCtg(d)),
-  ];
+  const plantRows = outageHistory.filter((item) => !isCtg(item));
+  const grupos = activeComplex
+    ? [plantRows]
+    : [
+      plantRows.filter((item) => ["ILS", "JUP"].includes(item.uhe)),
+      plantRows.filter((item) => !["ILS", "JUP"].includes(item.uhe)),
+    ];
   if (ctg.length) grupos.push(ctg);
 
-  const sectionTitles = [
-    { text: "", left: "10%" },
-    { text: "", left: ctg.length ? "51.5%" : "59.5%" },
-  ];
-  const sectionGrids = [
-    { left: "2%", width: "16%" },
-    ctg.length
-      ? { left: "21%", width: "61%" }
-      : { left: "21%", right: "2%" },
-  ];
-  if (ctg.length) {
-    sectionTitles.push({ text: "", left: "92%" });
-    sectionGrids.push({ left: "86%", right: "2%" });
-  }
+  const sectionTitles = grupos.map(() => ({ text: "", left: "50%" }));
+  const sectionGrids = activeComplex
+    ? ctg.length
+      ? [{ left: "2%", width: "78%" }, { left: "84%", right: "2%" }]
+      : [{ left: "2%", right: "2%" }]
+    : [
+      { left: "2%", width: "16%" },
+      ctg.length ? { left: "21%", width: "61%" } : { left: "21%", right: "2%" },
+      ...(ctg.length ? [{ left: "86%", right: "2%" }] : []),
+    ];
   const dadosPorUhe = Object.fromEntries(outageHistory.map((d) => [d.uhe, d]));
 
   const option = {
@@ -998,20 +1055,28 @@ function renderOutageChart(outageHistory) {
   }
 }
 
-/** Cria a rosca de capacidade e sua legenda numérica. */
-function renderCapacity(capacity) {
+/** Cria a capacidade do complexo e, no anel externo, mantém o total CTG. */
+function renderCapacity(capacity, ctgCapacity = capacity, activeComplex = null) {
   const theme = getChartTheme();
   const total = capacity.reduce((sum, item) => sum + item.value, 0);
+  const ctgTotal = ctgCapacity.reduce((sum, item) => sum + item.value, 0);
+  const hasComplexFilter = Boolean(activeComplex);
   const chartData = capacity.map((item) => ({
     name: item.name,
     value: item.value,
     itemStyle: { color: getPrefixColor(item.name) },
   }));
+  const ctgChartData = ctgCapacity.map((item) => ({
+    name: item.name,
+    value: item.value,
+    itemStyle: { color: getPrefixColor(item.name), opacity: 0.32 },
+  }));
   const chart = window.echarts.init(document.querySelector("#capacity-chart"));
   chart.setOption({
     tooltip: {
       trigger: "item",
-      formatter: "{b}: {c} MW ({d}%)",
+      formatter: (params) =>
+        `${escapeHtml(params.seriesName)}<br>${escapeHtml(params.name)}: ${Number(params.value).toLocaleString("pt-BR")} MW (${params.percent}%)`,
       backgroundColor: theme.tooltip,
       borderColor: theme.tooltipBorder,
       textStyle: { color: theme.tooltipText },
@@ -1042,19 +1107,33 @@ function renderCapacity(capacity) {
     ],
     series: [
       {
+        name: activeComplex || "CTG Brasil",
         type: "pie",
-        radius: ["57%", "82%"],
+        radius: hasComplexFilter ? ["43%", "64%"] : ["57%", "82%"],
         center: ["50%", "55%"],
         startAngle: 90,
         label: { show: false },
         data: chartData,
         itemStyle: { borderColor: theme.panel, borderWidth: 1 },
       },
+      ...(hasComplexFilter
+        ? [{
+          name: "CTG Brasil",
+          type: "pie",
+          radius: ["70%", "86%"],
+          center: ["50%", "55%"],
+          startAngle: 90,
+          label: { show: false },
+          data: ctgChartData,
+          itemStyle: { borderColor: theme.panel, borderWidth: 1 },
+        }]
+        : []),
     ],
   });
   charts.push(chart);
-  document.querySelector("#capacity-legend").innerHTML = capacity
-    .map((item) => {
+  document.querySelector("#capacity-legend").innerHTML = `${hasComplexFilter
+    ? `<div class="capacity-context"><strong>${escapeHtml(activeComplex)}</strong><span>CTG Brasil: ${ctgTotal.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} MW</span></div>`
+    : ""}${capacity.map((item) => {
       const percentage =
         total > 0
           ? ((item.value / total) * 100).toFixed(1).replace(".", ",")
@@ -1064,7 +1143,7 @@ function renderCapacity(capacity) {
       });
       return `<div class="capacity-legend-row"><i style="background:${getPrefixColor(item.name)}"></i><strong>${escapeHtml(item.name)}</strong><span>${power} MW (${percentage}%)</span></div>`;
     })
-    .join("");
+    .join("")}`;
 
   const counts = document.querySelector("#capacity-counts");
   counts.style.setProperty("--capacity-groups", Math.max(capacity.length, 1));
@@ -1091,8 +1170,8 @@ function renderDashboard(data) {
   renderSummary(data.summary);
   renderFleet(data.plants);
   renderAvailabilityChart(data.availabilityHistory);
-  renderOutageChart(data.outageHistory);
-  renderCapacity(data.capacity);
+  renderOutageChart(data.outageHistory, data.activeComplex);
+  renderCapacity(data.capacity, data.ctgCapacity, data.activeComplex);
   replaceLocalIcons();
 }
 
@@ -1116,7 +1195,8 @@ function bindInteractions() {
       const button = document.querySelector("#executive-refresh");
       button.style.animation = "spin .7s linear infinite";
       try {
-        executiveData = await fetchExecutiveDashboard();
+        const complexName = document.querySelector("#complex-filter").value;
+        executiveData = await fetchExecutiveDashboard(complexName);
         renderDashboard(executiveData);
         await loadUhes();
         showToast("Painel e lista de UHEs atualizados.");
@@ -1126,8 +1206,9 @@ function bindInteractions() {
         button.style.animation = "";
       }
     });
-  document.querySelector("#clear-filters")?.addEventListener("click", () => {
-    renderHeader(executiveData.meta);
+  document.querySelector("#clear-filters")?.addEventListener("click", async () => {
+    document.querySelector("#complex-filter").value = "";
+    await applyComplexFilter();
     showToast("Filtros restaurados para o período padrão.");
   });
   document
@@ -1141,7 +1222,7 @@ function bindInteractions() {
     );
   document
     .querySelector("#complex-filter")
-    .addEventListener("change", applyComplexFilter);
+    .addEventListener("change", () => void applyComplexFilter());
   window.addEventListener("themechange", () => {
     if (executiveData) renderDashboard(executiveData);
     plantMap?.invalidateSize();
