@@ -57,11 +57,6 @@ async function waitForLibraries() {
 function renderHeader(meta) {
   document.querySelector("#executive-title").textContent = meta.title;
   document.querySelector("#executive-subtitle").textContent = meta.subtitle;
-  document.querySelector("#start-date").firstChild.textContent =
-    meta.referenceStart;
-  document.querySelector("#end-date").firstChild.textContent =
-    `${meta.referenceEnd} `;
-  document.querySelector("#comparison").textContent = meta.comparison;
   const legacyComplexLabel = document.querySelector("#complex");
   if (legacyComplexLabel) legacyComplexLabel.textContent = meta.complex;
   document.querySelector("#executive-update").textContent = meta.lastUpdate;
