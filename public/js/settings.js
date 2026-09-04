@@ -82,7 +82,6 @@ function renderUheTable() {
   body.innerHTML = items.length
     ? items.map((uhe) => `
       <tr>
-        <td>${escapeHtml(uhe.code)}</td>
         <td>${escapeHtml(uhe.sortOrder)}</td>
         <td><span class="uhe-name-cell"><strong>${escapeHtml(uhe.shortName)}</strong><small>${escapeHtml(uhe.name)}</small></span></td>
         <td>${escapeHtml(uhe.acronym)}</td>
@@ -93,11 +92,11 @@ function renderUheTable() {
         <td><span class="status-pill ${uhe.active ? 'active' : ''}">${uhe.active ? 'Ativa' : 'Inativa'}</span></td>
         <td class="actions-column">
           <button class="edit-uhe-button" type="button" data-edit-uhe="${escapeHtml(uhe.code)}">
-            <i data-local-icon="wrench"></i><span>Editar</span>
+            <i data-local-icon="pencil-square"></i><span>Editar</span>
           </button>
         </td>
       </tr>`).join('')
-    : '<tr><td colspan="10" class="table-message">Nenhuma UHE encontrada para o filtro informado.</td></tr>';
+    : '<tr><td colspan="9" class="table-message">Nenhuma UHE encontrada para o filtro informado.</td></tr>';
 
   const totalLabel = items.length === 1 ? '1 UHE' : `${items.length} UHEs`;
   document.querySelector('#uhe-list-count').textContent = state.uhes.length === items.length
@@ -125,7 +124,7 @@ function renderFormOptions() {
 /** Recarrega a fonte administrativa sem limitar a listagem às UHEs ativas. */
 async function loadUhes() {
   const body = document.querySelector('#uhe-table-body');
-  body.innerHTML = '<tr><td colspan="10" class="table-message">Carregando UHEs...</td></tr>';
+  body.innerHTML = '<tr><td colspan="9" class="table-message">Carregando UHEs...</td></tr>';
   const data = await getJson('/api/settings/uhes');
   state.uhes = Array.isArray(data.items) ? data.items : [];
   state.companies = Array.isArray(data.companies) ? data.companies : [];
@@ -234,7 +233,11 @@ function openEditDialog(code) {
     eamonId: uhe.eamonId,
     complexCode: uhe.complexCode,
     complexName: uhe.complexName,
-    minimumTeifa: uhe.minimumTeifa
+    turbineModel: uhe.turbineModel,
+    operationStart: uhe.operationStart,
+    nominalHead: uhe.nominalHead,
+    averageLongTermFlow: uhe.averageLongTermFlow,
+    physicalGuarantee: uhe.physicalGuarantee
   };
   Object.entries(fields).forEach(([name, value]) => setFormValue(name, value));
   form.elements.namedItem('code').disabled = true;
@@ -341,7 +344,11 @@ async function buildPayload() {
     eamonId: value('eamonId'),
     complexCode: value('complexCode'),
     complexName: value('complexName'),
-    minimumTeifa: value('minimumTeifa')
+    turbineModel: value('turbineModel'),
+    operationStart: value('operationStart'),
+    nominalHead: value('nominalHead'),
+    averageLongTermFlow: value('averageLongTermFlow'),
+    physicalGuarantee: value('physicalGuarantee')
   };
 
   const photo = form.elements.namedItem('photo').files[0];
@@ -403,7 +410,7 @@ function renderEmployeeTable() {
         <td>${escapeHtml(employee.areaAcronym || '—')}</td>
         <td class="actions-column">
           <button class="edit-uhe-button" type="button" data-edit-employee="${escapeHtml(employee.code)}">
-            <i data-local-icon="wrench"></i><span>Editar</span>
+            <i data-local-icon="pencil-square"></i><span>Editar</span>
           </button>
         </td>
       </tr>`).join('')
@@ -773,7 +780,7 @@ async function init() {
     await loadUhes();
   } catch (error) {
     document.querySelector('#uhe-table-body').innerHTML =
-      `<tr><td colspan="10" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      `<tr><td colspan="9" class="table-message">${escapeHtml(error.message)}</td></tr>`;
     showToast(error.message);
   }
 }

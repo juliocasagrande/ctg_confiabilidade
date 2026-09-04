@@ -75,9 +75,13 @@ function normalizeUhe(payload, codeOverride = null) {
     address: optionalText(payload.address, 'Endereço', 300),
     companyId: numericValue(payload.companyId, 'Empresa', { nullable: true, integer: true, min: 1 }),
     eamonId: numericValue(payload.eamonId, 'ID EAMON', { nullable: true, integer: true, min: 0 }),
-    complexCode: optionalText(payload.complexCode, 'Código do complexo', 50),
+    complexCode: optionalText(payload.complexCode, 'Sigla do complexo', 50),
     complexName: optionalText(payload.complexName, 'Nome do complexo', 50),
-    minimumTeifa: numericValue(payload.minimumTeifa, 'TEIFA mínima', { nullable: true, min: 0 }),
+    turbineModel: optionalText(payload.turbineModel, 'Modelo de Turbinas',50),
+    operationStart: numericValue(payload.operationStart, 'Início da operação', { nullable: true, integer: true, min: 0 }),
+    nominalHead: numericValue(payload.nominalHead, 'Queda nominal', { nullable: true, min: 0 }),
+    averageLongTermFlow: numericValue(payload.averageLongTermFlow, 'Vazão MLT', { nullable: true, min: 0 }),
+    physicalGuarantee: numericValue(payload.physicalGuarantee, 'Garantia física', { nullable: true, min: 0 }),
     hasPhotoChange,
     photo: hasPhotoChange ? parsePhoto(payload.photoBase64) : null
   };
@@ -109,7 +113,11 @@ function bindUheParameters(request, uhe) {
     .input('eamonId', sql.Int, uhe.eamonId)
     .input('complexCode', sql.NVarChar(50), uhe.complexCode)
     .input('complexName', sql.NVarChar(50), uhe.complexName)
-    .input('minimumTeifa', sql.Float, uhe.minimumTeifa)
+    .input('turbineModel', sql.NVarChar(50), uhe.turbineModel)
+    .input('operationStart', sql.Int, uhe.operationStart)
+    .input('nominalHead', sql.Float, uhe.nominalHead)
+    .input('averageLongTermFlow', sql.Float, uhe.averageLongTermFlow)
+    .input('physicalGuarantee', sql.Float, uhe.physicalGuarantee)
     .input('updatePhoto', sql.Bit, uhe.hasPhotoChange)
     .input('photo', sql.VarBinary(sql.MAX), uhe.photo);
 }
@@ -138,7 +146,11 @@ const SELECT_UHE_FIELDS = `
   EAMON_ID AS eamonId,
   POLO AS complexCode,
   POLO_NOME AS complexName,
-  TEIFA_MIN AS minimumTeifa,
+  MODELO_TURBINA AS turbineModel,
+  INICIO_OPERACAO AS operationStart,
+  QUEDA_NOMINAL AS nominalHead,
+  VAZAO_MLT AS averageLongTermFlow,
+  GARANTIA_FISICA AS physicalGuarantee,
   DATALENGTH(FOTO) AS photoBytes`;
 
 function mapConfiguredUhe(row) {
@@ -219,14 +231,16 @@ async function createConfiguredUhe(payload) {
       UP_COD, ORDEM, NOME, SIGLA, PREFIXO, NOME_CURTO, [ALIAS], ONS_NAME,
       POTENCIA, POTENCIA_ONS, NR_UGS, NR_UGS_ONS, NR_LIMPA_GRADES, ATIVO,
       RIO, LATITUDE, LONGITUDE, CEP, ENDERECO, EMPRESA_ID, EAMON_ID,
-      POLO, POLO_NOME, TEIFA_MIN, FOTO
+      POLO, POLO_NOME, MODELO_TURBINA, INICIO_OPERACAO, QUEDA_NOMINAL,
+      VAZAO_MLT, GARANTIA_FISICA, FOTO
     )
     VALUES
     (
       @code, @sortOrder, @name, @acronym, @prefix, @shortName, @alias, @onsName,
       @installedPower, @onsPower, @generatingUnits, @onsGeneratingUnits,
       @trashRackCleaners, @active, @river, @latitude, @longitude, @postalCode,
-      @address, @companyId, @eamonId, @complexCode, @complexName, @minimumTeifa, @photo
+      @address, @companyId, @eamonId, @complexCode, @complexName, @turbineModel,
+      @operationStart, @nominalHead, @averageLongTermFlow, @physicalGuarantee, @photo
     );
 
     SELECT ${SELECT_UHE_FIELDS}
@@ -267,7 +281,11 @@ async function updateConfiguredUhe(code, payload) {
       EAMON_ID = @eamonId,
       POLO = @complexCode,
       POLO_NOME = @complexName,
-      TEIFA_MIN = @minimumTeifa,
+      MODELO_TURBINA = @turbineModel,
+      INICIO_OPERACAO = @operationStart,
+      QUEDA_NOMINAL = @nominalHead,
+      VAZAO_MLT = @averageLongTermFlow,
+      GARANTIA_FISICA = @physicalGuarantee,
       FOTO = CASE WHEN @updatePhoto = 1 THEN @photo ELSE FOTO END
     WHERE UP_COD = @code;
 

@@ -42,6 +42,16 @@
               <span><strong>Usuários</strong><small>Perfis de usuários</small></span>
               <i data-local-icon="chevron-right"></i>
             </button>
+            <button class="configuration-nav-button" type="button" data-configuration="areas">
+              <i data-local-icon="people"></i>
+              <span><strong>Áreas</strong><small>Gerenciamento de áreas</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
+            <button class="configuration-nav-button" type="button" data-configuration="empresas">
+              <i data-local-icon="buildings"></i>
+              <span><strong>Empresas</strong><small>Gerenciamento de empresas</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
           </aside>
         <div class="settings-sidebar-footer">
           <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
@@ -69,9 +79,9 @@
           <article class="configuration-panel">
             <section class="settings-view" data-settings-view="uhes">
               <div class="configuration-heading">
-                <span>CONFIGURAÇÃO SELECIONADA</span>
+                <i data-local-icon="building-2"></i>
                 <h2>Configuração de UHEs</h2>
-                <p>Cadastros encontrados na tabela <code>dbo.ENG_UHES</code>.</p>
+                <!-- <p>Cadastros encontrados na tabela <code>dbo.ENG_UHES</code>.</p> -->
               </div>
 
               <div class="uhe-toolbar">
@@ -89,7 +99,6 @@
                 <table class="uhe-table">
                   <thead>
                     <tr>
-                      <th>Código</th>
                       <th>Ordem</th>
                       <th>UHE</th>
                       <th>Sigla</th>
@@ -102,7 +111,7 @@
                     </tr>
                   </thead>
                   <tbody id="uhe-table-body">
-                    <tr><td colspan="10" class="table-message">Carregando UHEs...</td></tr>
+                    <tr><td colspan="9" class="table-message">Carregando UHEs...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -113,9 +122,10 @@
 
             <section class="settings-view" data-settings-view="funcionarios" hidden>
               <div class="configuration-heading">
-                <span>CONFIGURAÇÃO SELECIONADA</span>
+                <!-- <span>CONFIGURAÇÃO SELECIONADA</span> -->
+                 <i data-local-icon="person-vcard"></i>
                 <h2>Configuração de Funcionários</h2>
-                <p>Cadastros encontrados na tabela <code>dbo.ENG_FUNCIONARIOS</code>.</p>
+                <!-- <p>Cadastros encontrados na tabela <code>dbo.ENG_FUNCIONARIOS</code>.</p> -->
               </div>
 
               <div class="uhe-toolbar employee-toolbar">
@@ -218,7 +228,11 @@
               <label><span>Número de UGs *</span><input name="generatingUnits" type="number" min="0" step="1" required /></label>
               <label><span>Número de UGs ONS *</span><input name="onsGeneratingUnits" type="number" min="0" step="1" required /></label>
               <label><span>Limpa-grades *</span><input name="trashRackCleaners" type="number" min="0" step="1" required /></label>
-              <label><span>TEIFA mínima</span><input name="minimumTeifa" type="number" min="0" step="any" /></label>
+              <label><span>Modelo de Turbinas</span><input name="turbineModel" maxlength="50" /></label>
+              <label><span>Início da operação</span><input name="operationStart" type="number" min="0" step="1" /></label>
+              <label><span>Queda nominal (m)</span><input name="nominalHead" type="number" min="0" step="any" /></label>
+              <label><span>Vazão MLT (m³/s)</span><input name="averageLongTermFlow" type="number" min="0" step="any" /></label>
+              <label><span>Garantia física (MW médios)</span><input name="physicalGuarantee" type="number" min="0" step="any" /></label>
             </div>
           </div>
 

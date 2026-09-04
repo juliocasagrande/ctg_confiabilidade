@@ -162,6 +162,10 @@ a {
 }
 
 .configuration-heading {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 20px;
+  align-items: center;
   padding: 18px 20px;
   border-bottom: 1px solid var(--color-outline-variant);
 }
@@ -173,6 +177,11 @@ a {
 
 .configuration-heading code {
   color: var(--color-primary);
+}
+
+.configuration-heading .local-icon{
+  width: 32px;
+  height: 32px;
 }
 
 .settings-view[hidden] {
