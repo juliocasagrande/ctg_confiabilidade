@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#04111d" />
+    <title>Configurações do Sistema — CTG Brasil</title>
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/themes-CTG.css" />
+    <link rel="stylesheet" href="/css/settings.css" />
+    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <script type="module" src="/js/settings.js"></script>
+  </head>
+  <body>
+    <div class="settings-shell">
+      <aside class="settings-sidebar">
+        <a class="settings-brand" href="/index.html" aria-label="Voltar ao painel executivo">
+          <img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" />
+        </a>
+        <a class="back-link" href="/index.html">
+          <i class="rotate-icon" data-local-icon="chevron-right"></i>
+          <i data-local-icon="house"></i>
+          <span>Voltar</span>
+        </a>
+        <aside class="configuration-nav" aria-label="Formulários de configuração">
+            <h2>Formulários</h2>
+            <button class="configuration-nav-button active" type="button" data-configuration="uhes" aria-current="page">
+              <i data-local-icon="landmark"></i>
+              <span><strong>UHEs</strong><small>Cadastro de usinas</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
+            <button class="configuration-nav-button" type="button" data-configuration="funcionarios">
+              <i data-local-icon="person-vcard"></i>
+              <span><strong>Funcionários</strong><small>Cadastro de funcionários</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
+            <button class="configuration-nav-button" type="button" data-configuration="usuarios">
+              <i data-local-icon="person-lock"></i>
+              <span><strong>Usuários</strong><small>Perfis de usuários</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
+          </aside>
+        <div class="settings-sidebar-footer">
+          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+            <span class="theme-toggle-icons" aria-hidden="true">
+              <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
+              <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
+            </span>
+            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
+            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="settings-main">
+        <header class="settings-header">
+          <div>
+            <span class="eyebrow">ADMINISTRAÇÃO</span>
+            <h1>Configurações do Sistema</h1>
+            <p>Gerencie os cadastros utilizados pelo painel executivo.</p>
+          </div>
+          <!-- <i class="header-settings-icon" data-local-icon="settings"></i> -->
+        </header>
+
+        <section class="settings-layout">
+          <article class="configuration-panel">
+            <section class="settings-view" data-settings-view="uhes">
+              <div class="configuration-heading">
+                <span>CONFIGURAÇÃO SELECIONADA</span>
+                <h2>Configuração de UHEs</h2>
+                <p>Cadastros encontrados na tabela <code>dbo.ENG_UHES</code>.</p>
+              </div>
+
+              <div class="uhe-toolbar">
+                <label class="uhe-search">
+                  <span>Buscar UHE</span>
+                  <input id="uhe-search" type="search" placeholder="Nome, sigla, complexo ou código" autocomplete="off" />
+                </label>
+                <button class="primary-button" id="new-uhe-button" type="button">
+                  <i data-local-icon="building-2"></i>
+                  <span>Nova UHE</span>
+                </button>
+              </div>
+
+              <div class="uhe-table-wrap">
+                <table class="uhe-table">
+                  <thead>
+                    <tr>
+                      <th>Código</th>
+                      <th>Ordem</th>
+                      <th>UHE</th>
+                      <th>Sigla</th>
+                      <th>Tipo</th>
+                      <th>Complexo</th>
+                      <th>Potência (MW)</th>
+                      <th>UGs</th>
+                      <th>Status</th>
+                      <th class="actions-column">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody id="uhe-table-body">
+                    <tr><td colspan="10" class="table-message">Carregando UHEs...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="list-footer">
+                <span id="uhe-list-count">0 UHEs</span>
+              </div>
+            </section>
+
+            <section class="settings-view" data-settings-view="funcionarios" hidden>
+              <div class="configuration-heading">
+                <span>CONFIGURAÇÃO SELECIONADA</span>
+                <h2>Configuração de Funcionários</h2>
+                <p>Cadastros encontrados na tabela <code>dbo.ENG_FUNCIONARIOS</code>.</p>
+              </div>
+
+              <div class="uhe-toolbar employee-toolbar">
+                <div class="employee-filters">
+                  <label class="uhe-search">
+                    <span>Buscar funcionário</span>
+                    <input id="employee-search" type="search" placeholder="Nome, UHE, empresa ou área" autocomplete="off" />
+                  </label>
+                  <label class="inactive-filter">
+                    <input id="include-inactive-employees" type="checkbox" />
+                    <span>Listar também inativos</span>
+                  </label>
+                </div>
+                <button class="primary-button" id="new-employee-button" type="button" disabled>
+                  <i data-local-icon="person-vcard"></i>
+                  <span>Novo funcionário</span>
+                </button>
+              </div>
+
+              <div class="uhe-table-wrap">
+                <table class="uhe-table employee-table">
+                  <thead>
+                    <tr>
+                      <th>Funcionário</th>
+                      <th>UHE</th>
+                      <th>Empresa</th>
+                      <th>Área</th>
+                      <th class="actions-column">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody id="employee-table-body">
+                    <tr><td colspan="5" class="table-message">Selecione Funcionários para carregar os cadastros.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="list-footer">
+                <span id="employee-list-count">0 funcionários</span>
+              </div>
+            </section>
+          </article>
+
+
+        </section>
+      </main>
+    </div>
+
+    <dialog class="uhe-dialog" id="uhe-dialog" aria-labelledby="uhe-dialog-title">
+      <form id="uhe-form" method="dialog">
+        <header class="dialog-header">
+          <div>
+            <span id="uhe-dialog-mode">NOVA CONFIGURAÇÃO</span>
+            <h2 id="uhe-dialog-title">Nova UHE</h2>
+          </div>
+          <button class="dialog-close" id="dialog-close-button" type="button" aria-label="Fechar">×</button>
+        </header>
+
+        <div class="dialog-content">
+          <div class="dialog-top-grid">
+            <aside class="photo-editor" aria-label="Foto da UHE">
+              <div class="uhe-photo-frame">
+                <img id="uhe-photo-preview" alt="Foto da UHE" hidden />
+                <span class="uhe-photo-placeholder" id="uhe-photo-placeholder">
+                  <i data-local-icon="building-2"></i>
+                  <small>Sem foto</small>
+                </span>
+              </div>
+              <label class="photo-upload-button">
+                <i data-local-icon="upload"></i>
+                <span>Escolher foto</span>
+                <input name="photo" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+              </label>
+              <label class="remove-photo-label" id="remove-photo-label">
+                <input name="removePhoto" type="checkbox" disabled />
+                <span>Remover foto</span>
+              </label>
+              <small class="photo-hint" id="photo-hint">PNG, JPG, GIF ou WebP — máximo 5 MB</small>
+            </aside>
+
+            <div class="form-section identification-section">
+              <h3>Identificação</h3>
+              <div class="form-grid">
+                <label><span>Código *</span><input name="code" type="number" min="1" step="1" required /></label>
+                <label><span>Ordem *</span><input name="order" type="number" min="0" step="1" required /></label>
+                <label class="span-2"><span>Nome *</span><input name="name" maxlength="50" required /></label>
+                <label><span>Sigla *</span><input name="acronym" maxlength="3" required /></label>
+                <label><span>Prefixo</span><input name="prefix" maxlength="3" placeholder="UHE" /></label>
+                <label><span>Nome curto *</span><input name="shortName" maxlength="50" required /></label>
+                <label><span>Alias *</span><input name="alias" maxlength="50" required /></label>
+                <label class="span-2"><span>Nome no ONS</span><input name="onsName" maxlength="50" /></label>
+                <label><span>Ativa</span><input class="checkbox-input" name="active" type="checkbox" /></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Capacidade e unidades</h3>
+            <div class="form-grid">
+              <label><span>Potência instalada (MW) *</span><input name="installedPower" type="number" min="0" step="any" required /></label>
+              <label><span>Potência ONS (MW) *</span><input name="onsPower" type="number" min="0" step="any" required /></label>
+              <label><span>Número de UGs *</span><input name="generatingUnits" type="number" min="0" step="1" required /></label>
+              <label><span>Número de UGs ONS *</span><input name="onsGeneratingUnits" type="number" min="0" step="1" required /></label>
+              <label><span>Limpa-grades *</span><input name="trashRackCleaners" type="number" min="0" step="1" required /></label>
+              <label><span>TEIFA mínima</span><input name="minimumTeifa" type="number" min="0" step="any" /></label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Localização e complexo</h3>
+            <div class="form-grid">
+              <label><span>Rio</span><input name="river" maxlength="50" /></label>
+              <label><span>CEP</span><input name="postalCode" maxlength="50" /></label>
+              <label><span>Latitude</span><input name="latitude" type="number" min="-90" max="90" step="any" /></label>
+              <label><span>Longitude</span><input name="longitude" type="number" min="-180" max="180" step="any" /></label>
+              <label><span>Código do complexo</span><input name="complexCode" maxlength="50" /></label>
+              <label><span>Nome do complexo</span><input name="complexName" maxlength="50" list="complex-name-options" /></label>
+              <label class="span-2"><span>Endereço</span><input name="address" maxlength="300" /></label>
+            </div>
+            <datalist id="complex-name-options"></datalist>
+          </div>
+
+          <div class="form-section">
+            <h3>Integrações</h3>
+            <div class="form-grid">
+              <label class="span-2"><span>Empresa</span><select name="companyId" id="company-select"><option value="">Sem empresa</option></select></label>
+              <label><span>ID EAMON</span><input name="eamonId" type="number" min="0" step="1" /></label>
+            </div>
+          </div>
+        </div>
+
+        <footer class="dialog-footer">
+          <span class="form-status" id="uhe-form-status" role="status" aria-live="polite"></span>
+          <button class="secondary-button" id="dialog-cancel-button" type="button">Cancelar</button>
+          <button class="primary-button" id="save-uhe-button" type="submit">
+            <i data-local-icon="circle-check-big"></i>
+            <span>Salvar UHE</span>
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="uhe-dialog" id="employee-dialog" aria-labelledby="employee-dialog-title">
+      <form id="employee-form" method="dialog">
+        <header class="dialog-header">
+          <div>
+            <span id="employee-dialog-mode">NOVA CONFIGURAÇÃO</span>
+            <h2 id="employee-dialog-title">Novo funcionário</h2>
+          </div>
+          <button class="dialog-close" id="employee-dialog-close-button" type="button" aria-label="Fechar">×</button>
+        </header>
+
+        <div class="dialog-content">
+          <div class="dialog-top-grid">
+            <aside class="photo-editor" aria-label="Foto do funcionário">
+              <div class="uhe-photo-frame employee-photo-frame">
+                <img id="employee-photo-preview" alt="Foto do funcionário" hidden />
+                <span class="uhe-photo-placeholder" id="employee-photo-placeholder">
+                  <i data-local-icon="person-vcard"></i>
+                  <small>Sem foto</small>
+                </span>
+              </div>
+              <label class="photo-upload-button">
+                <i data-local-icon="upload"></i>
+                <span>Escolher foto</span>
+                <input name="photo" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+              </label>
+              <label class="remove-photo-label">
+                <input name="removePhoto" type="checkbox" disabled />
+                <span>Remover foto</span>
+              </label>
+              <small class="photo-hint" id="employee-photo-hint">PNG, JPG, GIF ou WebP — máximo 5 MB</small>
+            </aside>
+
+            <div class="form-section identification-section">
+              <h3>Identificação</h3>
+              <div class="form-grid">
+                <label><span>Código *</span><input name="code" type="number" min="1" step="1" required /></label>
+                <label><span>Prontuário *</span><input name="registration" maxlength="20" required /></label>
+                <label><span>Sexo *</span><select name="gender" required><option value="">Selecione</option><option value="1">Masculino</option><option value="0">Feminino</option></select></label>
+                <label class="span-2"><span>Nome *</span><input name="name" maxlength="100" required /></label>
+                <label><span>Apelido</span><input name="nickname" maxlength="50" /></label>
+                <label><span>Ativo</span><input class="checkbox-input" name="active" type="checkbox" /></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Lotação e vínculo</h3>
+            <div class="form-grid">
+              <label><span>UHE *</span><select name="uheId" id="employee-uhe-select" required><option value="">Selecione</option></select></label>
+              <label><span>Empresa *</span><select name="companyId" id="employee-company-select" required><option value="">Selecione</option></select></label>
+              <label><span>Área *</span><select name="areaId" id="employee-area-select" required disabled><option value="">Selecione uma UHE</option></select></label>
+              <label><span>Função</span><input name="jobTitle" maxlength="50" /></label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Contato</h3>
+            <div class="form-grid">
+              <label class="span-2"><span>E-mail</span><input name="email" type="email" maxlength="100" /></label>
+              <label><span>Telefone</span><input name="phone" maxlength="20" /></label>
+              <label><span>Ramal</span><input name="extension" maxlength="50" /></label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Endereço</h3>
+            <div class="form-grid">
+              <label><span>Estado</span><select name="stateId" id="employee-state-select"><option value="">Sem estado</option></select></label>
+              <label><span>Cidade</span><select name="cityId" id="employee-city-select" disabled><option value="">Selecione um estado</option></select></label>
+              <label><span>CEP</span><input name="postalCode" maxlength="15" /></label>
+              <label><span>Bairro</span><input name="district" maxlength="50" /></label>
+              <label class="span-2"><span>Endereço</span><input name="address" maxlength="150" /></label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>Dados pessoais</h3>
+            <div class="form-grid">
+              <label><span>Data de nascimento</span><input name="birthDate" type="date" /></label>
+              <label><span>CPF</span><input name="cpf" maxlength="11" inputmode="numeric" /></label>
+              <label><span>RG</span><input name="rg" maxlength="20" /></label>
+            </div>
+          </div>
+        </div>
+
+        <footer class="dialog-footer">
+          <span class="form-status" id="employee-form-status" role="status" aria-live="polite"></span>
+          <button class="secondary-button" id="employee-dialog-cancel-button" type="button">Cancelar</button>
+          <button class="primary-button" id="save-employee-button" type="submit">
+            <i data-local-icon="circle-check-big"></i>
+            <span>Salvar funcionário</span>
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div class="toast" id="settings-toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

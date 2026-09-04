@@ -474,6 +474,21 @@ td.availability {
 .filter-select.complex-select {
   width: 172px;
 }
+.system-settings-button {
+  min-width: 130px;
+  padding: 0 11px;
+  gap: 7px;
+  font: 500 12px/1 Inter, sans-serif;
+}
+.system-settings-button:hover {
+  border-color: var(--color-primary);
+  background: var(--color-surface-container);
+}
+.system-settings-button svg,
+.system-settings-button .local-icon {
+  width: 15px;
+  height: 15px;
+}
 .header-actions {
   justify-self: end;
   display: flex;

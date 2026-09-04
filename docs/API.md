@@ -78,8 +78,28 @@ Verificação simples de disponibilidade do servidor:
 { "status": "ok", "timestamp": "2026-05-26T11:30:00.000Z" }
 ```
 
+### Configuração de UHEs
+
+- `GET /api/settings/uhes`: lista todas as UHEs, inclusive inativas, e as empresas disponíveis para o formulário.
+- `GET /api/settings/uhes/:code/photo`: carrega sob demanda a foto cadastrada como uma URL Base64.
+- `POST /api/settings/uhes`: insere um cadastro em `dbo.ENG_UHES`.
+- `PUT /api/settings/uhes/:code`: atualiza o cadastro, mantendo `UP_COD` imutável.
+
+As gravações aceitam JSON e validam obrigatoriedade, limites de texto, inteiros, coordenadas e foto Base64 de até 5 MB. O código da UHE é obrigatório também na inclusão porque `UP_COD` não é uma coluna `IDENTITY`.
+
+### Configuração de funcionários
+
+- `GET /api/settings/funcionarios`: lista somente funcionários ativos e retorna os catálogos de UHEs, empresas, áreas, cidades e estados usados pelo formulário.
+- `GET /api/settings/funcionarios?includeInactive=true`: inclui funcionários inativos na listagem.
+- `GET /api/settings/funcionarios/:code/photo`: carrega sob demanda a foto cadastrada como uma URL Base64.
+- `POST /api/settings/funcionarios`: insere um cadastro em `dbo.ENG_FUNCIONARIOS`.
+- `PUT /api/settings/funcionarios/:code`: atualiza o cadastro, mantendo `FUNCIONARIO_COD` imutável.
+
+UHEs, empresas e áreas retornadas nos catálogos são sempre ativas. A área deve pertencer à UHE selecionada; a cidade é selecionada indiretamente por seu estado. As gravações validam os vínculos, os limites reais das colunas e fotos Base64 de até 5 MB.
+
 ## Erros
 
 - `403`: tentativa de acessar um arquivo fora da pasta pública.
 - `404`: rota ou arquivo inexistente.
 - `405`: método HTTP não permitido.
+- `409`: código ou chave exclusiva já cadastrada.

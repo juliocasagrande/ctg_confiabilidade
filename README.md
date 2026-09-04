@@ -41,6 +41,7 @@ Dashboard/
 │   ├── controllers/dashboardController.js  # rotas e respostas da API
 │   ├── config/database.js                   # pool e configuração SQL Server
 │   ├── repositories/uheRepository.js        # consultas à ENG_UHES
+│   ├── repositories/settingsRepository.js   # configuração e gravação de UHEs
 │   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
 │   └── data/
 │       ├── uhe.js                    # detalhe operacional fictício
@@ -54,15 +55,18 @@ Dashboard/
 │   ├── vendor/echarts/echarts.min.js        # ECharts 5.5.1 local
 │   ├── vendor/leaflet/                      # Leaflet 1.9.4 local
 │   ├── css/styles.css                       # layout e tema escuro original
+│   ├── css/settings.css                     # tela administrativa de configurações
 │   ├── css/executive.css                    # componentes da visão executiva
 │   ├── css/themes.css                       # paleta institucional e tema claro
 │   ├── js/api.js                            # cliente HTTP
 │   ├── js/app.js                            # renderização e interações
 │   ├── js/charts.js                         # configurações ECharts
 │   ├── js/index.js                          # painel consolidado e seus gráficos
+│   ├── js/settings.js                       # listagem e formulário de UHEs
 │   ├── js/icons.js                          # carregador dos SVGs locais
 │   ├── js/theme.js                          # alternância e persistência do tema
 │   ├── index.html                           # visão principal multiusinas
+│   ├── settings.html                        # configurações do sistema
 │   └── uhe.html                             # detalhe da usina selecionada
 ├── package.json
 └── server.js

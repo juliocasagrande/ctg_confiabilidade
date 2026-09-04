@@ -41,8 +41,15 @@ function serveStatic(requestPath, response) {
       return;
     }
 
-    const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
-    response.writeHead(200, { 'Content-Type': contentType });
+    const extension = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[extension] || 'application/octet-stream';
+    const cacheControl = ['.html', '.css', '.js'].includes(extension)
+      ? 'no-cache'
+      : 'public, max-age=3600';
+    response.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl
+    });
     fs.createReadStream(filePath).pipe(response);
   });
 }

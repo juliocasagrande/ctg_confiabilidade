@@ -1207,14 +1207,8 @@ function bindInteractions() {
     showToast("Filtros restaurados para o período padrão.");
   });
   document
-    .querySelectorAll(".executive-filters button")
-    .forEach((button) =>
-      button.addEventListener("click", () =>
-        showToast(
-          "Filtro demonstrativo — dados fictícios do período selecionado.",
-        ),
-      ),
-    );
+    .querySelector("#system-settings-button")
+    .addEventListener("click", () => window.location.assign("/settings.html"));
   document
     .querySelector("#complex-filter")
     .addEventListener("change", () => void applyComplexFilter());

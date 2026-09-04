@@ -1,0 +1,781 @@
+import { getJson } from './api.js';
+import { replaceLocalIcons } from './icons.js';
+
+const state = {
+  uhes: [],
+  companies: [],
+  employees: [],
+  employeeUhes: [],
+  employeeCompanies: [],
+  employeeAreas: [],
+  employeeCities: [],
+  employeeStates: [],
+  nextEmployeeCode: '1',
+  employeesLoaded: false,
+  editingCode: null,
+  originalPhotoDataUrl: null,
+  selectedPhotoDataUrl: null,
+  photoRequestId: 0,
+  employeeEditingCode: null,
+  employeeOriginalPhotoDataUrl: null,
+  employeeSelectedPhotoDataUrl: null,
+  employeePhotoRequestId: 0,
+  toastTimer: null
+};
+
+const form = document.querySelector('#uhe-form');
+const dialog = document.querySelector('#uhe-dialog');
+const employeeForm = document.querySelector('#employee-form');
+const employeeDialog = document.querySelector('#employee-dialog');
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function normalizeSearch(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function formatNumber(value, maximumFractionDigits = 3) {
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? number.toLocaleString('pt-BR', { maximumFractionDigits })
+    : '—';
+}
+
+function showToast(message) {
+  const toast = document.querySelector('#settings-toast');
+  toast.textContent = message;
+  toast.classList.add('visible');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => toast.classList.remove('visible'), 2800);
+}
+
+/** Retorna somente as UHEs que correspondem ao texto livre da barra de busca. */
+function getFilteredUhes() {
+  const term = normalizeSearch(document.querySelector('#uhe-search').value.trim());
+  if (!term) return state.uhes;
+  return state.uhes.filter((uhe) => normalizeSearch([
+    uhe.code,
+    uhe.name,
+    uhe.shortName,
+    uhe.acronym,
+    uhe.prefix,
+    uhe.complexCode,
+    uhe.complexName,
+    uhe.river
+  ].join(' ')).includes(term));
+}
+
+/** Atualiza a tabela administrativa e registra seus botões de edição. */
+function renderUheTable() {
+  const items = getFilteredUhes();
+  const body = document.querySelector('#uhe-table-body');
+  body.innerHTML = items.length
+    ? items.map((uhe) => `
+      <tr>
+        <td>${escapeHtml(uhe.code)}</td>
+        <td>${escapeHtml(uhe.sortOrder)}</td>
+        <td><span class="uhe-name-cell"><strong>${escapeHtml(uhe.shortName)}</strong><small>${escapeHtml(uhe.name)}</small></span></td>
+        <td>${escapeHtml(uhe.acronym)}</td>
+        <td>${escapeHtml(uhe.prefix || '—')}</td>
+        <td>${escapeHtml(uhe.complexName || '—')}</td>
+        <td>${formatNumber(uhe.installedPower)}</td>
+        <td>${formatNumber(uhe.generatingUnits, 0)}</td>
+        <td><span class="status-pill ${uhe.active ? 'active' : ''}">${uhe.active ? 'Ativa' : 'Inativa'}</span></td>
+        <td class="actions-column">
+          <button class="edit-uhe-button" type="button" data-edit-uhe="${escapeHtml(uhe.code)}">
+            <i data-local-icon="wrench"></i><span>Editar</span>
+          </button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="10" class="table-message">Nenhuma UHE encontrada para o filtro informado.</td></tr>';
+
+  const totalLabel = items.length === 1 ? '1 UHE' : `${items.length} UHEs`;
+  document.querySelector('#uhe-list-count').textContent = state.uhes.length === items.length
+    ? totalLabel
+    : `${totalLabel} de ${state.uhes.length}`;
+  replaceLocalIcons(body);
+  body.querySelectorAll('[data-edit-uhe]').forEach((button) => {
+    button.addEventListener('click', () => openEditDialog(Number(button.dataset.editUhe)));
+  });
+}
+
+function renderFormOptions() {
+  const companySelect = document.querySelector('#company-select');
+  companySelect.innerHTML = `<option value="">Sem empresa</option>${state.companies.map((company) =>
+    `<option value="${escapeHtml(company.id)}">${escapeHtml(company.acronym || company.name)} — ${escapeHtml(company.name)}${company.active ? '' : ' (inativa)'}</option>`
+  ).join('')}`;
+
+  const complexNames = [...new Set(state.uhes.map((uhe) => uhe.complexName).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  document.querySelector('#complex-name-options').innerHTML = complexNames
+    .map((name) => `<option value="${escapeHtml(name)}"></option>`)
+    .join('');
+}
+
+/** Recarrega a fonte administrativa sem limitar a listagem às UHEs ativas. */
+async function loadUhes() {
+  const body = document.querySelector('#uhe-table-body');
+  body.innerHTML = '<tr><td colspan="10" class="table-message">Carregando UHEs...</td></tr>';
+  const data = await getJson('/api/settings/uhes');
+  state.uhes = Array.isArray(data.items) ? data.items : [];
+  state.companies = Array.isArray(data.companies) ? data.companies : [];
+  renderFormOptions();
+  renderUheTable();
+}
+
+function setFormValue(name, value) {
+  const field = form.elements.namedItem(name);
+  if (!field) return;
+  if (field.type === 'checkbox') field.checked = Boolean(value);
+  else field.value = value ?? '';
+}
+
+function resetDialogStatus() {
+  document.querySelector('#uhe-form-status').textContent = '';
+  document.querySelector('#save-uhe-button').disabled = false;
+}
+
+function setPhotoPreview(dataUrl) {
+  const preview = document.querySelector('#uhe-photo-preview');
+  const placeholder = document.querySelector('#uhe-photo-placeholder');
+  preview.hidden = !dataUrl;
+  placeholder.hidden = Boolean(dataUrl);
+  if (dataUrl) preview.src = dataUrl;
+  else preview.removeAttribute('src');
+}
+
+function resetPhotoEditor(hasExistingPhoto = false) {
+  state.originalPhotoDataUrl = null;
+  state.selectedPhotoDataUrl = null;
+  state.photoRequestId += 1;
+  setPhotoPreview(null);
+  const removePhoto = form.elements.namedItem('removePhoto');
+  removePhoto.checked = false;
+  removePhoto.disabled = !hasExistingPhoto;
+  document.querySelector('#photo-hint').textContent = hasExistingPhoto
+    ? 'Carregando foto cadastrada...'
+    : 'PNG, JPG, GIF ou WebP — máximo 5 MB';
+}
+
+async function loadExistingPhoto(uhe) {
+  if (!uhe.hasPhoto) return;
+  const requestId = state.photoRequestId;
+  try {
+    const photo = await getJson(`/api/settings/uhes/${encodeURIComponent(uhe.code)}/photo`);
+    if (requestId !== state.photoRequestId || state.editingCode !== Number(uhe.code)) return;
+    state.originalPhotoDataUrl = photo.dataUrl;
+    if (!state.selectedPhotoDataUrl && !form.elements.namedItem('removePhoto').checked) {
+      setPhotoPreview(photo.dataUrl);
+      document.querySelector('#photo-hint').textContent = 'Foto atualmente cadastrada.';
+    }
+  } catch (error) {
+    if (requestId !== state.photoRequestId) return;
+    document.querySelector('#photo-hint').textContent = error.message;
+  }
+}
+
+/** Abre o popup com valores iniciais adequados para uma chave não identity. */
+function openNewDialog() {
+  state.editingCode = null;
+  form.reset();
+  setFormValue('code', Math.max(0, ...state.uhes.map((uhe) => Number(uhe.code) || 0)) + 1);
+  setFormValue('order', Math.max(0, ...state.uhes.map((uhe) => Number(uhe.sortOrder) || 0)) + 1);
+  setFormValue('prefix', 'UHE');
+  setFormValue('onsPower', 0);
+  setFormValue('generatingUnits', 0);
+  setFormValue('onsGeneratingUnits', 0);
+  setFormValue('trashRackCleaners', 0);
+  setFormValue('active', true);
+  form.elements.namedItem('code').disabled = false;
+  document.querySelector('#uhe-dialog-mode').textContent = 'NOVA CONFIGURAÇÃO';
+  document.querySelector('#uhe-dialog-title').textContent = 'Nova UHE';
+  resetPhotoEditor(false);
+  resetDialogStatus();
+  dialog.showModal();
+}
+
+/** Preenche o popup com todos os campos persistidos da UHE selecionada. */
+function openEditDialog(code) {
+  const uhe = state.uhes.find((item) => Number(item.code) === Number(code));
+  if (!uhe) return;
+  state.editingCode = Number(code);
+  form.reset();
+  const fields = {
+    code: uhe.code,
+    order: uhe.sortOrder,
+    name: uhe.name,
+    acronym: uhe.acronym,
+    prefix: uhe.prefix,
+    shortName: uhe.shortName,
+    alias: uhe.alias,
+    onsName: uhe.onsName,
+    installedPower: uhe.installedPower,
+    onsPower: uhe.onsPower,
+    generatingUnits: uhe.generatingUnits,
+    onsGeneratingUnits: uhe.onsGeneratingUnits,
+    trashRackCleaners: uhe.trashRackCleaners,
+    active: uhe.active,
+    river: uhe.river,
+    latitude: uhe.latitude,
+    longitude: uhe.longitude,
+    postalCode: uhe.postalCode,
+    address: uhe.address,
+    companyId: uhe.companyId,
+    eamonId: uhe.eamonId,
+    complexCode: uhe.complexCode,
+    complexName: uhe.complexName,
+    minimumTeifa: uhe.minimumTeifa
+  };
+  Object.entries(fields).forEach(([name, value]) => setFormValue(name, value));
+  form.elements.namedItem('code').disabled = true;
+  document.querySelector('#uhe-dialog-mode').textContent = 'EDIÇÃO DE CONFIGURAÇÃO';
+  document.querySelector('#uhe-dialog-title').textContent = `Editar ${uhe.shortName || uhe.acronym}`;
+  resetPhotoEditor(uhe.hasPhoto);
+  resetDialogStatus();
+  dialog.showModal();
+  void loadExistingPhoto(uhe);
+}
+
+function closeDialog() {
+  if (dialog.open) dialog.close();
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result), { once: true });
+    reader.addEventListener('error', () => reject(new Error('Não foi possível ler a foto selecionada.')), { once: true });
+    reader.readAsDataURL(file);
+  });
+}
+
+async function previewSelectedPhoto() {
+  const photoInput = form.elements.namedItem('photo');
+  const file = photoInput.files[0];
+  if (!file) {
+    state.selectedPhotoDataUrl = null;
+    setPhotoPreview(state.originalPhotoDataUrl);
+    const removePhoto = form.elements.namedItem('removePhoto');
+    removePhoto.checked = false;
+    removePhoto.disabled = !state.originalPhotoDataUrl;
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    photoInput.value = '';
+    state.selectedPhotoDataUrl = null;
+    setPhotoPreview(state.originalPhotoDataUrl);
+    document.querySelector('#photo-hint').textContent = 'A foto deve ter no máximo 5 MB.';
+    return;
+  }
+  try {
+    state.selectedPhotoDataUrl = await readFileAsDataUrl(file);
+    setPhotoPreview(state.selectedPhotoDataUrl);
+    const removePhoto = form.elements.namedItem('removePhoto');
+    removePhoto.disabled = false;
+    removePhoto.checked = false;
+    document.querySelector('#photo-hint').textContent = file.name;
+  } catch (error) {
+    document.querySelector('#photo-hint').textContent = error.message;
+  }
+}
+
+function togglePhotoRemoval() {
+  const removePhoto = form.elements.namedItem('removePhoto');
+  if (removePhoto.checked) {
+    setPhotoPreview(null);
+    document.querySelector('#photo-hint').textContent = 'A foto será removida ao salvar.';
+    return;
+  }
+  setPhotoPreview(state.selectedPhotoDataUrl || state.originalPhotoDataUrl);
+  document.querySelector('#photo-hint').textContent = state.selectedPhotoDataUrl
+    ? form.elements.namedItem('photo').files[0]?.name || 'Nova foto selecionada.'
+    : state.originalPhotoDataUrl
+      ? 'Foto atualmente cadastrada.'
+      : 'PNG, JPG, GIF ou WebP — máximo 5 MB';
+}
+
+async function requestJson(endpoint, options) {
+  const response = await fetch(endpoint, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...options.headers }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}.`);
+  return data;
+}
+
+/** Converte o formulário completo para o contrato validado pelo back-end. */
+async function buildPayload() {
+  const value = (name) => form.elements.namedItem(name).value.trim();
+  const payload = {
+    code: value('code'),
+    order: value('order'),
+    name: value('name'),
+    acronym: value('acronym'),
+    prefix: value('prefix'),
+    shortName: value('shortName'),
+    alias: value('alias'),
+    onsName: value('onsName'),
+    installedPower: value('installedPower'),
+    onsPower: value('onsPower'),
+    generatingUnits: value('generatingUnits'),
+    onsGeneratingUnits: value('onsGeneratingUnits'),
+    trashRackCleaners: value('trashRackCleaners'),
+    active: form.elements.namedItem('active').checked,
+    river: value('river'),
+    latitude: value('latitude'),
+    longitude: value('longitude'),
+    postalCode: value('postalCode'),
+    address: value('address'),
+    companyId: value('companyId'),
+    eamonId: value('eamonId'),
+    complexCode: value('complexCode'),
+    complexName: value('complexName'),
+    minimumTeifa: value('minimumTeifa')
+  };
+
+  const photo = form.elements.namedItem('photo').files[0];
+  if (form.elements.namedItem('removePhoto').checked) {
+    payload.photoBase64 = null;
+  } else if (photo) {
+    if (photo.size > 5 * 1024 * 1024) throw new Error('A foto deve ter no máximo 5 MB.');
+    payload.photoBase64 = await readFileAsDataUrl(photo);
+  } else if (!state.editingCode) {
+    payload.photoBase64 = null;
+  }
+  return payload;
+}
+
+async function saveUhe(event) {
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  const saveButton = document.querySelector('#save-uhe-button');
+  const status = document.querySelector('#uhe-form-status');
+  saveButton.disabled = true;
+  status.textContent = 'Salvando...';
+  try {
+    const payload = await buildPayload();
+    const isEditing = state.editingCode !== null;
+    await requestJson(
+      isEditing ? `/api/settings/uhes/${encodeURIComponent(state.editingCode)}` : '/api/settings/uhes',
+      { method: isEditing ? 'PUT' : 'POST', body: JSON.stringify(payload) }
+    );
+    closeDialog();
+    await loadUhes();
+    showToast(isEditing ? 'UHE atualizada com sucesso.' : 'UHE cadastrada com sucesso.');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
+function getFilteredEmployees() {
+  const term = normalizeSearch(document.querySelector('#employee-search').value.trim());
+  if (!term) return state.employees;
+  return state.employees.filter((employee) => normalizeSearch([
+    employee.name,
+    employee.uheShortName,
+    employee.companyAcronym,
+    employee.areaAcronym
+  ].join(' ')).includes(term));
+}
+
+function renderEmployeeTable() {
+  const items = getFilteredEmployees();
+  const body = document.querySelector('#employee-table-body');
+  body.innerHTML = items.length
+    ? items.map((employee) => `
+      <tr class="${employee.active ? '' : 'employee-row-inactive'}"${employee.active ? '' : ' title="Funcionário inativo"'}>
+        <td><span class="uhe-name-cell employee-name-cell"><strong>${escapeHtml(employee.name)}</strong></span></td>
+        <td>${escapeHtml(employee.uheShortName || '—')}</td>
+        <td>${escapeHtml(employee.companyAcronym || '—')}</td>
+        <td>${escapeHtml(employee.areaAcronym || '—')}</td>
+        <td class="actions-column">
+          <button class="edit-uhe-button" type="button" data-edit-employee="${escapeHtml(employee.code)}">
+            <i data-local-icon="wrench"></i><span>Editar</span>
+          </button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="5" class="table-message">Nenhum funcionário encontrado para o filtro informado.</td></tr>';
+
+  const totalLabel = items.length === 1 ? '1 funcionário' : `${items.length} funcionários`;
+  document.querySelector('#employee-list-count').textContent = state.employees.length === items.length
+    ? totalLabel
+    : `${totalLabel} de ${state.employees.length}`;
+  replaceLocalIcons(body);
+  body.querySelectorAll('[data-edit-employee]').forEach((button) => {
+    button.addEventListener('click', () => openEmployeeEditDialog(button.dataset.editEmployee));
+  });
+}
+
+function renderEmployeeAreas(selectedValue = '') {
+  const uheId = employeeForm.elements.namedItem('uheId').value;
+  const select = employeeForm.elements.namedItem('areaId');
+  const areas = state.employeeAreas.filter((area) => String(area.uheId) === String(uheId));
+  select.innerHTML = uheId
+    ? `<option value="">Selecione</option>${areas.map((area) =>
+      `<option value="${escapeHtml(area.id)}">${escapeHtml(area.acronym)} — ${escapeHtml(area.name)}</option>`
+    ).join('')}`
+    : '<option value="">Selecione uma UHE</option>';
+  select.disabled = !uheId;
+  if (selectedValue && areas.some((area) => String(area.id) === String(selectedValue))) {
+    select.value = String(selectedValue);
+  }
+}
+
+function renderEmployeeCities(selectedValue = '') {
+  const stateId = employeeForm.elements.namedItem('stateId').value;
+  const select = employeeForm.elements.namedItem('cityId');
+  const cities = state.employeeCities.filter((city) => String(city.stateId) === String(stateId));
+  select.innerHTML = stateId
+    ? `<option value="">Sem cidade</option>${cities.map((city) =>
+      `<option value="${escapeHtml(city.id)}">${escapeHtml(city.name)}</option>`
+    ).join('')}`
+    : '<option value="">Selecione um estado</option>';
+  select.disabled = !stateId;
+  if (selectedValue && cities.some((city) => String(city.id) === String(selectedValue))) {
+    select.value = String(selectedValue);
+  }
+}
+
+function renderEmployeeCatalogs() {
+  employeeForm.elements.namedItem('uheId').innerHTML = `<option value="">Selecione</option>${state.employeeUhes.map((uhe) =>
+    `<option value="${escapeHtml(uhe.id)}">${escapeHtml(uhe.shortName)}${uhe.acronym ? ` — ${escapeHtml(uhe.acronym)}` : ''}</option>`
+  ).join('')}`;
+  employeeForm.elements.namedItem('companyId').innerHTML = `<option value="">Selecione</option>${state.employeeCompanies.map((company) =>
+    `<option value="${escapeHtml(company.id)}">${escapeHtml(company.acronym)} — ${escapeHtml(company.name)}</option>`
+  ).join('')}`;
+  employeeForm.elements.namedItem('stateId').innerHTML = `<option value="">Sem estado</option>${state.employeeStates.map((item) =>
+    `<option value="${escapeHtml(item.id)}">${escapeHtml(item.acronym)} — ${escapeHtml(item.name)}</option>`
+  ).join('')}`;
+  renderEmployeeAreas();
+  renderEmployeeCities();
+}
+
+async function loadEmployees() {
+  const body = document.querySelector('#employee-table-body');
+  const newButton = document.querySelector('#new-employee-button');
+  newButton.disabled = true;
+  body.innerHTML = '<tr><td colspan="5" class="table-message">Carregando funcionários...</td></tr>';
+  const includeInactive = document.querySelector('#include-inactive-employees').checked;
+  const data = await getJson(`/api/settings/funcionarios?includeInactive=${includeInactive ? 'true' : 'false'}`)
+    .catch((error) => {
+      newButton.disabled = !state.employeesLoaded;
+      throw error;
+    });
+  state.employees = Array.isArray(data.items) ? data.items : [];
+  state.employeeUhes = Array.isArray(data.uhes) ? data.uhes : [];
+  state.employeeCompanies = Array.isArray(data.companies) ? data.companies : [];
+  state.employeeAreas = Array.isArray(data.areas) ? data.areas : [];
+  state.employeeCities = Array.isArray(data.cities) ? data.cities : [];
+  state.employeeStates = Array.isArray(data.states) ? data.states : [];
+  state.nextEmployeeCode = String(data.nextCode || '1');
+  state.employeesLoaded = true;
+  renderEmployeeCatalogs();
+  renderEmployeeTable();
+  newButton.disabled = false;
+}
+
+function setEmployeeFormValue(name, value) {
+  const field = employeeForm.elements.namedItem(name);
+  if (!field) return;
+  if (field.type === 'checkbox') field.checked = Boolean(value);
+  else field.value = value ?? '';
+}
+
+function resetEmployeeDialogStatus() {
+  document.querySelector('#employee-form-status').textContent = '';
+  document.querySelector('#save-employee-button').disabled = false;
+}
+
+function setEmployeePhotoPreview(dataUrl) {
+  const preview = document.querySelector('#employee-photo-preview');
+  const placeholder = document.querySelector('#employee-photo-placeholder');
+  preview.hidden = !dataUrl;
+  placeholder.hidden = Boolean(dataUrl);
+  if (dataUrl) preview.src = dataUrl;
+  else preview.removeAttribute('src');
+}
+
+function resetEmployeePhotoEditor(hasExistingPhoto = false) {
+  state.employeeOriginalPhotoDataUrl = null;
+  state.employeeSelectedPhotoDataUrl = null;
+  state.employeePhotoRequestId += 1;
+  setEmployeePhotoPreview(null);
+  const removePhoto = employeeForm.elements.namedItem('removePhoto');
+  removePhoto.checked = false;
+  removePhoto.disabled = !hasExistingPhoto;
+  document.querySelector('#employee-photo-hint').textContent = hasExistingPhoto
+    ? 'Carregando foto cadastrada...'
+    : 'PNG, JPG, GIF ou WebP — máximo 5 MB';
+}
+
+async function loadExistingEmployeePhoto(employee) {
+  if (!employee.hasPhoto) return;
+  const requestId = state.employeePhotoRequestId;
+  try {
+    const photo = await getJson(`/api/settings/funcionarios/${encodeURIComponent(employee.code)}/photo`);
+    if (requestId !== state.employeePhotoRequestId || state.employeeEditingCode !== String(employee.code)) return;
+    state.employeeOriginalPhotoDataUrl = photo.dataUrl;
+    if (!state.employeeSelectedPhotoDataUrl && !employeeForm.elements.namedItem('removePhoto').checked) {
+      setEmployeePhotoPreview(photo.dataUrl);
+      document.querySelector('#employee-photo-hint').textContent = 'Foto atualmente cadastrada.';
+    }
+  } catch (error) {
+    if (requestId !== state.employeePhotoRequestId) return;
+    document.querySelector('#employee-photo-hint').textContent = error.message;
+  }
+}
+
+function openNewEmployeeDialog() {
+  state.employeeEditingCode = null;
+  employeeForm.reset();
+  setEmployeeFormValue('code', state.nextEmployeeCode);
+  setEmployeeFormValue('gender', '1');
+  setEmployeeFormValue('active', true);
+  employeeForm.elements.namedItem('code').disabled = false;
+  renderEmployeeAreas();
+  renderEmployeeCities();
+  document.querySelector('#employee-dialog-mode').textContent = 'NOVA CONFIGURAÇÃO';
+  document.querySelector('#employee-dialog-title').textContent = 'Novo funcionário';
+  resetEmployeePhotoEditor(false);
+  resetEmployeeDialogStatus();
+  employeeDialog.showModal();
+}
+
+function openEmployeeEditDialog(code) {
+  const employee = state.employees.find((item) => String(item.code) === String(code));
+  if (!employee) return;
+  state.employeeEditingCode = String(code);
+  employeeForm.reset();
+  const fields = {
+    code: employee.code,
+    registration: employee.registration,
+    gender: employee.gender ? '1' : '0',
+    name: employee.name,
+    nickname: employee.nickname,
+    active: employee.active,
+    uheId: employee.uheId,
+    companyId: employee.companyId,
+    jobTitle: employee.jobTitle,
+    email: employee.email,
+    phone: employee.phone,
+    extension: employee.extension,
+    stateId: employee.stateId,
+    postalCode: employee.postalCode,
+    district: employee.district,
+    address: employee.address,
+    birthDate: employee.birthDate,
+    cpf: employee.cpf,
+    rg: employee.rg
+  };
+  Object.entries(fields).forEach(([name, value]) => setEmployeeFormValue(name, value));
+  renderEmployeeAreas(employee.areaId);
+  renderEmployeeCities(employee.cityId);
+  employeeForm.elements.namedItem('code').disabled = true;
+  document.querySelector('#employee-dialog-mode').textContent = 'EDIÇÃO DE CONFIGURAÇÃO';
+  document.querySelector('#employee-dialog-title').textContent = `Editar ${employee.name}`;
+  resetEmployeePhotoEditor(employee.hasPhoto);
+  resetEmployeeDialogStatus();
+  employeeDialog.showModal();
+  void loadExistingEmployeePhoto(employee);
+}
+
+function closeEmployeeDialog() {
+  if (employeeDialog.open) employeeDialog.close();
+}
+
+async function previewSelectedEmployeePhoto() {
+  const photoInput = employeeForm.elements.namedItem('photo');
+  const file = photoInput.files[0];
+  if (!file) {
+    state.employeeSelectedPhotoDataUrl = null;
+    setEmployeePhotoPreview(state.employeeOriginalPhotoDataUrl);
+    const removePhoto = employeeForm.elements.namedItem('removePhoto');
+    removePhoto.checked = false;
+    removePhoto.disabled = !state.employeeOriginalPhotoDataUrl;
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    photoInput.value = '';
+    state.employeeSelectedPhotoDataUrl = null;
+    setEmployeePhotoPreview(state.employeeOriginalPhotoDataUrl);
+    document.querySelector('#employee-photo-hint').textContent = 'A foto deve ter no máximo 5 MB.';
+    return;
+  }
+  try {
+    state.employeeSelectedPhotoDataUrl = await readFileAsDataUrl(file);
+    setEmployeePhotoPreview(state.employeeSelectedPhotoDataUrl);
+    const removePhoto = employeeForm.elements.namedItem('removePhoto');
+    removePhoto.disabled = false;
+    removePhoto.checked = false;
+    document.querySelector('#employee-photo-hint').textContent = file.name;
+  } catch (error) {
+    document.querySelector('#employee-photo-hint').textContent = error.message;
+  }
+}
+
+function toggleEmployeePhotoRemoval() {
+  const removePhoto = employeeForm.elements.namedItem('removePhoto');
+  if (removePhoto.checked) {
+    setEmployeePhotoPreview(null);
+    document.querySelector('#employee-photo-hint').textContent = 'A foto será removida ao salvar.';
+    return;
+  }
+  setEmployeePhotoPreview(state.employeeSelectedPhotoDataUrl || state.employeeOriginalPhotoDataUrl);
+  document.querySelector('#employee-photo-hint').textContent = state.employeeSelectedPhotoDataUrl
+    ? employeeForm.elements.namedItem('photo').files[0]?.name || 'Nova foto selecionada.'
+    : state.employeeOriginalPhotoDataUrl
+      ? 'Foto atualmente cadastrada.'
+      : 'PNG, JPG, GIF ou WebP — máximo 5 MB';
+}
+
+async function buildEmployeePayload() {
+  const value = (name) => employeeForm.elements.namedItem(name).value.trim();
+  const payload = {
+    code: value('code'),
+    registration: value('registration'),
+    gender: value('gender'),
+    name: value('name'),
+    nickname: value('nickname'),
+    active: employeeForm.elements.namedItem('active').checked,
+    uheId: value('uheId'),
+    companyId: value('companyId'),
+    areaId: value('areaId'),
+    jobTitle: value('jobTitle'),
+    email: value('email'),
+    phone: value('phone'),
+    extension: value('extension'),
+    cityId: value('cityId'),
+    postalCode: value('postalCode'),
+    district: value('district'),
+    address: value('address'),
+    birthDate: value('birthDate'),
+    cpf: value('cpf'),
+    rg: value('rg')
+  };
+  const photo = employeeForm.elements.namedItem('photo').files[0];
+  if (employeeForm.elements.namedItem('removePhoto').checked) {
+    payload.photoBase64 = null;
+  } else if (photo) {
+    if (photo.size > 5 * 1024 * 1024) throw new Error('A foto deve ter no máximo 5 MB.');
+    payload.photoBase64 = await readFileAsDataUrl(photo);
+  } else if (!state.employeeEditingCode) {
+    payload.photoBase64 = null;
+  }
+  return payload;
+}
+
+async function saveEmployee(event) {
+  event.preventDefault();
+  if (!employeeForm.reportValidity()) return;
+  const saveButton = document.querySelector('#save-employee-button');
+  const status = document.querySelector('#employee-form-status');
+  saveButton.disabled = true;
+  status.textContent = 'Salvando...';
+  try {
+    const payload = await buildEmployeePayload();
+    const isEditing = state.employeeEditingCode !== null;
+    await requestJson(
+      isEditing
+        ? `/api/settings/funcionarios/${encodeURIComponent(state.employeeEditingCode)}`
+        : '/api/settings/funcionarios',
+      { method: isEditing ? 'PUT' : 'POST', body: JSON.stringify(payload) }
+    );
+    closeEmployeeDialog();
+    await loadEmployees();
+    showToast(isEditing ? 'Funcionário atualizado com sucesso.' : 'Funcionário cadastrado com sucesso.');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
+async function selectConfiguration(configuration) {
+  if (!['uhes', 'funcionarios'].includes(configuration)) {
+    showToast('Este cadastro ainda não está disponível.');
+    return;
+  }
+  document.querySelectorAll('[data-configuration]').forEach((button) => {
+    const selected = button.dataset.configuration === configuration;
+    button.classList.toggle('active', selected);
+    if (selected) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('[data-settings-view]').forEach((view) => {
+    view.hidden = view.dataset.settingsView !== configuration;
+  });
+  if (configuration === 'funcionarios' && !state.employeesLoaded) {
+    try {
+      await loadEmployees();
+    } catch (error) {
+      document.querySelector('#employee-table-body').innerHTML =
+        `<tr><td colspan="5" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      showToast(error.message);
+    }
+  }
+}
+
+function bindInteractions() {
+  document.querySelectorAll('[data-configuration]').forEach((button) => {
+    button.addEventListener('click', () => void selectConfiguration(button.dataset.configuration));
+  });
+  document.querySelector('#new-uhe-button').addEventListener('click', openNewDialog);
+  document.querySelector('#uhe-search').addEventListener('input', renderUheTable);
+  document.querySelector('#dialog-close-button').addEventListener('click', closeDialog);
+  document.querySelector('#dialog-cancel-button').addEventListener('click', closeDialog);
+  form.elements.namedItem('photo').addEventListener('change', () => void previewSelectedPhoto());
+  form.elements.namedItem('removePhoto').addEventListener('change', togglePhotoRemoval);
+  form.addEventListener('submit', saveUhe);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog();
+  });
+
+  document.querySelector('#new-employee-button').addEventListener('click', openNewEmployeeDialog);
+  document.querySelector('#employee-search').addEventListener('input', renderEmployeeTable);
+  document.querySelector('#include-inactive-employees').addEventListener('change', async () => {
+    try {
+      await loadEmployees();
+    } catch (error) {
+      document.querySelector('#employee-table-body').innerHTML =
+        `<tr><td colspan="5" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      showToast(error.message);
+    }
+  });
+  document.querySelector('#employee-dialog-close-button').addEventListener('click', closeEmployeeDialog);
+  document.querySelector('#employee-dialog-cancel-button').addEventListener('click', closeEmployeeDialog);
+  employeeForm.elements.namedItem('uheId').addEventListener('change', () => renderEmployeeAreas());
+  employeeForm.elements.namedItem('stateId').addEventListener('change', () => renderEmployeeCities());
+  employeeForm.elements.namedItem('photo').addEventListener('change', () => void previewSelectedEmployeePhoto());
+  employeeForm.elements.namedItem('removePhoto').addEventListener('change', toggleEmployeePhotoRemoval);
+  employeeForm.addEventListener('submit', saveEmployee);
+  employeeDialog.addEventListener('click', (event) => {
+    if (event.target === employeeDialog) closeEmployeeDialog();
+  });
+}
+
+async function init() {
+  replaceLocalIcons();
+  bindInteractions();
+  try {
+    await loadUhes();
+  } catch (error) {
+    document.querySelector('#uhe-table-body').innerHTML =
+      `<tr><td colspan="10" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+    showToast(error.message);
+  }
+}
+
+init();
