@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#06131f">
-  <title>Dashboard Executivo — UHE Jupiá</title>
+  <title>Dashboard Executivo — Usina</title>
   <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,27 +56,28 @@
     <main class="main-content">
       <header class="topbar">
         <button class="menu-button" id="menu-button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
-        <div class="breadcrumbs"><a href="/index.html">Dashboard Executivo</a><i data-local-icon="chevron-right"></i><span>Usinas</span><i data-local-icon="chevron-right"></i><strong id="selected-plant-breadcrumb">UHE Jupiá</strong></div>
+        <div class="breadcrumbs"><a href="/index.html">Dashboard Executivo</a><i data-local-icon="chevron-right"></i><span>Usinas</span><i data-local-icon="chevron-right"></i><strong id="selected-plant-breadcrumb">Usina</strong></div>
       </header>
 
       <section class="page" id="overview">
         <div class="page-heading">
           <div>
-            <div class="title-row"><h1 id="plant-name">UHE JUPIÁ</h1><span class="status-pill" id="plant-status">EM OPERAÇÃO</span></div>
-            <p class="plant-meta"><span id="river">Rio Paraná</span><i></i><span id="city">Município: Três Lagoas / MS</span><i></i><span id="ons-code">Código ONS: JPI</span></p>
+            <div class="title-row"><h1 id="plant-name">CARREGANDO</h1><span class="status-pill" id="plant-status">—</span></div>
+            <p class="plant-meta"><span id="river">—</span><i></i><span id="city">—</span><i></i><span id="ons-code">—</span></p>
           </div>
           <div class="toolbar">
-            <button class="control date-control"><span id="reference-period">01/01/2025 até 26/05/2026</span><i data-local-icon="calendar-days"></i></button>
-            <button class="control compare-control"><span>Comparar com</span><em></em><small id="comparison-period">01/01/2024 até 26/05/2025</small><i data-local-icon="chevron-down"></i></button>
+            <button class="control date-control"><span id="reference-period">—</span><i data-local-icon="calendar-days"></i></button>
+            <button class="control compare-control"><span>Comparar com</span><em></em><small id="comparison-period">—</small><i data-local-icon="chevron-down"></i></button>
             <button class="control action-control" id="export-button"><i data-local-icon="upload"></i><span>Exportar</span></button>
             <button class="control action-control primary" id="filter-button"><i data-local-icon="list-filter"></i><span>Filtros</span></button>
           </div>
         </div>
 
         <div class="overview-grid">
-          <article class="plant-photo-card panel" aria-label="Fotografia da UHE Jupiá">
-            <img src="/assets/uhe-jupia.png" alt="Vista aérea de uma usina hidrelétrica e seu reservatório">
-            <div class="photo-overlay"><span>UHE Jupiá</span><small>2.551,20 MW</small></div>
+          <article class="plant-photo-card panel" id="plant-photo-card" aria-label="Fotografia da usina selecionada">
+            <img id="plant-photo" alt="Fotografia da usina selecionada" hidden>
+            <div class="plant-photo-placeholder" id="plant-photo-placeholder"><i data-local-icon="building-2"></i><span>Foto não cadastrada</span></div>
+            <div class="photo-overlay"><span id="photo-plant-name">UHE</span><small id="photo-plant-power">—</small></div>
           </article>
 
           <article class="panel profile-panel">

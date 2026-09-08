@@ -64,7 +64,9 @@ const server = http.createServer(async (request, response) => {
       if (!handled) sendJson(response, 404, { error: 'Endpoint não encontrado.' });
     } catch (error) {
       console.error(`Falha na API ${url.pathname}:`, error.message);
-      if (!response.headersSent) sendJson(response, 500, { error: 'Não foi possível consultar os dados do dashboard.' });
+      const statusCode = error.statusCode || 500;
+      const message = statusCode < 500 ? error.message : 'Não foi possível consultar os dados do dashboard.';
+      if (!response.headersSent) sendJson(response, statusCode, { error: message });
     }
     return;
   }

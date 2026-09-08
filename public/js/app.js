@@ -1,4 +1,4 @@
-import { fetchDashboard } from './api.js';
+import { fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
 
@@ -35,15 +35,42 @@ async function waitForLibraries() {
 
 /** Preenche título, períodos e identificação da usina. */
 function renderMetadata(meta) {
+  document.title = `Dashboard Executivo — ${meta.plant}`;
   document.querySelector('#plant-name').textContent = meta.plant.toUpperCase();
   document.querySelector('#selected-plant-breadcrumb').textContent = meta.plant;
   document.querySelector('#plant-status').textContent = meta.status;
+  document.querySelector('#plant-status').classList.toggle('offline', meta.status !== 'EM OPERAÇÃO' && meta.status !== 'ATIVA');
   document.querySelector('#river').textContent = meta.river;
-  document.querySelector('#city').textContent = `Município: ${meta.city}`;
-  document.querySelector('#ons-code').textContent = `Código ONS: ${meta.onsCode}`;
+  document.querySelector('#city').textContent = `${meta.locationLabel || 'Localização'}: ${meta.city}`;
+  document.querySelector('#ons-code').textContent = `${meta.onsLabel || 'ONS'}: ${meta.onsCode}`;
   document.querySelector('#last-update').textContent = meta.lastUpdate;
   document.querySelector('#reference-period').textContent = meta.referencePeriod;
   document.querySelector('#comparison-period').textContent = meta.comparisonPeriod;
+}
+
+/** Exibe a foto cadastrada da usina ou um estado vazio quando ela não existe. */
+async function renderPlantPhoto(meta) {
+  const image = document.querySelector('#plant-photo');
+  const placeholder = document.querySelector('#plant-photo-placeholder');
+  const card = document.querySelector('#plant-photo-card');
+  document.querySelector('#photo-plant-name').textContent = meta.plant;
+  document.querySelector('#photo-plant-power').textContent = Number.isFinite(meta.installedPower)
+    ? `${meta.installedPower.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MW`
+    : 'NA';
+  card.setAttribute('aria-label', `Fotografia de ${meta.plant}`);
+  image.hidden = true;
+  image.removeAttribute('src');
+  placeholder.hidden = false;
+  if (!meta.photoUrl) return;
+  try {
+    const photo = await getJson(meta.photoUrl);
+    image.src = photo.dataUrl;
+    image.alt = `Fotografia de ${meta.plant}`;
+    image.hidden = false;
+    placeholder.hidden = true;
+  } catch {
+    // A ausência ou um formato desconhecido mantém o placeholder cadastral.
+  }
 }
 
 /** Monta as linhas do perfil técnico. */
@@ -79,13 +106,13 @@ function renderOperational(items) {
 
 /** Monta corpo e totalizadores da tabela de unidades geradoras. */
 function renderGenerators(rows, totals) {
-  document.querySelector('#generators-body').innerHTML = rows.map((row) => `
+  document.querySelector('#generators-body').innerHTML = rows.length ? rows.map((row) => `
     <tr>
       <td>${escapeHtml(row.unit)}</td><td>${escapeHtml(row.power)}</td><td>${escapeHtml(row.type)}</td>
       <td><span class="unit-status">${escapeHtml(row.status)}</span></td><td class="availability">${escapeHtml(row.availability)}</td>
       <td>${escapeHtml(row.hours)}</td><td>${escapeHtml(row.outages)}</td><td>${escapeHtml(row.outageHours)}</td>
       <td>${escapeHtml(row.mtbf)}</td><td>${escapeHtml(row.nextStop)}</td>
-    </tr>`).join('');
+    </tr>`).join('') : '<tr><td colspan="10" class="empty-detail-message">Nenhuma unidade geradora encontrada.</td></tr>';
 
   document.querySelector('#generators-foot').innerHTML = `<tr>
     <td>TOTAL /<br>MÉDIA</td><td>${escapeHtml(totals.power)}</td><td>—</td><td>—</td>
@@ -96,12 +123,12 @@ function renderGenerators(rows, totals) {
 
 /** Monta a linha do tempo de modernizações concluídas. */
 function renderModernizations(items) {
-  document.querySelector('#timeline').innerHTML = items.map((item) => `
+  document.querySelector('#timeline').innerHTML = items.length ? items.map((item) => `
     <div class="timeline-item">
       <strong class="timeline-year">${escapeHtml(item.year)}</strong>
       <div class="timeline-copy"><span>${escapeHtml(item.title)}</span><small>${escapeHtml(item.detail)}</small></div>
       <b class="done-pill">${escapeHtml(item.status)}</b>
-    </div>`).join('');
+    </div>`).join('') : '<p class="empty-detail-message">Nenhuma modernização concluída encontrada.</p>';
 }
 
 /** Recria os gráficos usando as cores correspondentes ao tema ativo. */
@@ -113,14 +140,15 @@ function renderCharts() {
   renderCausesChart(document.querySelector('#causes-chart'), dashboardData.outages.causes, dashboardData.outages.total);
 }
 
-/** Baixa uma cópia dos dados fictícios em JSON. */
+/** Baixa uma cópia do payload dinâmico da UHE selecionada. */
 function exportDashboard() {
   if (!dashboardData) return;
   const blob = new Blob([JSON.stringify(dashboardData, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'dashboard-uhe-jupia.json';
+  const plantId = dashboardData.meta.id || 'uhe';
+  link.download = `dashboard-uhe-${plantId}.json`;
   link.click();
   URL.revokeObjectURL(url);
   showToast('Dados do dashboard exportados com sucesso.');
@@ -147,6 +175,7 @@ async function loadDashboard() {
   if (refreshIcon) refreshIcon.style.animation = 'spin .8s linear infinite';
   dashboardData = await fetchDashboard();
   renderMetadata(dashboardData.meta);
+  await renderPlantPhoto(dashboardData.meta);
   renderProfile(dashboardData.profile);
   renderKpis(dashboardData.kpis);
   renderOperational(dashboardData.operational);
@@ -163,7 +192,7 @@ async function init() {
     await loadDashboard();
     renderCharts();
     bindInteractions(async () => {
-      try { await loadDashboard(); showToast('Dados atualizados.'); }
+      try { await loadDashboard(); renderCharts(); showToast('Dados atualizados.'); }
       catch (error) { showToast(error.message); }
     });
   } catch (error) {

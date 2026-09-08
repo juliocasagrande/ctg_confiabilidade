@@ -47,13 +47,14 @@
             ><i data-local-icon="orbit"></i
             ><span>Desempenho Energético</span></a
           >
-          <a class="nav-item" href="/uhe.html?plant=jupia"
-            ><i data-local-icon="power"></i><span>Usinas</span></a
-          >
-          <a class="nav-item" href="/uhe.html?plant=jupia"
-            ><i data-local-icon="circle-gauge"></i
-            ><span>Unidades Geradoras</span></a
-          >
+          <div class="plants-nav-group">
+            <button class="nav-item plants-menu-toggle" id="plants-menu-toggle" type="button" aria-expanded="false" aria-controls="plants-submenu">
+              <i data-local-icon="power"></i><span>Usinas</span><i class="plants-menu-chevron" data-local-icon="chevron-down"></i>
+            </button>
+            <div class="plants-submenu" id="plants-submenu" hidden>
+              <span class="plants-submenu-status">Carregando usinas...</span>
+            </div>
+          </div>
           <a class="nav-item" href="/uhe.html?plant=jupia#modernizations"
             ><i data-local-icon="clock-arrow-up"></i
             ><span>Modernizações</span></a

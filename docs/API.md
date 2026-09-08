@@ -8,9 +8,9 @@ Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.
 
 ### `GET /api/dashboard`
 
-Retorna o payload completo da tela: identificação da usina, perfil, KPIs, status operacional, séries dos gráficos, unidades geradoras e modernizações.
+Retorna o payload completo e dinâmico da UHE ativa selecionada: identificação e foto cadastral, perfil, KPIs, status operacional, disponibilidade mensal, distribuição das paradas forçadas, unidades geradoras e modernizações.
 
-Aceita `plant` na query string. Exemplo: `GET /api/dashboard?plant=salto-santiago`.
+Aceita em `plant` o `UP_COD`, a sigla ou o slug do nome curto. Exemplos: `GET /api/dashboard?plant=1` e `GET /api/dashboard?plant=jupia`. Indicadores e séries usam as mesmas fontes SQL e critérios do painel executivo sempre que aplicável.
 
 ### `GET /api/executive`
 

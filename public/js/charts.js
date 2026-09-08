@@ -27,6 +27,7 @@ function percent(value) {
 /** Cria o gráfico de linhas de disponibilidade, meta e média CTG. */
 export function renderAvailabilityChart(element, data) {
   const palette = getChartPalette();
+  const plantLabel = data.label || 'Usina';
   const chart = window.echarts.init(element);
   chart.setOption({
     animationDuration: 650,
@@ -45,7 +46,7 @@ export function renderAvailabilityChart(element, data) {
       itemHeight: 2,
       itemGap: 22,
       textStyle: { color: palette.text, fontFamily: 'Barlow Condensed', fontSize: 12 },
-      data: ['UHE Jupiá', 'Meta', 'Média CTG']
+      data: [plantLabel, 'Meta', 'Média CTG']
     },
     grid: { top: 62, right: 20, bottom: 28, left: 46 },
     xAxis: {
@@ -66,7 +67,7 @@ export function renderAvailabilityChart(element, data) {
     },
     series: [
       {
-        name: 'UHE Jupiá', type: 'line', data: data.plant, smooth: .18, symbol: 'circle', symbolSize: 7,
+        name: plantLabel, type: 'line', data: data.plant, smooth: .18, symbol: 'circle', symbolSize: 7,
         lineStyle: { width: 2 }, itemStyle: { color: palette.blue },
         label: { show: true, position: 'top', distance: 6, color: '#3ca2ff', fontWeight: 600, fontSize: 11, formatter: ({ value }) => percent(value) }
       },
@@ -87,6 +88,7 @@ export function renderAvailabilityChart(element, data) {
 /** Cria o gráfico de rosca que distribui paradas por sistema. */
 export function renderSystemsChart(element, systems, total) {
   const palette = getChartPalette();
+  const displayedSystems = systems.length ? systems : [{ name: 'Sem ocorrências', value: 0 }];
   const colors = [palette.blue, palette.purple, palette.amber, '#6551dc', palette.green];
   const chart = window.echarts.init(element);
   chart.setOption({
@@ -96,7 +98,7 @@ export function renderSystemsChart(element, systems, total) {
       orient: 'vertical', left: '44%', top: 43, itemWidth: 8, itemHeight: 8, itemGap: 12,
       textStyle: { color: palette.text, fontFamily: 'Barlow Condensed', fontSize: 10 },
       formatter: (name) => {
-        const item = systems.find((entry) => entry.name === name);
+        const item = displayedSystems.find((entry) => entry.name === name);
         const pct = total ? ((item.value / total) * 100).toFixed(1).replace('.', ',') : '0,0';
         return `${name}       ${item.value} (${pct}%)`;
       }
@@ -108,7 +110,7 @@ export function renderSystemsChart(element, systems, total) {
     series: [{
       name: 'Paradas', type: 'pie', radius: ['35%', '53%'], center: ['21%', '54%'], startAngle: 90,
       avoidLabelOverlap: true, label: { show: false }, labelLine: { show: false },
-      itemStyle: { borderColor: palette.panel, borderWidth: 1 }, data: systems
+      itemStyle: { borderColor: palette.panel, borderWidth: 1 }, data: displayedSystems
     }]
   });
   chartInstances.push(chart);
@@ -119,12 +121,13 @@ export function renderSystemsChart(element, systems, total) {
 export function renderCausesChart(element, causes, total) {
   const palette = getChartPalette();
   const chart = window.echarts.init(element);
-  const names = causes.map((item) => item.name);
-  const values = causes.map((item) => item.value);
+  const displayedCauses = causes.length ? causes : [{ name: 'Sem ocorrências', value: 0 }];
+  const names = displayedCauses.map((item) => item.name);
+  const values = displayedCauses.map((item) => item.value);
   chart.setOption({
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: palette.tooltip, borderColor: palette.tooltipBorder, textStyle: { color: palette.tooltipText } },
     grid: { top: 35, right: 43, bottom: 10, left: 128 },
-    xAxis: { type: 'value', max: 4, show: false },
+    xAxis: { type: 'value', max: Math.max(4, ...values), show: false },
     yAxis: {
       type: 'category', inverse: true, data: names,
       axisTick: { show: false }, axisLine: { lineStyle: { color: palette.axis } },

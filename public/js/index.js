@@ -342,6 +342,17 @@ function getSelectedComplexPlants() {
     : uheData.items;
 }
 
+/** Monta o segundo nível do menu Usinas somente com os cadastros ativos. */
+function renderPlantsMenu(plants) {
+  const submenu = document.querySelector("#plants-submenu");
+  submenu.innerHTML = plants.length
+    ? plants.map((plant) => `
+      <a class="plants-submenu-link" href="/uhe.html?plant=${encodeURIComponent(plant.id)}" title="Abrir ${escapeHtml(plant.shortName || plant.name)}">
+        ${escapeHtml(plant.shortName || plant.name || plant.acronym)}
+      </a>`).join("")
+    : '<span class="plants-submenu-status">Nenhuma usina ativa.</span>';
+}
+
 /** Reconsulta todos os dados compatíveis e aplica o complexo selecionado. */
 async function applyComplexFilter() {
   const select = document.querySelector("#complex-filter");
@@ -369,11 +380,14 @@ async function loadUhes() {
   loading.textContent = "Carregando usinas...";
   try {
     uheData = await fetchActiveUhes();
+    renderPlantsMenu(uheData.items);
     renderComplexFilter(uheData.complexes);
     renderUheMap(getSelectedComplexPlants());
   } catch (error) {
     loading.hidden = false;
     loading.textContent = "Não foi possível consultar as UHEs.";
+    document.querySelector("#plants-submenu").innerHTML =
+      '<span class="plants-submenu-status">Não foi possível carregar as usinas.</span>';
     throw error;
   }
 }
@@ -1172,6 +1186,14 @@ function renderDashboard(data) {
 
 /** Registra navegação responsiva, atualização e controles de filtro. */
 function bindInteractions() {
+  const plantsMenuToggle = document.querySelector("#plants-menu-toggle");
+  const plantsSubmenu = document.querySelector("#plants-submenu");
+  plantsMenuToggle.addEventListener("click", () => {
+    const expanded = plantsMenuToggle.getAttribute("aria-expanded") === "true";
+    plantsSubmenu.style.setProperty("--plants-menu-top", `${plantsMenuToggle.getBoundingClientRect().top}px`);
+    plantsMenuToggle.setAttribute("aria-expanded", String(!expanded));
+    plantsSubmenu.hidden = expanded;
+  });
   document
     .querySelector("#menu-button")
     .addEventListener("click", () =>
@@ -1180,9 +1202,10 @@ function bindInteractions() {
   document
     .querySelectorAll(".nav-item")
     .forEach((link) =>
-      link.addEventListener("click", () =>
-        document.querySelector("#sidebar").classList.remove("open"),
-      ),
+      link.addEventListener("click", () => {
+        if (link === plantsMenuToggle) return;
+        document.querySelector("#sidebar").classList.remove("open");
+      }),
     );
   document
     .querySelector("#executive-refresh")

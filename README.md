@@ -1,6 +1,6 @@
 # Dashboard Executivo — UHE Jupiá
 
-Projeto responsivo com duas visões operacionais: um painel executivo multiusinas e o detalhamento da UHE selecionada. O front-end utiliza HTML, CSS, JavaScript e Apache ECharts; o back-end HTTP é feito em Node.js. Todos os números são fictícios e ficam centralizados em `backend/data`.
+Projeto responsivo com duas visões operacionais: um painel executivo multiusinas e o detalhamento dinâmico da UHE selecionada. O front-end utiliza HTML, CSS, JavaScript e Apache ECharts; o back-end HTTP é feito em Node.js e consulta o SQL Server.
 
 ## Executar
 
@@ -41,10 +41,11 @@ Dashboard/
 │   ├── controllers/dashboardController.js  # rotas e respostas da API
 │   ├── config/database.js                   # pool e configuração SQL Server
 │   ├── repositories/uheRepository.js        # consultas à ENG_UHES
+│   ├── repositories/plantDashboardRepository.js # detalhe dinâmico por UHE
 │   ├── repositories/settingsRepository.js   # configuração e gravação de UHEs
 │   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
 │   └── data/
-│       ├── uhe.js                    # detalhe operacional fictício
+│       ├── uhe.js                    # payload legado de compatibilidade
 │       └── index.js                    # consolidação e cadastro de usinas
 ├── docs/
 │   ├── API.md                               # contratos HTTP
@@ -74,7 +75,7 @@ Dashboard/
 
 ## Personalização dos dados
 
-O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada na `ENG_UHES`, os indicadores anuais na `vPERF_KPI_PARAMETROS_ANUAL`, o histórico de paradas forçadas nas tabelas `PERF_FORCED_OUTAGES` e `PERF_METAS_CTG` e os valores da tabela "Desempenho por Usina". Os demais indicadores ainda usam dados fictícios em `backend/data`. A tela de detalhe consulta `GET /api/dashboard?plant=<slug>`.
+O card "Mapa das Usinas" e o segundo nível do menu Usinas consultam `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada, os indicadores anuais, o histórico de paradas forçadas e o desempenho por usina. A tela de detalhe consulta `GET /api/dashboard?plant=<código-ou-slug>` e carrega cadastro, foto, disponibilidade, indisponibilidades, paradas, UGs e modernizações da UHE selecionada.
 
 ## Recursos implementados
 
@@ -86,7 +87,7 @@ O card "Mapa das Usinas" consulta `GET /api/uhes`, alimentado por `dbo.ENG_UHES 
 - Histórico visual de modernizações.
 - Exportação dos dados atuais para JSON.
 - Atualização manual, navegação por âncoras, feedback por toast e modo de impressão.
-- Navegação do mapa, ranking e tabela para o detalhe da usina selecionada.
+- Navegação do menu Usinas, mapa, ranking e tabela para o detalhe da usina selecionada.
 - Mapa OpenStreetMap com marcadores baseados em `LATITUDE` e `LONGITUDE`.
 - Filtro de complexos gerado dinamicamente pelos valores distintos de `POLO_NOME`.
 - Filtro de complexos aplicado aos cards, resumo, mapa, gráficos e tabela de desempenho, mantendo o consolidado CTG como referência visual.

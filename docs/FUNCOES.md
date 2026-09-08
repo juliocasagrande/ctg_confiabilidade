@@ -68,7 +68,7 @@ Transforma a lista de eventos em uma linha do tempo com ano, descrição, detalh
 
 ### `exportDashboard()`
 
-Serializa o estado atual em um Blob e inicia o download do arquivo `dashboard-uhe-jupia.json`.
+Serializa o estado atual em um Blob e inicia o download do arquivo identificado pelo código da UHE selecionada.
 
 ### `bindInteractions(reload)`
 
@@ -86,7 +86,7 @@ Ponto de entrada: valida bibliotecas, carrega os dados, inicializa gráficos e a
 
 As funções de `public/js/index.js` seguem a mesma separação por componente. `renderKpis` cria os seis cards e minigráficos; `renderSummary` e `renderFleet` cuidam das tabelas. `renderAvailabilityProjection`, `renderAvailabilityChart`, `renderOutageChart` e `renderCapacity` configuram os gráficos ECharts. `renderDashboard` coordena a renderização e `init` é o ponto de entrada da tela.
 
-No back-end, `getSelectedDashboard(slug)` cria o payload de detalhe de acordo com a usina selecionada no painel principal.
+No back-end, `getSelectedDashboard(selector)` resolve código, sigla ou slug entre as UHEs ativas. `getPlantDashboard(plant)`, em `plantDashboardRepository.js`, consulta os dados cadastrais e operacionais que alimentam todos os cards, gráficos e tabelas do detalhe.
 
 ## Banco de dados e mapa de usinas
 

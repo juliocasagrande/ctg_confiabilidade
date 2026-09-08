@@ -403,6 +403,43 @@ h1 {
   display: block;
   filter: saturate(0.82) contrast(0.95) brightness(0.79);
 }
+
+.plant-photo-card img[hidden] {
+  display: none;
+}
+
+.plant-photo-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container);
+}
+
+.plant-photo-placeholder[hidden] {
+  display: none;
+}
+
+.plant-photo-placeholder .local-icon {
+  width: 52px;
+  height: 52px;
+  opacity: 0.55;
+}
+
+.status-pill.offline {
+  color: var(--color-on-error-container);
+  background: var(--color-error-container);
+}
+
+.empty-detail-message {
+  padding: 28px 16px;
+  color: var(--color-on-surface-variant);
+  text-align: center;
+}
 .plant-photo-card::after {
   content: "";
   position: absolute;

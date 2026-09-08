@@ -3,8 +3,10 @@ const executive = require('../data/index');
 const {
   listActiveUhes,
   listActiveComplexes,
-  listActiveCapacityByPrefix
+  listActiveCapacityByPrefix,
+  toSlug
 } = require('../repositories/uheRepository');
+const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
 const {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
@@ -157,22 +159,23 @@ async function handleSettingsRequest(request, response, url, sendJson) {
   }
 }
 
-/** Cria uma visão de detalhe coerente com a usina selecionada no painel. */
-function getSelectedDashboard(slug) {
-  const selected = executive.plants.find((plant) => plant.slug === slug);
-  if (!selected || selected.slug === 'jupia') return dashboard;
+/** Resolve código, sigla ou slug e monta o detalhe inteiramente a partir do SQL Server. */
+async function getSelectedDashboard(selector) {
+  const plants = await listActiveUhes();
+  const requested = String(selector || '').trim().toLowerCase();
+  const selected = plants.find((plant) =>
+    String(plant.id) === requested
+    || String(plant.acronym || '').trim().toLowerCase() === requested
+    || plant.slug === requested
+    || toSlug(plant.alias) === requested
+  ) || (!requested ? plants.find((plant) => plant.slug === 'jupia') || plants[0] : null);
 
-  const result = structuredClone(dashboard);
-  result.meta.plant = `${selected.type} ${selected.name}`;
-  result.meta.onsCode = selected.slug.slice(0, 3).toUpperCase();
-  result.meta.city = 'Complexo CTG Brasil';
-  result.profile[1].value = `${selected.power} MW`;
-  result.profile[0].value = selected.type;
-  result.profile[4].value = selected.modernization;
-  result.kpis[0].value = `${selected.availability.toFixed(2).replace('.', ',')}%`;
-  result.kpis[2].value = selected.energy;
-  result.operational[5].value = `${selected.power} MW`;
-  return result;
+  if (!selected) {
+    const error = new Error('A UHE solicitada não foi encontrada ou está inativa.');
+    error.statusCode = 404;
+    throw error;
+  }
+  return getPlantDashboard(selected);
 }
 
 /** Combina os indicadores executivos com a capacidade instalada atual do banco. */
@@ -229,7 +232,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
-    '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant') || 'jupia'),
+    '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
     '/api/uhes': async () => {
       const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);

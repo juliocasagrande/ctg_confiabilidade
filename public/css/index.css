@@ -103,8 +103,64 @@ button {
 .side-nav {
   display: flex;
   flex: 1;
+  min-height: 0;
   flex-direction: column;
   gap: 2px;
+  overflow-y: auto;
+}
+
+.plants-nav-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.plants-menu-toggle {
+  width: 100%;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plants-menu-chevron {
+  width: 15px !important;
+  height: 15px !important;
+  margin-left: auto;
+  transition: transform 0.18s ease;
+}
+
+.plants-menu-toggle[aria-expanded="true"] .plants-menu-chevron {
+  transform: rotate(180deg);
+}
+
+.plants-submenu {
+  padding: 3px 8px 6px 31px;
+}
+
+.plants-submenu[hidden] {
+  display: none;
+}
+
+.plants-submenu-link,
+.plants-submenu-status {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-left: 1px solid var(--color-outline-variant);
+  color: var(--color-on-surface-variant);
+  font-size: 11px;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.plants-submenu-link:hover,
+.plants-submenu-link:focus-visible {
+  border-left-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-surface-container);
 }
 
 .sidebar .nav-item {
@@ -1311,6 +1367,24 @@ td.availability {
   }
 }
 
+@media (min-width: 721px) and (max-width: 1080px) {
+  .plants-submenu:not([hidden]) {
+    position: fixed;
+    z-index: 60;
+    top: var(--plants-menu-top, 280px);
+    left: 74px;
+    width: 190px;
+    display: block;
+    max-height: min(460px, calc(100vh - var(--plants-menu-top, 280px) - 12px));
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: 0 6px 6px 0;
+    background: var(--color-surface-container-lowest);
+    box-shadow: 8px 8px 24px var(--color-shadow);
+  }
+}
+
 @media (max-width: 720px) {
   .executive-header {
     display: flex;
@@ -1397,6 +1471,14 @@ td.availability {
     padding: 0;
   }
 
+  .plants-submenu {
+    display: none;
+  }
+
+  .plants-menu-chevron {
+    display: none;
+  }
+
   .sidebar-theme-footer {
     display: flex;
     flex-direction: column;
@@ -1440,6 +1522,15 @@ td.availability {
   .sidebar .nav-item {
     justify-content: flex-start;
     padding: 0 16px;
+  }
+
+
+  .sidebar .plants-submenu:not([hidden]) {
+    display: block;
+  }
+
+  .sidebar .plants-menu-chevron {
+    display: block;
   }
 
   .sidebar .sidebar-theme-footer {

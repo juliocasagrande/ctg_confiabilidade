@@ -7,23 +7,44 @@ function nullableNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+/** Converte o nome curto em um identificador estável e legível para URLs. */
+function toSlug(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+}
+
 /** Normaliza uma linha de ENG_UHES para o contrato público da API. */
 function mapUhe(row) {
   return {
     id: row.id,
+    slug: toSlug(row.shortName || row.name) || String(row.id),
     order: row.sortOrder,
     name: row.name,
     acronym: row.acronym,
     prefix: row.prefix,
     shortName: row.shortName,
     alias: row.alias,
+    onsName: row.onsName,
     installedPower: nullableNumber(row.installedPower),
+    onsPower: nullableNumber(row.onsPower),
     generatingUnits: row.generatingUnits,
     river: row.river,
     latitude: nullableNumber(row.latitude),
     longitude: nullableNumber(row.longitude),
     complexCode: row.complexCode,
-    complexName: row.complexName
+    complexName: row.complexName,
+    turbineModel: row.turbineModel,
+    operationStart: row.operationStart,
+    nominalHead: nullableNumber(row.nominalHead),
+    averageLongTermFlow: nullableNumber(row.averageLongTermFlow),
+    physicalGuarantee: nullableNumber(row.physicalGuarantee),
+    address: row.address,
+    companyName: row.companyName,
+    hasPhoto: Number(row.photoBytes) > 0
   };
 }
 
@@ -32,26 +53,37 @@ async function listActiveUhes() {
   const pool = await getPool();
   const result = await pool.request().query(`
     SELECT
-      UP_COD AS id,
-      ORDEM AS sortOrder,
-      NOME AS name,
-      SIGLA AS acronym,
-      PREFIXO AS prefix,
-      NOME_CURTO AS shortName,
-      ALIAS AS alias,
-      POTENCIA AS installedPower,
-      NR_UGS AS generatingUnits,
-      RIO AS river,
-      LATITUDE AS latitude,
-      LONGITUDE AS longitude,
-      POLO AS complexCode,
-      POLO_NOME AS complexName
-    FROM dbo.ENG_UHES
-    WHERE ATIVO = 1
+      U.UP_COD AS id,
+      U.ORDEM AS sortOrder,
+      U.NOME AS name,
+      U.SIGLA AS acronym,
+      U.PREFIXO AS prefix,
+      U.NOME_CURTO AS shortName,
+      U.ALIAS AS alias,
+      U.ONS_NAME AS onsName,
+      U.POTENCIA AS installedPower,
+      U.POTENCIA_ONS AS onsPower,
+      U.NR_UGS AS generatingUnits,
+      U.RIO AS river,
+      U.LATITUDE AS latitude,
+      U.LONGITUDE AS longitude,
+      U.POLO AS complexCode,
+      U.POLO_NOME AS complexName,
+      U.MODELO_TURBINA AS turbineModel,
+      U.INICIO_OPERACAO AS operationStart,
+      U.QUEDA_NOMINAL AS nominalHead,
+      U.VAZAO_MLT AS averageLongTermFlow,
+      U.GARANTIA_FISICA AS physicalGuarantee,
+      U.ENDERECO AS address,
+      E.NOME AS companyName,
+      DATALENGTH(U.FOTO) AS photoBytes
+    FROM dbo.ENG_UHES AS U
+    LEFT JOIN dbo.ENG_EMPRESAS AS E ON E.EMPRESA_COD = U.EMPRESA_ID
+    WHERE U.ATIVO = 1
     ORDER BY
-      CASE WHEN ORDEM IS NULL THEN 1 ELSE 0 END,
-      ORDEM,
-      NOME
+      CASE WHEN U.ORDEM IS NULL THEN 1 ELSE 0 END,
+      U.ORDEM,
+      U.NOME
   `);
 
   return result.recordset.map(mapUhe);
@@ -95,4 +127,4 @@ async function listActiveCapacityByPrefix(complexName = null) {
   }));
 }
 
-module.exports = { listActiveUhes, listActiveComplexes, listActiveCapacityByPrefix };
+module.exports = { listActiveUhes, listActiveComplexes, listActiveCapacityByPrefix, toSlug };
