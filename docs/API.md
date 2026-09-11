@@ -59,7 +59,9 @@ Consulta o SQL Server e retorna apenas registros de `dbo.ENG_UHES` com `ATIVO = 
 
 Retorna o payload fictício inicial da visão **Reliability Engineering Dashboard — Unidades Geradoras**. O contrato contém metadados, catálogos de filtros, seis KPIs, tendência de confiabilidade, Health Index, sistemas críticos, causas de falha, manutenção, Pareto, falhas mensais, disponibilidade por usina e eventos recentes.
 
-Os filtros de usina, UG e sistema são aplicados no front-end nesta primeira versão. A estrutura isolada em `backend/data/UGData.js` permite substituir os dados fictícios por consultas ao banco sem alterar os componentes visuais.
+`filters.plants` é carregado do SQL Server com as UHEs de `dbo.ENG_UHES` em que `ATIVO = 1`. Cada item contém sua coleção `units`, obtida pela relação `ENG_ATIVOS_UHE.UHE_ID = ENG_UHES.UP_COD` e `ENG_ATIVOS_UHE.ATIVO_UHE_ID = ENG_UGS.UG_COD`.
+
+Ao selecionar uma UHE, o front-end limita o dropdown de UG às unidades relacionadas a ela. O filtro de sistema e os indicadores do dashboard permanecem fictícios nesta primeira versão.
 
 ### `GET /api/health`
 

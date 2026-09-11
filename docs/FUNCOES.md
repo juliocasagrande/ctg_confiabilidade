@@ -184,7 +184,15 @@ A primeira aguarda o bundle local do ECharts. A segunda fornece as cores adequad
 
 ### `renderFilters(filters)`
 
-Preenche os seletores de usina, unidade e sistema. Quando a página recebe `?plant=<nome>`, seleciona automaticamente a usina originada da tela `uhe.html`.
+Preenche o seletor de UHE com os registros ativos retornados pelo banco. Quando a página recebe `?plant=<código-ou-nome>`, seleciona automaticamente a usina originada da tela `uhe.html`.
+
+### `renderUnitFilter(selectedPlantId)`
+
+Reconstrói o dropdown de UG a partir da coleção real de unidades da UHE selecionada. Sem uma UHE específica, apresenta todas as UGs identificadas com o nome da usina.
+
+### `normalizeFilterText(value)` e `getSelectedOptionData(selector, attribute)`
+
+Normalizam nomes cadastrais e leem os metadados das opções para compatibilizar os filtros reais com os indicadores ainda fictícios.
 
 ### `renderKpis(items)` e `renderKpiCharts(items, palette)`
 
@@ -237,3 +245,7 @@ Registram menu responsivo, filtros, atualização, exportação, tema e redimens
 ### `getUgDashboard()` — `backend/data/UGData.js`
 
 Entrega uma cópia segura do payload fictício usado por `GET /api/ug-dashboard`.
+
+### `listUgFilterCatalog()` — `backend/repositories/UGRepository.js`
+
+Consulta as UHEs ativas em `ENG_UHES` e agrupa as unidades encontradas por meio de `ENG_ATIVOS_UHE` e `ENG_UGS`, formando o catálogo hierárquico usado pelos dois dropdowns.

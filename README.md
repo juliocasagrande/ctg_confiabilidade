@@ -42,6 +42,7 @@ Dashboard/
 │   ├── controllers/dashboardController.js  # rotas e respostas da API
 │   ├── config/database.js                   # pool e configuração SQL Server
 │   ├── repositories/uheRepository.js        # consultas à ENG_UHES
+│   ├── repositories/UGRepository.js         # catálogo hierárquico de UHEs e UGs
 │   ├── repositories/plantDashboardRepository.js # detalhe dinâmico por UHE
 │   ├── repositories/settingsRepository.js   # configuração e gravação de UHEs
 │   ├── data/UGData.js                       # payload fictício das unidades geradoras
@@ -81,6 +82,8 @@ Dashboard/
 ## Personalização dos dados
 
 O card "Mapa das Usinas" e o segundo nível do menu Usinas consultam `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada, os indicadores anuais, o histórico de paradas forçadas e o desempenho por usina. A tela de detalhe consulta `GET /api/dashboard?plant=<código-ou-slug>&date=<AAAA-MM-DD>` e carrega cadastro, foto, disponibilidade, indisponibilidades, paradas, UGs e modernizações da UHE e do período selecionados.
+
+No dashboard `UG.html`, os dropdowns de UHE e UG vêm do SQL Server pelo endpoint `GET /api/ug-dashboard`. A lista de UGs é dependente da UHE selecionada; os indicadores de confiabilidade permanecem fictícios nesta etapa.
 
 ## Recursos implementados
 

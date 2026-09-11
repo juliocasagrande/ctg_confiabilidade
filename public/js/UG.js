@@ -4,6 +4,7 @@ import { replaceLocalIcons } from './icons.js';
 let ugData = null;
 let charts = [];
 let toastTimer = null;
+let ugFilterPlants = [];
 
 /** Escapa conteúdo antes de inseri-lo em HTML dinâmico. */
 function escapeHtml(value) {
@@ -67,22 +68,51 @@ function createChart(selector, option) {
   return chart;
 }
 
-/** Monta as opções dos filtros com base nos catálogos fictícios. */
+/** Normaliza nomes para comparar cadastros reais com os dados demonstrativos. */
+function normalizeFilterText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
+/** Retorna um atributo da opção atualmente selecionada. */
+function getSelectedOptionData(selector, attribute) {
+  return document.querySelector(selector).selectedOptions[0]?.dataset[attribute] || '';
+}
+
+/** Preenche o dropdown de UGs apenas com as unidades da UHE selecionada. */
+function renderUnitFilter(selectedPlantId = '') {
+  const unitSelect = document.querySelector('#ug-unit-filter');
+  const selectedPlant = ugFilterPlants.find((plant) => String(plant.id) === String(selectedPlantId));
+  const units = selectedPlant
+    ? selectedPlant.units.map((unit) => ({ ...unit, plantId: selectedPlant.id, plantName: selectedPlant.shortName, optionLabel: unit.label }))
+    : ugFilterPlants.flatMap((plant) => plant.units.map((unit) => ({ ...unit, plantId: plant.id, plantName: plant.shortName, optionLabel: `${plant.shortName} — ${unit.label}` })));
+
+  unitSelect.innerHTML = `<option value="">Todos</option>${units.map((unit) => `
+    <option value="${escapeHtml(`${unit.plantId}:${unit.id}`)}" data-unit-name="${escapeHtml(unit.name)}" data-plant-id="${escapeHtml(unit.plantId)}">${escapeHtml(unit.optionLabel)}</option>`).join('')}`;
+  unitSelect.disabled = units.length === 0;
+}
+
+/** Monta os filtros de UHE e UG com o catálogo proveniente do banco. */
 function renderFilters(filters) {
-  const fill = (selector, items) => {
-    const select = document.querySelector(selector);
-    select.innerHTML = `<option value="">Todos</option>${items.map((item) => `<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`).join('')}`;
-  };
-  fill('#ug-plant-filter', filters.plants);
-  fill('#ug-unit-filter', filters.units);
-  fill('#ug-system-filter', filters.systems);
+  ugFilterPlants = Array.isArray(filters.plants) ? filters.plants : [];
+  const plantSelect = document.querySelector('#ug-plant-filter');
+  plantSelect.innerHTML = `<option value="">Todos</option>${ugFilterPlants.map((plant) => `
+    <option value="${escapeHtml(plant.id)}" data-plant-name="${escapeHtml(plant.shortName)}">${escapeHtml(plant.label)}</option>`).join('')}`;
+  document.querySelector('#ug-system-filter').innerHTML = `<option value="">Todos</option>${filters.systems.map((system) => `<option value="${escapeHtml(system)}">${escapeHtml(system)}</option>`).join('')}`;
 
   const requestedPlant = new URLSearchParams(window.location.search).get('plant');
   if (requestedPlant) {
-    const normalized = requestedPlant.replace(/^(UHE|PCH)\s+/i, '');
-    const match = filters.plants.find((plant) => plant.toLocaleLowerCase('pt-BR') === normalized.toLocaleLowerCase('pt-BR'));
-    if (match) document.querySelector('#ug-plant-filter').value = match;
+    const normalized = normalizeFilterText(requestedPlant.replace(/^(UHE|PCH)\s+/i, ''));
+    const match = ugFilterPlants.find((plant) =>
+      String(plant.id) === requestedPlant
+      || [plant.shortName, plant.name, plant.acronym, plant.label].some((value) => normalizeFilterText(value) === normalized)
+    );
+    if (match) plantSelect.value = String(match.id);
   }
+  renderUnitFilter(plantSelect.value);
 }
 
 /** Renderiza os seis indicadores e os contêineres de suas tendências. */
@@ -118,9 +148,12 @@ function lightArea(hexColor) {
 
 /** Filtra e monta a tabela de Health Index. */
 function renderHealthIndex(items) {
-  const plant = document.querySelector('#ug-plant-filter').value;
-  const unit = document.querySelector('#ug-unit-filter').value;
-  const filtered = items.filter((item) => (!plant || item.plant === plant) && (!unit || item.unit === unit));
+  const plant = getSelectedOptionData('#ug-plant-filter', 'plantName');
+  const unit = getSelectedOptionData('#ug-unit-filter', 'unitName');
+  const filtered = items.filter((item) =>
+    (!plant || normalizeFilterText(item.plant) === normalizeFilterText(plant))
+    && (!unit || normalizeFilterText(item.unit) === normalizeFilterText(unit))
+  );
   document.querySelector('#ug-health-body').innerHTML = filtered.length ? filtered.map((item) => `
     <tr><td>${escapeHtml(item.plant)} - ${escapeHtml(item.unit)}</td><td>${item.value}</td>
     <td class="ug-status-${item.status === 'Bom' ? 'good' : item.status === 'Crítico' ? 'critical' : 'attention'}">${escapeHtml(item.status)}</td>
@@ -161,10 +194,14 @@ function renderFailurePeriods(items) {
 
 /** Filtra e renderiza a tabela de eventos recentes. */
 function renderEvents(items) {
-  const plant = document.querySelector('#ug-plant-filter').value;
-  const unit = document.querySelector('#ug-unit-filter').value;
+  const plant = getSelectedOptionData('#ug-plant-filter', 'plantName');
+  const unit = getSelectedOptionData('#ug-unit-filter', 'unitName');
   const system = document.querySelector('#ug-system-filter').value;
-  const filtered = items.filter((item) => (!plant || item.plant === plant) && (!unit || item.unit === unit) && (!system || item.system === system));
+  const filtered = items.filter((item) =>
+    (!plant || normalizeFilterText(item.plant) === normalizeFilterText(plant))
+    && (!unit || normalizeFilterText(item.unit) === normalizeFilterText(unit))
+    && (!system || item.system === system)
+  );
   document.querySelector('#ug-events-body').innerHTML = filtered.length ? filtered.map((item) => `
     <tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(item.plant)}</td><td>${escapeHtml(item.unit)}</td><td>${escapeHtml(item.system)}</td><td>${escapeHtml(item.description)}</td><td>${escapeHtml(item.duration)}</td><td>${escapeHtml(item.impact)}</td></tr>`).join('') : '<tr><td class="ug-empty" colspan="7">Nenhum evento corresponde aos filtros.</td></tr>';
 }
@@ -245,8 +282,8 @@ function renderParetoChart(items, palette) {
 
 /** Desenha o ranking horizontal de disponibilidade por usina. */
 function renderAvailabilityChart(items, palette) {
-  const plant = document.querySelector('#ug-plant-filter').value;
-  const filtered = plant ? items.filter((item) => item.name === plant) : items;
+  const plant = getSelectedOptionData('#ug-plant-filter', 'plantName');
+  const filtered = plant ? items.filter((item) => normalizeFilterText(item.name) === normalizeFilterText(plant)) : items;
   createChart('#ug-availability-chart', {
     grid: { top: 15, right: 45, bottom: 27, left: 98 },
     xAxis: { type: 'value', min: 90, max: 100, interval: 5, axisLine: { show: true, lineStyle: { color: palette.axis } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: palette.text, fontSize: 9, formatter: '{value}%' } },
@@ -311,9 +348,14 @@ function exportReport() {
 function bindInteractions() {
   document.querySelector('#ug-menu-button').addEventListener('click', () => document.querySelector('#ug-sidebar').classList.toggle('open'));
   document.querySelectorAll('.ug-navigation a').forEach((link) => link.addEventListener('click', () => document.querySelector('#ug-sidebar').classList.remove('open')));
-  document.querySelectorAll('#ug-filters select').forEach((select) => select.addEventListener('change', applyFilters));
+  document.querySelector('#ug-plant-filter').addEventListener('change', (event) => {
+    renderUnitFilter(event.currentTarget.value);
+    applyFilters();
+  });
+  document.querySelectorAll('#ug-period-filter, #ug-unit-filter, #ug-system-filter').forEach((select) => select.addEventListener('change', applyFilters));
   document.querySelector('#ug-clear-button').addEventListener('click', () => {
     document.querySelector('#ug-filters').reset();
+    renderUnitFilter();
     applyFilters();
     showToast('Filtros restaurados.');
   });

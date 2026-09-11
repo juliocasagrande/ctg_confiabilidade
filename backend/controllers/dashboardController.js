@@ -6,6 +6,7 @@ const {
 } = require('../repositories/uheRepository');
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
 const { getUgDashboard } = require('../data/UGData');
+const { listUgFilterCatalog } = require('../repositories/UGRepository');
 const {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
@@ -262,7 +263,10 @@ async function handleApiRequest(request, response, url, sendJson) {
   const routes = {
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
-    '/api/ug-dashboard': () => getUgDashboard(),
+    '/api/ug-dashboard': async () => {
+      const [dashboard, catalogs] = await Promise.all([getUgDashboard(), listUgFilterCatalog()]);
+      return { ...dashboard, filters: { ...dashboard.filters, ...catalogs } };
+    },
     '/api/uhes': async () => {
       const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);
       return { items, complexes, total: items.length };

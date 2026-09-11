@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --check backend/config/database.js && node --check backend/data/UGData.js && node --check backend/repositories/uheRepository.js && node --check backend/repositories/plantDashboardRepository.js && node --check backend/repositories/performanceRepository.js && node --check backend/repositories/settingsRepository.js && node --check backend/repositories/employeeSettingsRepository.js && node --check backend/controllers/dashboardController.js && node --check public/js/api.js && node --check public/js/settings.js && node --check public/js/app.js && node --check public/js/charts.js && node --check public/js/index.js && node --check public/js/UG.js"
+    "check": "node --check server.js && node --check backend/config/database.js && node --check backend/data/UGData.js && node --check backend/repositories/UGRepository.js && node --check backend/repositories/uheRepository.js && node --check backend/repositories/plantDashboardRepository.js && node --check backend/repositories/performanceRepository.js && node --check backend/repositories/settingsRepository.js && node --check backend/repositories/employeeSettingsRepository.js && node --check backend/controllers/dashboardController.js && node --check public/js/api.js && node --check public/js/settings.js && node --check public/js/app.js && node --check public/js/charts.js && node --check public/js/index.js && node --check public/js/UG.js"
   },
   "engines": {
     "node": ">=18"

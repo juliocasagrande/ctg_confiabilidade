@@ -6,8 +6,7 @@ const dashboard = {
     lastUpdate: '31/05/2025 08:30'
   },
   filters: {
-    plants: ['Jupiá', 'Ilha Solteira', 'Porto Primavera', 'Rosana', 'Salto Caxias', 'Machadinho', 'Governador Parigot'],
-    units: ['UG01', 'UG02', 'UG03', 'UG04'],
+    plants: [],
     systems: ['Sistema de Excitação', 'Sistema Hidráulico', 'Sistema de Controle', 'Sistema de Proteção', 'Rolamentos / Mancais', 'Sistema de Refrigeração', 'Sistema Mecânico']
   },
   kpis: [
