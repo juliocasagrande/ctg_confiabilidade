@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#06131f">
+  <title>Reliability Engineering Dashboard — Unidades Geradoras</title>
+  <script src="/js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/themes-CTG.css">
+  <link rel="stylesheet" href="/css/UG.css">
+  <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png">
+  <script src="/vendor/echarts/echarts.min.js" defer></script>
+  <script type="module" src="/js/UG.js"></script>
+</head>
+<body class="ug-body">
+  <div class="ug-shell">
+    <aside class="ug-sidebar" id="ug-sidebar">
+      <a class="ug-brand" href="/index.html" aria-label="CTG Brasil">
+        <img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil">
+      </a>
+
+      <nav class="ug-navigation" aria-label="Navegação de confiabilidade">
+        <a class="ug-overview-link active" href="#ug-overview"><i data-local-icon="house"></i><span>VISÃO GERAL</span></a>
+
+        <section class="ug-nav-section">
+          <h2>RELIABILITY</h2>
+          <a href="#ug-overview"><i data-local-icon="circle-gauge"></i><span>Visão Geral</span></a>
+          <a href="#ug-availability"><i data-local-icon="calendar-clock"></i><span>Disponibilidade</span></a>
+          <a href="#ug-reliability"><i data-local-icon="triangle-alert"></i><span>MTBF / MTTR</span></a>
+          <a href="#ug-reliability"><i data-local-icon="trending-up"></i><span>Taxa de Falha</span></a>
+          <a href="#ug-reliability"><i data-local-icon="chart-no-axes-combined"></i><span>Tendências</span></a>
+          <a href="#ug-health"><i data-local-icon="columns-3"></i><span>Health Index</span></a>
+        </section>
+
+        <section class="ug-nav-section">
+          <h2>ANÁLISE DE FALHAS</h2>
+          <a href="#ug-failures"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
+          <a href="#ug-failures"><i data-local-icon="workflow"></i><span>Causas Raiz</span></a>
+          <a href="#ug-critical"><i data-local-icon="settings-2"></i><span>Sistemas Críticos</span></a>
+          <a href="#ug-events"><i data-local-icon="bell"></i><span>Eventos</span></a>
+        </section>
+
+        <section class="ug-nav-section">
+          <h2>MANUTENÇÃO</h2>
+          <a href="#ug-maintenance"><i data-local-icon="wrench"></i><span>Performance</span></a>
+          <a href="#ug-maintenance"><i data-local-icon="settings"></i><span>Backlog</span></a>
+          <a href="#ug-maintenance"><i data-local-icon="clipboard-list"></i><span>Execução</span></a>
+          <a href="#ug-maintenance"><i data-local-icon="badge-check"></i><span>Preditiva</span></a>
+        </section>
+
+        <section class="ug-nav-section">
+          <h2>ATIVOS</h2>
+          <a class="selected" href="#ug-health"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
+          <a href="#ug-critical"><i data-local-icon="cpu"></i><span>Equipamentos Críticos</span></a>
+          <a href="/uhe.html"><i data-local-icon="clock-arrow-up"></i><span>Modernizações</span></a>
+        </section>
+      </nav>
+
+      <div class="ug-sidebar-actions">
+        <button class="ug-export-button" id="ug-export-button" type="button"><i data-local-icon="upload"></i><span>EXPORTAR RELATÓRIO</span></button>
+        <button class="theme-toggle ug-theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+          <span class="theme-toggle-icons" aria-hidden="true">
+            <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
+            <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
+          </span>
+          <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
+          <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="ug-main" id="ug-overview">
+      <header class="ug-header">
+        <button class="ug-menu-button" id="ug-menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+        <div class="ug-heading">
+          <h1 id="ug-title">RELIABILITY ENGINEERING DASHBOARD</h1>
+          <p id="ug-subtitle">Unidades Geradoras</p>
+        </div>
+        <form class="ug-filters" id="ug-filters">
+          <label>Período<select id="ug-period-filter"><option value="2025-05">01/01/2025 - 31/05/2025</option><option value="2025-04">01/01/2025 - 30/04/2025</option><option value="2024-12">01/01/2024 - 31/12/2024</option></select></label>
+          <label>Usina<select id="ug-plant-filter"><option value="">Todos</option></select></label>
+          <label>UG<select id="ug-unit-filter"><option value="">Todos</option></select></label>
+          <label>Sistema<select id="ug-system-filter"><option value="">Todos</option></select></label>
+          <button class="ug-clear-button" id="ug-clear-button" type="button">Limpar filtros <i data-local-icon="settings-2"></i></button>
+        </form>
+        <div class="ug-update">
+          <span>Última atualização</span>
+          <strong id="ug-last-update">—</strong>
+        </div>
+        <button class="ug-refresh-button" id="ug-refresh-button" type="button" aria-label="Atualizar dashboard"><i data-local-icon="refresh-cw"></i></button>
+      </header>
+
+      <section class="ug-page">
+        <section class="ug-kpis" id="ug-kpis" aria-label="Indicadores de confiabilidade"></section>
+
+        <section class="ug-grid ug-grid-primary">
+          <article class="ug-panel ug-trend-panel" id="ug-reliability"><h2>TENDÊNCIA DE CONFIABILIDADE</h2><div class="ug-chart" id="ug-reliability-chart"></div></article>
+          <article class="ug-panel ug-health-panel" id="ug-health"><h2>HEALTH INDEX DOS ATIVOS</h2><div class="ug-table-wrap"><table><thead><tr><th>Usina / UG</th><th>Health Index</th><th>Status</th><th>Tendência</th></tr></thead><tbody id="ug-health-body"></tbody></table></div></article>
+          <article class="ug-panel ug-critical-panel" id="ug-critical"><h2>RANKING SISTEMAS CRÍTICOS</h2><div class="ug-table-wrap"><table><thead><tr><th>#</th><th>Sistema</th><th>Taxa de Falha</th><th>Horas Indisp.</th><th>Impacto (MWh)</th></tr></thead><tbody id="ug-critical-body"></tbody></table></div></article>
+        </section>
+
+        <section class="ug-grid ug-grid-secondary">
+          <article class="ug-panel ug-causes-panel" id="ug-failures"><h2>DISTRIBUIÇÃO DE FALHAS POR CAUSA</h2><div class="ug-causes-layout"><div class="ug-chart" id="ug-causes-chart"></div><div class="ug-failure-totals" id="ug-failure-totals"></div></div></article>
+          <article class="ug-panel ug-maintenance-panel" id="ug-maintenance"><h2>DESEMPENHO DE MANUTENÇÃO</h2><div class="ug-maintenance-layout"><div class="ug-chart" id="ug-maintenance-chart"></div><div class="ug-maintenance-totals" id="ug-maintenance-totals"></div></div></article>
+          <article class="ug-panel ug-pareto-panel"><h2>ANÁLISE DE PARETO - HORAS INDISPONÍVEIS</h2><div class="ug-chart" id="ug-pareto-chart"></div></article>
+        </section>
+
+        <section class="ug-grid ug-grid-bottom">
+          <article class="ug-panel ug-period-panel"><h2>FALHAS POR PERÍODO</h2><div class="ug-table-wrap"><table><thead><tr><th>Mês</th><th>Falhas (qtde)</th><th>Horas de Parada (h)</th><th>Taxa de Falha</th></tr></thead><tbody id="ug-period-body"></tbody><tfoot id="ug-period-foot"></tfoot></table></div></article>
+          <article class="ug-panel ug-availability-panel" id="ug-availability"><h2>DISPONIBILIDADE POR USINA</h2><div class="ug-chart" id="ug-availability-chart"></div></article>
+          <article class="ug-panel ug-events-panel" id="ug-events"><h2>EVENTOS RECENTES</h2><div class="ug-table-wrap"><table><thead><tr><th>Data/Hora</th><th>Usina</th><th>UG</th><th>Sistema</th><th>Descrição</th><th>Duração (h)</th><th>Impacto (MWh)</th></tr></thead><tbody id="ug-events-body"></tbody></table></div></article>
+        </section>
+
+        <footer class="ug-note">Nota: Os dados apresentados são referentes ao período selecionado e possuem atualização diária.</footer>
+      </section>
+    </main>
+  </div>
+  <div class="ug-toast" id="ug-toast" role="status" aria-live="polite"></div>
+</body>
+</html>

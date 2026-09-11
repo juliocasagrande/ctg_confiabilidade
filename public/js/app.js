@@ -1,9 +1,55 @@
-import { fetchDashboard, getJson } from './api.js';
+import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
 
 let dashboardData = null;
 let toastTimer = null;
+
+/** Mantém o item selecionado do menu sincronizado com o dashboard exibido. */
+function syncPlantSelector() {
+  const selectedId = String(dashboardData?.meta?.id ?? '');
+  document.querySelectorAll('.plant-selector-option').forEach((option) => {
+    const selected = option.dataset.plantId === selectedId;
+    option.classList.toggle('active', selected);
+    option.setAttribute('aria-selected', String(selected));
+  });
+}
+
+/** Consulta as usinas ativas e monta as opções do seletor do breadcrumb. */
+async function loadPlantSelector() {
+  const menu = document.querySelector('#plant-selector-menu');
+  try {
+    const data = await fetchActiveUhes();
+    menu.innerHTML = data.items.length ? data.items.map((plant) => {
+      const type = String(plant.prefix || 'UHE').trim().toUpperCase();
+      const name = plant.shortName || plant.name;
+      return `<button class="plant-selector-option" type="button" role="option" data-plant-id="${escapeHtml(plant.id)}" aria-selected="false">
+        <span>${escapeHtml(`${type} ${name}`)}</span>
+        <small>${escapeHtml(plant.complexName || plant.acronym || '')}</small>
+      </button>`;
+    }).join('') : '<span class="plant-selector-status">Nenhuma usina ativa encontrada.</span>';
+    syncPlantSelector();
+  } catch (error) {
+    menu.innerHTML = '<span class="plant-selector-status">Não foi possível carregar as usinas.</span>';
+    console.error(error);
+  }
+}
+
+/** Abre ou fecha a lista de usinas mantendo os atributos de acessibilidade. */
+function setPlantSelectorOpen(open) {
+  const toggle = document.querySelector('#plant-selector-toggle');
+  const menu = document.querySelector('#plant-selector-menu');
+  toggle.setAttribute('aria-expanded', String(open));
+  menu.hidden = !open;
+}
+
+/** Abre ou fecha o seletor da data final do período. */
+function setPeriodSelectorOpen(open) {
+  const toggle = document.querySelector('#period-selector-toggle');
+  const menu = document.querySelector('#period-selector-menu');
+  toggle.setAttribute('aria-expanded', String(open));
+  menu.hidden = !open;
+}
 
 /** Escapa texto antes de inseri-lo em templates HTML. */
 function escapeHtml(value) {
@@ -45,7 +91,13 @@ function renderMetadata(meta) {
   document.querySelector('#ons-code').textContent = `${meta.onsLabel || 'ONS'}: ${meta.onsCode}`;
   document.querySelector('#last-update').textContent = meta.lastUpdate;
   document.querySelector('#reference-period').textContent = meta.referencePeriod;
-  document.querySelector('#comparison-period').textContent = meta.comparisonPeriod;
+  document.querySelector('#reference-date-input').value = meta.referenceDate;
+  const ugDashboardLink = document.querySelector('#ug-dashboard-link');
+  if (ugDashboardLink) {
+    const plantName = String(meta.plant || '').replace(/^(UHE|PCH)\s+/i, '');
+    ugDashboardLink.href = `/UG.html?plant=${encodeURIComponent(plantName)}`;
+  }
+  syncPlantSelector();
 }
 
 /** Exibe a foto cadastrada da usina ou um estado vazio quando ela não existe. */
@@ -140,31 +192,102 @@ function renderCharts() {
   renderCausesChart(document.querySelector('#causes-chart'), dashboardData.outages.causes, dashboardData.outages.total);
 }
 
-/** Baixa uma cópia do payload dinâmico da UHE selecionada. */
-function exportDashboard() {
-  if (!dashboardData) return;
-  const blob = new Blob([JSON.stringify(dashboardData, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  const plantId = dashboardData.meta.id || 'uhe';
-  link.download = `dashboard-uhe-${plantId}.json`;
-  link.click();
-  URL.revokeObjectURL(url);
-  showToast('Dados do dashboard exportados com sucesso.');
-}
-
 /** Registra eventos de navegação, atualização e ações da barra superior. */
 function bindInteractions(reload) {
+  const plantSelector = document.querySelector('.plant-selector');
+  const plantToggle = document.querySelector('#plant-selector-toggle');
+  const plantMenu = document.querySelector('#plant-selector-menu');
+  const periodSelector = document.querySelector('.period-selector');
+  const periodToggle = document.querySelector('#period-selector-toggle');
+  const periodInput = document.querySelector('#reference-date-input');
+  const today = new Date();
+  periodInput.max = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+
+  const changeReferenceDate = async (referenceDate) => {
+    const previousUrl = window.location.href;
+    const url = new URL(previousUrl);
+    if (referenceDate) url.searchParams.set('date', referenceDate);
+    else url.searchParams.delete('date');
+    window.history.pushState({}, '', url);
+    setPeriodSelectorOpen(false);
+    try {
+      await reload();
+    } catch (error) {
+      window.history.replaceState({}, '', previousUrl);
+      document.querySelector('#reference-date-input').value = dashboardData?.meta?.referenceDate || '';
+      showToast(error.message || 'Não foi possível aplicar o período selecionado.');
+    }
+  };
+
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelectorAll('.nav-item').forEach((item) => item.addEventListener('click', () => {
     document.querySelectorAll('.nav-item').forEach((link) => link.classList.remove('active'));
     item.classList.add('active');
     document.querySelector('#sidebar').classList.remove('open');
   }));
-  document.querySelector('#refresh-button').addEventListener('click', reload);
-  document.querySelector('#export-button').addEventListener('click', exportDashboard);
-  document.querySelector('#filter-button').addEventListener('click', () => showToast('Os dados exibidos já correspondem ao período selecionado.'));
+  document.querySelector('#refresh-button').addEventListener('click', async () => {
+    try { await reload(); }
+    catch (error) { showToast(error.message || 'Não foi possível atualizar os dados.'); }
+  });
+  plantToggle.addEventListener('click', () => {
+    setPeriodSelectorOpen(false);
+    setPlantSelectorOpen(plantToggle.getAttribute('aria-expanded') !== 'true');
+  });
+  plantMenu.addEventListener('click', async (event) => {
+    const option = event.target.closest('.plant-selector-option');
+    if (!option || option.getAttribute('aria-selected') === 'true') {
+      setPlantSelectorOpen(false);
+      return;
+    }
+
+    const previousUrl = window.location.href;
+    const url = new URL(previousUrl);
+    url.searchParams.set('plant', option.dataset.plantId);
+    window.history.pushState({}, '', url);
+    setPlantSelectorOpen(false);
+    plantMenu.setAttribute('aria-busy', 'true');
+    try {
+      await reload();
+    } catch (error) {
+      window.history.replaceState({}, '', previousUrl);
+      syncPlantSelector();
+      showToast(error.message || 'Não foi possível carregar a usina selecionada.');
+    } finally {
+      plantMenu.removeAttribute('aria-busy');
+    }
+  });
+  periodToggle.addEventListener('click', () => {
+    setPlantSelectorOpen(false);
+    setPeriodSelectorOpen(periodToggle.getAttribute('aria-expanded') !== 'true');
+  });
+  document.querySelector('#period-apply-button').addEventListener('click', async () => {
+    if (!periodInput.value) {
+      showToast('Selecione a data final do período.');
+      periodInput.focus();
+      return;
+    }
+    if (periodInput.value > periodInput.max) {
+      showToast('A data final não pode estar no futuro.');
+      periodInput.focus();
+      return;
+    }
+    await changeReferenceDate(periodInput.value);
+  });
+  document.querySelector('#period-current-button').addEventListener('click', () => changeReferenceDate(null));
+  document.addEventListener('click', (event) => {
+    if (!plantSelector.contains(event.target)) setPlantSelectorOpen(false);
+    if (!periodSelector.contains(event.target)) setPeriodSelectorOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      setPlantSelectorOpen(false);
+      setPeriodSelectorOpen(false);
+    }
+  });
+  window.addEventListener('popstate', async () => {
+    try { await reload(); }
+    catch (error) { showToast(error.message || 'Não foi possível carregar a usina selecionada.'); }
+  });
   window.addEventListener('themechange', renderCharts);
   window.addEventListener('resize', resizeCharts, { passive: true });
 }
@@ -173,27 +296,31 @@ function bindInteractions(reload) {
 async function loadDashboard() {
   const refreshIcon = document.querySelector('#refresh-button svg');
   if (refreshIcon) refreshIcon.style.animation = 'spin .8s linear infinite';
-  dashboardData = await fetchDashboard();
-  renderMetadata(dashboardData.meta);
-  await renderPlantPhoto(dashboardData.meta);
-  renderProfile(dashboardData.profile);
-  renderKpis(dashboardData.kpis);
-  renderOperational(dashboardData.operational);
-  renderGenerators(dashboardData.generators, dashboardData.generatorTotals);
-  renderModernizations(dashboardData.modernizations);
-  replaceLocalIcons();
-  if (refreshIcon) refreshIcon.style.animation = '';
+  try {
+    dashboardData = await fetchDashboard();
+    renderMetadata(dashboardData.meta);
+    await renderPlantPhoto(dashboardData.meta);
+    renderProfile(dashboardData.profile);
+    renderKpis(dashboardData.kpis);
+    renderOperational(dashboardData.operational);
+    renderGenerators(dashboardData.generators, dashboardData.generatorTotals);
+    renderModernizations(dashboardData.modernizations);
+    replaceLocalIcons();
+  } finally {
+    if (refreshIcon) refreshIcon.style.animation = '';
+  }
 }
 
 /** Ponto de entrada da aplicação no navegador. */
 async function init() {
   try {
     await waitForLibraries();
-    await loadDashboard();
+    await Promise.all([loadDashboard(), loadPlantSelector()]);
     renderCharts();
     bindInteractions(async () => {
-      try { await loadDashboard(); renderCharts(); showToast('Dados atualizados.'); }
-      catch (error) { showToast(error.message); }
+      await loadDashboard();
+      renderCharts();
+      showToast('Dados atualizados.');
     });
   } catch (error) {
     console.error(error);

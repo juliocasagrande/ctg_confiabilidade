@@ -17,6 +17,40 @@ function parseSparkList(value) {
     .filter(Number.isFinite);
 }
 
+/** Formata a data do registro operacional mais recente para exibição no painel. */
+function formatDateTime(value) {
+  if (!value) return '—';
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short',
+    timeStyle: 'short'
+  }).format(new Date(value));
+}
+
+/** Retorna a data operacional mais recente das usinas ativas no contexto selecionado. */
+async function listExecutiveLastUpdate(complexName = null) {
+  const pool = await getPool();
+  const result = await pool.request()
+    .input('complexName', sql.NVarChar(255), complexName || null)
+    .query(`
+      DECLARE @Agora datetime2 = SYSDATETIME();
+
+      SELECT MAX(
+        CASE
+          WHEN S.TERMINO <= @Agora THEN S.TERMINO
+          ELSE S.INICIO
+        END
+      ) AS lastUpdate
+      FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS S
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = S.UG_ID
+      INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = A.UHE_ID
+      WHERE U.ATIVO = 1
+        AND S.INICIO <= @Agora
+        AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName);
+    `);
+
+  return formatDateTime(result.recordset[0]?.lastUpdate);
+}
+
 /** Normaliza os seis KPIs executivos retornados pelas fontes operacionais. */
 async function listExecutiveKpis(complexName = null) {
   const pool = await getPool();
@@ -962,7 +996,7 @@ async function listPlantPerformance(complexName = null) {
       UH.UHE AS name,
       UH.[POTENCIA INSTALADA] AS installedPower,
       UM.TERMINO AS lastModernization,
-      ISNULL(DP.DISP, 100.0) AS availability,
+      DP.DISP AS availability,
       ISNULL(FO.[NUMERO FALHAS], 0) AS occurrences,
       ISNULL(FO.[TEMPO FALHA], 0) AS outageHours,
       MN.PROGRAMADAS AS scheduledMaintenances,
@@ -977,7 +1011,7 @@ async function listPlantPerformance(complexName = null) {
     LEFT JOIN ULTIMA_MODERNIZACAO AS UM ON UM.UHE_ID = UH.UHE_ID
     LEFT JOIN FORCED_OUTAGES AS FO ON FO.UHE_ID = UH.UHE_ID
     LEFT JOIN MANUTENCOES AS MN ON MN.UHE_ID = UH.UHE_ID
-    ORDER BY ISNULL(DP.DISP, 100.0) DESC, UH.UHE;
+    ORDER BY CASE WHEN DP.DISP IS NULL THEN 1 ELSE 0 END, DP.DISP DESC, UH.UHE;
   `);
 
   return result.recordset.map((row, index) => ({
@@ -1003,5 +1037,6 @@ module.exports = {
   listExecutiveKpis,
   listForcedOutageHistory,
   listPlantPerformance,
-  listPeriodSummary
+  listPeriodSummary,
+  listExecutiveLastUpdate
 };

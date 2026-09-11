@@ -59,15 +59,12 @@ function formatDatabaseDate(value) {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(value));
 }
 
-function buildPeriodMetadata() {
-  const today = new Date();
+function buildPeriodMetadata(referenceDate = null) {
+  const today = referenceDate ? new Date(`${referenceDate}T12:00:00`) : new Date();
   const currentStart = new Date(today.getFullYear(), 0, 1);
-  const previousStart = new Date(today.getFullYear() - 1, 0, 1);
-  const previousEnd = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate());
   return {
-    lastUpdate: formatDateTime(today),
-    referencePeriod: `${formatDate(currentStart)} até ${formatDate(today)}`,
-    comparisonPeriod: `${formatDate(previousStart)} até ${formatDate(previousEnd)}`
+    referenceDate: [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-'),
+    referencePeriod: `${formatDate(currentStart)} até ${formatDate(today)}`
   };
 }
 
@@ -87,13 +84,18 @@ function variation(current, previous, lowerIsBetter = true) {
  * Carrega, em uma única ida ao SQL Server, os indicadores usados no detalhe de uma UHE.
  * As fontes e os critérios são os mesmos usados nos consolidados da página executiva.
  */
-async function getPlantDashboard(plant) {
+async function getPlantDashboard(plant, referenceDate = null) {
   const pool = await getPool();
   const result = await pool.request()
     .input('plantId', sql.Int, plant.id)
+    .input('referenceDate', sql.Date, referenceDate)
     .query(`
-      DECLARE @Agora datetime2 = SYSDATETIME();
-      DECLARE @Hoje date = CAST(@Agora AS date);
+      DECLARE @DataAtual date = CAST(SYSDATETIME() AS date);
+      DECLARE @Hoje date = COALESCE(@referenceDate, @DataAtual);
+      DECLARE @Agora datetime2 = CASE
+        WHEN @Hoje = @DataAtual THEN SYSDATETIME()
+        ELSE DATEADD(DAY, 1, CAST(@Hoje AS datetime2))
+      END;
       DECLARE @InicioAno date = DATEFROMPARTS(YEAR(@Hoje), 1, 1);
       DECLARE @InicioAnoAnterior date = DATEADD(YEAR, -1, @InicioAno);
       DECLARE @FimReferenciaAnterior date = DATEADD(DAY, 1, DATEADD(YEAR, -1, @Hoje));
@@ -151,9 +153,9 @@ async function getPlantDashboard(plant) {
         SUM(CASE WHEN F.DATA_INICIO >= @InicioAno AND F.DATA_INICIO < DATEADD(DAY, 1, @Hoje) THEN 1 ELSE 0 END) AS currentCount,
         SUM(CASE WHEN F.DATA_INICIO >= @InicioAnoAnterior AND F.DATA_INICIO < @FimReferenciaAnterior THEN 1 ELSE 0 END) AS previousCount,
         SUM(CASE WHEN F.DATA_INICIO >= @InicioAno AND F.DATA_INICIO < DATEADD(DAY, 1, @Hoje)
-          THEN DATEDIFF(MINUTE, F.DATA_INICIO, COALESCE(F.DATA_FINAL, @Agora)) / 60.0 ELSE 0 END) AS currentHours,
+          THEN DATEDIFF(MINUTE, F.DATA_INICIO, CASE WHEN F.DATA_FINAL IS NULL OR F.DATA_FINAL > @Agora THEN @Agora ELSE F.DATA_FINAL END) / 60.0 ELSE 0 END) AS currentHours,
         SUM(CASE WHEN F.DATA_INICIO >= @InicioAnoAnterior AND F.DATA_INICIO < @FimReferenciaAnterior
-          THEN DATEDIFF(MINUTE, F.DATA_INICIO, COALESCE(F.DATA_FINAL, @Agora)) / 60.0 ELSE 0 END) AS previousHours
+          THEN DATEDIFF(MINUTE, F.DATA_INICIO, CASE WHEN F.DATA_FINAL IS NULL OR F.DATA_FINAL > @FimReferenciaAnterior THEN @FimReferenciaAnterior ELSE F.DATA_FINAL END) / 60.0 ELSE 0 END) AS previousHours
       FROM dbo.PERF_FORCED_OUTAGES AS F
       INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = F.ATIVO_UHE_ID
       WHERE A.UHE_ID = @plantId
@@ -230,7 +232,7 @@ async function getPlantDashboard(plant) {
       (
         SELECT
           COUNT(*) AS outages,
-          SUM(DATEDIFF(MINUTE, F.DATA_INICIO, COALESCE(F.DATA_FINAL, @Agora)) / 60.0) AS outageHours
+          SUM(DATEDIFF(MINUTE, F.DATA_INICIO, CASE WHEN F.DATA_FINAL IS NULL OR F.DATA_FINAL > @Agora THEN @Agora ELSE F.DATA_FINAL END) / 60.0) AS outageHours
         FROM dbo.PERF_FORCED_OUTAGES AS F
         WHERE F.ATIVO_UHE_ID = A.ATIVO_UHE_ID
           AND F.CONTABILIZADO_CTG = 1
@@ -258,7 +260,7 @@ async function getPlantDashboard(plant) {
       ORDER BY A.NOME;
 
       SELECT
-        SUM(CASE WHEN ANO = YEAR(@Hoje) THEN 1 ELSE 0 END) AS currentScheduled,
+        SUM(CASE WHEN ANO = YEAR(@Hoje) AND MES <= MONTH(@Hoje) THEN 1 ELSE 0 END) AS currentScheduled,
         SUM(CASE WHEN ANO = YEAR(@Hoje) - 1 AND MES <= MONTH(@Hoje) THEN 1 ELSE 0 END) AS previousScheduled
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE UHE_ID = @plantId
@@ -273,6 +275,7 @@ async function getPlantDashboard(plant) {
         MAX(STATUS) AS status
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE UHE_ID = @plantId
+        AND PLANO = 'SIM'
         AND TERMINO <= @Hoje
         AND (UPPER(LTRIM(RTRIM(TIPO))) = 'MOD' OR UPPER(DESCRICAO) LIKE N'%MODERNIZA%')
       GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(DESCRICAO_COMPLETA)), ''), NULLIF(LTRIM(RTRIM(DESCRICAO)), ''), N'Modernização')
@@ -282,7 +285,19 @@ async function getPlantDashboard(plant) {
       FROM dbo.PLAN_HORIMETRO_MANUTENCOES AS M
       INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = M.ATIVO_UHE_ID
       WHERE A.UHE_ID = @plantId
-        AND M.TIPO_COD IN (2, 6);
+        AND M.TIPO_COD IN (2, 6)
+        AND M.TERMINO < DATEADD(DAY, 1, @Hoje);
+
+      SELECT MAX(
+        CASE
+          WHEN S.TERMINO <= @Agora THEN S.TERMINO
+          ELSE S.INICIO
+        END
+      ) AS lastUpdate
+      FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS S
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = S.UG_ID
+      WHERE A.UHE_ID = @plantId
+        AND S.INICIO <= @Agora;
     `);
 
   const metrics = result.recordsets[0]?.[0] || {};
@@ -294,6 +309,7 @@ async function getPlantDashboard(plant) {
   const maintenance = result.recordsets[6]?.[0] || {};
   const modernizationRows = result.recordsets[7] || [];
   const lastModernization = result.recordsets[8]?.[0]?.lastModernization;
+  const lastUpdate = result.recordsets[9]?.[0]?.lastUpdate;
 
   const availability = toPercentage(metrics.availability ?? metrics.availabilityIndex);
   const latestTarget = [...seriesRows].reverse().find((row) => nullableNumber(row.targetValue) !== null)?.targetValue;
@@ -339,7 +355,7 @@ async function getPlantDashboard(plant) {
   const displayName = `${type} ${plant.shortName || plant.name}`;
   const location = plant.address || plant.complexName || 'Localização não informada';
   const status = generators.length ? (operatingUnits ? 'EM OPERAÇÃO' : 'SEM GERAÇÃO') : 'ATIVA';
-  const period = buildPeriodMetadata();
+  const period = buildPeriodMetadata(referenceDate);
 
   return {
     meta: {
@@ -354,6 +370,7 @@ async function getPlantDashboard(plant) {
       status,
       installedPower: plant.installedPower,
       photoUrl: plant.hasPhoto ? `/api/settings/uhes/${encodeURIComponent(plant.id)}/photo` : null,
+      lastUpdate: formatDateTime(lastUpdate),
       ...period
     },
     profile: [

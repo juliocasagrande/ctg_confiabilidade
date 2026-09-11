@@ -222,6 +222,8 @@ button {
   min-height: 100vh;
 }
 .topbar {
+  position: relative;
+  z-index: 40;
   height: 43px;
   display: flex;
   align-items: center;
@@ -257,6 +259,90 @@ button {
 .breadcrumbs strong {
   font-weight: 600;
   color: var(--color-on-surface);
+}
+.plant-selector {
+  position: relative;
+}
+.plant-selector-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--color-on-surface-variant);
+  background: transparent;
+  cursor: pointer;
+}
+.plant-selector-toggle:hover,
+.plant-selector-toggle:focus-visible,
+.plant-selector-toggle[aria-expanded="true"] {
+  color: var(--color-secondary);
+  background: var(--color-surface-container);
+  outline: none;
+}
+.plant-selector-toggle .local-icon {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.18s ease;
+}
+.plant-selector-toggle[aria-expanded="true"] .local-icon {
+  transform: rotate(180deg);
+}
+.plant-selector-menu {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 9px);
+  left: -10px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(430px, calc(100vh - 70px));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 7px;
+  background: var(--color-surface-container-lowest);
+  box-shadow: 0 14px 35px var(--color-shadow);
+}
+.plant-selector-menu[hidden] {
+  display: none;
+}
+.plant-selector-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--color-on-surface);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.plant-selector-option span {
+  font-weight: 600;
+}
+.plant-selector-option small {
+  color: var(--color-on-surface-variant);
+  white-space: nowrap;
+}
+.plant-selector-option:hover,
+.plant-selector-option:focus-visible {
+  background: var(--color-surface-container);
+  outline: none;
+}
+.plant-selector-option.active {
+  color: var(--color-on-primary);
+  background: var(--color-primary-container);
+}
+.plant-selector-option.active small {
+  color: inherit;
+}
+.plant-selector-status {
+  display: block;
+  padding: 12px 10px;
+  color: var(--color-on-surface-variant);
 }
 
 .page {
@@ -341,31 +427,73 @@ h1 {
   min-width: 215px;
   justify-content: space-between;
 }
-.compare-control {
-  min-width: 280px;
+.period-selector {
+  position: relative;
 }
-.compare-control em {
-  width: 1px;
-  height: 19px;
-  background: var(--color-outline-variant);
+.period-selector-menu {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(310px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 7px;
+  background: var(--color-surface-container-lowest);
+  box-shadow: 0 14px 35px var(--color-shadow);
 }
-.compare-control small {
+.period-selector-menu[hidden] {
+  display: none;
+}
+.period-selector-menu label {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+.period-selector-menu input {
+  width: 100%;
+  height: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--color-outline);
+  border-radius: 5px;
+  color: var(--color-on-surface);
+  background: var(--color-surface-container);
+  color-scheme: dark;
+}
+:root[data-theme="light"] .period-selector-menu input {
+  color-scheme: light;
+}
+.period-selector-menu > small {
+  display: block;
+  margin-top: 8px;
   color: var(--color-on-surface-variant);
-  font-size: 12px;
-  margin-left: auto;
+  line-height: 1.35;
 }
-.action-control {
-  font:
-    500 14px Inter,
-    sans-serif;
+.period-selector-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 13px;
 }
-.action-control.primary {
+.period-selector-actions button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--color-outline);
+  border-radius: 5px;
+  color: var(--color-on-surface);
+  background: var(--color-surface-container);
+  cursor: pointer;
+}
+.period-selector-actions button:last-child {
   color: var(--color-on-primary);
-  background: var(--color-primary);
   border-color: var(--color-primary);
+  background: var(--color-primary);
 }
-.action-control.primary:hover {
-  background: var(--color-secondary);
+.period-selector-actions button:hover,
+.period-selector-actions button:focus-visible {
+  border-color: var(--color-secondary);
+  outline: none;
 }
 
 .panel {
@@ -966,9 +1094,11 @@ tfoot td:first-child {
   .toolbar {
     gap: 7px;
   }
-  .date-control,
-  .compare-control {
+  .date-control {
     min-width: 100%;
+  }
+  .period-selector {
+    width: 100%;
   }
   .overview-grid {
     display: flex;

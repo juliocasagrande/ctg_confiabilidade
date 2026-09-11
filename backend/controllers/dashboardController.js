@@ -1,5 +1,3 @@
-const dashboard = require('../data/uhe');
-const executive = require('../data/index');
 const {
   listActiveUhes,
   listActiveComplexes,
@@ -7,12 +5,14 @@ const {
   toSlug
 } = require('../repositories/uheRepository');
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
+const { getUgDashboard } = require('../data/UGData');
 const {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
   listForcedOutageHistory,
   listPlantPerformance,
-  listPeriodSummary
+  listPeriodSummary,
+  listExecutiveLastUpdate
 } = require('../repositories/performanceRepository');
 const {
   listConfiguredUhes,
@@ -159,8 +159,31 @@ async function handleSettingsRequest(request, response, url, sendJson) {
   }
 }
 
+/** Valida a data final opcional usada como referência dos indicadores YTD. */
+function parseReferenceDate(value) {
+  const text = String(value || '').trim();
+  if (!text) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const error = new Error('A data de referência deve usar o formato AAAA-MM-DD.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const [year, month, day] = text.split('-').map(Number);
+  const parsed = new Date(year, month - 1, day);
+  const valid = parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+  const now = new Date();
+  const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  if (!valid || text > today) {
+    const error = new Error('A data de referência é inválida ou está no futuro.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return text;
+}
+
 /** Resolve código, sigla ou slug e monta o detalhe inteiramente a partir do SQL Server. */
-async function getSelectedDashboard(selector) {
+async function getSelectedDashboard(selector, referenceDate) {
   const plants = await listActiveUhes();
   const requested = String(selector || '').trim().toLowerCase();
   const selected = plants.find((plant) =>
@@ -175,13 +198,13 @@ async function getSelectedDashboard(selector) {
     error.statusCode = 404;
     throw error;
   }
-  return getPlantDashboard(selected);
+  return getPlantDashboard(selected, parseReferenceDate(referenceDate));
 }
 
 /** Combina os indicadores executivos com a capacidade instalada atual do banco. */
 async function getExecutiveDashboard(complexName = '') {
   const selectedComplex = String(complexName || '').trim() || null;
-  const [capacity, ctgCapacity, annualAvailability, kpis, ctgKpis, outageHistory, plants, summary] = await Promise.all([
+  const [capacity, ctgCapacity, annualAvailability, kpis, ctgKpis, outageHistory, plants, summary, lastUpdate] = await Promise.all([
     listActiveCapacityByPrefix(selectedComplex),
     listActiveCapacityByPrefix(),
     listCurrentYearAvailabilityProjection(selectedComplex),
@@ -189,7 +212,8 @@ async function getExecutiveDashboard(complexName = '') {
     selectedComplex ? listExecutiveKpis() : Promise.resolve(null),
     listForcedOutageHistory(selectedComplex),
     listPlantPerformance(selectedComplex),
-    listPeriodSummary(selectedComplex)
+    listPeriodSummary(selectedComplex),
+    listExecutiveLastUpdate(selectedComplex)
   ]);
   const contextualKpis = kpis.map((kpi, index) => ({
     ...kpi,
@@ -199,8 +223,12 @@ async function getExecutiveDashboard(complexName = '') {
     } : {})
   }));
   return {
-    ...executive,
-    meta: { ...executive.meta, complex: selectedComplex || 'Todos' },
+    meta: {
+      title: 'Painel Executivo',
+      subtitle: 'Visão Geral da Operação',
+      complex: selectedComplex || 'Todos',
+      lastUpdate
+    },
     activeComplex: selectedComplex,
     kpis: contextualKpis,
     plants,
@@ -232,15 +260,13 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
-    '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant')),
+    '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
+    '/api/ug-dashboard': () => getUgDashboard(),
     '/api/uhes': async () => {
       const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);
       return { items, complexes, total: items.length };
     },
-    '/api/availability': () => dashboard.availability,
-    '/api/generators': () => dashboard.generators,
-    '/api/modernizations': () => dashboard.modernizations,
     '/api/health': () => ({ status: 'ok', timestamp: new Date().toISOString() })
   };
 

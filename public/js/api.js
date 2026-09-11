@@ -12,8 +12,12 @@ export async function getJson(endpoint) {
 
 /** Retorna o conjunto completo de dados exibidos na visão geral. */
 export function fetchDashboard() {
-  const selectedPlant = new URLSearchParams(window.location.search).get('plant') || 'jupia';
-  return getJson(`/api/dashboard?plant=${encodeURIComponent(selectedPlant)}`);
+  const search = new URLSearchParams(window.location.search);
+  const selectedPlant = search.get('plant') || 'jupia';
+  const referenceDate = search.get('date');
+  const query = new URLSearchParams({ plant: selectedPlant });
+  if (referenceDate) query.set('date', referenceDate);
+  return getJson(`/api/dashboard?${query}`);
 }
 
 /** Retorna os indicadores consolidados de todas as usinas. */
@@ -27,4 +31,9 @@ export function fetchExecutiveDashboard(complexName = '') {
 /** Retorna as UHEs ativas e os complexos distintos consultados no SQL Server. */
 export function fetchActiveUhes() {
   return getJson('/api/uhes');
+}
+
+/** Retorna os dados fictícios da visão de confiabilidade das unidades geradoras. */
+export function fetchUgDashboard() {
+  return getJson('/api/ug-dashboard');
 }

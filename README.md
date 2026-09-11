@@ -1,6 +1,6 @@
 # Dashboard Executivo — UHE Jupiá
 
-Projeto responsivo com duas visões operacionais: um painel executivo multiusinas e o detalhamento dinâmico da UHE selecionada. O front-end utiliza HTML, CSS, JavaScript e Apache ECharts; o back-end HTTP é feito em Node.js e consulta o SQL Server.
+Projeto responsivo com três visões operacionais: painel executivo multiusinas, detalhamento dinâmico da UHE selecionada e Reliability Engineering Dashboard das unidades geradoras. O front-end utiliza HTML, CSS, JavaScript e Apache ECharts; o back-end HTTP é feito em Node.js e consulta o SQL Server.
 
 ## Executar
 
@@ -20,6 +20,7 @@ Abra [http://localhost:3000](http://localhost:3000) para acessar o painel execut
 
 - `/` ou `/index.html`: visão executiva consolidada.
 - `/uhe.html?plant=jupia`: visão detalhada da usina selecionada.
+- `/UG.html`: visão de confiabilidade das unidades geradoras.
 
 Para desenvolvimento com reinício automático:
 
@@ -43,6 +44,7 @@ Dashboard/
 │   ├── repositories/uheRepository.js        # consultas à ENG_UHES
 │   ├── repositories/plantDashboardRepository.js # detalhe dinâmico por UHE
 │   ├── repositories/settingsRepository.js   # configuração e gravação de UHEs
+│   ├── data/UGData.js                       # payload fictício das unidades geradoras
 │   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
 │   └── data/
 │       ├── uhe.js                    # payload legado de compatibilidade
@@ -57,6 +59,7 @@ Dashboard/
 │   ├── vendor/leaflet/                      # Leaflet 1.9.4 local
 │   ├── css/styles.css                       # layout e tema escuro original
 │   ├── css/settings.css                     # tela administrativa de configurações
+│   ├── css/UG.css                           # dashboard de unidades geradoras
 │   ├── css/executive.css                    # componentes da visão executiva
 │   ├── css/themes.css                       # paleta institucional e tema claro
 │   ├── js/api.js                            # cliente HTTP
@@ -64,10 +67,12 @@ Dashboard/
 │   ├── js/charts.js                         # configurações ECharts
 │   ├── js/index.js                          # painel consolidado e seus gráficos
 │   ├── js/settings.js                       # listagem e formulário de UHEs
+│   ├── js/UG.js                             # renderização e gráficos das UGs
 │   ├── js/icons.js                          # carregador dos SVGs locais
 │   ├── js/theme.js                          # alternância e persistência do tema
 │   ├── index.html                           # visão principal multiusinas
 │   ├── settings.html                        # configurações do sistema
+│   ├── UG.html                              # reliability dashboard das UGs
 │   └── uhe.html                             # detalhe da usina selecionada
 ├── package.json
 └── server.js
@@ -75,7 +80,7 @@ Dashboard/
 
 ## Personalização dos dados
 
-O card "Mapa das Usinas" e o segundo nível do menu Usinas consultam `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada, os indicadores anuais, o histórico de paradas forçadas e o desempenho por usina. A tela de detalhe consulta `GET /api/dashboard?plant=<código-ou-slug>` e carrega cadastro, foto, disponibilidade, indisponibilidades, paradas, UGs e modernizações da UHE selecionada.
+O card "Mapa das Usinas" e o segundo nível do menu Usinas consultam `GET /api/uhes`, alimentado por `dbo.ENG_UHES WHERE ATIVO = 1`. O endpoint `GET /api/executive` consulta a capacidade instalada, os indicadores anuais, o histórico de paradas forçadas e o desempenho por usina. A tela de detalhe consulta `GET /api/dashboard?plant=<código-ou-slug>&date=<AAAA-MM-DD>` e carrega cadastro, foto, disponibilidade, indisponibilidades, paradas, UGs e modernizações da UHE e do período selecionados.
 
 ## Recursos implementados
 
@@ -84,8 +89,9 @@ O card "Mapa das Usinas" e o segundo nível do menu Usinas consultam `GET /api/u
 - Indicadores técnicos e operacionais alimentados pela API.
 - Gráfico temporal, gráfico de rosca e barras horizontais em ECharts.
 - Tabela com unidades geradoras e totalizadores.
+- Dashboard de Reliability Engineering com KPIs, Health Index, Pareto, manutenção, falhas e eventos das UGs.
 - Histórico visual de modernizações.
-- Exportação dos dados atuais para JSON.
+- Seleção da data final do período YTD, com comparação automática ao mesmo intervalo do ano anterior.
 - Atualização manual, navegação por âncoras, feedback por toast e modo de impressão.
 - Navegação do menu Usinas, mapa, ranking e tabela para o detalhe da usina selecionada.
 - Mapa OpenStreetMap com marcadores baseados em `LATITUDE` e `LONGITUDE`.

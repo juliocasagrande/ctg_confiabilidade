@@ -1,6 +1,6 @@
 # API do dashboard
 
-Base local: `http://localhost:3000`
+Base local: `http://localhost:3200`
 
 Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.
 
@@ -10,11 +10,17 @@ Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.
 
 Retorna o payload completo e dinâmico da UHE ativa selecionada: identificação e foto cadastral, perfil, KPIs, status operacional, disponibilidade mensal, distribuição das paradas forçadas, unidades geradoras e modernizações.
 
+O campo `meta.lastUpdate` corresponde ao registro operacional mais recente da usina em `vPERF_ONS_SAGER_PARAMETROS`; quando não existe telemetria, retorna `—`.
+
 Aceita em `plant` o `UP_COD`, a sigla ou o slug do nome curto. Exemplos: `GET /api/dashboard?plant=1` e `GET /api/dashboard?plant=jupia`. Indicadores e séries usam as mesmas fontes SQL e critérios do painel executivo sempre que aplicável.
+
+Aceita também `date` no formato `AAAA-MM-DD` para definir a data final do período YTD. O início permanece em 1º de janeiro do mesmo ano e as tendências são comparadas automaticamente com o mesmo intervalo do ano anterior. Datas inválidas ou futuras retornam HTTP 400. Exemplo: `GET /api/dashboard?plant=jupia&date=2025-05-26`.
 
 ### `GET /api/executive`
 
 Retorna os indicadores consolidados, cadastro de usinas, séries históricas, ranking, resumo e composição da capacidade instalada. Os seis itens de `kpis` são consultados dinamicamente no SQL Server e incluem os valores usados nos minigráficos em `spark`. O campo `outageHistory` também vem do SQL Server e contém, por UHE, as paradas do ano atual, do ano anterior, da referência equivalente e as metas de 80%, 100% e 120%. A linha `CTG Brasil` apresenta a soma das demais UHEs em todos esses campos.
+
+O campo `meta.lastUpdate` corresponde ao registro operacional mais recente das usinas ativas no contexto selecionado; quando não existe telemetria, retorna `—`.
 
 Aceita `complex` na query string, por exemplo `GET /api/executive?complex=Jupi%C3%A1`. Quando informado, filtra cards, resumo, usinas, capacidade e séries por complexo. Os gráficos mantêm os dados consolidados da CTG como referência: `availabilityProjection` e `outageHistory` preservam a linha CTG, `availabilityHistory` inclui `ctgValues` e `ctgGoals`, e `ctgCapacity` mantém a composição total da companhia.
 
@@ -49,26 +55,11 @@ Consulta o SQL Server e retorna apenas registros de `dbo.ENG_UHES` com `ATIVO = 
 
 `complexes` corresponde aos valores distintos, não vazios, de `POLO_NOME`.
 
-### `GET /api/availability`
+### `GET /api/ug-dashboard`
 
-Retorna apenas as séries temporais:
+Retorna o payload fictício inicial da visão **Reliability Engineering Dashboard — Unidades Geradoras**. O contrato contém metadados, catálogos de filtros, seis KPIs, tendência de confiabilidade, Health Index, sistemas críticos, causas de falha, manutenção, Pareto, falhas mensais, disponibilidade por usina e eventos recentes.
 
-```json
-{
-  "months": ["mai/25", "jun/25"],
-  "plant": [98.15, 97.82],
-  "target": [98, 98],
-  "company": [94.1, 94.5]
-}
-```
-
-### `GET /api/generators`
-
-Retorna a lista das unidades geradoras.
-
-### `GET /api/modernizations`
-
-Retorna a linha do tempo de modernizações.
+Os filtros de usina, UG e sistema são aplicados no front-end nesta primeira versão. A estrutura isolada em `backend/data/UGData.js` permite substituir os dados fictícios por consultas ao banco sem alterar os componentes visuais.
 
 ### `GET /api/health`
 

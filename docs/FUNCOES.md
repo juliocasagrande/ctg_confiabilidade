@@ -44,7 +44,7 @@ Substitui marcadores `data-local-icon` por elementos que usam os arquivos SVG de
 
 ### `renderMetadata(meta)`
 
-Atualiza título da usina, status, localização, períodos de análise e horário da última atualização.
+Atualiza título da usina, status, localização, período de análise, data selecionada e horário da última atualização.
 
 ### `renderProfile(items)`
 
@@ -66,13 +66,17 @@ Preenche o corpo da tabela de unidades e a linha final de total/média.
 
 Transforma a lista de eventos em uma linha do tempo com ano, descrição, detalhe e status.
 
-### `exportDashboard()`
+### `loadPlantSelector()` e `syncPlantSelector()`
 
-Serializa o estado atual em um Blob e inicia o download do arquivo identificado pelo código da UHE selecionada.
+Carregam as UHEs ativas da API e mantêm destacado o item correspondente ao dashboard exibido.
+
+### `setPeriodSelectorOpen(open)`
+
+Controla o seletor da data final do período YTD. A URL recebe o parâmetro `date` e a API compara automaticamente o intervalo com o ano anterior.
 
 ### `bindInteractions(reload)`
 
-Registra eventos de menu responsivo, navegação lateral, atualização, exportação, filtro e redimensionamento dos gráficos.
+Registra eventos de menu responsivo, navegação lateral, seleção de usina, alteração do período, atualização e redimensionamento dos gráficos.
 
 ### `loadDashboard()`
 
@@ -169,3 +173,67 @@ Sincroniza label, acessibilidade, posição do seletor e versão clara ou escura
 ### `bindThemeControls()`
 
 Registra os botões do rodapé das barras laterais e alterna entre `light` e `dark`.
+
+## Dashboard de Unidades Geradoras
+
+As funções abaixo pertencem a `public/js/UG.js`.
+
+### `waitForEcharts()` e `getChartPalette()`
+
+A primeira aguarda o bundle local do ECharts. A segunda fornece as cores adequadas aos temas claro e escuro para todos os gráficos da tela.
+
+### `renderFilters(filters)`
+
+Preenche os seletores de usina, unidade e sistema. Quando a página recebe `?plant=<nome>`, seleciona automaticamente a usina originada da tela `uhe.html`.
+
+### `renderKpis(items)` e `renderKpiCharts(items, palette)`
+
+Montam os seis indicadores superiores e seus minigráficos de tendência.
+
+### `renderHealthIndex(items)`, `renderCriticalSystems(items)` e `renderEvents(items)`
+
+Filtram e preenchem as três tabelas operacionais. A barra da coluna de impacto é dimensionada relativamente ao maior valor do ranking.
+
+### `renderTotals()` e `renderFailurePeriods(items)`
+
+Preenchem os totalizadores de falhas e manutenção, além da matriz mensal com escala de criticidade por cor.
+
+### `renderReliabilityChart(data, palette)`
+
+Cria o gráfico combinado de MTBF, MTTR e taxa de falha, usando três escalas para manter as séries legíveis.
+
+### `renderCausesChart(items, palette)`
+
+Cria a rosca de distribuição percentual das causas de falha com legenda vertical.
+
+### `renderMaintenanceChart(maintenance, palette)`
+
+Cria o medidor semicircular de cumprimento do plano de manutenção.
+
+### `renderParetoChart(items, palette)`
+
+Combina barras de horas indisponíveis com a curva de percentual acumulado.
+
+### `renderAvailabilityChart(items, palette)`
+
+Cria o ranking horizontal de disponibilidade e responde ao filtro de usina.
+
+### `renderCharts()` e `disposeCharts()`
+
+Coordenam a criação e a liberação das instâncias ECharts, inclusive durante troca de tema e aplicação de filtros.
+
+### `applyFilters()`
+
+Atualiza instantaneamente Health Index, sistemas críticos, eventos recentes e disponibilidade por usina.
+
+### `exportReport()`
+
+Gera um arquivo JSON local contendo o payload fictício e os filtros selecionados.
+
+### `bindInteractions()` e `init()`
+
+Registram menu responsivo, filtros, atualização, exportação, tema e redimensionamento; `init` coordena a carga inicial da API e a renderização completa.
+
+### `getUgDashboard()` — `backend/data/UGData.js`
+
+Entrega uma cópia segura do payload fictício usado por `GET /api/ug-dashboard`.
