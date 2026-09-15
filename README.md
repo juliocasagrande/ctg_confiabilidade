@@ -18,6 +18,12 @@ npm start
 
 Abra [http://localhost:3000](http://localhost:3000) para acessar o painel executivo. ECharts, Leaflet e os ícones Lucide são servidos localmente.
 
+A porta efetiva é definida por `PORT` no `.env` (neste ambiente, `3200`). O
+acesso redireciona para `/login.html` e exige uma conta existente em
+`ENG_USUARIOS`, não bloqueada, com `SSO_HABILITADO = 1`, vinculada a um
+funcionário ativo. Consulte `docs/AUTENTICACAO_SSO.md` para registrar
+`/blank.html` como URI de retorno no Microsoft Entra ID.
+
 - `/` ou `/index.html`: visão executiva consolidada.
 - `/uhe.html?plant=jupia`: visão detalhada da usina selecionada.
 - `/UG.html`: visão de confiabilidade das unidades geradoras.

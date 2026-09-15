@@ -1,5 +1,6 @@
 import { fetchExecutiveDashboard, fetchActiveUhes } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
+import { initializeAuthenticatedPage } from "./auth-session.js";
 
 const charts = [];
 let executiveData = null;
@@ -1252,6 +1253,7 @@ function bindInteractions() {
 /** Ponto de entrada da visão executiva. */
 async function init() {
   try {
+    await initializeAuthenticatedPage();
     await waitForLibraries();
     executiveData = await fetchExecutiveDashboard();
     renderDashboard(executiveData);

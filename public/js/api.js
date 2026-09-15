@@ -5,9 +5,18 @@
 
 /** Busca um recurso JSON e converte falhas HTTP em erros legíveis. */
 export async function getJson(endpoint) {
-  const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new Error(`Falha ao consultar ${endpoint}: HTTP ${response.status}`);
-  return response.json();
+  const response = await fetch(endpoint, {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin'
+  });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    window.location.replace(`/login.html?returnTo=${encodeURIComponent(returnTo)}`);
+    throw new Error('Sessão ausente ou expirada.');
+  }
+  if (!response.ok) throw new Error(data.error || `Falha ao consultar ${endpoint}: HTTP ${response.status}`);
+  return data;
 }
 
 /** Retorna o conjunto completo de dados exibidos na visão geral. */

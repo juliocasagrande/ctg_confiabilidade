@@ -1,5 +1,6 @@
 import { fetchUgDashboard } from './api.js';
 import { replaceLocalIcons } from './icons.js';
+import { initializeAuthenticatedPage } from './auth-session.js';
 
 let ugData = null;
 let charts = [];
@@ -379,6 +380,7 @@ function bindInteractions() {
 /** Inicializa bibliotecas, busca os dados fictícios e ativa a tela. */
 async function init() {
   try {
+    await initializeAuthenticatedPage();
     await waitForEcharts();
     replaceLocalIcons();
     renderDashboard(await fetchUgDashboard(), true);

@@ -1,6 +1,7 @@
 import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
+import { initializeAuthenticatedPage } from './auth-session.js';
 
 let dashboardData = null;
 let toastTimer = null;
@@ -314,6 +315,7 @@ async function loadDashboard() {
 /** Ponto de entrada da aplicação no navegador. */
 async function init() {
   try {
+    await initializeAuthenticatedPage();
     await waitForLibraries();
     await Promise.all([loadDashboard(), loadPlantSelector()]);
     renderCharts();

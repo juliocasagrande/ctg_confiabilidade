@@ -2,8 +2,11 @@ const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
 const { handleApiRequest } = require('./backend/controllers/dashboardController');
+const { handleAuthRequest, authenticateRequest } = require('./backend/controllers/authController');
+const { getAuthConfig } = require('./backend/config/auth');
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = String(process.env.HOST || '0.0.0.0');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const MIME_TYPES = {
@@ -23,6 +26,21 @@ function sendJson(response, statusCode, payload) {
     'Cache-Control': 'no-store'
   });
   response.end(JSON.stringify(payload));
+}
+
+/** Redireciona páginas protegidas para o login, preservando o destino interno. */
+function redirectToLogin(response, url) {
+  const returnTo = `${url.pathname}${url.search}`;
+  response.writeHead(302, {
+    Location: `/login.html?returnTo=${encodeURIComponent(returnTo)}`,
+    'Cache-Control': 'no-store'
+  });
+  response.end();
+}
+
+/** Identifica somente os documentos HTML que exigem uma sessão autenticada. */
+function isProtectedPage(pathname) {
+  return ['/', '/index.html', '/uhe.html', '/UG.html', '/ug.html', '/settings.html'].includes(pathname);
 }
 
 /** Resolve e entrega arquivos públicos, impedindo acesso fora de /public. */
@@ -60,6 +78,26 @@ const server = http.createServer(async (request, response) => {
 
   if (url.pathname.startsWith('/api/')) {
     try {
+      if (url.pathname.startsWith('/api/auth/')) {
+        const handled = await handleAuthRequest(request, response, url, sendJson);
+        if (!handled) sendJson(response, 404, { error: 'Endpoint de autenticação não encontrado.' });
+        return;
+      }
+
+      if (url.pathname !== '/api/health') {
+        const user = await authenticateRequest(request);
+        if (!user) {
+          sendJson(response, 401, { error: 'Sessão ausente ou expirada.' });
+          return;
+        }
+        request.auth = user;
+
+        if (url.pathname.startsWith('/api/settings/') && request.method !== 'GET' && !user.admin) {
+          sendJson(response, 403, { error: 'Somente administradores podem alterar cadastros.' });
+          return;
+        }
+      }
+
       const handled = await handleApiRequest(request, response, url, sendJson);
       if (!handled) sendJson(response, 404, { error: 'Endpoint não encontrado.' });
     } catch (error) {
@@ -76,9 +114,25 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (isProtectedPage(url.pathname)) {
+    try {
+      const user = await authenticateRequest(request);
+      if (!user) {
+        redirectToLogin(response, url);
+        return;
+      }
+    } catch (error) {
+      console.error('Falha ao validar a sessão:', error.message);
+      redirectToLogin(response, url);
+      return;
+    }
+  }
+
   serveStatic(decodeURIComponent(url.pathname), response);
 });
 
-server.listen(PORT, () => {
+getAuthConfig();
+
+server.listen(PORT, HOST, () => {
   console.log(`Dashboard disponível em http://localhost:${PORT}`);
 });

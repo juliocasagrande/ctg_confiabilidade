@@ -4,7 +4,22 @@ Base local: `http://localhost:3200`
 
 Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.
 
+Com exceção de `/api/health` e dos endpoints de autenticação, todas as rotas
+exigem o cookie de sessão emitido pelo backend. Requisições sem sessão válida
+retornam HTTP 401. Os endpoints GET podem ser usados por qualquer usuário SSO
+habilitado; alterações de configuração exigem `ENG_USUARIOS.ADMIN = 1`.
+
 ## Endpoints
+
+### Autenticação
+
+- `GET /api/auth/config`: fornece tenant, client ID, authority, URI de retorno e
+  escopos públicos necessários ao MSAL Browser.
+- `POST /api/auth/azure-login`: recebe `{ "idToken": "..." }`, valida o token
+  Azure e cria a sessão HttpOnly quando a conta local estiver habilitada.
+- `GET /api/auth/session`: retorna `{ authenticated, user }`; `user.admin`
+  representa o campo global `ENG_USUARIOS.ADMIN` lido no momento da requisição.
+- `POST /api/auth/logout`: expira o cookie local da aplicação.
 
 ### `GET /api/dashboard`
 
@@ -92,6 +107,8 @@ UHEs, empresas e áreas retornadas nos catálogos são sempre ativas. A área de
 
 ## Erros
 
+- `401`: sessão ausente/expirada ou token Azure inválido.
+- `403`: conta não habilitada, origem externa ou tentativa de gravação por não administrador.
 - `403`: tentativa de acessar um arquivo fora da pasta pública.
 - `404`: rota ou arquivo inexistente.
 - `405`: método HTTP não permitido.

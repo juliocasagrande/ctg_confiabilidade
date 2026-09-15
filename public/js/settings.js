@@ -1,5 +1,6 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
+import { initializeAuthenticatedPage } from './auth-session.js';
 
 const state = {
   uhes: [],
@@ -20,7 +21,8 @@ const state = {
   employeeOriginalPhotoDataUrl: null,
   employeeSelectedPhotoDataUrl: null,
   employeePhotoRequestId: 0,
-  toastTimer: null
+  toastTimer: null,
+  isAdmin: false
 };
 
 const form = document.querySelector('#uhe-form');
@@ -90,10 +92,10 @@ function renderUheTable() {
         <td>${formatNumber(uhe.installedPower)}</td>
         <td>${formatNumber(uhe.generatingUnits, 0)}</td>
         <td><span class="status-pill ${uhe.active ? 'active' : ''}">${uhe.active ? 'Ativa' : 'Inativa'}</span></td>
-        <td class="actions-column">
+        <td class="actions-column">${state.isAdmin ? `
           <button class="edit-uhe-button" type="button" data-edit-uhe="${escapeHtml(uhe.code)}">
             <i data-local-icon="pencil-square"></i><span>Editar</span>
-          </button>
+          </button>` : '<span aria-label="Somente leitura">—</span>'}
         </td>
       </tr>`).join('')
     : '<tr><td colspan="9" class="table-message">Nenhuma UHE encontrada para o filtro informado.</td></tr>';
@@ -408,13 +410,18 @@ function renderEmployeeTable() {
         <td>${escapeHtml(employee.uheShortName || '—')}</td>
         <td>${escapeHtml(employee.companyAcronym || '—')}</td>
         <td>${escapeHtml(employee.areaAcronym || '—')}</td>
-        <td class="actions-column">
+        <td class="actions-column">${state.isAdmin ? `
           <button class="edit-uhe-button" type="button" data-edit-employee="${escapeHtml(employee.code)}">
             <i data-local-icon="pencil-square"></i><span>Editar</span>
-          </button>
+          </button>` : '<span aria-label="Somente leitura">—</span>'}
+        </td>
+        <td class="actions-column">${state.isAdmin ? `
+          <button class="edit-uhe-button" type="button" data-edit-permissions="${escapeHtml(employee.code)}">
+            <i data-local-icon="person-lock"></i><span>Perfil</span>
+          </button>` : '<span aria-label="Somente leitura">—</span>'}
         </td>
       </tr>`).join('')
-    : '<tr><td colspan="5" class="table-message">Nenhum funcionário encontrado para o filtro informado.</td></tr>';
+    : '<tr><td colspan="6" class="table-message">Nenhum funcionário encontrado para o filtro informado.</td></tr>';
 
   const totalLabel = items.length === 1 ? '1 funcionário' : `${items.length} funcionários`;
   document.querySelector('#employee-list-count').textContent = state.employees.length === items.length
@@ -774,6 +781,14 @@ function bindInteractions() {
 }
 
 async function init() {
+  const user = await initializeAuthenticatedPage();
+  state.isAdmin = Boolean(user.admin);
+  document.querySelector('#new-uhe-button').hidden = !state.isAdmin;
+  document.querySelector('#new-employee-button').hidden = !state.isAdmin;
+  if (!state.isAdmin) {
+    const subtitle = document.querySelector('.settings-header p');
+    if (subtitle) subtitle.textContent = 'Consulta dos cadastros do painel executivo — acesso somente leitura.';
+  }
   replaceLocalIcons();
   bindInteractions();
   try {

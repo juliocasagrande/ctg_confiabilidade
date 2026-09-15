@@ -1,0 +1,78 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+.login-body {
+  min-height: 100vh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: #edf6fb;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(0, 145, 210, 0.22), transparent 32rem),
+    radial-gradient(circle at 90% 90%, rgba(110, 190, 68, 0.13), transparent 28rem),
+    #04111d;
+}
+
+.login-shell { width: min(92vw, 440px); }
+
+.login-card {
+  padding: 42px;
+  border: 1px solid #234258;
+  border-radius: 14px;
+  background: rgba(8, 29, 45, 0.94);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+}
+
+.login-logo { width: 174px; height: auto; }
+.login-logo-light { display: none; }
+
+.login-copy { margin: 42px 0 30px; }
+.login-copy span { color: #3eb4e4; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.login-copy h1 { margin: 8px 0 9px; font-size: 1.75rem; }
+.login-copy p, .login-status { margin: 0; color: #aebdca; line-height: 1.5; }
+
+.azure-login-button {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  border: 1px solid #2a6e9f;
+  border-radius: 7px;
+  color: white;
+  background: #005bac;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.azure-login-button:hover:not(:disabled) { background: #0874c5; }
+.azure-login-button:disabled { cursor: wait; opacity: 0.62; }
+
+.microsoft-mark { width: 18px; display: grid; grid-template-columns: repeat(2, 8px); gap: 2px; }
+.microsoft-mark i { width: 8px; height: 8px; background: #f25022; }
+.microsoft-mark i:nth-child(2) { background: #7fba00; }
+.microsoft-mark i:nth-child(3) { background: #00a4ef; }
+.microsoft-mark i:nth-child(4) { background: #ffb900; }
+
+.login-status { min-height: 42px; margin-top: 18px; text-align: center; font-size: 0.83rem; }
+.login-status.error { color: #ff756d; }
+
+@media (prefers-color-scheme: light) {
+  :root { color-scheme: light; }
+  .login-body { color: #18364f; background: radial-gradient(circle at 20% 20%, rgba(62, 180, 228, 0.2), transparent 32rem), #f4f8fb; }
+  .login-card { border-color: #ccdce7; background: rgba(255, 255, 255, 0.96); box-shadow: 0 24px 70px rgba(18, 59, 87, 0.15); }
+  .login-logo-dark { display: none; }
+  .login-logo-light { display: block; }
+  .login-copy p, .login-status { color: #617786; }
+}
+
+@media (max-width: 520px) {
+  .login-card { padding: 30px 24px; }
+}
+

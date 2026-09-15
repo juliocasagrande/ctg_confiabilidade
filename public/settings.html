@@ -37,11 +37,11 @@
               <span><strong>Funcionários</strong><small>Cadastro de funcionários</small></span>
               <i data-local-icon="chevron-right"></i>
             </button>
-            <button class="configuration-nav-button" type="button" data-configuration="usuarios">
+            <!-- <button class="configuration-nav-button" type="button" data-configuration="usuarios">
               <i data-local-icon="person-lock"></i>
               <span><strong>Usuários</strong><small>Perfis de usuários</small></span>
               <i data-local-icon="chevron-right"></i>
-            </button>
+            </button> -->
             <button class="configuration-nav-button" type="button" data-configuration="areas">
               <i data-local-icon="people"></i>
               <span><strong>Áreas</strong><small>Gerenciamento de áreas</small></span>
@@ -54,6 +54,9 @@
             </button>
           </aside>
         <div class="settings-sidebar-footer">
+          <button class="back-link" data-auth-logout type="button">
+            <i data-local-icon="logout"></i><span>Sair</span>
+          </button>
           <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
             <span class="theme-toggle-icons" aria-hidden="true">
               <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
@@ -154,10 +157,11 @@
                       <th>Empresa</th>
                       <th>Área</th>
                       <th class="actions-column">Ações</th>
+                      <th class="actions-column">Permissões</th>
                     </tr>
                   </thead>
                   <tbody id="employee-table-body">
-                    <tr><td colspan="5" class="table-message">Selecione Funcionários para carregar os cadastros.</td></tr>
+                    <tr><td colspan="6" class="table-message">Selecione Funcionários para carregar os cadastros.</td></tr>
                   </tbody>
                 </table>
               </div>

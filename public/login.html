@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#04111d" />
+    <title>Entrar — Dashboard CTG Brasil</title>
+    <link rel="stylesheet" href="/css/themes-CTG.css" />
+    <link rel="stylesheet" href="/css/login.css" />
+    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <script src="/vendor/msal/msal-browser.min.js" defer></script>
+    <script type="module" src="/js/auth-login.js"></script>
+  </head>
+  <body class="login-body">
+    <main class="login-shell">
+      <section class="login-card" aria-labelledby="login-title">
+        <img class="login-logo login-logo-dark" src="/assets/ctg-dark.png" alt="CTG Brasil" />
+        <img class="login-logo login-logo-light" src="/assets/ctg-light.png" alt="CTG Brasil" />
+        <div class="login-copy">
+          <span>Performance e Confiabilidade</span>
+          <h1 id="login-title">Painéis de Engenharia</h1>
+          <p>Acesso restrito a usuários cadastrados e habilitados.</p>
+        </div>
+        <button class="azure-login-button" id="azure-login-button" type="button" disabled>
+          <span class="microsoft-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>Entrar com a Microsoft</span>
+        </button>
+        <p class="login-status" id="login-status" role="status" aria-live="polite">Preparando autenticação segura...</p>
+      </section>
+    </main>
+  </body>
+</html>
+

@@ -249,3 +249,47 @@ Entrega uma cópia segura do payload fictício usado por `GET /api/ug-dashboard`
 ### `listUgFilterCatalog()` — `backend/repositories/UGRepository.js`
 
 Consulta as UHEs ativas em `ENG_UHES` e agrupa as unidades encontradas por meio de `ENG_ATIVOS_UHE` e `ENG_UGS`, formando o catálogo hierárquico usado pelos dois dropdowns.
+
+## Autenticação e autorização
+
+### `getAuthConfig()` — `backend/config/auth.js`
+
+Valida tenant, client ID, segredo e duração da sessão. Também constrói os
+endereços específicos do tenant para authority, issuer e JWKS.
+
+### `verifyAzureIdToken(idToken)` — `backend/services/authService.js`
+
+Valida o ID token usando RS256 e as chaves públicas remotas do tenant, incluindo
+issuer, audience, tenant e expiração.
+
+### `authenticateAzureUser(idToken)`
+
+Resolve primeiro `AZURE_TENANT_ID + AZURE_OID`; usa UPN/e-mail somente para uma
+conta ainda não vinculada e nunca cria usuário automaticamente. Exige
+funcionário ativo, usuário não bloqueado e SSO habilitado.
+
+### `createSessionToken(user)` e `verifySessionToken(token)`
+
+Emitem e validam o JWT interno. Após validar sua assinatura, a segunda função
+relê o usuário no SQL Server para aplicar imediatamente bloqueio, inatividade e
+alterações no campo ADMIN.
+
+### `handleAuthRequest()` — `backend/controllers/authController.js`
+
+Roteia configuração pública, login, consulta de sessão e logout; também cria e
+remove o cookie HttpOnly.
+
+### `authenticateRequest(request)`
+
+Extrai o cookie e devolve o usuário local revalidado. `server.js` usa essa função
+para proteger páginas e APIs e restringir gravações a administradores.
+
+### `initializeAuthenticatedPage()` — `public/js/auth-session.js`
+
+Confirma a sessão antes de carregar cada dashboard, preenche o nome do usuário e
+registra os botões de logout.
+
+### `initLogin()` — `public/js/auth-login.js`
+
+Inicializa o MSAL Browser, processa o redirect, envia o ID token ao backend e
+retorna ao destino interno solicitado originalmente.
