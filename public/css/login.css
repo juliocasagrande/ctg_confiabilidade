@@ -17,7 +17,7 @@
     #04111d;
 }
 
-.login-shell { width: min(92vw, 440px); }
+.login-shell { width: min(92vw, 500px); }
 
 .login-card {
   padding: 42px;
@@ -28,8 +28,9 @@
 }
 
 .login-logo { width: 174px; height: auto; }
+.login-eng-logo { width: 32px; height: auto; }
 .login-logo-light { display: none; }
-
+.login-eng-container { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; height: 32px; }
 .login-copy { margin: 42px 0 30px; }
 .login-copy span { color: #3eb4e4; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 .login-copy h1 { margin: 8px 0 9px; font-size: 1.75rem; }
@@ -49,6 +50,25 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+}
+h4 { 
+  margin: 0; 
+  font-size: 1.1rem; 
+  font-weight: 700; 
+  font-style: italic;  
+  text-shadow: 0 0 4px black;
+  color:white; 
+}
+
+.login-eng-turbine {
+  width: 130px;
+  height: auto;
+}
+
+.login-eng-turbines-container {
+  display: flex;
+  position: relative;
+  top: -45px;
 }
 
 .azure-login-button:hover:not(:disabled) { background: #0874c5; }
