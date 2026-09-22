@@ -78,6 +78,17 @@ function assertSameOrigin(request) {
 
 /** Recupera e revalida o usuário associado ao cookie recebido. */
 async function authenticateRequest(request) {
+  if (
+    process.env.NODE_ENV === 'development'
+    && process.env.DEV_AUTH_BYPASS === 'true'
+  ) {
+    return {
+      id: '1',
+      name: 'Desenvolvedor local',
+      email: 'dev@localhost',
+      admin: true
+    };
+  }
   const config = getAuthConfig();
   return verifySessionToken(parseCookies(request)[config.sessionCookieName]);
 }
