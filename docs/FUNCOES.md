@@ -192,7 +192,7 @@ Reconstrói o dropdown de UG a partir da coleção real de unidades da UHE selec
 
 ### `normalizeFilterText(value)` e `getSelectedOptionData(selector, attribute)`
 
-Normalizam nomes cadastrais e leem os metadados das opções para compatibilizar os filtros reais com os indicadores ainda fictícios.
+Normalizam nomes cadastrais e leem os metadados das opções para aplicar UHE e UG tanto aos dados dinâmicos quanto aos componentes que aguardam regra de negócio.
 
 ### `renderKpis(items)` e `renderKpiCharts(items, palette)`
 
@@ -230,13 +230,13 @@ Cria o ranking horizontal de disponibilidade e responde ao filtro de usina.
 
 Coordenam a criação e a liberação das instâncias ECharts, inclusive durante troca de tema e aplicação de filtros.
 
-### `applyFilters()`
+### `getDashboardFilters()` e `reloadDashboard()`
 
-Atualiza instantaneamente Health Index, sistemas críticos, eventos recentes e disponibilidade por usina.
+Serializam período, UHE, UG e sistema e consultam novamente `/api/ug-dashboard`. Respostas antigas são descartadas quando o usuário troca filtros rapidamente.
 
 ### `exportReport()`
 
-Gera um arquivo JSON local contendo o payload fictício e os filtros selecionados.
+Gera um arquivo JSON local contendo o payload corrente e os filtros selecionados.
 
 ### `bindInteractions()` e `init()`
 
@@ -244,11 +244,15 @@ Registram menu responsivo, filtros, atualização, exportação, tema e redimens
 
 ### `getUgDashboard()` — `backend/data/UGData.js`
 
-Entrega uma cópia segura do payload fictício usado por `GET /api/ug-dashboard`.
+Entrega uma cópia segura dos valores de apoio usados apenas nos campos que ainda não possuem regra de negócio consolidada.
 
 ### `listUgFilterCatalog()` — `backend/repositories/UGRepository.js`
 
 Consulta as UHEs ativas em `ENG_UHES` e agrupa as unidades encontradas por meio de `ENG_ATIVOS_UHE` e `ENG_UGS`, formando o catálogo hierárquico usado pelos dois dropdowns.
+
+### `getUgDynamicData(filters)` — `backend/repositories/UGRepository.js`
+
+Consulta SAGER, paradas forçadas, cadastro de sistemas e causas, planejamento de manutenção e KPI de disponibilidade. Retorna os indicadores, tendências e agregados compatíveis com o período, UHE, UG e sistema selecionados.
 
 ## Autenticação e autorização
 

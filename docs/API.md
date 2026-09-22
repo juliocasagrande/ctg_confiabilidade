@@ -72,11 +72,11 @@ Consulta o SQL Server e retorna apenas registros de `dbo.ENG_UHES` com `ATIVO = 
 
 ### `GET /api/ug-dashboard`
 
-Retorna o payload fictício inicial da visão **Reliability Engineering Dashboard — Unidades Geradoras**. O contrato contém metadados, catálogos de filtros, seis KPIs, tendência de confiabilidade, Health Index, sistemas críticos, causas de falha, manutenção, Pareto, falhas mensais, disponibilidade por usina e eventos recentes.
+Retorna o payload da visão **Reliability Engineering Dashboard — Unidades Geradoras**. Aceita `period=AAAA-MM`, `plant=<UP_COD>`, `unit=<UG_COD>` e `system=<nome>`. Os filtros são opcionais e aplicados no SQL Server.
 
 `filters.plants` é carregado do SQL Server com as UHEs de `dbo.ENG_UHES` em que `ATIVO = 1`. Cada item contém sua coleção `units`, obtida pela relação `ENG_ATIVOS_UHE.UHE_ID = ENG_UHES.UP_COD` e `ENG_ATIVOS_UHE.ATIVO_UHE_ID = ENG_UGS.UG_COD`.
 
-Ao selecionar uma UHE, o front-end limita o dropdown de UG às unidades relacionadas a ela. O filtro de sistema e os indicadores do dashboard permanecem fictícios nesta primeira versão.
+Ao selecionar uma UHE, o front-end limita o dropdown de UG às unidades relacionadas a ela. MTBF, MTTR, disponibilidade, horas e quantidade de falhas, tendências mensais, causas, horas por sistema, manutenção, disponibilidade por usina e eventos recentes são dinâmicos. Permanecem como valores de apoio os campos que ainda exigem regra funcional: Health Index, taxa de falha, energia/impacto em MWh e backlog.
 
 ### `GET /api/health`
 

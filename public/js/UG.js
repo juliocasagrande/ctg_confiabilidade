@@ -6,6 +6,7 @@ let ugData = null;
 let charts = [];
 let toastTimer = null;
 let ugFilterPlants = [];
+let dashboardRequest = 0;
 
 /** Escapa conteúdo antes de inseri-lo em HTML dinâmico. */
 function escapeHtml(value) {
@@ -103,6 +104,11 @@ function renderFilters(filters) {
   plantSelect.innerHTML = `<option value="">Todos</option>${ugFilterPlants.map((plant) => `
     <option value="${escapeHtml(plant.id)}" data-plant-name="${escapeHtml(plant.shortName)}">${escapeHtml(plant.label)}</option>`).join('')}`;
   document.querySelector('#ug-system-filter').innerHTML = `<option value="">Todos</option>${filters.systems.map((system) => `<option value="${escapeHtml(system)}">${escapeHtml(system)}</option>`).join('')}`;
+  if (Array.isArray(filters.periods) && filters.periods.length) {
+    document.querySelector('#ug-period-filter').innerHTML = filters.periods.map((period) => `
+      <option value="${escapeHtml(period.value)}">${escapeHtml(period.label)}</option>`).join('');
+    document.querySelector('#ug-period-filter').value = filters.activePeriod || filters.periods[0].value;
+  }
 
   const requestedPlant = new URLSearchParams(window.location.search).get('plant');
   if (requestedPlant) {
@@ -165,10 +171,10 @@ function renderHealthIndex(items) {
 function renderCriticalSystems(items) {
   const system = document.querySelector('#ug-system-filter').value;
   const filtered = items.filter((item) => !system || item.system === system);
-  const maximum = Math.max(...items.map((item) => item.impact), 1);
+  const maximum = Math.max(...items.map((item) => Number(item.impact) || 0), 1);
   document.querySelector('#ug-critical-body').innerHTML = filtered.length ? filtered.map((item) => `
     <tr><td>${items.indexOf(item) + 1}</td><td>${escapeHtml(item.system)}</td><td>${escapeHtml(item.failureRate)}</td><td>${item.hours || '-'}</td>
-    <td><span class="ug-impact-cell"><i class="ug-impact-bar" style="width:${Math.max((item.impact / maximum) * 100, 5)}%"></i><span>${item.impact.toLocaleString('pt-BR')}</span></span></td></tr>`).join('') : '<tr><td class="ug-empty" colspan="5">Nenhum sistema corresponde ao filtro.</td></tr>';
+    <td><span class="ug-impact-cell"><i class="ug-impact-bar" style="width:${item.impact == null ? 0 : Math.max((item.impact / maximum) * 100, 5)}%"></i><span>${item.impact == null ? '—' : item.impact.toLocaleString('pt-BR')}</span></span></td></tr>`).join('') : '<tr><td class="ug-empty" colspan="5">Nenhum sistema corresponde ao filtro.</td></tr>';
 }
 
 /** Monta totalizadores exibidos ao lado dos gráficos. */
@@ -186,11 +192,12 @@ function renderTotals() {
 
 /** Renderiza a matriz de falhas por período e seus totais. */
 function renderFailurePeriods(items) {
-  document.querySelector('#ug-period-body').innerHTML = items.map((item) => `
-    <tr><td>${escapeHtml(item.month)}</td><td class="heat level-${item.level}">${item.failures}</td><td class="heat level-${item.level}">${item.hours.toLocaleString('pt-BR')}</td><td class="heat level-${item.level}">${escapeHtml(item.rate)}</td></tr>`).join('');
+  document.querySelector('#ug-period-body').innerHTML = items.length ? items.map((item) => `
+    <tr><td>${escapeHtml(item.month)}</td><td class="heat level-${item.level}">${item.failures}</td><td class="heat level-${item.level}">${item.hours.toLocaleString('pt-BR')}</td><td class="heat level-${item.level}">${escapeHtml(item.rate)}</td></tr>`).join('')
+    : '<tr><td class="ug-empty" colspan="4">Nenhuma falha contabilizada no período.</td></tr>';
   const failures = items.reduce((sum, item) => sum + item.failures, 0);
   const hours = items.reduce((sum, item) => sum + item.hours, 0);
-  document.querySelector('#ug-period-foot').innerHTML = `<tr><td>Total</td><td>${failures}</td><td>${hours.toLocaleString('pt-BR')}</td><td>0,53</td></tr>`;
+  document.querySelector('#ug-period-foot').innerHTML = `<tr><td>Total</td><td>${failures}</td><td>${hours.toLocaleString('pt-BR')}</td><td>—</td></tr>`;
 }
 
 /** Filtra e renderiza a tabela de eventos recentes. */
@@ -262,9 +269,15 @@ function renderMaintenanceChart(maintenance, palette) {
 
 /** Desenha o Pareto das horas indisponíveis e o percentual acumulado. */
 function renderParetoChart(items, palette) {
-  const selected = [...items.slice(0, 5), items.at(-1)];
+  const ranked = [...items].sort((left, right) => right.hours - left.hours);
+  const selected = ranked.slice(0, 6);
   const hours = selected.map((item) => item.hours);
-  const cumulative = [38, 66, 84, 97, 99, 100];
+  const total = hours.reduce((sum, value) => sum + value, 0);
+  let accumulated = 0;
+  const cumulative = hours.map((value) => {
+    accumulated += value;
+    return total ? Number(((accumulated * 100) / total).toFixed(1)) : 0;
+  });
   createChart('#ug-pareto-chart', {
     tooltip: { trigger: 'axis', backgroundColor: palette.tooltip, borderColor: palette.axis, textStyle: { color: palette.tooltipText } },
     legend: { bottom: 0, itemWidth: 18, itemHeight: 6, textStyle: { color: palette.text, fontSize: 10 }, data: ['Horas Indisponíveis', '% Acumulado'] },
@@ -320,10 +333,23 @@ function renderDashboard(data, initializeFilters = false) {
   renderCharts();
 }
 
-/** Aplica filtros instantaneamente às tabelas e ao ranking de usinas. */
-function applyFilters() {
-  renderFilteredContent();
-  renderCharts();
+/** Lê os filtros visuais no formato aceito pelo endpoint. */
+function getDashboardFilters() {
+  const unitValue = document.querySelector('#ug-unit-filter').value;
+  return {
+    period: document.querySelector('#ug-period-filter').value,
+    plant: document.querySelector('#ug-plant-filter').value,
+    unit: unitValue ? unitValue.split(':').at(-1) : '',
+    system: document.querySelector('#ug-system-filter').value
+  };
+}
+
+/** Reconsulta os indicadores e ignora respostas antigas em trocas rápidas de filtro. */
+async function reloadDashboard() {
+  const requestId = ++dashboardRequest;
+  const data = await fetchUgDashboard(getDashboardFilters());
+  if (requestId !== dashboardRequest) return;
+  renderDashboard(data);
 }
 
 /** Baixa um JSON com os dados e filtros atualmente selecionados. */
@@ -349,22 +375,36 @@ function exportReport() {
 function bindInteractions() {
   document.querySelector('#ug-menu-button').addEventListener('click', () => document.querySelector('#ug-sidebar').classList.toggle('open'));
   document.querySelectorAll('.ug-navigation a').forEach((link) => link.addEventListener('click', () => document.querySelector('#ug-sidebar').classList.remove('open')));
-  document.querySelector('#ug-plant-filter').addEventListener('change', (event) => {
+  document.querySelector('#ug-plant-filter').addEventListener('change', async (event) => {
     renderUnitFilter(event.currentTarget.value);
-    applyFilters();
+    try {
+      await reloadDashboard();
+    } catch (error) {
+      showToast(error.message || 'Não foi possível aplicar os filtros.');
+    }
   });
-  document.querySelectorAll('#ug-period-filter, #ug-unit-filter, #ug-system-filter').forEach((select) => select.addEventListener('change', applyFilters));
-  document.querySelector('#ug-clear-button').addEventListener('click', () => {
+  document.querySelectorAll('#ug-period-filter, #ug-unit-filter, #ug-system-filter').forEach((select) => select.addEventListener('change', async () => {
+    try {
+      await reloadDashboard();
+    } catch (error) {
+      showToast(error.message || 'Não foi possível aplicar os filtros.');
+    }
+  }));
+  document.querySelector('#ug-clear-button').addEventListener('click', async () => {
     document.querySelector('#ug-filters').reset();
     renderUnitFilter();
-    applyFilters();
-    showToast('Filtros restaurados.');
+    try {
+      await reloadDashboard();
+      showToast('Filtros restaurados.');
+    } catch (error) {
+      showToast(error.message || 'Não foi possível restaurar os filtros.');
+    }
   });
   document.querySelector('#ug-refresh-button').addEventListener('click', async () => {
     const icon = document.querySelector('#ug-refresh-button .local-icon');
     if (icon) icon.style.animation = 'ug-spin .7s linear infinite';
     try {
-      renderDashboard(await fetchUgDashboard());
+      await reloadDashboard();
       showToast('Dashboard atualizado.');
     } catch (error) {
       showToast(error.message || 'Não foi possível atualizar os dados.');
@@ -377,13 +417,14 @@ function bindInteractions() {
   window.addEventListener('resize', () => charts.forEach((chart) => chart.resize()), { passive: true });
 }
 
-/** Inicializa bibliotecas, busca os dados fictícios e ativa a tela. */
+/** Inicializa bibliotecas, consulta os dados da tela e ativa as interações. */
 async function init() {
   try {
     await initializeAuthenticatedPage();
     await waitForEcharts();
     replaceLocalIcons();
     renderDashboard(await fetchUgDashboard(), true);
+    if (document.querySelector('#ug-plant-filter').value) await reloadDashboard();
     bindInteractions();
   } catch (error) {
     console.error(error);

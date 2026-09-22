@@ -6,7 +6,7 @@ const {
 } = require('../repositories/uheRepository');
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
 const { getUgDashboard } = require('../data/UGData');
-const { listUgFilterCatalog } = require('../repositories/UGRepository');
+const { listUgFilterCatalog, getUgDynamicData } = require('../repositories/UGRepository');
 const {
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
@@ -183,6 +183,100 @@ function parseReferenceDate(value) {
   return text;
 }
 
+/** Normaliza os filtros aceitos pelo dashboard de unidades geradoras. */
+function parseUgFilters(url) {
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const period = String(url.searchParams.get('period') || currentMonth).trim();
+  if (!/^\d{4}-\d{2}$/.test(period) || period > currentMonth) {
+    const error = new Error('O período da tela de UGs é inválido ou está no futuro.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const [year, month] = period.split('-').map(Number);
+  if (month < 1 || month > 12) {
+    const error = new Error('O período da tela de UGs é inválido.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const lastDay = period === currentMonth
+    ? now.getDate()
+    : new Date(year, month, 0).getDate();
+
+  const parseOptionalId = (name) => {
+    const value = String(url.searchParams.get(name) || '').trim();
+    if (!value) return null;
+    const id = Number(value);
+    if (!Number.isInteger(id) || id <= 0) {
+      const error = new Error(`O filtro ${name} é inválido.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    return id;
+  };
+
+  return {
+    period,
+    referenceDate: `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+    plantId: parseOptionalId('plant'),
+    unitId: parseOptionalId('unit'),
+    system: String(url.searchParams.get('system') || '').trim().slice(0, 255) || null
+  };
+}
+
+function normalizeUgLabel(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+
+/** Preserva os indicadores sem regra definida e substitui somente os dados consolidados. */
+function mergeUgDashboard(dashboard, dynamic, catalogs, filters) {
+  const metricByLabel = new Map([
+    ['mtbf (h)', dynamic.metrics.mtbf],
+    ['mttr (h)', dynamic.metrics.mttr],
+    ['disponibilidade', dynamic.metrics.availability],
+    ['horas indisponiveis', dynamic.metrics.unavailableHours]
+  ]);
+  const kpis = dashboard.kpis.map((item) => {
+    const metric = metricByLabel.get(normalizeUgLabel(item.label));
+    return metric ? { ...item, ...metric } : item;
+  });
+
+  const staticSystemData = new Map(dashboard.criticalSystems.map((item) => [normalizeUgLabel(item.system), item]));
+  const criticalSystems = dynamic.systemHours.map((item) => {
+    const fallback = staticSystemData.get(normalizeUgLabel(item.name));
+    return {
+      system: item.name,
+      failureRate: fallback?.failureRate || '—',
+      hours: item.hours,
+      impact: fallback?.impact ?? null
+    };
+  });
+
+  const rateByMonth = new Map(dashboard.failurePeriods.map((item) => [normalizeUgLabel(item.month), item.rate]));
+  const maximumFailures = Math.max(...dynamic.failurePeriods.map((item) => item.failures), 1);
+  const failurePeriods = dynamic.failurePeriods.map((item) => ({
+    ...item,
+    rate: rateByMonth.get(normalizeUgLabel(item.month)) || '—',
+    level: Math.max(1, Math.min(4, Math.ceil((item.failures / maximumFailures) * 4)))
+  }));
+
+  return {
+    ...dashboard,
+    meta: { ...dashboard.meta, ...dynamic.meta },
+    filters: { ...dashboard.filters, ...catalogs, periods: dynamic.periods, activePeriod: filters.period },
+    kpis,
+    reliabilityTrend: { ...dashboard.reliabilityTrend, ...dynamic.reliabilityTrend },
+    criticalSystems,
+    failureCauses: dynamic.failureCauses,
+    failureTotals: { ...dashboard.failureTotals, ...dynamic.failureTotals },
+    maintenance: { ...dashboard.maintenance, ...dynamic.maintenance },
+    failurePeriods,
+    availabilityByPlant: dynamic.availabilityByPlant,
+    recentEvents: dynamic.recentEvents
+  };
+}
+
 /** Resolve código, sigla ou slug e monta o detalhe inteiramente a partir do SQL Server. */
 async function getSelectedDashboard(selector, referenceDate) {
   const plants = await listActiveUhes();
@@ -264,8 +358,13 @@ async function handleApiRequest(request, response, url, sendJson) {
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
     '/api/ug-dashboard': async () => {
-      const [dashboard, catalogs] = await Promise.all([getUgDashboard(), listUgFilterCatalog()]);
-      return { ...dashboard, filters: { ...dashboard.filters, ...catalogs } };
+      const filters = parseUgFilters(url);
+      const [dashboard, catalogs, dynamic] = await Promise.all([
+        getUgDashboard(),
+        listUgFilterCatalog(),
+        getUgDynamicData(filters)
+      ]);
+      return mergeUgDashboard(dashboard, dynamic, catalogs, filters);
     },
     '/api/uhes': async () => {
       const [items, complexes] = await Promise.all([listActiveUhes(), listActiveComplexes()]);
