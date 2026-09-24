@@ -175,10 +175,8 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
 
       SELECT MAX(CASE WHEN S.TERMINO <= @Agora THEN S.TERMINO ELSE S.INICIO END) AS lastUpdate
       FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS S
-      INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = S.UG_ID
-      INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = A.UHE_ID AND U.ATIVO = 1
       WHERE S.INICIO <= @Agora
-        AND (@plantId IS NULL OR A.UHE_ID = @plantId)
+        AND (@plantId IS NULL OR S.UHE_ID = @plantId)
         AND (@unitId IS NULL OR S.UG_ID = @unitId);
 
       ;WITH UnitMonths AS
@@ -187,13 +185,11 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
           MAX(ISNULL(S.HP, 0)) AS availableHours,
           SUM(ISNULL(S.HDF + S.HEDF, 0)) AS forcedHours,
           SUM(ISNULL(S.HDP + S.HEDP + S.HRD, 0)) AS scheduledHours,
-          SUM(CASE WHEN S.HDF > 0 THEN 1 ELSE 0 END) AS failures,
+          SUM(CASE WHEN S.ESTADO in ('DAU','DEM') THEN 1 ELSE 0 END) AS failures,
           SUM(S.HS) AS operatingHours
         FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS S
-        INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = S.UG_ID
-        INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = A.UHE_ID AND U.ATIVO = 1
         WHERE S.INICIO >= @InicioAnterior AND S.INICIO < @Agora
-          AND (@plantId IS NULL OR A.UHE_ID = @plantId)
+          AND (@plantId IS NULL OR S.UHE_ID = @plantId)
           AND (@unitId IS NULL OR S.UG_ID = @unitId)
         GROUP BY S.UG_ID, S.ANO, S.MES
       ), Summary AS
@@ -231,13 +227,11 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
           MAX(ISNULL(S.HP, 0)) AS availableHours,
           SUM(ISNULL(S.HDF + S.HEDF, 0)) AS forcedHours,
           SUM(ISNULL(S.HDP + S.HEDP + S.HRD, 0)) AS scheduledHours,
-          SUM(CASE WHEN S.HDF > 0 THEN 1 ELSE 0 END) AS failures,
+          SUM(CASE WHEN S.ESTADO in ('DAU','DEM') THEN 1 ELSE 0 END) AS failures,
           SUM(ISNULL(S.HS, 0)) AS operatingHours
         FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS S
-        INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = S.UG_ID
-        INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = A.UHE_ID AND U.ATIVO = 1
         WHERE S.INICIO >= @InicioSerie AND S.INICIO < @Agora
-          AND (@plantId IS NULL OR A.UHE_ID = @plantId)
+          AND (@plantId IS NULL OR S.UHE_ID = @plantId)
           AND (@unitId IS NULL OR S.UG_ID = @unitId)
         GROUP BY S.UG_ID, S.ANO, S.MES
       ), Monthly AS

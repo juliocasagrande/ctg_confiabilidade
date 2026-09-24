@@ -1,0 +1,319 @@
+const { getPool, sql } = require('../config/database');
+
+function asInteger(value, field) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    const error = new Error(`${field} inválido.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return parsed;
+}
+
+function asText(value, field, maxLength, required = true) {
+  const text = String(value ?? '').trim();
+  if (required && !text) {
+    const error = new Error(`${field} é obrigatório.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  if (text.length > maxLength) {
+    const error = new Error(`${field} deve ter no máximo ${maxLength} caracteres.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return text || null;
+}
+
+function asDate(value, field) {
+  const text = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const error = new Error(`${field} deve usar o formato AAAA-MM-DD.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  const date = new Date(`${text}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
+    const error = new Error(`${field} inválida.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return date;
+}
+
+function parsePayload(payload, options = {}) {
+  const start = asDate(payload.start, 'Data inicial');
+  const end = asDate(payload.end, 'Data final');
+  if (end < start) {
+    const error = new Error('A data final não pode ser anterior à data inicial.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return {
+    unitId: options.periodOnly ? null : asInteger(payload.unitId, 'UG'),
+    typeId: options.periodOnly ? null : asInteger(payload.typeId, 'Tipo de manutenção'),
+    description: options.periodOnly ? null : asText(payload.description, 'Descrição', 150),
+    fullDescription: options.periodOnly ? null : asText(payload.fullDescription, 'Descrição completa', 4000, false),
+    classification: options.periodOnly ? null : asText(payload.classification || 'GUM', 'Classificação', 50),
+    legend: options.periodOnly ? null : asText(payload.legend, 'Legenda', 150, false),
+    start,
+    end,
+    stateId: options.initial ? null : asInteger(payload.stateId, 'Estado'),
+    observation: asText(payload.observation, 'Observação', 4000, false)
+  };
+}
+
+function bindPlanFields(request, values) {
+  return request
+    .input('unitId', sql.Int, values.unitId)
+    .input('typeId', sql.Int, values.typeId)
+    .input('description', sql.NVarChar(150), values.description)
+    .input('fullDescription', sql.NVarChar(sql.MAX), values.fullDescription)
+    .input('classification', sql.NVarChar(50), values.classification)
+    .input('legend', sql.NVarChar(150), values.legend);
+}
+
+function bindPeriodFields(request, values) {
+  return request
+    .input('start', sql.DateTime, values.start)
+    .input('end', sql.DateTime, values.end)
+    .input('stateId', sql.Int, values.stateId)
+    .input('observation', sql.NVarChar(sql.MAX), values.observation);
+}
+
+async function listPlanningCatalogs(pool) {
+  const result = await pool.request().query(`
+    SELECT U.UP_COD AS plantId, U.ORDEM AS plantOrder, U.NOME_CURTO AS plantName,
+      U.SIGLA AS plantAcronym, A.ATIVO_UHE_ID AS unitId, A.NOME AS unitName
+    FROM dbo.ENG_UHES AS U
+    INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.UHE_ID = U.UP_COD
+    INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
+    WHERE U.ATIVO = 1
+    ORDER BY U.ORDEM, U.NOME_CURTO, A.NOME;
+
+    SELECT TIPO_ID AS id, LTRIM(RTRIM(TIPO)) AS code,
+      LTRIM(RTRIM(COALESCE(TIPO_DESCRICAO, TIPO))) AS name
+    FROM dbo.PLAN_MANUTENCAO_TIPOS ORDER BY TIPO_ID;
+
+    SELECT ESTADO_ID AS id, LTRIM(RTRIM(ESTADO_NOME)) AS name
+    FROM dbo.PLAN_MANUTENCAO_ESTADOS ORDER BY ESTADO_ID;
+  `);
+  const plants = new Map();
+  result.recordsets[0].forEach((row) => {
+    const plantId = Number(row.plantId);
+    if (!plants.has(plantId)) {
+      plants.set(plantId, {
+        id: plantId,
+        name: String(row.plantName || row.plantAcronym).trim(),
+        acronym: String(row.plantAcronym || '').trim(),
+        units: []
+      });
+    }
+    plants.get(plantId).units.push({ id: Number(row.unitId), name: String(row.unitName).trim() });
+  });
+  return {
+    plants: [...plants.values()],
+    types: result.recordsets[1].map((row) => ({ id: Number(row.id), code: row.code, name: row.name })),
+    states: result.recordsets[2].map((row) => ({ id: Number(row.id), name: row.name }))
+  };
+}
+
+async function listPlannings(filters = {}) {
+  const year = Number(filters.year) || new Date().getFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > 2200) {
+    const error = new Error('Ano inválido.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const plantId = filters.plantId ? asInteger(filters.plantId, 'UHE') : null;
+  const unitId = filters.unitId ? asInteger(filters.unitId, 'UG') : null;
+  const typeId = filters.typeId ? asInteger(filters.typeId, 'Tipo de manutenção') : null;
+  const pool = await getPool();
+  const request = pool.request()
+    .input('yearStart', sql.DateTime, new Date(`${year}-01-01T00:00:00.000Z`))
+    .input('yearEnd', sql.DateTime, new Date(`${year + 1}-01-01T00:00:00.000Z`))
+    .input('plantId', sql.Int, plantId)
+    .input('unitId', sql.Int, unitId)
+    .input('typeId', sql.Int, typeId);
+  const [catalogs, result] = await Promise.all([
+    listPlanningCatalogs(pool),
+    request.query(`
+      SELECT P.PLAN_ID AS id, P.UHE_ID AS plantId, LTRIM(RTRIM(P.UHE)) AS plant,
+        LTRIM(RTRIM(COALESCE(U.POLO_NOME, ''))) AS complexName,
+        P.UG_ID AS unitId, LTRIM(RTRIM(P.UG)) AS unitName,
+        LTRIM(RTRIM(P.DESCRICAO)) AS description,
+        LTRIM(RTRIM(COALESCE(P.DESCRICAO_COMPLETA, ''))) AS fullDescription,
+        LTRIM(RTRIM(P.CLASSIFICACAO)) AS classification,
+        LTRIM(RTRIM(COALESCE(P.LEGENDA_GRAFICO, ''))) AS legend,
+        P.TIPO_ID AS typeId, LTRIM(RTRIM(P.TIPO)) AS typeCode,
+        LTRIM(RTRIM(COALESCE(P.TIPO_DESCRICAO, P.TIPO))) AS typeName,
+        LTRIM(RTRIM(P.STATUS)) AS status, LTRIM(RTRIM(COALESCE(P.OBSERVACAO, ''))) AS observation,
+        P.INICIO AS startDate, P.TERMINO AS endDate, P.DURACAO_DIAS AS durationDays, P.IDX AS stateIndex
+      FROM dbo.vPLAN_MANUTENCAO_UGS AS P
+      LEFT JOIN dbo.ENG_UHES AS U ON U.UP_COD = P.UHE_ID
+      WHERE P.PLANO = 'Sim'
+        AND P.INICIO < @yearEnd AND P.TERMINO >= @yearStart
+        AND (@plantId IS NULL OR P.UHE_ID = @plantId)
+        AND (@unitId IS NULL OR P.UG_ID = @unitId)
+        AND (@typeId IS NULL OR P.TIPO_ID = @typeId)
+      ORDER BY P.UG, P.INICIO, P.PLAN_ID;
+    `)
+  ]);
+  return {
+    ...catalogs,
+    year,
+    items: result.recordset.map((row) => ({
+      id: Number(row.id), plantId: Number(row.plantId), plant: row.plant, complexName: row.complexName,
+      unitId: Number(row.unitId), unitName: row.unitName, description: row.description,
+      fullDescription: row.fullDescription, classification: row.classification, legend: row.legend,
+      typeId: Number(row.typeId), typeCode: row.typeCode, typeName: row.typeName,
+      status: row.status, observation: row.observation,
+      start: row.startDate.toISOString().slice(0, 10), end: row.endDate.toISOString().slice(0, 10),
+      durationDays: Number(row.durationDays), stateIndex: Number(row.stateIndex)
+    }))
+  };
+}
+
+async function assertReferences(transaction, values) {
+  const result = await new sql.Request(transaction)
+    .input('unitId', sql.Int, values.unitId)
+    .input('typeId', sql.Int, values.typeId)
+    .query(`
+      SELECT
+        CASE WHEN EXISTS (SELECT 1 FROM dbo.ENG_ATIVOS_UHE A INNER JOIN dbo.ENG_UGS G ON G.UG_COD = A.ATIVO_UHE_ID WHERE A.ATIVO_UHE_ID = @unitId) THEN 1 ELSE 0 END AS validUnit,
+        CASE WHEN EXISTS (SELECT 1 FROM dbo.PLAN_MANUTENCAO_TIPOS WHERE TIPO_ID = @typeId) THEN 1 ELSE 0 END AS validType;
+    `);
+  if (!result.recordset[0].validUnit || !result.recordset[0].validType) {
+    const error = new Error('A UG ou o tipo de manutenção informado não existe.');
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+async function insertPeriod(transaction, planId, values) {
+  const request = bindPeriodFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
+  const state = await request.query(`
+    SELECT ESTADO_NOME AS stateName FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE ESTADO_ID = @stateId;
+    SELECT TOP (1) E.ESTADO_NOME AS currentState
+    FROM dbo.PLAN_MANUTENCAO_PERIODO P
+    INNER JOIN dbo.PLAN_MANUTENCAO_ESTADOS E ON E.ESTADO_ID = P.ESTADO_ID
+    WHERE P.PLAN_ID = @planId ORDER BY P.IDX DESC, P.INSERIDO_EM DESC;
+    SELECT COUNT(*) AS duplicateCount FROM dbo.PLAN_MANUTENCAO_PERIODO
+    WHERE PLAN_ID = @planId AND ESTADO_ID = @stateId;
+    SELECT ISNULL(MAX(IDX), 0) + 1 AS nextIndex FROM dbo.PLAN_MANUTENCAO_PERIODO WITH (UPDLOCK, HOLDLOCK)
+    WHERE PLAN_ID = @planId;
+  `);
+  if (!state.recordsets[0].length) {
+    const error = new Error('Estado de planejamento inexistente.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const stateName = String(state.recordsets[0][0].stateName).trim();
+  const currentState = String(state.recordsets[1][0]?.currentState || '').trim().toLowerCase();
+  if (['executado', 'cancelado'].includes(currentState)) {
+    const error = new Error('Planejamentos executados ou cancelados não podem receber novos estados.');
+    error.statusCode = 409;
+    throw error;
+  }
+  if (stateName.toLowerCase() !== 'reprogramado' && Number(state.recordsets[2][0].duplicateCount) > 0) {
+    const error = new Error(`O estado ${stateName} já foi registrado neste planejamento.`);
+    error.statusCode = 409;
+    throw error;
+  }
+  await bindPeriodFields(new sql.Request(transaction), values)
+    .input('planId', sql.Int, planId)
+    .input('nextIndex', sql.Int, Number(state.recordsets[3][0].nextIndex)).query(`
+    INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO
+      (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
+    VALUES
+      (@planId, @start, @end, @stateId, DATEDIFF(DAY, @start, @end) + 1, @observation, @nextIndex);
+  `);
+}
+
+async function createPlanning(payload) {
+  const values = parsePayload(payload, { initial: true });
+  const pool = await getPool();
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    await assertReferences(transaction, values);
+    const request = bindPlanFields(new sql.Request(transaction), values);
+    const result = await request.query(`
+      DECLARE @planId int;
+      SELECT @planId = ISNULL(MAX(PLAN_ID), 0) + 1 FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK);
+      INSERT INTO dbo.PLAN_MANUTENCAO
+        (PLAN_ID, ATIVO_UHE_ID, DESCRICAO, CLASSIFICACAO, PRINCIPAL, TIPO_ID,
+         EXPURGO_HORAS, RETORNO_DIARIO, BASELINE, GANTT, PLANO, LEGENDA_GRAFICO,
+         DESCRICAO_COMPLETA, ATIVO)
+      VALUES
+        (@planId, @unitId, @description, @classification, 1, @typeId,
+         0, 0, 0, 1, 1, @legend, @fullDescription, 1);
+      SELECT @planId AS planId,
+        (SELECT TOP (1) ESTADO_ID FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE UPPER(LTRIM(RTRIM(ESTADO_NOME))) = N'PLANEJADO') AS stateId;
+    `);
+    const planId = Number(result.recordset[0].planId);
+    const stateId = Number(result.recordset[0].stateId);
+    if (!stateId) throw new Error('O estado Planejado não está cadastrado.');
+    await insertPeriod(transaction, planId, { ...values, stateId });
+    await transaction.commit();
+    return { id: planId };
+  } catch (error) {
+    await transaction.rollback().catch(() => {});
+    throw error;
+  }
+}
+
+async function updatePlanning(planIdValue, payload) {
+  const planId = asInteger(planIdValue, 'Planejamento');
+  const values = parsePayload(payload);
+  const pool = await getPool();
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    await assertReferences(transaction, values);
+    const request = bindPlanFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
+    const result = await request.query(`
+      UPDATE dbo.PLAN_MANUTENCAO SET ATIVO_UHE_ID = @unitId, DESCRICAO = @description,
+        CLASSIFICACAO = @classification, TIPO_ID = @typeId, LEGENDA_GRAFICO = @legend,
+        DESCRICAO_COMPLETA = @fullDescription
+      WHERE PLAN_ID = @planId AND ATIVO = 1;
+      SELECT @@ROWCOUNT AS affected;
+    `);
+    if (!Number(result.recordset[0].affected)) {
+      const error = new Error('Planejamento não encontrado.');
+      error.statusCode = 404;
+      throw error;
+    }
+    await insertPeriod(transaction, planId, values);
+    await transaction.commit();
+    return { id: planId };
+  } catch (error) {
+    await transaction.rollback().catch(() => {});
+    throw error;
+  }
+}
+
+async function changePlanningState(planIdValue, payload) {
+  const planId = asInteger(planIdValue, 'Planejamento');
+  const values = parsePayload(payload, { periodOnly: true });
+  const pool = await getPool();
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    const exists = await new sql.Request(transaction).input('planId', sql.Int, planId)
+      .query('SELECT PLAN_ID FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK) WHERE PLAN_ID = @planId AND ATIVO = 1;');
+    if (!exists.recordset.length) {
+      const error = new Error('Planejamento não encontrado.');
+      error.statusCode = 404;
+      throw error;
+    }
+    await insertPeriod(transaction, planId, values);
+    await transaction.commit();
+    return { id: planId };
+  } catch (error) {
+    await transaction.rollback().catch(() => {});
+    throw error;
+  }
+}
+
+module.exports = { listPlannings, createPlanning, updatePlanning, changePlanningState };

@@ -29,6 +29,12 @@ const {
   createConfiguredEmployee,
   updateConfiguredEmployee
 } = require('../repositories/employeeSettingsRepository');
+const {
+  listPlannings,
+  createPlanning,
+  updatePlanning,
+  changePlanningState
+} = require('../repositories/planningRepository');
 
 const MAX_JSON_BODY_BYTES = 7 * 1024 * 1024;
 
@@ -347,6 +353,42 @@ async function getExecutiveDashboard(complexName = '') {
 async function handleApiRequest(request, response, url, sendJson) {
   if (url.pathname.startsWith('/api/settings/')) {
     return handleSettingsRequest(request, response, url, sendJson);
+  }
+
+  const planningStateMatch = url.pathname.match(/^\/api\/planning\/(\d+)\/state$/);
+  const planningMatch = url.pathname.match(/^\/api\/planning(?:\/(\d+))?$/);
+  if (planningStateMatch) {
+    if (request.method !== 'POST') {
+      sendJson(response, 405, { error: 'A alteração de estado aceita apenas POST.' });
+      return true;
+    }
+    const item = await changePlanningState(planningStateMatch[1], await readJsonBody(request));
+    sendJson(response, 201, { item });
+    return true;
+  }
+  if (planningMatch) {
+    if (request.method === 'GET' && !planningMatch[1]) {
+      const data = await listPlannings({
+        plantId: url.searchParams.get('plant'),
+        unitId: url.searchParams.get('unit'),
+        typeId: url.searchParams.get('type'),
+        year: url.searchParams.get('year')
+      });
+      sendJson(response, 200, data);
+      return true;
+    }
+    if (request.method === 'POST' && !planningMatch[1]) {
+      const item = await createPlanning(await readJsonBody(request));
+      sendJson(response, 201, { item });
+      return true;
+    }
+    if (request.method === 'PUT' && planningMatch[1]) {
+      const item = await updatePlanning(planningMatch[1], await readJsonBody(request));
+      sendJson(response, 200, { item });
+      return true;
+    }
+    sendJson(response, 405, { error: 'Método não permitido para planejamentos.' });
+    return true;
   }
 
   if (request.method !== 'GET') {
