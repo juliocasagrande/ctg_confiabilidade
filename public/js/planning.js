@@ -13,20 +13,24 @@ const statusColors = {
 };
 const fallbackColors = ['#94600b', '#7b61a8', '#247d78', '#626366'];
 
+/** Normaliza textos para comparações de estado independentes de acentos e caixa. */
 function normalize(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 }
 
+/** Codifica conteúdo dinâmico antes de inseri-lo em templates HTML. */
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 }
 
+/** Retorna a cor semântica do estado ou uma cor determinística de contingência. */
 function statusColor(value) {
   const key = normalize(value);
   return statusColors[key] || fallbackColors[Math.abs([...key].reduce((sum, char) => sum + char.charCodeAt(0), 0)) % fallbackColors.length];
 }
 
+/** Escolhe um padrão visual estável para distinguir tipos nas barras do Gantt. */
 function typePattern(typeId) {
   const patterns = [
     'none',
@@ -39,17 +43,20 @@ function typePattern(typeId) {
   return patterns[Math.abs(Number(typeId) || 0) % patterns.length];
 }
 
+/** Formata uma data civil da API sem deslocamento de fuso horário. */
 function formatDate(value) {
   if (!value) return '—';
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));
 }
 
+/** Formata durações numéricas com a convenção decimal brasileira. */
 function formatDuration(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return '—';
   return number.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 }
 
+/** Exibe uma mensagem temporária e reinicia o temporizador do toast. */
 function showToast(message) {
   const toast = document.querySelector('#planning-toast');
   toast.textContent = message;
@@ -58,6 +65,7 @@ function showToast(message) {
   state.toastTimer = setTimeout(() => toast.classList.remove('visible'), 3200);
 }
 
+/** Executa requisições mutáveis, trata expiração da sessão e padroniza erros. */
 async function requestJson(endpoint, options) {
   const response = await fetch(endpoint, {
     ...options,
@@ -73,6 +81,7 @@ async function requestJson(endpoint, options) {
   return data;
 }
 
+/** Preenche o filtro anual, mantendo o ano corrente selecionado por padrão. */
 function populateYears() {
   const current = new Date().getFullYear();
   const select = document.querySelector('#planning-year-filter');
@@ -80,11 +89,13 @@ function populateYears() {
     .map((year) => `<option value="${year}"${year === current ? ' selected' : ''}>${year}</option>`).join('');
 }
 
+/** Resolve a UHE selecionada dentro do catálogo carregado pela API. */
 function selectedPlant() {
   const id = Number(document.querySelector('#planning-plant-filter').value);
   return state.plants.find((plant) => plant.id === id) || null;
 }
 
+/** Reconstrói as opções de UHE sem perder uma seleção ainda válida. */
 function renderPlantOptions() {
   const select = document.querySelector('#planning-plant-filter');
   const current = select.value;
@@ -94,6 +105,7 @@ function renderPlantOptions() {
   if ([...select.options].some((option) => option.value === current)) select.value = current;
 }
 
+/** Limita as UGs à UHE selecionada ou lista todas quando não há filtro. */
 function renderUnitOptions() {
   const select = document.querySelector('#planning-unit-filter');
   const current = select.value;
@@ -105,6 +117,7 @@ function renderUnitOptions() {
   if ([...select.options].some((option) => option.value === current)) select.value = current;
 }
 
+/** Preenche o filtro de tipos de manutenção e preserva a seleção corrente. */
 function renderTypeOptions() {
   const select = document.querySelector('#planning-type-filter');
   const current = select.value;
@@ -114,6 +127,7 @@ function renderTypeOptions() {
   if ([...select.options].some((option) => option.value === current)) select.value = current;
 }
 
+/** Renderiza as legendas de estados e padrões de tipos presentes no resultado. */
 function renderLegends() {
   document.querySelector('#status-legend').innerHTML = state.states.map((item) =>
     `<span><i class="legend-color" style="--status-color:${statusColor(item.name)}"></i>${escapeHtml(item.name)}</span>`
@@ -124,6 +138,7 @@ function renderLegends() {
     : '<span>Os tipos de manutenção serão identificados por padrões diferentes nas barras.</span>';
 }
 
+/** Resume a quantidade total e a distribuição dos registros por estado. */
 function renderSummary() {
   const counts = new Map();
   state.items.forEach((item) => counts.set(item.status, (counts.get(item.status) || 0) + 1));
@@ -131,10 +146,12 @@ function renderSummary() {
   document.querySelector('#planning-summary').innerHTML = `<strong>${state.items.length}</strong> planejamento${state.items.length === 1 ? '' : 's'}${details ? ` · ${details}` : ''}`;
 }
 
+/** Calcula o deslocamento, em dias, de uma data em relação ao início do ano. */
 function dayOffset(date, year) {
   return Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.UTC(year, 0, 1)) / 86400000);
 }
 
+/** Monta as ações de edição, execução e cancelamento permitidas para um item. */
 function actionButtons(item, compact = false) {
   const terminal = ['executado', 'cancelado'].includes(normalize(item.status));
   if (terminal) return '<span title="Planejamento encerrado">—</span>';
@@ -145,6 +162,7 @@ function actionButtons(item, compact = false) {
     <button class="icon-action danger" type="button" data-state="cancelado" data-id="${item.id}" title="Cancelar planejamento"><i data-local-icon="clock-alert"></i></button>`;
 }
 
+/** Monta o conteúdo detalhado e seguro exibido ao inspecionar uma barra. */
 function ganttTooltipContent(item) {
   return `<strong>${escapeHtml(item.description)}</strong>
     <span><b>UHE / UG:</b> ${escapeHtml(item.plant)} / ${escapeHtml(item.unitName)}</span>
@@ -157,6 +175,7 @@ function ganttTooltipContent(item) {
     <small>Clique na barra para abrir o planejamento.</small>`;
 }
 
+/** Liga mouse, foco e rolagem ao tooltip único compartilhado pelo Gantt. */
 function bindGanttTooltips(container) {
   let tooltip = document.querySelector('#gantt-tooltip');
   if (!tooltip) {
@@ -196,6 +215,7 @@ function bindGanttTooltips(container) {
   container.onscroll = hide;
 }
 
+/** Agrupa planejamentos por UHE/UG e desenha uma única faixa anual por máquina. */
 function renderGantt() {
   const container = document.querySelector('#gantt-container');
   document.querySelector('#gantt-title').textContent = `Planejamento ${state.year}`;
@@ -236,6 +256,7 @@ function renderGantt() {
   bindGanttTooltips(container);
 }
 
+/** Renderiza uma linha detalhada para cada planejamento filtrado. */
 function renderTable() {
   const body = document.querySelector('#planning-table-body');
   body.innerHTML = state.items.length ? state.items.map((item) => `
@@ -251,6 +272,7 @@ function renderTable() {
   bindItemActions(body);
 }
 
+/** Sincroniza as duas visualizações, legendas, resumo, ícones e atualização. */
 function renderAll() {
   renderLegends();
   renderSummary();
@@ -260,6 +282,7 @@ function renderAll() {
   document.querySelector('#planning-update').textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date());
 }
 
+/** Remove caracteres inválidos e codifica valores destinados aos XMLs do XLSX. */
 function escapeXml(value) {
   return String(value ?? '')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
@@ -270,6 +293,7 @@ function escapeXml(value) {
     .replaceAll("'", '&apos;');
 }
 
+/** Converte um índice de coluna baseado em 1 para a notação A, B, ..., AA. */
 function excelColumnName(index) {
   let name = '';
   for (let value = index; value > 0; value = Math.floor((value - 1) / 26)) {
@@ -278,6 +302,7 @@ function excelColumnName(index) {
   return name;
 }
 
+/** Serializa uma célula numérica ou textual no formato OOXML da planilha. */
 function xlsxCell(value, row, column, style = 0) {
   const reference = `${excelColumnName(column)}${row}`;
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -286,6 +311,7 @@ function xlsxCell(value, row, column, style = 0) {
   return `<c r="${reference}" t="inlineStr"${style ? ` s="${style}"` : ''}><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
 }
 
+/** Gera a planilha com as onze colunas de negócio e apenas os itens filtrados. */
 function buildPlanningSheetXml() {
   const headers = [
     'Polo', 'Unidade', 'Unid. Geradora', 'Tipo de manutenção', 'Descrição da manutenção',
@@ -323,6 +349,7 @@ function buildPlanningSheetXml() {
 </worksheet>`;
 }
 
+/** Calcula o CRC-32 exigido para cada entrada armazenada no contêiner ZIP. */
 function crc32(bytes) {
   let crc = 0xFFFFFFFF;
   for (const byte of bytes) {
@@ -332,6 +359,7 @@ function crc32(bytes) {
   return (crc ^ 0xFFFFFFFF) >>> 0;
 }
 
+/** Concatena blocos binários sem converter o conteúdo para texto. */
 function joinByteArrays(parts) {
   const result = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
   let offset = 0;
@@ -342,6 +370,7 @@ function joinByteArrays(parts) {
   return result;
 }
 
+/** Cria um ZIP sem compressão com cabeçalhos locais e diretório central válidos. */
 function createZip(files) {
   const encoder = new TextEncoder();
   const localParts = [];
@@ -400,6 +429,7 @@ function createZip(files) {
   return joinByteArrays([...localParts, centralDirectory, end]);
 }
 
+/** Empacota worksheet, estilos e relacionamentos em um arquivo XLSX real. */
 function buildPlanningWorkbook() {
   return createZip({
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
@@ -411,6 +441,7 @@ function buildPlanningWorkbook() {
   });
 }
 
+/** Baixa os registros filtrados como XLSX ou informa quando não existem dados. */
 function exportPlanningToExcel() {
   if (!state.items.length) {
     showToast('Não há planejamentos para exportar com os filtros atuais.');
@@ -430,6 +461,7 @@ function exportPlanningToExcel() {
   showToast('Dados do planejamento exportados para Excel.');
 }
 
+/** Consulta os filtros atuais, atualiza catálogos e redesenha toda a página. */
 async function loadPlanning() {
   const filters = new URLSearchParams({ year: document.querySelector('#planning-year-filter').value });
   const plant = document.querySelector('#planning-plant-filter').value;
@@ -450,6 +482,7 @@ async function loadPlanning() {
   renderAll();
 }
 
+/** Preenche os catálogos do diálogo e limita os estados aceitos na edição. */
 function setFormOptions() {
   const form = document.querySelector('#planning-form');
   const plantSelect = form.elements.namedItem('plantId');
@@ -461,6 +494,7 @@ function setFormOptions() {
   renderDialogUnits();
 }
 
+/** Reconstrói as UGs do formulário conforme a UHE escolhida. */
 function renderDialogUnits(selectedId = '') {
   const form = document.querySelector('#planning-form');
   const plant = state.plants.find((item) => item.id === Number(form.elements.namedItem('plantId').value));
@@ -469,11 +503,13 @@ function renderDialogUnits(selectedId = '') {
   form.elements.namedItem('unitId').value = String(selectedId || '');
 }
 
+/** Define com segurança o valor de um campo quando ele existe no formulário. */
 function setValue(form, name, value) {
   const field = form.elements.namedItem(name);
   if (field) field.value = value ?? '';
 }
 
+/** Inicializa e abre o diálogo centralizado para um novo planejamento. */
 function openNewDialog() {
   const form = document.querySelector('#planning-form');
   state.editingId = null;
@@ -494,6 +530,7 @@ function openNewDialog() {
   document.querySelector('#planning-dialog').showModal();
 }
 
+/** Carrega um planejamento editável e sugere Reprogramado como novo estado. */
 function openEditDialog(id) {
   const item = state.items.find((entry) => entry.id === Number(id));
   if (!item || ['executado', 'cancelado'].includes(normalize(item.status))) return;
@@ -514,10 +551,12 @@ function openEditDialog(id) {
   document.querySelector('#planning-dialog').showModal();
 }
 
+/** Converte os campos do formulário em um objeto simples para a API. */
 function formPayload(form) {
   return Object.fromEntries(new FormData(form).entries());
 }
 
+/** Persiste inclusão ou edição e recarrega os dados após a confirmação. */
 async function savePlanning(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -538,6 +577,7 @@ async function savePlanning(event) {
   }
 }
 
+/** Prepara o diálogo de transição rápida para Executado ou Cancelado. */
 function openStateDialog(id, stateName) {
   const item = state.items.find((entry) => entry.id === Number(id));
   const target = state.states.find((entry) => normalize(entry.name) === normalize(stateName));
@@ -558,6 +598,7 @@ function openStateDialog(id, stateName) {
   document.querySelector('#state-dialog').showModal();
 }
 
+/** Registra uma transição rápida de estado e atualiza as visualizações. */
 async function saveState(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -579,11 +620,13 @@ async function saveState(event) {
   }
 }
 
+/** Associa os controles gerados dinamicamente aos diálogos correspondentes. */
 function bindItemActions(root) {
   root.querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => openEditDialog(button.dataset.edit)));
   root.querySelectorAll('[data-state]').forEach((button) => button.addEventListener('click', () => openStateDialog(button.dataset.id, button.dataset.state)));
 }
 
+/** Alterna Gantt e Tabela mantendo ARIA e o estado interno sincronizados. */
 function setView(view) {
   state.activeView = view;
   document.querySelector('#gantt-view').hidden = view !== 'gantt';
@@ -595,6 +638,7 @@ function setView(view) {
   });
 }
 
+/** Registra filtros, diálogos, atualização, exportação e navegação responsiva. */
 function bindInteractions() {
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
@@ -616,6 +660,7 @@ function bindInteractions() {
   document.querySelector('#state-dialog-cancel').addEventListener('click', () => document.querySelector('#state-dialog').close());
 }
 
+/** Valida a sessão, prepara controles e executa a primeira carga da página. */
 async function init() {
   try {
     await initializeAuthenticatedPage();

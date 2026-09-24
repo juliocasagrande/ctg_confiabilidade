@@ -8,6 +8,8 @@ Com exceção de `/api/health` e dos endpoints de autenticação, todas as rotas
 exigem o cookie de sessão emitido pelo backend. Requisições sem sessão válida
 retornam HTTP 401. Os endpoints GET podem ser usados por qualquer usuário SSO
 habilitado; alterações de configuração exigem `ENG_USUARIOS.ADMIN = 1`.
+As gravações de planejamento exigem sessão válida, mas não o perfil administrativo
+reservado às rotas `/api/settings/*`.
 
 ## Endpoints
 
@@ -77,6 +79,33 @@ Retorna o payload da visão **Reliability Engineering Dashboard — Unidades Ger
 `filters.plants` é carregado do SQL Server com as UHEs de `dbo.ENG_UHES` em que `ATIVO = 1`. Cada item contém sua coleção `units`, obtida pela relação `ENG_ATIVOS_UHE.UHE_ID = ENG_UHES.UP_COD` e `ENG_ATIVOS_UHE.ATIVO_UHE_ID = ENG_UGS.UG_COD`.
 
 Ao selecionar uma UHE, o front-end limita o dropdown de UG às unidades relacionadas a ela. MTBF, MTTR, disponibilidade, horas e quantidade de falhas, tendências mensais, causas, horas por sistema, manutenção, disponibilidade por usina e eventos recentes são dinâmicos. Permanecem como valores de apoio os campos que ainda exigem regra funcional: Health Index, taxa de falha, energia/impacto em MWh e backlog.
+
+### Planejamento de manutenções
+
+#### `GET /api/planning`
+
+Lista os planejamentos que interceptam o ano solicitado e retorna também os catálogos `plants`, `types` e `states`. Aceita os filtros opcionais:
+
+- `year=AAAA`: ano do cronograma; na ausência, usa o ano corrente;
+- `plant=<UP_COD>`: UHE;
+- `unit=<ATIVO_UHE_ID>`: unidade geradora;
+- `type=<TIPO_ID>`: tipo de manutenção.
+
+Cada item contém identificação da UHE/UG, `complexName` (Polo/complexo vindo de `ENG_UHES.POLO_NOME`), tipo, descrição, classificação, legenda, período, duração, estado atual e observação. O front-end usa a mesma coleção filtrada no Gantt, na tabela e na exportação XLSX.
+
+#### `POST /api/planning`
+
+Cria um planejamento e registra automaticamente seu primeiro período no estado **Planejado**. O JSON deve informar `unitId`, `typeId`, `description`, `classification`, `start` e `end`; `legend`, `fullDescription` e `observation` são opcionais.
+
+#### `PUT /api/planning/:id`
+
+Atualiza os dados principais e acrescenta um novo período ao histórico. Além dos campos do planejamento, exige `stateId`. A edição oferece os estados Programado, Reprogramado, Executado e Cancelado. Planejamentos já Executados ou Cancelados são terminais e não aceitam novos estados.
+
+#### `POST /api/planning/:id/state`
+
+Registra uma transição rápida de estado com `stateId`, `start`, `end` e `observation`. É usado pelas ações de execução e cancelamento da tabela.
+
+Datas usam `AAAA-MM-DD`, o término não pode anteceder o início e IDs inexistentes retornam erro de validação. Estados terminais ou duplicados incompatíveis retornam HTTP 409.
 
 ### `GET /api/health`
 

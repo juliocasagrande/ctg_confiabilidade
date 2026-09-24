@@ -1,5 +1,6 @@
 const { getPool, sql } = require('../config/database');
 
+/** Converte e valida identificadores inteiros positivos recebidos pela API. */
 function asInteger(value, field) {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) {
@@ -10,6 +11,7 @@ function asInteger(value, field) {
   return parsed;
 }
 
+/** Normaliza textos opcionais ou obrigatórios e aplica o limite da coluna SQL. */
 function asText(value, field, maxLength, required = true) {
   const text = String(value ?? '').trim();
   if (required && !text) {
@@ -25,6 +27,7 @@ function asText(value, field, maxLength, required = true) {
   return text || null;
 }
 
+/** Valida uma data civil no formato AAAA-MM-DD e a converte para UTC. */
 function asDate(value, field) {
   const text = String(value || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
@@ -41,6 +44,7 @@ function asDate(value, field) {
   return date;
 }
 
+/** Valida o payload de criação, edição ou alteração isolada de período. */
 function parsePayload(payload, options = {}) {
   const start = asDate(payload.start, 'Data inicial');
   const end = asDate(payload.end, 'Data final');
@@ -63,6 +67,7 @@ function parsePayload(payload, options = {}) {
   };
 }
 
+/** Adiciona ao request os parâmetros pertencentes ao cadastro do planejamento. */
 function bindPlanFields(request, values) {
   return request
     .input('unitId', sql.Int, values.unitId)
@@ -73,6 +78,7 @@ function bindPlanFields(request, values) {
     .input('legend', sql.NVarChar(150), values.legend);
 }
 
+/** Adiciona ao request os parâmetros do período e de seu estado histórico. */
 function bindPeriodFields(request, values) {
   return request
     .input('start', sql.DateTime, values.start)
@@ -81,6 +87,7 @@ function bindPeriodFields(request, values) {
     .input('observation', sql.NVarChar(sql.MAX), values.observation);
 }
 
+/** Carrega UHEs/UGs, tipos de manutenção e estados usados nos formulários. */
 async function listPlanningCatalogs(pool) {
   const result = await pool.request().query(`
     SELECT U.UP_COD AS plantId, U.ORDEM AS plantOrder, U.NOME_CURTO AS plantName,
@@ -118,6 +125,7 @@ async function listPlanningCatalogs(pool) {
   };
 }
 
+/** Lista planejamentos do ano e aplica filtros de UHE, UG e tipo de manutenção. */
 async function listPlannings(filters = {}) {
   const year = Number(filters.year) || new Date().getFullYear();
   if (!Number.isInteger(year) || year < 2000 || year > 2200) {
@@ -174,6 +182,7 @@ async function listPlannings(filters = {}) {
   };
 }
 
+/** Confirma que a UG e o tipo informados existem antes de qualquer gravação. */
 async function assertReferences(transaction, values) {
   const result = await new sql.Request(transaction)
     .input('unitId', sql.Int, values.unitId)
@@ -190,6 +199,7 @@ async function assertReferences(transaction, values) {
   }
 }
 
+/** Acrescenta um período ao histórico, impedindo transições após estado terminal. */
 async function insertPeriod(transaction, planId, values) {
   const request = bindPeriodFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
   const state = await request.query(`
@@ -230,6 +240,7 @@ async function insertPeriod(transaction, planId, values) {
   `);
 }
 
+/** Cria o planejamento e seu primeiro período Planejado em uma única transação. */
 async function createPlanning(payload) {
   const values = parsePayload(payload, { initial: true });
   const pool = await getPool();
@@ -263,6 +274,7 @@ async function createPlanning(payload) {
   }
 }
 
+/** Atualiza os dados principais e registra o novo estado/período atomicamente. */
 async function updatePlanning(planIdValue, payload) {
   const planId = asInteger(planIdValue, 'Planejamento');
   const values = parsePayload(payload);
@@ -293,6 +305,7 @@ async function updatePlanning(planIdValue, payload) {
   }
 }
 
+/** Registra somente uma mudança de estado para um planejamento existente. */
 async function changePlanningState(planIdValue, payload) {
   const planId = asInteger(planIdValue, 'Planejamento');
   const values = parsePayload(payload, { periodOnly: true });

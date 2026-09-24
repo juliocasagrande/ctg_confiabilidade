@@ -254,6 +254,48 @@ Consulta as UHEs ativas em `ENG_UHES` e agrupa as unidades encontradas por meio 
 
 Consulta SAGER, paradas forçadas, cadastro de sistemas e causas, planejamento de manutenção e KPI de disponibilidade. Retorna os indicadores, tendências e agregados compatíveis com o período, UHE, UG e sistema selecionados.
 
+## Planejamento de manutenções
+
+### `listPlanningCatalogs(pool)` e `listPlannings(filters)` — `backend/repositories/planningRepository.js`
+
+A primeira função monta os catálogos de UHE/UG, tipos e estados. A segunda consulta `vPLAN_MANUTENCAO_UGS`, aplica ano, UHE, UG e tipo, associa `ENG_UHES.POLO_NOME` como Polo e devolve somente planejamentos que interceptam o período anual.
+
+### `createPlanning(payload)`, `updatePlanning(id, payload)` e `changePlanningState(id, payload)`
+
+Executam as gravações de planejamento em transações SQL. A inclusão cria o estado Planejado; a edição atualiza os campos principais e acrescenta um período; a alteração rápida acrescenta somente um novo estado/período. Referências, datas, transições terminais e duplicidades são validadas antes do commit.
+
+### `renderGantt()` — `public/js/planning.js`
+
+Agrupa os itens filtrados por UHE/UG e cria uma única linha anual por máquina. Cada manutenção continua sendo uma barra independente, identificada por cor de estado e padrão do tipo. Barras podem ser abertas por clique e expõem descrição, tipo, classificação, período, duração, estado e observação no tooltip.
+
+### `bindGanttTooltips(container)` e `ganttTooltipContent(item)`
+
+Criam um tooltip único no `body`, posicionam-no dentro do viewport e o atualizam em eventos de mouse ou foco do teclado. O tooltip é ocultado ao sair da barra, perder foco ou rolar o cronograma.
+
+### `renderTable()` e `renderAll()`
+
+`renderTable` mantém uma linha por planejamento e limita textos extensos à célula. `renderAll` sincroniza legendas, resumo, Gantt, tabela, ícones e horário da última atualização.
+
+### `loadPlanning()` e funções de filtros
+
+Serializam ano, UHE, UG e tipo, consultam `/api/planning`, preservam opções válidas e renderizam novamente as duas visualizações. A seleção de UHE restringe localmente as UGs disponíveis.
+
+### `openNewDialog()`, `openEditDialog(id)` e `savePlanning(event)`
+
+Controlam o diálogo centralizado de inclusão e edição. Na edição, a lista permite Programado, Reprogramado, Executado e Cancelado; o salvamento escolhe POST ou PUT e recarrega os dados após a confirmação.
+
+### `openStateDialog(id, stateName)` e `saveState(event)`
+
+Atendem às transições rápidas para Executado ou Cancelado e registram período e observação pelo endpoint de estado.
+
+### `buildPlanningSheetXml()`, `createZip(files)` e `buildPlanningWorkbook()`
+
+Geram no navegador uma planilha OOXML e empacotam seus componentes em um ZIP compatível com `.xlsx`, incluindo CRC-32 e diretório central. A planilha contém apenas Polo, Unidade, Unid. Geradora, Tipo de manutenção, Descrição, Classificação, Início, Término, Duração, Status e Observação.
+
+### `exportPlanningToExcel()`
+
+Baixa um `.xlsx` real usando os itens já filtrados, independentemente de a visualização ativa ser Gantt ou Tabela. Quando não há registros, apenas apresenta uma mensagem ao usuário.
+
 ## Autenticação e autorização
 
 ### `getAuthConfig()` — `backend/config/auth.js`
