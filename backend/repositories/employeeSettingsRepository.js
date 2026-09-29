@@ -187,8 +187,13 @@ async function validateActiveRelationships(pool, employee) {
           SELECT 1 FROM dbo.ENG_EMPRESAS WHERE EMPRESA_COD = @companyId AND ATIVO = 1
         ) THEN 1 ELSE 0 END AS validCompany,
         CASE WHEN EXISTS (
-          SELECT 1 FROM dbo.ENG_AREAS
-          WHERE AREA_COD = @areaId AND UP_COD = @uheId AND ATIVO = 1
+          SELECT 1
+          FROM dbo.ENG_AREAS AS A
+          INNER JOIN dbo.ENG_AREA_UHE AS AU
+            ON AU.AREA_COD = A.AREA_COD
+          WHERE A.AREA_COD = @areaId
+            AND AU.UP_COD = @uheId
+            AND A.ATIVO = 1
         ) THEN 1 ELSE 0 END AS validArea,
         CASE WHEN @cityId IS NULL OR EXISTS (
           SELECT 1 FROM dbo.ENG_CIDADES WHERE CIDADE_COD = @cityId
@@ -229,11 +234,12 @@ async function listEmployeeCatalogs() {
     WHERE ATIVO = 1
     ORDER BY NOME;
 
-    SELECT A.AREA_COD AS id, A.UP_COD AS uheId, A.NOME AS name, A.SIGLA AS acronym
+    SELECT A.AREA_COD AS id, AU.UP_COD AS uheId, A.NOME AS name, A.SIGLA AS acronym
     FROM dbo.ENG_AREAS AS A
-    INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = A.UP_COD AND U.ATIVO = 1
+    INNER JOIN dbo.ENG_AREA_UHE AS AU ON AU.AREA_COD = A.AREA_COD
+    INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = AU.UP_COD AND U.ATIVO = 1
     WHERE A.ATIVO = 1
-    ORDER BY A.NOME;
+    ORDER BY A.NOME, AU.UP_COD;
 
     SELECT C.CIDADE_COD AS id, C.ESTADO_COD AS stateId, C.CIDADE AS name
     FROM dbo.ENG_CIDADES AS C

@@ -11,6 +11,12 @@ const state = {
   employeeAreas: [],
   employeeCities: [],
   employeeStates: [],
+  areas: [],
+  areasLoaded: false,
+  areaEditingCode: null,
+  configuredCompanies: [],
+  configuredCompaniesLoaded: false,
+  companyEditingCode: null,
   nextEmployeeCode: '1',
   employeesLoaded: false,
   editingCode: null,
@@ -29,6 +35,10 @@ const form = document.querySelector('#uhe-form');
 const dialog = document.querySelector('#uhe-dialog');
 const employeeForm = document.querySelector('#employee-form');
 const employeeDialog = document.querySelector('#employee-dialog');
+const areaForm = document.querySelector('#area-form');
+const areaDialog = document.querySelector('#area-dialog');
+const companyForm = document.querySelector('#company-form');
+const companyDialog = document.querySelector('#company-dialog');
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -717,8 +727,182 @@ async function saveEmployee(event) {
   }
 }
 
+function setCatalogFormValue(catalogForm, name, value) {
+  const field = catalogForm.elements.namedItem(name);
+  if (field.type === 'checkbox') field.checked = Boolean(value);
+  else field.value = value ?? '';
+}
+
+function renderAreaTable() {
+  const term = normalizeSearch(document.querySelector('#area-search').value.trim());
+  const items = term
+    ? state.areas.filter((area) => normalizeSearch([area.code, area.name, area.acronym].join(' ')).includes(term))
+    : state.areas;
+  const body = document.querySelector('#area-table-body');
+  body.innerHTML = items.length ? items.map((area) => `
+    <tr class="${area.active ? '' : 'employee-row-inactive'}">
+      <td><span class="uhe-name-cell"><strong>${escapeHtml(area.name)}</strong></span></td>
+      <td>${escapeHtml(area.acronym)}</td>
+      <td><span class="status-pill ${area.active ? 'active' : ''}">${area.active ? 'Ativa' : 'Inativa'}</span></td>
+      <td class="actions-column">${state.isAdmin ? `
+        <button class="edit-uhe-button" type="button" data-edit-area="${escapeHtml(area.code)}">
+          <i data-local-icon="pencil-square"></i><span>Editar</span>
+        </button>` : '<span aria-label="Somente leitura">—</span>'}</td>
+    </tr>`).join('') : '<tr><td colspan="4" class="table-message">Nenhuma área encontrada para o filtro informado.</td></tr>';
+  const label = items.length === 1 ? '1 área' : `${items.length} áreas`;
+  document.querySelector('#area-list-count').textContent = items.length === state.areas.length ? label : `${label} de ${state.areas.length}`;
+  replaceLocalIcons(body);
+  body.querySelectorAll('[data-edit-area]').forEach((button) => {
+    button.addEventListener('click', () => openAreaDialog(button.dataset.editArea));
+  });
+}
+
+async function loadAreas() {
+  const button = document.querySelector('#new-area-button');
+  button.disabled = true;
+  document.querySelector('#area-table-body').innerHTML = '<tr><td colspan="4" class="table-message">Carregando áreas...</td></tr>';
+  const data = await getJson('/api/settings/areas');
+  state.areas = Array.isArray(data.items) ? data.items : [];
+  state.areasLoaded = true;
+  renderAreaTable();
+  button.disabled = false;
+}
+
+function openAreaDialog(code = null) {
+  const area = code === null ? null : state.areas.find((item) => String(item.code) === String(code));
+  if (code !== null && !area) return;
+  state.areaEditingCode = area ? String(area.code) : null;
+  areaForm.reset();
+  setCatalogFormValue(areaForm, 'code', area?.code ?? Math.max(0, ...state.areas.map((item) => Number(item.code) || 0)) + 1);
+  setCatalogFormValue(areaForm, 'acronym', area?.acronym);
+  setCatalogFormValue(areaForm, 'name', area?.name);
+  setCatalogFormValue(areaForm, 'active', area?.active ?? true);
+  areaForm.elements.namedItem('code').disabled = Boolean(area);
+  document.querySelector('#area-dialog-mode').textContent = area ? 'EDIÇÃO DE CONFIGURAÇÃO' : 'NOVA CONFIGURAÇÃO';
+  document.querySelector('#area-dialog-title').textContent = area ? `Editar ${area.name}` : 'Nova área';
+  document.querySelector('#area-form-status').textContent = '';
+  document.querySelector('#save-area-button').disabled = false;
+  areaDialog.showModal();
+}
+
+async function saveArea(event) {
+  event.preventDefault();
+  if (!areaForm.reportValidity()) return;
+  const button = document.querySelector('#save-area-button');
+  const status = document.querySelector('#area-form-status');
+  button.disabled = true;
+  status.textContent = 'Salvando...';
+  try {
+    const value = (name) => areaForm.elements.namedItem(name).value.trim();
+    const payload = { code: value('code'), acronym: value('acronym'), name: value('name'), active: areaForm.elements.namedItem('active').checked };
+    const editing = state.areaEditingCode !== null;
+    await requestJson(editing ? `/api/settings/areas/${encodeURIComponent(state.areaEditingCode)}` : '/api/settings/areas', {
+      method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload)
+    });
+    areaDialog.close();
+    await loadAreas();
+    state.employeesLoaded = false;
+    showToast(editing ? 'Área atualizada com sucesso.' : 'Área cadastrada com sucesso.');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderCompanyTable() {
+  const term = normalizeSearch(document.querySelector('#company-search').value.trim());
+  const items = term ? state.configuredCompanies.filter((company) => normalizeSearch([
+    company.code, company.name, company.acronym, company.email, company.phone, company.type
+  ].join(' ')).includes(term)) : state.configuredCompanies;
+  const body = document.querySelector('#company-table-body');
+  body.innerHTML = items.length ? items.map((company) => `
+    <tr class="${company.active ? '' : 'employee-row-inactive'}">
+      <td><span class="uhe-name-cell"><strong>${escapeHtml(company.name)}</strong><small>${escapeHtml(company.address || '')}</small></span></td>
+      <td>${escapeHtml(company.acronym)}</td>
+      <td>${escapeHtml(company.type)}</td>
+      <td><span class="uhe-name-cell"><strong>${escapeHtml(company.email || '—')}</strong><small>${escapeHtml(company.phone || '')}</small></span></td>
+      <td><span class="status-pill ${company.active ? 'active' : ''}">${company.active ? 'Ativa' : 'Inativa'}</span></td>
+      <td class="actions-column">${state.isAdmin ? `
+        <button class="edit-uhe-button" type="button" data-edit-company="${escapeHtml(company.code)}">
+          <i data-local-icon="pencil-square"></i><span>Editar</span>
+        </button>` : '<span aria-label="Somente leitura">—</span>'}</td>
+    </tr>`).join('') : '<tr><td colspan="6" class="table-message">Nenhuma empresa encontrada para o filtro informado.</td></tr>';
+  const label = items.length === 1 ? '1 empresa' : `${items.length} empresas`;
+  document.querySelector('#company-list-count').textContent = items.length === state.configuredCompanies.length ? label : `${label} de ${state.configuredCompanies.length}`;
+  replaceLocalIcons(body);
+  body.querySelectorAll('[data-edit-company]').forEach((button) => {
+    button.addEventListener('click', () => openCompanyDialog(button.dataset.editCompany));
+  });
+}
+
+async function loadCompanies() {
+  const button = document.querySelector('#new-company-button');
+  button.disabled = true;
+  document.querySelector('#company-table-body').innerHTML = '<tr><td colspan="6" class="table-message">Carregando empresas...</td></tr>';
+  const data = await getJson('/api/settings/empresas');
+  state.configuredCompanies = Array.isArray(data.items) ? data.items : [];
+  state.configuredCompaniesLoaded = true;
+  renderCompanyTable();
+  button.disabled = false;
+}
+
+function openCompanyDialog(code = null) {
+  const company = code === null ? null : state.configuredCompanies.find((item) => String(item.code) === String(code));
+  if (code !== null && !company) return;
+  state.companyEditingCode = company ? String(company.code) : null;
+  companyForm.reset();
+  const fields = company || {
+    code: Math.max(0, ...state.configuredCompanies.map((item) => Number(item.code) || 0)) + 1,
+    type: 0,
+    active: true
+  };
+  ['code', 'name', 'acronym', 'type', 'active', 'address', 'phone', 'email']
+    .forEach((name) => setCatalogFormValue(companyForm, name, fields[name]));
+  companyForm.elements.namedItem('code').disabled = Boolean(company);
+  document.querySelector('#company-dialog-mode').textContent = company ? 'EDIÇÃO DE CONFIGURAÇÃO' : 'NOVA CONFIGURAÇÃO';
+  document.querySelector('#company-dialog-title').textContent = company ? `Editar ${company.name}` : 'Nova empresa';
+  document.querySelector('#company-form-status').textContent = '';
+  document.querySelector('#save-company-button').disabled = false;
+  companyDialog.showModal();
+}
+
+async function saveCompany(event) {
+  event.preventDefault();
+  if (!companyForm.reportValidity()) return;
+  const button = document.querySelector('#save-company-button');
+  const status = document.querySelector('#company-form-status');
+  button.disabled = true;
+  status.textContent = 'Salvando...';
+  try {
+    const value = (name) => companyForm.elements.namedItem(name).value.trim();
+    const payload = {
+      code: value('code'), name: value('name'), acronym: value('acronym'), type: value('type'),
+      active: companyForm.elements.namedItem('active').checked, address: value('address'),
+      phone: value('phone'), email: value('email')
+    };
+    const editing = state.companyEditingCode !== null;
+    await requestJson(editing ? `/api/settings/empresas/${encodeURIComponent(state.companyEditingCode)}` : '/api/settings/empresas', {
+      method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload)
+    });
+    companyDialog.close();
+    await loadCompanies();
+    state.employeesLoaded = false;
+    try {
+      await loadUhes();
+    } catch {
+      // A empresa já foi salva; os catálogos dependentes serão atualizados no próximo acesso.
+    }
+    showToast(editing ? 'Empresa atualizada com sucesso.' : 'Empresa cadastrada com sucesso.');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function selectConfiguration(configuration) {
-  if (!['uhes', 'funcionarios'].includes(configuration)) {
+  if (!['uhes', 'funcionarios', 'areas', 'empresas'].includes(configuration)) {
     showToast('Este cadastro ainda não está disponível.');
     return;
   }
@@ -737,6 +921,22 @@ async function selectConfiguration(configuration) {
     } catch (error) {
       document.querySelector('#employee-table-body').innerHTML =
         `<tr><td colspan="5" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      showToast(error.message);
+    }
+  }
+  if (configuration === 'areas' && !state.areasLoaded) {
+    try {
+      await loadAreas();
+    } catch (error) {
+      document.querySelector('#area-table-body').innerHTML = `<tr><td colspan="4" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      showToast(error.message);
+    }
+  }
+  if (configuration === 'empresas' && !state.configuredCompaniesLoaded) {
+    try {
+      await loadCompanies();
+    } catch (error) {
+      document.querySelector('#company-table-body').innerHTML = `<tr><td colspan="6" class="table-message">${escapeHtml(error.message)}</td></tr>`;
       showToast(error.message);
     }
   }
@@ -778,6 +978,20 @@ function bindInteractions() {
   employeeDialog.addEventListener('click', (event) => {
     if (event.target === employeeDialog) closeEmployeeDialog();
   });
+
+  document.querySelector('#new-area-button').addEventListener('click', () => openAreaDialog());
+  document.querySelector('#area-search').addEventListener('input', renderAreaTable);
+  document.querySelector('#area-dialog-close-button').addEventListener('click', () => areaDialog.close());
+  document.querySelector('#area-dialog-cancel-button').addEventListener('click', () => areaDialog.close());
+  areaForm.addEventListener('submit', saveArea);
+  areaDialog.addEventListener('click', (event) => { if (event.target === areaDialog) areaDialog.close(); });
+
+  document.querySelector('#new-company-button').addEventListener('click', () => openCompanyDialog());
+  document.querySelector('#company-search').addEventListener('input', renderCompanyTable);
+  document.querySelector('#company-dialog-close-button').addEventListener('click', () => companyDialog.close());
+  document.querySelector('#company-dialog-cancel-button').addEventListener('click', () => companyDialog.close());
+  companyForm.addEventListener('submit', saveCompany);
+  companyDialog.addEventListener('click', (event) => { if (event.target === companyDialog) companyDialog.close(); });
 }
 
 async function init() {
@@ -785,6 +999,8 @@ async function init() {
   state.isAdmin = Boolean(user.admin);
   document.querySelector('#new-uhe-button').hidden = !state.isAdmin;
   document.querySelector('#new-employee-button').hidden = !state.isAdmin;
+  document.querySelector('#new-area-button').hidden = !state.isAdmin;
+  document.querySelector('#new-company-button').hidden = !state.isAdmin;
   if (!state.isAdmin) {
     const subtitle = document.querySelector('.settings-header p');
     if (subtitle) subtitle.textContent = 'Consulta dos cadastros do painel executivo — acesso somente leitura.';

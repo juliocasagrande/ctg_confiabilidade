@@ -121,6 +121,12 @@ Verificação simples de disponibilidade do servidor:
 - `GET /api/settings/uhes/:code/photo`: carrega sob demanda a foto cadastrada como uma URL Base64.
 - `POST /api/settings/uhes`: insere um cadastro em `dbo.ENG_UHES`.
 - `PUT /api/settings/uhes/:code`: atualiza o cadastro, mantendo `UP_COD` imutável.
+- `GET /api/settings/areas`: lista áreas ativas e inativas de `dbo.ENG_AREAS`.
+- `POST /api/settings/areas`: insere uma área em `dbo.ENG_AREAS`.
+- `PUT /api/settings/areas/:code`: atualiza uma área, mantendo `AREA_COD` imutável.
+- `GET /api/settings/empresas`: lista empresas ativas e inativas de `dbo.ENG_EMPRESAS`.
+- `POST /api/settings/empresas`: insere uma empresa em `dbo.ENG_EMPRESAS`.
+- `PUT /api/settings/empresas/:code`: atualiza uma empresa, mantendo `EMPRESA_COD` imutável.
 
 As gravações aceitam JSON e validam obrigatoriedade, limites de texto, inteiros, coordenadas e foto Base64 de até 5 MB. O código da UHE é obrigatório também na inclusão porque `UP_COD` não é uma coluna `IDENTITY`.
 

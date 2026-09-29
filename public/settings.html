@@ -52,6 +52,11 @@
               <span><strong>Empresas</strong><small>Gerenciamento de empresas</small></span>
               <i data-local-icon="chevron-right"></i>
             </button>
+            <button class="configuration-nav-button" type="button" data-configuration="ativos">
+              <i data-local-icon="building-gear"></i>
+              <span><strong>Ativos</strong><small>Cadastro de Ativos</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
           </aside>
         <div class="settings-sidebar-footer">
           <button class="back-link" data-auth-logout type="button">
@@ -168,6 +173,36 @@
               <div class="list-footer">
                 <span id="employee-list-count">0 funcionários</span>
               </div>
+            </section>
+
+            <section class="settings-view" data-settings-view="areas" hidden>
+              <div class="configuration-heading"><i data-local-icon="people"></i><h2>Configuração de Áreas</h2></div>
+              <div class="uhe-toolbar">
+                <label class="uhe-search"><span>Buscar área</span><input id="area-search" type="search" placeholder="Nome, sigla ou código" autocomplete="off" /></label>
+                <button class="primary-button" id="new-area-button" type="button" disabled><i data-local-icon="people"></i><span>Nova área</span></button>
+              </div>
+              <div class="uhe-table-wrap">
+                <table class="uhe-table">
+                  <thead><tr><th>Área</th><th>Sigla</th><th>Status</th><th class="actions-column">Ações</th></tr></thead>
+                  <tbody id="area-table-body"><tr><td colspan="4" class="table-message">Selecione Áreas para carregar os cadastros.</td></tr></tbody>
+                </table>
+              </div>
+              <div class="list-footer"><span id="area-list-count">0 áreas</span></div>
+            </section>
+
+            <section class="settings-view" data-settings-view="empresas" hidden>
+              <div class="configuration-heading"><i data-local-icon="buildings"></i><h2>Configuração de Empresas</h2></div>
+              <div class="uhe-toolbar">
+                <label class="uhe-search"><span>Buscar empresa</span><input id="company-search" type="search" placeholder="Nome, sigla, contato ou código" autocomplete="off" /></label>
+                <button class="primary-button" id="new-company-button" type="button" disabled><i data-local-icon="buildings"></i><span>Nova empresa</span></button>
+              </div>
+              <div class="uhe-table-wrap">
+                <table class="uhe-table">
+                  <thead><tr><th>Empresa</th><th>Sigla</th><th>Tipo</th><th>Contato</th><th>Status</th><th class="actions-column">Ações</th></tr></thead>
+                  <tbody id="company-table-body"><tr><td colspan="6" class="table-message">Selecione Empresas para carregar os cadastros.</td></tr></tbody>
+                </table>
+              </div>
+              <div class="list-footer"><span id="company-list-count">0 empresas</span></div>
             </section>
           </article>
 
@@ -366,6 +401,57 @@
             <i data-local-icon="circle-check-big"></i>
             <span>Salvar funcionário</span>
           </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="uhe-dialog catalog-dialog" id="area-dialog" aria-labelledby="area-dialog-title">
+      <form id="area-form" method="dialog">
+        <header class="dialog-header">
+          <div><span id="area-dialog-mode">NOVA CONFIGURAÇÃO</span><h2 id="area-dialog-title">Nova área</h2></div>
+          <button class="dialog-close" id="area-dialog-close-button" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="dialog-content"><div class="form-section">
+          <h3>Identificação</h3>
+          <div class="form-grid catalog-form-grid">
+            <label><span>Código *</span><input name="code" type="number" min="1" step="1" required /></label>
+            <label><span>Sigla *</span><input name="acronym" maxlength="15" required /></label>
+            <label class="span-2"><span>Nome *</span><input name="name" maxlength="150" required /></label>
+            <label><span>Ativa</span><input class="checkbox-input" name="active" type="checkbox" /></label>
+          </div>
+        </div></div>
+        <footer class="dialog-footer">
+          <span class="form-status" id="area-form-status" role="status" aria-live="polite"></span>
+          <button class="secondary-button" id="area-dialog-cancel-button" type="button">Cancelar</button>
+          <button class="primary-button" id="save-area-button" type="submit"><i data-local-icon="circle-check-big"></i><span>Salvar área</span></button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="uhe-dialog catalog-dialog" id="company-dialog" aria-labelledby="company-dialog-title">
+      <form id="company-form" method="dialog">
+        <header class="dialog-header">
+          <div><span id="company-dialog-mode">NOVA CONFIGURAÇÃO</span><h2 id="company-dialog-title">Nova empresa</h2></div>
+          <button class="dialog-close" id="company-dialog-close-button" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="dialog-content">
+          <div class="form-section"><h3>Identificação</h3><div class="form-grid catalog-form-grid">
+            <label><span>Código *</span><input name="code" type="number" min="1" step="1" required /></label>
+            <label><span>Sigla *</span><input name="acronym" maxlength="50" required /></label>
+            <label><span>Tipo (código) *</span><input name="type" type="number" min="0" step="1" value="0" required /></label>
+            <label><span>Ativa</span><input class="checkbox-input" name="active" type="checkbox" /></label>
+            <label class="span-2"><span>Nome *</span><input name="name" maxlength="80" required /></label>
+          </div></div>
+          <div class="form-section"><h3>Contato</h3><div class="form-grid catalog-form-grid">
+            <label><span>Telefone</span><input name="phone" maxlength="50" /></label>
+            <label><span>E-mail</span><input name="email" type="email" maxlength="150" /></label>
+            <label class="span-2"><span>Endereço</span><input name="address" maxlength="150" /></label>
+          </div></div>
+        </div>
+        <footer class="dialog-footer">
+          <span class="form-status" id="company-form-status" role="status" aria-live="polite"></span>
+          <button class="secondary-button" id="company-dialog-cancel-button" type="button">Cancelar</button>
+          <button class="primary-button" id="save-company-button" type="submit"><i data-local-icon="circle-check-big"></i><span>Salvar empresa</span></button>
         </footer>
       </form>
     </dialog>

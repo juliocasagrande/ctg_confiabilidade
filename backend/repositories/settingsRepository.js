@@ -297,10 +297,148 @@ async function updateConfiguredUhe(code, payload) {
   return mapConfiguredUhe(result.recordset[0]);
 }
 
+function normalizeArea(payload, codeOverride = null) {
+  return {
+    code: codeOverride ?? numericValue(payload.code, 'Código', { integer: true, min: 1 }),
+    acronym: requiredText(payload.acronym, 'Sigla', 15).toUpperCase(),
+    name: requiredText(payload.name, 'Nome', 150),
+    active: Boolean(payload.active)
+  };
+}
+
+function normalizeCompany(payload, codeOverride = null) {
+  return {
+    code: codeOverride ?? numericValue(payload.code, 'Código', { integer: true, min: 1 }),
+    name: requiredText(payload.name, 'Nome', 80),
+    acronym: requiredText(payload.acronym, 'Sigla', 50).toUpperCase(),
+    active: Boolean(payload.active),
+    address: optionalText(payload.address, 'Endereço', 150),
+    phone: optionalText(payload.phone, 'Telefone', 50),
+    email: optionalText(payload.email, 'E-mail', 150),
+    type: numericValue(payload.type, 'Tipo', { integer: true, min: 0 })
+  };
+}
+
+function mapActive(row) {
+  return { ...row, active: Boolean(row.active) };
+}
+
+/** Lista todas as áreas, inclusive inativas, para manutenção cadastral. */
+async function listConfiguredAreas() {
+  const pool = await getPool();
+  const result = await pool.request().query(`
+    SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
+    FROM dbo.ENG_AREAS
+    ORDER BY NOME, AREA_COD;
+  `);
+  return result.recordset.map(mapActive);
+}
+
+async function createConfiguredArea(payload) {
+  const area = normalizeArea(payload);
+  const pool = await getPool();
+  const result = await pool.request()
+    .input('code', sql.Int, area.code)
+    .input('acronym', sql.NVarChar(15), area.acronym)
+    .input('name', sql.NVarChar(150), area.name)
+    .input('active', sql.Bit, area.active)
+    .query(`
+      INSERT INTO dbo.ENG_AREAS (AREA_COD, SIGLA, NOME, ATIVO)
+      VALUES (@code, @acronym, @name, @active);
+
+      SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
+      FROM dbo.ENG_AREAS WHERE AREA_COD = @code;
+    `);
+  return mapActive(result.recordset[0]);
+}
+
+async function updateConfiguredArea(code, payload) {
+  const area = normalizeArea(payload, numericValue(code, 'Código', { integer: true, min: 1 }));
+  const pool = await getPool();
+  const result = await pool.request()
+    .input('code', sql.Int, area.code)
+    .input('acronym', sql.NVarChar(15), area.acronym)
+    .input('name', sql.NVarChar(150), area.name)
+    .input('active', sql.Bit, area.active)
+    .query(`
+      UPDATE dbo.ENG_AREAS
+      SET SIGLA = @acronym, NOME = @name, ATIVO = @active
+      WHERE AREA_COD = @code;
+
+      SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
+      FROM dbo.ENG_AREAS WHERE AREA_COD = @code;
+    `);
+  if (!result.recordset[0]) throw validationError('Área não encontrada.', 404);
+  return mapActive(result.recordset[0]);
+}
+
+/** Lista todas as empresas, inclusive inativas, para manutenção cadastral. */
+async function listConfiguredCompanies() {
+  const pool = await getPool();
+  const result = await pool.request().query(`
+    SELECT EMPRESA_COD AS code, NOME AS name, SIGLA AS acronym, ATIVO AS active,
+      ENDERECO AS address, TELEFONE AS phone, EMAIL AS email, TIPO AS type
+    FROM dbo.ENG_EMPRESAS
+    ORDER BY NOME, EMPRESA_COD;
+  `);
+  return result.recordset.map(mapActive);
+}
+
+function bindCompanyParameters(request, company) {
+  return request
+    .input('code', sql.Int, company.code)
+    .input('name', sql.NVarChar(80), company.name)
+    .input('acronym', sql.NVarChar(50), company.acronym)
+    .input('active', sql.Bit, company.active)
+    .input('address', sql.NVarChar(150), company.address)
+    .input('phone', sql.NVarChar(50), company.phone)
+    .input('email', sql.NVarChar(150), company.email)
+    .input('type', sql.Int, company.type);
+}
+
+async function createConfiguredCompany(payload) {
+  const company = normalizeCompany(payload);
+  const pool = await getPool();
+  const result = await bindCompanyParameters(pool.request(), company).query(`
+    INSERT INTO dbo.ENG_EMPRESAS
+      (EMPRESA_COD, NOME, SIGLA, ATIVO, ENDERECO, TELEFONE, EMAIL, TIPO)
+    VALUES
+      (@code, @name, @acronym, @active, @address, @phone, @email, @type);
+
+    SELECT EMPRESA_COD AS code, NOME AS name, SIGLA AS acronym, ATIVO AS active,
+      ENDERECO AS address, TELEFONE AS phone, EMAIL AS email, TIPO AS type
+    FROM dbo.ENG_EMPRESAS WHERE EMPRESA_COD = @code;
+  `);
+  return mapActive(result.recordset[0]);
+}
+
+async function updateConfiguredCompany(code, payload) {
+  const company = normalizeCompany(payload, numericValue(code, 'Código', { integer: true, min: 1 }));
+  const pool = await getPool();
+  const result = await bindCompanyParameters(pool.request(), company).query(`
+    UPDATE dbo.ENG_EMPRESAS
+    SET NOME = @name, SIGLA = @acronym, ATIVO = @active, ENDERECO = @address,
+      TELEFONE = @phone, EMAIL = @email, TIPO = @type
+    WHERE EMPRESA_COD = @code;
+
+    SELECT EMPRESA_COD AS code, NOME AS name, SIGLA AS acronym, ATIVO AS active,
+      ENDERECO AS address, TELEFONE AS phone, EMAIL AS email, TIPO AS type
+    FROM dbo.ENG_EMPRESAS WHERE EMPRESA_COD = @code;
+  `);
+  if (!result.recordset[0]) throw validationError('Empresa não encontrada.', 404);
+  return mapActive(result.recordset[0]);
+}
+
 module.exports = {
   listConfiguredUhes,
   listUheCompanies,
   getConfiguredUhePhoto,
   createConfiguredUhe,
-  updateConfiguredUhe
+  updateConfiguredUhe,
+  listConfiguredAreas,
+  createConfiguredArea,
+  updateConfiguredArea,
+  listConfiguredCompanies,
+  createConfiguredCompany,
+  updateConfiguredCompany
 };

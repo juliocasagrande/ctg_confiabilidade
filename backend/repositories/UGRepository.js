@@ -14,7 +14,7 @@ function toPercentage(value) {
 
 function formatNumber(value, fractionDigits = 0) {
   const number = nullableNumber(value);
-  return number === null ? '—' : number.toLocaleString('pt-BR', {
+  return number === null ? '0' : number.toLocaleString('pt-BR', {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits
   });

@@ -449,6 +449,14 @@ button:disabled {
   box-shadow: 0 20px 60px var(--color-shadow);
 }
 
+.catalog-dialog {
+  width: min(760px, calc(100vw - 28px));
+}
+
+.catalog-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .uhe-dialog::backdrop {
   background: var(--color-scrim);
   backdrop-filter: blur(3px);

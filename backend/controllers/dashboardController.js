@@ -20,7 +20,13 @@ const {
   listUheCompanies,
   getConfiguredUhePhoto,
   createConfiguredUhe,
-  updateConfiguredUhe
+  updateConfiguredUhe,
+  listConfiguredAreas,
+  createConfiguredArea,
+  updateConfiguredArea,
+  listConfiguredCompanies,
+  createConfiguredCompany,
+  updateConfiguredCompany
 } = require('../repositories/settingsRepository');
 const {
   listConfiguredEmployees,
@@ -79,6 +85,58 @@ function sendSettingsError(response, sendJson, error, entity = 'UHE') {
 
 /** Atende a listagem, inclusão e edição da configuração de UHEs. */
 async function handleSettingsRequest(request, response, url, sendJson) {
+  const areaMatch = url.pathname.match(/^\/api\/settings\/areas(?:\/(\d+))?$/);
+  if (areaMatch) {
+    try {
+      if (request.method === 'GET' && !areaMatch[1]) {
+        const items = await listConfiguredAreas();
+        sendJson(response, 200, { items, total: items.length });
+        return true;
+      }
+      if (request.method === 'POST' && !areaMatch[1]) {
+        const item = await createConfiguredArea(await readJsonBody(request));
+        sendJson(response, 201, { item });
+        return true;
+      }
+      if (request.method === 'PUT' && areaMatch[1]) {
+        const item = await updateConfiguredArea(areaMatch[1], await readJsonBody(request));
+        sendJson(response, 200, { item });
+        return true;
+      }
+      sendJson(response, 405, { error: 'Método não permitido para configuração de áreas.' });
+      return true;
+    } catch (error) {
+      sendSettingsError(response, sendJson, error, 'área');
+      return true;
+    }
+  }
+
+  const companyMatch = url.pathname.match(/^\/api\/settings\/empresas(?:\/(\d+))?$/);
+  if (companyMatch) {
+    try {
+      if (request.method === 'GET' && !companyMatch[1]) {
+        const items = await listConfiguredCompanies();
+        sendJson(response, 200, { items, total: items.length });
+        return true;
+      }
+      if (request.method === 'POST' && !companyMatch[1]) {
+        const item = await createConfiguredCompany(await readJsonBody(request));
+        sendJson(response, 201, { item });
+        return true;
+      }
+      if (request.method === 'PUT' && companyMatch[1]) {
+        const item = await updateConfiguredCompany(companyMatch[1], await readJsonBody(request));
+        sendJson(response, 200, { item });
+        return true;
+      }
+      sendJson(response, 405, { error: 'Método não permitido para configuração de empresas.' });
+      return true;
+    } catch (error) {
+      sendSettingsError(response, sendJson, error, 'empresa');
+      return true;
+    }
+  }
+
   const employeePhotoMatch = url.pathname.match(/^\/api\/settings\/funcionarios\/(\d+)\/photo$/);
   if (employeePhotoMatch) {
     try {
