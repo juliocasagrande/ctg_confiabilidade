@@ -17,6 +17,17 @@ const state = {
   configuredCompanies: [],
   configuredCompaniesLoaded: false,
   companyEditingCode: null,
+  assetCatalogsLoaded: false,
+  assetUhes: [],
+  standardAssets: [],
+  assetTypes: [],
+  assetSystems: [],
+  selectedAsset: null,
+  assetEditingId: null,
+  assetParents: [],
+  assetParentSearchTimer: null,
+  assetParentRequestId: 0,
+  assetTreeRequestId: 0,
   nextEmployeeCode: '1',
   employeesLoaded: false,
   editingCode: null,
@@ -39,6 +50,8 @@ const areaForm = document.querySelector('#area-form');
 const areaDialog = document.querySelector('#area-dialog');
 const companyForm = document.querySelector('#company-form');
 const companyDialog = document.querySelector('#company-dialog');
+const assetForm = document.querySelector('#asset-form');
+const assetDialog = document.querySelector('#asset-dialog');
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -901,8 +914,321 @@ async function saveCompany(event) {
   }
 }
 
+function assetTreeEndpoint(uheId, parentId = null) {
+  const query = new URLSearchParams({ uheId: String(uheId) });
+  if (parentId !== null) query.set('parentId', String(parentId));
+  return `/api/settings/ativos/arvore?${query}`;
+}
+
+function renderAssetTreeItems(container, items) {
+  if (!items.length) {
+    container.innerHTML = '<li class="asset-empty">Nenhum ativo encontrado neste nível.</li>';
+    return;
+  }
+  container.innerHTML = items.map((asset) => `
+    <li class="asset-tree-node" role="treeitem" data-asset-node="${escapeHtml(asset.id)}" aria-expanded="false">
+      <div class="asset-tree-row${state.selectedAsset?.id === asset.id ? ' selected' : ''}">
+        <button class="asset-tree-toggle" type="button" data-expand-asset="${escapeHtml(asset.id)}"
+          aria-label="Expandir ${escapeHtml(asset.name)}" ${asset.hasChildren ? '' : 'disabled'}>
+          <i data-local-icon="chevron-right"></i>
+        </button>
+        <button class="asset-tree-select" type="button" data-select-asset="${escapeHtml(asset.id)}">
+          <i data-local-icon="${asset.hasChildren ? 'folder-kanban' : 'cog'}"></i>
+          <span>${escapeHtml(asset.name)}</span>
+          <small>${escapeHtml(asset.typeName || 'Sem tipo')}</small>
+        </button>
+      </div>
+    </li>`).join('');
+  replaceLocalIcons(container);
+  container.querySelectorAll('[data-select-asset]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const asset = items.find((item) => String(item.id) === button.dataset.selectAsset);
+      if (asset) void selectAsset(asset);
+    });
+  });
+  container.querySelectorAll('[data-expand-asset]').forEach((button) => {
+    if (!button.disabled) button.addEventListener('click', () => void toggleAssetNode(button, items));
+  });
+}
+
+async function toggleAssetNode(button, items) {
+  const node = button.closest('.asset-tree-node');
+  const expanded = node.classList.contains('expanded');
+  if (expanded) {
+    node.classList.remove('expanded');
+    node.setAttribute('aria-expanded', 'false');
+    const children = node.querySelector(':scope > ul');
+    if (children) children.hidden = true;
+    return;
+  }
+  node.classList.add('expanded');
+  node.setAttribute('aria-expanded', 'true');
+  const existing = node.querySelector(':scope > ul');
+  if (existing) {
+    existing.hidden = false;
+    return;
+  }
+  const children = document.createElement('ul');
+  children.setAttribute('role', 'group');
+  children.innerHTML = '<li class="asset-tree-loading">Carregando...</li>';
+  node.append(children);
+  const asset = items.find((item) => String(item.id) === button.dataset.expandAsset);
+  try {
+    const data = await getJson(assetTreeEndpoint(asset.uheId, asset.id));
+    renderAssetTreeItems(children, Array.isArray(data.items) ? data.items : []);
+  } catch (error) {
+    children.innerHTML = `<li class="asset-empty">${escapeHtml(error.message)}</li>`;
+  }
+}
+
+function resetAssetSelection() {
+  state.selectedAsset = null;
+  document.querySelector('#selected-asset-name').textContent = 'Nenhum ativo selecionado';
+  document.querySelector('#selected-asset-meta').textContent = 'Selecione um item na árvore para listar seus filhos.';
+  document.querySelector('#asset-selection-actions').hidden = true;
+  document.querySelector('#asset-children-body').innerHTML =
+    '<tr><td colspan="4" class="table-message">Selecione um ativo para listar seus filhos.</td></tr>';
+  document.querySelector('#asset-children-count').textContent = '0 filhos';
+}
+
+async function loadAssetRoots() {
+  const uheId = document.querySelector('#asset-uhe-select').value;
+  const tree = document.querySelector('#asset-tree');
+  const requestId = ++state.assetTreeRequestId;
+  resetAssetSelection();
+  if (!uheId) {
+    tree.innerHTML = '<li class="asset-empty">Selecione uma UHE para carregar os ativos.</li>';
+    return;
+  }
+  tree.innerHTML = '<li class="asset-tree-loading">Carregando primeiro nível...</li>';
+  try {
+    const data = await getJson(assetTreeEndpoint(uheId));
+    if (requestId !== state.assetTreeRequestId) return;
+    renderAssetTreeItems(tree, Array.isArray(data.items) ? data.items : []);
+  } catch (error) {
+    if (requestId === state.assetTreeRequestId) tree.innerHTML = `<li class="asset-empty">${escapeHtml(error.message)}</li>`;
+    throw error;
+  }
+}
+
+function renderAssetChildren(items) {
+  const body = document.querySelector('#asset-children-body');
+  body.innerHTML = items.length ? items.map((asset) => `
+    <tr>
+      <td><span class="uhe-name-cell"><strong>${escapeHtml(asset.name)}</strong><small>Código ${escapeHtml(asset.id)}</small></span></td>
+      <td>${escapeHtml(asset.typeName || '—')}</td>
+      <td>${escapeHtml(asset.hierarchyLevel ?? '—')}</td>
+      <td class="actions-column">
+        <button class="edit-uhe-button" type="button" data-open-child="${escapeHtml(asset.id)}">
+          <i data-local-icon="chevron-right"></i><span>Abrir</span>
+        </button>
+      </td>
+    </tr>`).join('') : '<tr><td colspan="4" class="table-message">Este ativo não possui filhos.</td></tr>';
+  document.querySelector('#asset-children-count').textContent = items.length === 1 ? '1 filho' : `${items.length} filhos`;
+  replaceLocalIcons(body);
+  body.querySelectorAll('[data-open-child]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const asset = items.find((item) => String(item.id) === button.dataset.openChild);
+      if (asset) void selectAsset(asset);
+    });
+  });
+}
+
+async function selectAsset(asset) {
+  state.selectedAsset = asset;
+  document.querySelectorAll('.asset-tree-row').forEach((row) => {
+    row.classList.toggle('selected', row.closest('[data-asset-node]')?.dataset.assetNode === String(asset.id));
+  });
+  document.querySelector('#selected-asset-name').textContent = asset.name;
+  document.querySelector('#selected-asset-meta').textContent =
+    `${asset.typeName || 'Sem tipo'}${asset.hierarchyLevel === null || asset.hierarchyLevel === undefined ? '' : ` • nível ${asset.hierarchyLevel}`} • código ${asset.id}`;
+  document.querySelector('#asset-selection-actions').hidden = !state.isAdmin;
+  const body = document.querySelector('#asset-children-body');
+  body.innerHTML = '<tr><td colspan="4" class="table-message">Carregando filhos...</td></tr>';
+  try {
+    const data = await getJson(assetTreeEndpoint(asset.uheId, asset.id));
+    if (state.selectedAsset?.id !== asset.id) return;
+    renderAssetChildren(Array.isArray(data.items) ? data.items : []);
+  } catch (error) {
+    body.innerHTML = `<tr><td colspan="4" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+    showToast(error.message);
+  }
+}
+
+function renderAssetCatalogOptions() {
+  const uheOptions = state.assetUhes.map((uhe) =>
+    `<option value="${escapeHtml(uhe.id)}">${escapeHtml(uhe.acronym || uhe.name)} — ${escapeHtml(uhe.name)}${uhe.active ? '' : ' (inativa)'}</option>`
+  ).join('');
+  document.querySelector('#asset-uhe-select').innerHTML = uheOptions;
+  assetForm.elements.namedItem('uheId').innerHTML = uheOptions;
+  assetForm.elements.namedItem('standardAssetId').innerHTML = '<option value="">Selecione...</option>' +
+    state.standardAssets.map((asset) => `<option value="${escapeHtml(asset.id)}">${escapeHtml(asset.name)}${asset.description ? ` — ${escapeHtml(asset.description)}` : ''}</option>`).join('');
+}
+
+async function loadAssetCatalogs() {
+  const data = await getJson('/api/settings/ativos/catalogos');
+  state.assetUhes = Array.isArray(data.uhes) ? data.uhes : [];
+  state.standardAssets = Array.isArray(data.standardAssets) ? data.standardAssets : [];
+  state.assetTypes = Array.isArray(data.types) ? data.types : [];
+  state.assetSystems = Array.isArray(data.systems) ? data.systems : [];
+  state.assetCatalogsLoaded = true;
+  renderAssetCatalogOptions();
+  document.querySelector('#new-asset-button').disabled = !state.isAdmin || !state.assetUhes.length;
+  await loadAssetRoots();
+}
+
+function renderAssetTypeOptions(selectedValue = '') {
+  const standardAssetId = Number(assetForm.elements.namedItem('standardAssetId').value);
+  const standard = state.standardAssets.find((asset) => asset.id === standardAssetId);
+  const allowed = new Set(standard?.typeIds || []);
+  const types = state.assetTypes.filter((type) => allowed.has(type.id));
+  const select = assetForm.elements.namedItem('typeId');
+  select.innerHTML = '<option value="">Selecione...</option>' + types.map((type) =>
+    `<option value="${escapeHtml(type.id)}">Nível ${escapeHtml(type.hierarchyLevel)} — ${escapeHtml(type.name)}</option>`
+  ).join('');
+  select.value = String(selectedValue || '');
+  select.disabled = !types.length;
+}
+
+function renderAssetParents() {
+  const container = document.querySelector('#asset-parent-chips');
+  container.innerHTML = state.assetParents.length ? state.assetParents.map((parent) => `
+    <span class="asset-parent-chip">${escapeHtml(parent.name)}
+      <button type="button" data-remove-parent="${escapeHtml(parent.id)}" aria-label="Remover ${escapeHtml(parent.name)}">×</button>
+    </span>`).join('') : '<span class="asset-form-hint">Nenhum pai selecionado (ativo raiz).</span>';
+  container.querySelectorAll('[data-remove-parent]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.assetParents = state.assetParents.filter((parent) => String(parent.id) !== button.dataset.removeParent);
+      renderAssetParents();
+    });
+  });
+}
+
+async function searchAssetParents() {
+  const uheId = assetForm.elements.namedItem('uheId').value;
+  const results = document.querySelector('#asset-parent-results');
+  if (!uheId) return;
+  const requestId = ++state.assetParentRequestId;
+  const query = new URLSearchParams({ uheId, search: document.querySelector('#asset-parent-search').value.trim() });
+  if (state.assetEditingId !== null) query.set('excludeId', String(state.assetEditingId));
+  results.innerHTML = '<span class="asset-tree-loading">Buscando...</span>';
+  try {
+    const data = await getJson(`/api/settings/ativos/opcoes-pais?${query}`);
+    if (requestId !== state.assetParentRequestId) return;
+    const selected = new Set(state.assetParents.map((parent) => String(parent.id)));
+    const items = (Array.isArray(data.items) ? data.items : []).filter((item) => !selected.has(String(item.id)));
+    results.innerHTML = items.length ? items.map((item) => `
+      <button class="asset-parent-option" type="button" data-add-parent="${escapeHtml(item.id)}">
+        <span>${escapeHtml(item.name)}</span><small>${escapeHtml(item.typeName || 'Sem tipo')}</small>
+      </button>`).join('') : '<span class="asset-tree-loading">Nenhum pai encontrado.</span>';
+    results.querySelectorAll('[data-add-parent]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const item = items.find((candidate) => String(candidate.id) === button.dataset.addParent);
+        if (!item) return;
+        state.assetParents.push({ id: item.id, name: item.name });
+        renderAssetParents();
+        results.innerHTML = '';
+        document.querySelector('#asset-parent-search').value = '';
+      });
+    });
+  } catch (error) {
+    if (requestId === state.assetParentRequestId) results.innerHTML = `<span class="asset-tree-loading">${escapeHtml(error.message)}</span>`;
+  }
+}
+
+function addAssetMappingRow(mapping = {}) {
+  const list = document.querySelector('#asset-mapping-list');
+  const row = document.createElement('div');
+  row.className = 'asset-mapping-row';
+  row.innerHTML = `
+    <select data-mapping-system aria-label="Sistema" required>
+      <option value="">Sistema...</option>
+      ${state.assetSystems.map((system) => `<option value="${escapeHtml(system.id)}">${escapeHtml(system.name)}</option>`).join('')}
+    </select>
+    <input data-mapping-external maxlength="50" placeholder="Identificador externo" aria-label="Identificador externo" required />
+    <button type="button" aria-label="Remover mapeamento">×</button>`;
+  row.querySelector('[data-mapping-system]').value = String(mapping.systemId || '');
+  row.querySelector('[data-mapping-external]').value = mapping.externalId || '';
+  row.querySelector('button').addEventListener('click', () => row.remove());
+  list.append(row);
+}
+
+async function openAssetDialog(id = null, defaultParent = null) {
+  state.assetEditingId = id === null ? null : Number(id);
+  assetForm.reset();
+  document.querySelector('#asset-form-status').textContent = '';
+  document.querySelector('#asset-parent-results').innerHTML = '';
+  document.querySelector('#asset-parent-search').value = '';
+  document.querySelector('#asset-mapping-list').innerHTML = '';
+  document.querySelector('#save-asset-button').disabled = false;
+  let item = null;
+  if (state.assetEditingId !== null) {
+    try {
+      const data = await getJson(`/api/settings/ativos/${encodeURIComponent(state.assetEditingId)}`);
+      item = data.item;
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
+  }
+  const selectedUheId = item?.uheId || Number(document.querySelector('#asset-uhe-select').value);
+  assetForm.elements.namedItem('uheId').value = String(selectedUheId || '');
+  assetForm.elements.namedItem('uheId').disabled = Boolean(item);
+  assetForm.elements.namedItem('name').value = item?.name || '';
+  assetForm.elements.namedItem('standardAssetId').value = String(item?.standardAssetId || '');
+  renderAssetTypeOptions(item?.typeId);
+  state.assetParents = item?.parents ? [...item.parents] : (defaultParent ? [{ id: defaultParent.id, name: defaultParent.name }] : []);
+  renderAssetParents();
+  (item?.mappings || []).forEach(addAssetMappingRow);
+  document.querySelector('#asset-dialog-mode').textContent = item ? 'EDIÇÃO DE CONFIGURAÇÃO' : 'NOVA CONFIGURAÇÃO';
+  document.querySelector('#asset-dialog-title').textContent = item ? `Editar ${item.name}` : (defaultParent ? `Novo filho de ${defaultParent.name}` : 'Novo ativo');
+  assetDialog.showModal();
+}
+
+async function saveAsset(event) {
+  event.preventDefault();
+  if (!assetForm.reportValidity()) return;
+  const button = document.querySelector('#save-asset-button');
+  const status = document.querySelector('#asset-form-status');
+  button.disabled = true;
+  status.textContent = 'Salvando...';
+  try {
+    const mappings = [...document.querySelectorAll('.asset-mapping-row')].map((row) => ({
+      systemId: row.querySelector('[data-mapping-system]').value,
+      externalId: row.querySelector('[data-mapping-external]').value.trim()
+    }));
+    const payload = {
+      uheId: assetForm.elements.namedItem('uheId').value,
+      name: assetForm.elements.namedItem('name').value.trim(),
+      standardAssetId: assetForm.elements.namedItem('standardAssetId').value,
+      typeId: assetForm.elements.namedItem('typeId').value,
+      parentIds: state.assetParents.map((parent) => parent.id),
+      mappings
+    };
+    const editing = state.assetEditingId !== null;
+    const data = await requestJson(editing ? `/api/settings/ativos/${encodeURIComponent(state.assetEditingId)}` : '/api/settings/ativos', {
+      method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload)
+    });
+    assetDialog.close();
+    await loadAssetRoots();
+    await selectAsset({
+      id: data.item.id,
+      uheId: data.item.uheId,
+      name: data.item.name,
+      typeName: data.item.typeName,
+      hierarchyLevel: data.item.hierarchyLevel,
+      hasChildren: false
+    });
+    showToast(editing ? 'Ativo atualizado com sucesso.' : 'Ativo cadastrado com sucesso.');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function selectConfiguration(configuration) {
-  if (!['uhes', 'funcionarios', 'areas', 'empresas'].includes(configuration)) {
+  if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos'].includes(configuration)) {
     showToast('Este cadastro ainda não está disponível.');
     return;
   }
@@ -915,6 +1241,10 @@ async function selectConfiguration(configuration) {
   document.querySelectorAll('[data-settings-view]').forEach((view) => {
     view.hidden = view.dataset.settingsView !== configuration;
   });
+  const currentUrl = new URL(window.location.href);
+  if (configuration === 'uhes') currentUrl.searchParams.delete('view');
+  else currentUrl.searchParams.set('view', configuration);
+  window.history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}`);
   if (configuration === 'funcionarios' && !state.employeesLoaded) {
     try {
       await loadEmployees();
@@ -937,6 +1267,14 @@ async function selectConfiguration(configuration) {
       await loadCompanies();
     } catch (error) {
       document.querySelector('#company-table-body').innerHTML = `<tr><td colspan="6" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      showToast(error.message);
+    }
+  }
+  if (configuration === 'ativos' && !state.assetCatalogsLoaded) {
+    try {
+      await loadAssetCatalogs();
+    } catch (error) {
+      document.querySelector('#asset-tree').innerHTML = `<li class="asset-empty">${escapeHtml(error.message)}</li>`;
       showToast(error.message);
     }
   }
@@ -992,6 +1330,34 @@ function bindInteractions() {
   document.querySelector('#company-dialog-cancel-button').addEventListener('click', () => companyDialog.close());
   companyForm.addEventListener('submit', saveCompany);
   companyDialog.addEventListener('click', (event) => { if (event.target === companyDialog) companyDialog.close(); });
+
+  document.querySelector('#asset-uhe-select').addEventListener('change', () => void loadAssetRoots().catch((error) => showToast(error.message)));
+  document.querySelector('#refresh-assets-button').addEventListener('click', () => void loadAssetRoots().catch((error) => showToast(error.message)));
+  document.querySelector('#new-asset-button').addEventListener('click', () => void openAssetDialog());
+  document.querySelector('#new-child-asset-button').addEventListener('click', () => {
+    if (state.selectedAsset) void openAssetDialog(null, state.selectedAsset);
+  });
+  document.querySelector('#edit-asset-button').addEventListener('click', () => {
+    if (state.selectedAsset) void openAssetDialog(state.selectedAsset.id);
+  });
+  document.querySelector('#asset-dialog-close-button').addEventListener('click', () => assetDialog.close());
+  document.querySelector('#asset-dialog-cancel-button').addEventListener('click', () => assetDialog.close());
+  assetForm.elements.namedItem('standardAssetId').addEventListener('change', () => renderAssetTypeOptions());
+  assetForm.elements.namedItem('uheId').addEventListener('change', () => {
+    state.assetParents = [];
+    renderAssetParents();
+    document.querySelector('#asset-parent-results').innerHTML = '';
+  });
+  document.querySelector('#asset-parent-search').addEventListener('input', () => {
+    clearTimeout(state.assetParentSearchTimer);
+    state.assetParentSearchTimer = setTimeout(() => void searchAssetParents(), 260);
+  });
+  document.querySelector('#asset-parent-search').addEventListener('focus', () => {
+    if (!document.querySelector('#asset-parent-results').children.length) void searchAssetParents();
+  });
+  document.querySelector('#add-asset-mapping-button').addEventListener('click', () => addAssetMappingRow());
+  assetForm.addEventListener('submit', saveAsset);
+  assetDialog.addEventListener('click', (event) => { if (event.target === assetDialog) assetDialog.close(); });
 }
 
 async function init() {
@@ -1001,6 +1367,7 @@ async function init() {
   document.querySelector('#new-employee-button').hidden = !state.isAdmin;
   document.querySelector('#new-area-button').hidden = !state.isAdmin;
   document.querySelector('#new-company-button').hidden = !state.isAdmin;
+  document.querySelector('#new-asset-button').hidden = !state.isAdmin;
   if (!state.isAdmin) {
     const subtitle = document.querySelector('.settings-header p');
     if (subtitle) subtitle.textContent = 'Consulta dos cadastros do painel executivo — acesso somente leitura.';
@@ -1009,6 +1376,8 @@ async function init() {
   bindInteractions();
   try {
     await loadUhes();
+    const requestedView = new URLSearchParams(window.location.search).get('view');
+    if (requestedView && requestedView !== 'uhes') await selectConfiguration(requestedView);
   } catch (error) {
     document.querySelector('#uhe-table-body').innerHTML =
       `<tr><td colspan="9" class="table-message">${escapeHtml(error.message)}</td></tr>`;

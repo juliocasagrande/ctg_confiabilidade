@@ -41,6 +41,14 @@ const {
   updatePlanning,
   changePlanningState
 } = require('../repositories/planningRepository');
+const {
+  listAssetCatalogs,
+  listAssetTreeLevel,
+  getConfiguredAsset,
+  searchAssetParentOptions,
+  createConfiguredAsset,
+  updateConfiguredAsset
+} = require('../repositories/assetSettingsRepository');
 
 const MAX_JSON_BODY_BYTES = 7 * 1024 * 1024;
 
@@ -85,6 +93,79 @@ function sendSettingsError(response, sendJson, error, entity = 'UHE') {
 
 /** Atende a listagem, inclusão e edição da configuração de UHEs. */
 async function handleSettingsRequest(request, response, url, sendJson) {
+  if (url.pathname === '/api/settings/ativos/catalogos') {
+    try {
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'Os catálogos de ativos aceitam apenas consulta GET.' });
+        return true;
+      }
+      sendJson(response, 200, await listAssetCatalogs());
+      return true;
+    } catch (error) {
+      sendSettingsError(response, sendJson, error, 'ativo');
+      return true;
+    }
+  }
+
+  if (url.pathname === '/api/settings/ativos/arvore') {
+    try {
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'A árvore de ativos aceita apenas consulta GET.' });
+        return true;
+      }
+      const items = await listAssetTreeLevel(url.searchParams.get('uheId'), url.searchParams.get('parentId'));
+      sendJson(response, 200, { items, total: items.length });
+      return true;
+    } catch (error) {
+      sendSettingsError(response, sendJson, error, 'ativo');
+      return true;
+    }
+  }
+
+  if (url.pathname === '/api/settings/ativos/opcoes-pais') {
+    try {
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'A busca de pais aceita apenas consulta GET.' });
+        return true;
+      }
+      const items = await searchAssetParentOptions({
+        uheId: url.searchParams.get('uheId'),
+        search: url.searchParams.get('search'),
+        excludeId: url.searchParams.get('excludeId')
+      });
+      sendJson(response, 200, { items, total: items.length });
+      return true;
+    } catch (error) {
+      sendSettingsError(response, sendJson, error, 'ativo');
+      return true;
+    }
+  }
+
+  const assetMatch = url.pathname.match(/^\/api\/settings\/ativos(?:\/(\d+))?$/);
+  if (assetMatch) {
+    try {
+      if (request.method === 'GET' && assetMatch[1]) {
+        sendJson(response, 200, { item: await getConfiguredAsset(assetMatch[1]) });
+        return true;
+      }
+      if (request.method === 'POST' && !assetMatch[1]) {
+        const item = await createConfiguredAsset(await readJsonBody(request));
+        sendJson(response, 201, { item });
+        return true;
+      }
+      if (request.method === 'PUT' && assetMatch[1]) {
+        const item = await updateConfiguredAsset(assetMatch[1], await readJsonBody(request));
+        sendJson(response, 200, { item });
+        return true;
+      }
+      sendJson(response, 405, { error: 'Método não permitido para configuração de ativos.' });
+      return true;
+    } catch (error) {
+      sendSettingsError(response, sendJson, error, 'ativo');
+      return true;
+    }
+  }
+
   const areaMatch = url.pathname.match(/^\/api\/settings\/areas(?:\/(\d+))?$/);
   if (areaMatch) {
     try {

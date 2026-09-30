@@ -204,6 +204,68 @@
               </div>
               <div class="list-footer"><span id="company-list-count">0 empresas</span></div>
             </section>
+
+            <section class="settings-view" data-settings-view="ativos" hidden>
+              <div class="configuration-heading">
+                <i data-local-icon="building-gear"></i>
+                <h2>Configuração de Ativos</h2>
+              </div>
+
+              <div class="asset-toolbar">
+                <label>
+                  <span>UHE</span>
+                  <select id="asset-uhe-select" aria-label="Selecionar UHE"></select>
+                </label>
+                <div class="asset-toolbar-actions">
+                  <button class="secondary-button" id="refresh-assets-button" type="button">
+                    <i data-local-icon="refresh-cw"></i><span>Atualizar</span>
+                  </button>
+                  <button class="primary-button" id="new-asset-button" type="button" disabled>
+                    <i data-local-icon="building-gear"></i><span>Novo ativo</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="asset-workspace">
+                <aside class="asset-tree-panel" aria-label="Hierarquia de ativos">
+                  <header>
+                    <div><strong>Hierarquia</strong><small>Expanda um item para carregar o próximo nível</small></div>
+                  </header>
+                  <div class="asset-tree-scroll">
+                    <ul class="asset-tree" id="asset-tree" role="tree">
+                      <li class="asset-empty">Selecione uma UHE para carregar os ativos.</li>
+                    </ul>
+                  </div>
+                </aside>
+
+                <section class="asset-children-panel">
+                  <header class="asset-selection-header">
+                    <div>
+                      <span class="eyebrow">ATIVO SELECIONADO</span>
+                      <h3 id="selected-asset-name">Nenhum ativo selecionado</h3>
+                      <p id="selected-asset-meta">Selecione um item na árvore para listar seus filhos.</p>
+                    </div>
+                    <div class="asset-selection-actions" id="asset-selection-actions" hidden>
+                      <button class="secondary-button" id="edit-asset-button" type="button">
+                        <i data-local-icon="pencil-square"></i><span>Editar</span>
+                      </button>
+                      <button class="primary-button" id="new-child-asset-button" type="button">
+                        <i data-local-icon="building-gear"></i><span>Novo filho</span>
+                      </button>
+                    </div>
+                  </header>
+                  <div class="uhe-table-wrap asset-children-table-wrap">
+                    <table class="uhe-table asset-children-table">
+                      <thead><tr><th>Ativo</th><th>Tipo</th><th>Nível</th><th class="actions-column">Ações</th></tr></thead>
+                      <tbody id="asset-children-body">
+                        <tr><td colspan="4" class="table-message">Selecione um ativo para listar seus filhos.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="list-footer"><span id="asset-children-count">0 filhos</span></div>
+                </section>
+              </div>
+            </section>
           </article>
 
 
@@ -452,6 +514,50 @@
           <span class="form-status" id="company-form-status" role="status" aria-live="polite"></span>
           <button class="secondary-button" id="company-dialog-cancel-button" type="button">Cancelar</button>
           <button class="primary-button" id="save-company-button" type="submit"><i data-local-icon="circle-check-big"></i><span>Salvar empresa</span></button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="uhe-dialog asset-dialog" id="asset-dialog" aria-labelledby="asset-dialog-title">
+      <form id="asset-form" method="dialog">
+        <header class="dialog-header">
+          <div><span id="asset-dialog-mode">NOVA CONFIGURAÇÃO</span><h2 id="asset-dialog-title">Novo ativo</h2></div>
+          <button class="dialog-close" id="asset-dialog-close-button" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="dialog-content">
+          <section class="form-section">
+            <h3>Identificação</h3>
+            <div class="form-grid asset-form-grid">
+              <label><span>UHE *</span><select name="uheId" required></select></label>
+              <label class="span-2"><span>Nome *</span><input name="name" maxlength="50" required /></label>
+              <label class="span-2"><span>Ativo padronizado *</span><select name="standardAssetId" required></select></label>
+              <label><span>Tipo na hierarquia *</span><select name="typeId" required></select></label>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <h3>Pais na hierarquia</h3>
+            <p class="asset-form-hint">Sem pais, o ativo será exibido na raiz. Um ativo pode ser vinculado a vários pais.</p>
+            <div class="asset-parent-chips" id="asset-parent-chips"></div>
+            <label class="asset-parent-search">
+              <span>Buscar ativo pai</span>
+              <input id="asset-parent-search" type="search" placeholder="Digite parte do nome" autocomplete="off" />
+            </label>
+            <div class="asset-parent-results" id="asset-parent-results"></div>
+          </section>
+
+          <section class="form-section">
+            <div class="asset-section-heading">
+              <div><h3>Mapeamentos externos</h3><p class="asset-form-hint">Associe identificadores usados em outros sistemas.</p></div>
+              <button class="secondary-button" id="add-asset-mapping-button" type="button">Adicionar mapeamento</button>
+            </div>
+            <div class="asset-mapping-list" id="asset-mapping-list"></div>
+          </section>
+        </div>
+        <footer class="dialog-footer">
+          <span class="form-status" id="asset-form-status" role="alert"></span>
+          <button class="secondary-button" id="asset-dialog-cancel-button" type="button">Cancelar</button>
+          <button class="primary-button" id="save-asset-button" type="submit">Salvar ativo</button>
         </footer>
       </form>
     </dialog>
