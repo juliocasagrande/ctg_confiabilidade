@@ -59,7 +59,7 @@ async function listAssetCatalogs() {
   const pool = await getPool();
   const result = await pool.request().query(`
     SELECT UP_COD AS id, NOME AS name, SIGLA AS acronym, ATIVO AS active
-    FROM dbo.ENG_UHES
+    FROM dbo.ENG_UHES WHERE ATIVO = 1
     ORDER BY ORDEM, NOME;
 
     SELECT A.ATIVO_ID AS id, A.NOME AS name, A.DESCRICAO AS description,

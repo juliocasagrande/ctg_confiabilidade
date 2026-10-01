@@ -50,6 +50,8 @@ const {
   updateConfiguredAsset
 } = require('../repositories/assetSettingsRepository');
 
+const { listAvailability } = require('../repositories/availabilityRepository');
+
 const MAX_JSON_BODY_BYTES = 7 * 1024 * 1024;
 
 /** Lê um corpo JSON pequeno, incluindo uma eventual foto Base64 da UHE. */
@@ -536,6 +538,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
+    '/api/availability': () => listAvailability({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
     '/api/ug-dashboard': async () => {
