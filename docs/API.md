@@ -13,6 +13,38 @@ reservado às rotas `/api/settings/*`.
 
 ## Endpoints
 
+### `GET /api/availability`
+
+Consulta `dbo.vPERF_DISPONIBILIDADE_UGS` para listar a disponibilidade anual por UHE ou UG. Exige sessão válida.
+
+| Parâmetro | Regra |
+| --- | --- |
+| `year` | Opcional: inteiro entre 1 e 9998. Ausente ou vazio inclui todos os anos. |
+| `plant` | Opcional: `UHE_ID` inteiro positivo até 2147483647. Ausente ou vazio inclui todas as UHEs. |
+| `byUnit` | O valor textual `true` ativa o detalhamento por UG somente com `plant` informado. |
+
+Exemplos:
+
+```text
+GET /api/availability
+GET /api/availability?year=2026
+GET /api/availability?year=2026&plant=1
+GET /api/availability?year=2026&plant=1&byUnit=true
+```
+
+| Campo da resposta | Conteúdo |
+| --- | --- |
+| `items` | Registros com `UHE`, `ANO`, `JAN` a `DEZ`, `TotalHorasAno`, `INDISPONIBILIDADE` e `DISPONIBILIDADE`. Inclui `UG` somente no detalhamento. |
+| `years` | Anos da view em ordem decrescente, independentemente dos filtros. |
+| `plants` | Catálogo `{ id, name }`, ordenado por `ORDEM` e nome, independentemente dos filtros. ID usado para selecionar a UHE. |
+| `mode` | `plants` para consolidado; `units` para detalhamento. |
+
+Os registros são ordenados por `ORDEM`, UHE e ano decrescente; no detalhamento, também por UG e seu ID. `UHE_ID`, `UG_ID`, `NR_UGS` e `ORDEM` não integram `items`.
+
+Os meses e a indisponibilidade são somados em horas. `TotalHorasAno` usa `DATEDIFF` entre o início do ano e o início do seguinte, contemplando anos bissextos. A disponibilidade usa `(1 - INDISPONIBILIDADE / (TotalHorasAno * NR_UGS)) * 100` no consolidado e `(1 - INDISPONIBILIDADE / TotalHorasAno) * 100` por UG. Denominador zero resulta em `null`.
+
+Filtros numéricos inválidos retornam HTTP 400. Sem registros, `items` é uma lista vazia. `byUnit=true` sem `plant` mantém o consolidado. Métodos diferentes de GET retornam HTTP 405.
+
 ### Autenticação
 
 - `GET /api/auth/config`: fornece tenant, client ID, authority, URI de retorno e

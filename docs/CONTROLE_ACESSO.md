@@ -43,6 +43,8 @@ perfis e vínculos migrados. A migração é idempotente e usa uma transação c
 
 ## Avaliação futura no backend
 
+A página de Disponibilidade e `GET /api/availability` seguem atualmente a validação de sessão das consultas operacionais. Não exigem perfil administrativo. O filtro de UHE seleciona dados da consulta; ele não implementa a autorização por UHE descrita nesta avaliação futura.
+
 1. Negar se o funcionário estiver inativo ou o usuário global estiver bloqueado.
 2. Permitir se `ENG_USUARIOS.ADMIN = 1`.
 3. Localizar a concessão ativa para usuário, aplicação e UHE.

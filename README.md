@@ -1,6 +1,6 @@
 # Dashboard Executivo — UHE Jupiá
 
-Projeto responsivo com quatro visões operacionais: painel executivo multiusinas, detalhamento dinâmico da UHE selecionada, Reliability Engineering Dashboard das unidades geradoras e planejamento anual de manutenções. O front-end utiliza HTML, CSS, JavaScript e Apache ECharts; o back-end HTTP é feito em Node.js e consulta o SQL Server.
+Projeto responsivo com cinco visões operacionais: painel executivo multiusinas, detalhamento dinâmico da UHE selecionada, Reliability Engineering Dashboard das unidades geradoras, planejamento anual de manutenções e disponibilidade anual por UHE ou UG. O front-end utiliza HTML, CSS, JavaScript e Apache ECharts; o back-end HTTP é feito em Node.js e consulta o SQL Server.
 
 ## Executar
 
@@ -28,6 +28,7 @@ funcionário ativo. Consulte `docs/AUTENTICACAO_SSO.md` para registrar
 - `/uhe.html?plant=jupia`: visão detalhada da usina selecionada.
 - `/UG.html`: visão de confiabilidade das unidades geradoras.
 - `/planning.html`: planejamento de manutenções em Gantt e tabela.
+- `/availability.html`: disponibilidade anual, acessível pelo botão Disponibilidade do menu lateral.
 
 Para desenvolvimento com reinício automático:
 
@@ -52,6 +53,7 @@ Dashboard/
 │   ├── repositories/UGRepository.js         # catálogo hierárquico de UHEs e UGs
 │   ├── repositories/plantDashboardRepository.js # detalhe dinâmico por UHE
 │   ├── repositories/planningRepository.js   # planejamento e histórico de estados
+│   ├── repositories/availabilityRepository.js # disponibilidade consolidada e por UG
 │   ├── repositories/settingsRepository.js   # configuração e gravação de UHEs
 │   ├── data/UGData.js                       # valores de apoio sem regra de negócio definida
 │   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
@@ -69,6 +71,7 @@ Dashboard/
 │   ├── css/styles.css                       # layout e tema escuro original
 │   ├── css/settings.css                     # tela administrativa de configurações
 │   ├── css/planning.css                     # Gantt, tabela e diálogos de planejamento
+│   ├── css/availability.css                 # tabela e checkbox de disponibilidade
 │   ├── css/UG.css                           # dashboard de unidades geradoras
 │   ├── css/executive.css                    # componentes da visão executiva
 │   ├── css/themes.css                       # paleta institucional e tema claro
@@ -78,12 +81,14 @@ Dashboard/
 │   ├── js/index.js                          # painel consolidado e seus gráficos
 │   ├── js/settings.js                       # listagem e formulário de UHEs
 │   ├── js/planning.js                       # filtros, Gantt, edição e exportação XLSX
+│   ├── js/availability.js                   # filtros, checkbox e tabela de disponibilidade
 │   ├── js/UG.js                             # renderização e gráficos das UGs
 │   ├── js/icons.js                          # carregador dos SVGs locais
 │   ├── js/theme.js                          # alternância e persistência do tema
 │   ├── index.html                           # visão principal multiusinas
 │   ├── settings.html                        # configurações do sistema
 │   ├── planning.html                        # planejamento anual de manutenções
+│   ├── availability.html                    # disponibilidade anual por UHE ou UG
 │   ├── UG.html                              # reliability dashboard das UGs
 │   └── uhe.html                             # detalhe da usina selecionada
 ├── package.json
@@ -98,6 +103,8 @@ No dashboard `UG.html`, os filtros e os indicadores com regra consolidada vêm d
 
 Em `planning.html`, os filtros de UHE, UG, tipo de manutenção e ano são aplicados por `GET /api/planning`. O Gantt agrupa todos os planejamentos da mesma UHE/UG em uma única linha e apresenta os detalhes de cada barra por tooltip. A tabela mantém uma linha por planejamento. Inclusões, edições e transições de estado são gravadas nas tabelas `PLAN_MANUTENCAO*`; a exportação gera localmente um arquivo `.xlsx` real com os registros já filtrados.
 
+Em `availability.html`, os filtros de ano e UHE consultam `GET /api/availability`, alimentado por `dbo.vPERF_DISPONIBILIDADE_UGS`. A seleção inicial inclui todos os anos e UHEs. O checkbox **Listar por UG** aparece somente com uma UHE selecionada: desmarcado, mantém o consolidado da UHE; marcado, apresenta uma linha por UG e ano. Ao selecionar **Todas**, o checkbox fica oculto, desabilitado e desmarcado. A tabela exibe JAN–DEZ, horas do ano, indisponibilidade em horas e disponibilidade em percentual, ordenando por `ORDEM` sem mostrar IDs, `NR_UGS` ou `ORDEM`.
+
 ## Recursos implementados
 
 - Layout escuro fiel à composição da referência, com sidebar recolhível em telas pequenas.
@@ -107,6 +114,7 @@ Em `planning.html`, os filtros de UHE, UG, tipo de manutenção e ano são aplic
 - Tabela com unidades geradoras e totalizadores.
 - Dashboard de Reliability Engineering com KPIs, Health Index, Pareto, manutenção, falhas e eventos das UGs.
 - Planejamento anual com Gantt agrupado por UHE/UG, tabela detalhada e filtros por UHE, UG, tipo e ano.
+- Disponibilidade anual com filtros de ano e UHE e detalhamento opcional por UG.
 - Fluxo de estados Programado, Reprogramado, Executado e Cancelado, preservando o histórico de períodos.
 - Exportação XLSX dos planejamentos filtrados, com Polo, Unidade, UG e dados da manutenção.
 - Histórico visual de modernizações.

@@ -2,6 +2,17 @@
 
 ## Back-end
 
+### Disponibilidade — `backend/repositories/availabilityRepository.js`
+
+| Função | Responsabilidade |
+| --- | --- |
+| `parseFilter(value, name, max)` | Converte filtro opcional em inteiro positivo; ausente ou vazio retorna `null`. Valores inválidos geram erro com `statusCode = 400`. |
+| `listAvailability(filters = {})` | Consulta a view `vPERF_DISPONIBILIDADE_UGS` com ano e UHE parametrizados. Retorna `{ items, years, plants, mode }`. |
+
+`listAvailability` aceita `year`, `plant` e `byUnit`. Detalha somente quando `plant` está informado e `byUnit === true`; caso contrário, consolida por UHE e ano. O denominador da disponibilidade usa horas do ano multiplicadas por `NR_UGS` no consolidado e somente horas do ano por UG. A ordenação usa `ORDEM`, UHE, ano decrescente e, quando aplicável, UG. IDs, `NR_UGS` e `ORDEM` não aparecem nos registros. Os catálogos abrangem toda a view.
+
+O controller expõe `GET /api/availability`, convertendo `byUnit=true` em booleano. `server.js` protege `/availability.html` com validação de sessão.
+
 ### `sendJson(response, statusCode, payload)` — `server.js`
 
 Serializa o payload e finaliza uma resposta HTTP JSON com o status informado. Desativa cache para manter os indicadores sempre atuais.
@@ -25,6 +36,19 @@ Executa uma requisição GET, valida o status HTTP e converte a resposta em obje
 Atalho sem parâmetros para obter o payload completo de `/api/dashboard`.
 
 ## Interface
+
+### Disponibilidade — `public/js/availability.js`
+
+| Função | Responsabilidade |
+| --- | --- |
+| `updateUnitToggle()` | Exibe e habilita **Listar por UG** com UHE selecionada; em **Todas**, oculta, desabilita e desmarca. |
+| `setOptions(select, items, allLabel)` | Reconstrói opções usando `Option` e preserva a seleção. |
+| `formatNumber(value, percent = false)` | Formata em pt-BR com duas casas, acrescenta `%` quando solicitado e mostra `—` para nulos ou valores inválidos. |
+| `render(data)` | Cria cabeçalhos e células com `textContent`, incluindo UG somente em `mode = units`; atualiza título, contagem, mensagem vazia e horário da carga. |
+| `loadAvailability()` | Consulta filtros, atualiza catálogos e tabela, ignora respostas antigas e apresenta erros. Envia `byUnit=true` apenas com UHE selecionada e checkbox marcado. |
+| `init()` | Inicializa ícones, menu, filtros, checkbox e atualização; valida a sessão antes da primeira carga. |
+
+A seleção inicial inclui todas as UHEs e anos, com checkbox oculto e desabilitado. Selecionar uma UHE permite escolher consolidado ou detalhamento. Voltar a **Todas** limpa a escolha por UG imediatamente. O horário da última atualização corresponde à carga da página, não à atualização do banco.
 
 ### `escapeHtml(value)` — `public/js/app.js`
 

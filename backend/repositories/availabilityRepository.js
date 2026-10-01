@@ -1,5 +1,6 @@
 const { getPool, sql } = require('../config/database');
 
+/** Converte filtros opcionais em inteiros positivos; valores inválidos geram HTTP 400. */
 function parseFilter(value, name, max = 2147483647) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -11,6 +12,16 @@ function parseFilter(value, name, max = 2147483647) {
   return number;
 }
 
+/**
+ * Consulta a disponibilidade anual na view vPERF_DISPONIBILIDADE_UGS.
+ * @param {Object} filters Filtros opcionais da consulta.
+ * @param {string|number|null} [filters.year] Ano entre 1 e 9998; ausente inclui todos.
+ * @param {string|number|null} [filters.plant] UHE_ID; ausente inclui todas as UHEs.
+ * @param {boolean} [filters.byUnit=false] Detalha por UG somente com UHE selecionada.
+ * @returns {Promise<Object>} Registros, catálogos de anos/UHEs e modo plants ou units.
+ * No consolidado, o denominador usa NR_UGS; por UG, usa uma unidade.
+ * Ordena por ORDEM e omite IDs, NR_UGS e ORDEM dos registros exibidos.
+ */
 async function listAvailability(filters = {}) {
   const year = parseFilter(filters.year, 'ano', 9998);
   const plant = parseFilter(filters.plant, 'UHE');

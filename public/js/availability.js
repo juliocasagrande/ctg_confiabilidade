@@ -9,6 +9,7 @@ const byUnitCheckbox = document.querySelector('#availability-by-unit');
 const status = document.querySelector('#availability-status');
 let requestId = 0;
 
+/** Exibe e habilita Listar por UG com UHE selecionada; em Todas, oculta e desmarca. */
 function updateUnitToggle() {
   const hasPlant = Boolean(plantSelect.value);
   document.querySelector('#availability-unit-toggle').hidden = !hasPlant;
@@ -16,17 +17,20 @@ function updateUnitToggle() {
   if (!hasPlant) byUnitCheckbox.checked = false;
 }
 
+/** Reconstrói um catálogo de opções com rótulos seguros e preserva a seleção atual. */
 function setOptions(select, items, allLabel) {
   const selected = select.value;
   select.replaceChildren(new Option(allLabel, ''), ...items.map((item) => new Option(item.name, item.id)));
   select.value = selected;
 }
 
+/** Formata números em pt-BR com duas casas, sufixo percentual opcional e — para nulos. */
 function formatNumber(value, percent = false) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
   return Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (percent ? '%' : '');
 }
 
+/** Renderiza o consolidado ou as UGs conforme mode, contagem e horário da última carga. */
 function render(data) {
   const byUnit = data.mode === 'units';
   const columns = [
@@ -58,6 +62,7 @@ function render(data) {
   document.querySelector('#availability-update').textContent = new Date().toLocaleString('pt-BR');
 }
 
+/** Consulta os filtros atuais, atualiza catálogos e ignora respostas de cargas anteriores. */
 async function loadAvailability() {
   const current = ++requestId;
   status.textContent = 'Carregando dados...';
@@ -79,6 +84,7 @@ async function loadAvailability() {
   }
 }
 
+/** Associa filtros, checkbox, atualização e menu; valida a sessão antes da primeira carga. */
 async function init() {
   replaceLocalIcons();
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
