@@ -105,6 +105,8 @@ Em `planning.html`, os filtros de UHE, UG, tipo de manutenção e ano são aplic
 
 Em `availability.html`, os filtros de ano e UHE consultam `GET /api/availability`, alimentado por `dbo.vPERF_DISPONIBILIDADE_UGS`. A seleção inicial inclui todos os anos e UHEs. O checkbox **Listar por UG** aparece somente com uma UHE selecionada: desmarcado, mantém o consolidado da UHE; marcado, apresenta uma linha por UG e ano. Ao selecionar **Todas**, o checkbox fica oculto, desabilitado e desmarcado. A tabela exibe JAN–DEZ, horas do ano, indisponibilidade em horas e disponibilidade em percentual, ordenando por `ORDEM` sem mostrar IDs, `NR_UGS` ou `ORDEM`.
 
+O total de horas do ano considera `horas do ano × NR_UGS` na visão por UHE e somente as horas do ano na visão por UG, incluindo o ajuste de anos bissextos.
+
 ## Recursos implementados
 
 - Layout escuro fiel à composição da referência, com sidebar recolhível em telas pequenas.

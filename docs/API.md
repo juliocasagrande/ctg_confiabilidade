@@ -41,7 +41,7 @@ GET /api/availability?year=2026&plant=1&byUnit=true
 
 Os registros são ordenados por `ORDEM`, UHE e ano decrescente; no detalhamento, também por UG e seu ID. `UHE_ID`, `UG_ID`, `NR_UGS` e `ORDEM` não integram `items`.
 
-Os meses e a indisponibilidade são somados em horas. `TotalHorasAno` usa `DATEDIFF` entre o início do ano e o início do seguinte, contemplando anos bissextos. A disponibilidade usa `(1 - INDISPONIBILIDADE / (TotalHorasAno * NR_UGS)) * 100` no consolidado e `(1 - INDISPONIBILIDADE / TotalHorasAno) * 100` por UG. Denominador zero resulta em `null`.
+Os meses e a indisponibilidade são somados em horas. `TotalHorasAno` usa `DATEDIFF` entre o início do ano e o início do seguinte, contemplando anos bissextos, multiplicado por `NR_UGS` na visualização por UHE. Por UG, retorna somente as horas do ano, sem multiplicação pelo número de unidades. A disponibilidade usa `(1 - INDISPONIBILIDADE / TotalHorasAno) * 100` em ambos os modos, pois o total retornado já considera a quantidade de UGs. Denominador zero resulta em `null`.
 
 Filtros numéricos inválidos retornam HTTP 400. Sem registros, `items` é uma lista vazia. `byUnit=true` sem `plant` mantém o consolidado. Métodos diferentes de GET retornam HTTP 405.
 

@@ -11,6 +11,8 @@
 
 `listAvailability` aceita `year`, `plant` e `byUnit`. Detalha somente quando `plant` está informado e `byUnit === true`; caso contrário, consolida por UHE e ano. O denominador da disponibilidade usa horas do ano multiplicadas por `NR_UGS` no consolidado e somente horas do ano por UG. A ordenação usa `ORDEM`, UHE, ano decrescente e, quando aplicável, UG. IDs, `NR_UGS` e `ORDEM` não aparecem nos registros. Os catálogos abrangem toda a view.
 
+`TotalHorasAno` retorna as horas do ano multiplicadas por `NR_UGS` na visão por UHE e somente as horas de uma unidade na visão por UG. Esse total corresponde ao denominador usado no cálculo da disponibilidade.
+
 O controller expõe `GET /api/availability`, convertendo `byUnit=true` em booleano. `server.js` protege `/availability.html` com validação de sessão.
 
 ### `sendJson(response, statusCode, payload)` — `server.js`

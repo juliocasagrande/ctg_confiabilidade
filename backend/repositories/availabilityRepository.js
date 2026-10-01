@@ -19,7 +19,7 @@ function parseFilter(value, name, max = 2147483647) {
  * @param {string|number|null} [filters.plant] UHE_ID; ausente inclui todas as UHEs.
  * @param {boolean} [filters.byUnit=false] Detalha por UG somente com UHE selecionada.
  * @returns {Promise<Object>} Registros, catálogos de anos/UHEs e modo plants ou units.
- * No consolidado, o denominador usa NR_UGS; por UG, usa uma unidade.
+ * TotalHorasAno e o denominador usam NR_UGS no consolidado e uma unidade por UG.
  * Ordena por ORDEM e omite IDs, NR_UGS e ORDEM dos registros exibidos.
  */
 async function listAvailability(filters = {}) {
@@ -34,7 +34,7 @@ async function listAvailability(filters = {}) {
     .query(`
       SELECT D.UHE, D.ANO, ${!byUnit ? '' : 'D.UG,'}
         ${months.map((month) => `SUM(D.[${month}]) AS [${month}]`).join(', ')},
-        DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) AS TotalHorasAno,
+        DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) * ${byUnit ? '1' : 'D.NR_UGS'} AS TotalHorasAno,
         SUM(D.INDISP_HORAS) AS INDISPONIBILIDADE,
         (1 - SUM(D.INDISP_HORAS) / NULLIF(1.0 *
           DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) *
