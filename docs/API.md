@@ -13,6 +13,22 @@ reservado às rotas `/api/settings/*`.
 
 ## Endpoints
 
+### `GET /api/forced-outages`
+
+Exige sessão válida e retorna eventos `DEM` e `DAU` do ano atual em `America/Sao_Paulo`, usando `PERF_ONS_SAGER`, `PERF_FORCED_OUTAGES` e os cadastros de origem, condição, estado, UHE e UG.
+
+| Parâmetro opcional | Conteúdo |
+| --- | --- |
+| `complex` | Nome exato do complexo (`POLO_NOME`). |
+| `plant` | ID inteiro positivo da UHE. |
+| `unit` | ID inteiro positivo da UG. |
+
+IDs inválidos retornam HTTP 400; métodos diferentes de GET retornam HTTP 405. Sem filtros, inclui todos os eventos do ano. Exemplo: `/api/forced-outages?plant=1&unit=10`.
+
+A resposta contém `year`, `items`, `complexes`, `plants` e `units`. `items` mantém os aliases da consulta: `Id`, `complexName`, `plantId`, `plantShortName`, `unitId`, `unitName`, `started`, `finished`, `origin`, `condition`, `state`, `countedCTG`, `validated` e `comments`. Os IDs são internos e não aparecem na tabela. Os catálogos incluem somente entidades com eventos no ano: complexos `{ name }`; UHEs `{ id, name }` limitadas ao complexo; UGs `{ id, name, plantShortName }` limitadas ao complexo e à UHE.
+
+`finished` usa `OUTER APPLY` com `TOP (1)` para buscar o pr?ximo evento da mesma UG com in?cio estritamente posterior. Essa busca considera todos os estados e anos; o filtro de ano e estados `DEM`/`DAU` restringe somente os eventos apresentados. Sem próximo evento, usa o primeiro dia do mês seguinte. Os filtros da tela são aplicados após esse cálculo. A ordenação segue UHE, UG e início. `countedCTG` é zero quando não existe contabilização; `validated` é um quando `CONTABILIZADO_CTG` não é nulo, inclusive quando seu valor é zero.
+
 ### `GET /api/availability`
 
 Consulta `dbo.vPERF_DISPONIBILIDADE_UGS` para listar a disponibilidade anual por UHE ou UG. Exige sessão válida.

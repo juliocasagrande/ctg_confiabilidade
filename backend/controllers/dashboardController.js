@@ -51,6 +51,7 @@ const {
 } = require('../repositories/assetSettingsRepository');
 
 const { listAvailability } = require('../repositories/availabilityRepository');
+const { listForcedOutages } = require('../repositories/forcedOutagesRepository');
 
 const MAX_JSON_BODY_BYTES = 7 * 1024 * 1024;
 
@@ -538,6 +539,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
+    '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/availability': () => listAvailability({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),

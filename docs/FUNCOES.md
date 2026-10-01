@@ -2,6 +2,13 @@
 
 ## Back-end
 
+### Paradas Forçadas — `backend/repositories/forcedOutagesRepository.js`
+
+- `parseId(value)`: valida IDs opcionais como inteiros positivos até 2147483647; inválidos geram HTTP 400.
+- `listForcedOutages(filters = {})`: recebe `complex`, `plant` e `unit`; consulta eventos DEM/DAU do ano atual em `America/Sao_Paulo`. Calcula término com `LEAD` antes dos filtros, preserva os joins da consulta original e retorna registros e catálogos dependentes. A tabela temporária é removida após a consulta.
+
+`dashboardController.js` expõe `GET /api/forced-outages`; `server.js` exige sessão para `/forced-outages.html`.
+
 ### Disponibilidade — `backend/repositories/availabilityRepository.js`
 
 | Função | Responsabilidade |
@@ -38,6 +45,14 @@ Executa uma requisição GET, valida o status HTTP e converte a resposta em obje
 Atalho sem parâmetros para obter o payload completo de `/api/dashboard`.
 
 ## Interface
+
+### Paradas Forçadas — `public/js/forced-outages.js`
+
+- `setOptions(select, items, allLabel)`: atualiza catálogos preservando seleções válidas; identifica as UGs com o nome da UHE.
+- `formatDate(value)`: apresenta datas em pt-BR usando UTC para preservar o horário SQL serializado, sem deslocamento pelo fuso do navegador.
+- `render(data)`: apresenta apenas os campos de negócio com `textContent`, omitindo IDs; converte contabilização e validação em Sim/Não e atualiza contagem e horário da carga.
+- `loadOutages()`: consulta a API com os filtros, atualiza catálogos e tabela e ignora respostas antigas; informa erros e ausência de dados.
+- `init()`: valida sessão e associa menu, atualização manual e filtros. Mudar complexo limpa UHE e UG; mudar UHE limpa UG.
 
 ### Disponibilidade — `public/js/availability.js`
 

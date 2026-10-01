@@ -29,6 +29,7 @@ funcionário ativo. Consulte `docs/AUTENTICACAO_SSO.md` para registrar
 - `/UG.html`: visão de confiabilidade das unidades geradoras.
 - `/planning.html`: planejamento de manutenções em Gantt e tabela.
 - `/availability.html`: disponibilidade anual, acessível pelo botão Disponibilidade do menu lateral.
+- `/forced-outages.html`: paradas forçadas do ano atual, com filtros por complexo, UHE e UG.
 
 Para desenvolvimento com reinício automático:
 
@@ -108,6 +109,8 @@ Em `availability.html`, os filtros de ano e UHE consultam `GET /api/availability
 O total de horas do ano considera `horas do ano × NR_UGS` na visão por UHE e somente as horas do ano na visão por UG, incluindo o ajuste de anos bissextos.
 
 ## Recursos implementados
+
+Em `forced-outages.html`, o botão **Paradas Forçadas** abre a listagem de eventos `DEM` e `DAU` do ano atual, consultados por `GET /api/forced-outages`. Os filtros de complexo, UHE e UG são encadeados. A tabela apresenta complexo, UHE, UG, início, término, origem, condição, estado, contabilização CTG, validação e comentários, sem IDs. A consulta preserva o cálculo de término com `LEAD` entre os eventos selecionados na consulta original e, na ausência do próximo evento, usa o primeiro dia do mês seguinte.
 
 - Layout escuro fiel à composição da referência, com sidebar recolhível em telas pequenas.
 - Tema claro baseado na paleta institucional, com preferência persistida e gráficos sincronizados.
