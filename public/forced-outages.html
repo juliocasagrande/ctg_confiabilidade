@@ -48,6 +48,8 @@
             <label>Complexo<select id="outages-complex"><option value="">Todos</option></select></label>
             <label>UHE<select id="outages-plant"><option value="">Todas</option></select></label>
             <label>UG<select id="outages-unit"><option value="">Todas</option></select></label>
+            <label>Validado<select id="outages-validated"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
+            <label>Contabilizado CTG<select id="outages-counted-ctg"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
           </form>
         </header>
         <section class="planning-page">
@@ -62,5 +64,32 @@
         </section>
       </main>
     </div>
+    <dialog class="planning-dialog" id="outage-dialog" aria-labelledby="outage-dialog-title">
+      <form id="outage-form">
+        <header class="dialog-header"><div><span>ANÁLISE DO EVENTO</span><h2 id="outage-dialog-title">Editar parada forçada</h2></div><button class="dialog-close" id="outage-close" type="button" aria-label="Fechar">×</button></header>
+        <div class="planning-dialog-body">
+          <p id="outage-event-summary"></p>
+          <div class="form-grid">
+            <label>Início<input name="started" readonly /></label>
+            <label>Fim<input name="finished" readonly /></label>
+            <label class="span-2">Número ONS<input name="sagerNumber" readonly /><small>Vínculo SAGER_NR preenchido automaticamente pelo evento.</small></label>
+            <label>Contabilizado CTG<select name="CONTABILIZADO_CTG"><option value="0">Não</option><option value="1">Sim</option></select></label>
+            <label>Estado da análise<select name="ESTADO_ID"></select></label>
+            <label>Tipo de causa raiz *<select name="CAUSA_RAIZ_TIPO_ID" required></select></label>
+            <label>Sistema *<select name="SISTEMA_ID" required></select></label>
+            <label>Equipamento<select name="EQUIPAMENTO_ID"></select></label>
+            <label>Modo de falha<select name="MODO_FALHA_ID"></select></label>
+            <label>CHT de falha<input name="CHT_FALHA" type="number" min="0" step="any" /></label>
+            <label>Número ROP<input name="ROP_NUMERO" maxlength="50" /></label>
+            <label class="span-2">Link ROP<input name="ROP_LINK" maxlength="500" /></label>
+            <label class="span-2">Ocorrência<textarea name="OCORRENCIA" rows="3" maxlength="20000"></textarea></label>
+            <label class="span-2">Causa raiz<textarea name="CAUSA_RAIZ" rows="3" maxlength="20000"></textarea></label>
+            <label class="span-2">Fator contribuinte<textarea name="FATOR_CONTRIBUINTE" rows="3" maxlength="20000"></textarea></label>
+          </div>
+          <p class="form-status" id="outage-form-status" role="status" aria-live="polite"></p>
+        </div>
+        <footer class="dialog-actions"><button class="secondary-action" id="outage-cancel" type="button">Cancelar</button><button class="primary-action" id="outage-save" type="submit">Salvar</button></footer>
+      </form>
+    </dialog>
   </body>
 </html>

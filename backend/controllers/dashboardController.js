@@ -52,6 +52,7 @@ const {
 
 const { listAvailability } = require('../repositories/availabilityRepository');
 const { listForcedOutages } = require('../repositories/forcedOutagesRepository');
+const { getForcedOutageForm, saveForcedOutage } = require('../repositories/forcedOutageEditRepository');
 
 const MAX_JSON_BODY_BYTES = 7 * 1024 * 1024;
 
@@ -493,6 +494,13 @@ async function getExecutiveDashboard(complexName = '') {
  * Retorna true quando a rota foi reconhecida.
  */
 async function handleApiRequest(request, response, url, sendJson) {
+  const outageEditMatch = url.pathname.match(/^\/api\/forced-outages\/(\d+)$/);
+  if (outageEditMatch) {
+    if (request.method === 'GET') sendJson(response, 200, await getForcedOutageForm(outageEditMatch[1]));
+    else if (request.method === 'PUT') sendJson(response, 200, { item: await saveForcedOutage(outageEditMatch[1], await readJsonBody(request)) });
+    else sendJson(response, 405, { error: 'A edição de paradas aceita GET e PUT.' });
+    return true;
+  }
   if (url.pathname.startsWith('/api/settings/')) {
     return handleSettingsRequest(request, response, url, sendJson);
   }
@@ -539,7 +547,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
-    '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
+    '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
     '/api/availability': () => listAvailability({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),

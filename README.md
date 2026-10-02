@@ -110,6 +110,10 @@ O total de horas do ano considera `horas do ano × NR_UGS` na visão por UHE e s
 
 ## Recursos implementados
 
+A lista de Paradas Forçadas oferece filtros independentes **Validado** e **Contabilizado CTG**, com opções Todos, Sim e Não. Eles podem ser combinados entre si e com complexo, UHE e UG, e permanecem selecionados após editar um evento.
+
+Na lista de Paradas Forçadas, o botão **Editar** abre o formulário de análise em `PERF_FORCED_OUTAGES`. Início, fim e número ONS são somente leitura; ao salvar, o servidor copia as datas do evento e vincula `SAGER_NR` ao seu `NUMERO_ONS`. O formulário permite alterar contabilização CTG, estado da análise, causa raiz, sistema, equipamento, modo de falha, CHT de falha, ocorrência, fator contribuinte e referências ROP. Eventos ainda sem análise recebem um novo registro ao salvar.
+
 Em `forced-outages.html`, o botão **Paradas Forçadas** abre a listagem de eventos `DEM` e `DAU` do ano atual, consultados por `GET /api/forced-outages`. Os filtros de complexo, UHE e UG são encadeados. A tabela apresenta complexo, UHE, UG, início, término, origem, condição, estado, contabilização CTG, validação e comentários, sem IDs. A consulta preserva o cálculo de término com `LEAD` entre os eventos selecionados na consulta original e, na ausência do próximo evento, usa o primeiro dia do mês seguinte.
 
 - Layout escuro fiel à composição da referência, com sidebar recolhível em telas pequenas.

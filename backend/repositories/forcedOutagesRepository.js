@@ -11,6 +11,17 @@ function parseId(value) {
   return Number(value);
 }
 
+/** Valida filtros Sim/Não: vazio inclui todos; somente 0 e 1 são aceitos. */
+function parseFlag(value, name) {
+  if (value === null || value === undefined || value === '') return null;
+  if (!['0', '1'].includes(String(value))) {
+    const error = new Error(`Filtro ${name} inválido. Use 0 ou 1.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return Number(value);
+}
+
 /**
  * Lista DEM/DAU do ano atual em America/Sao_Paulo e catálogos dependentes.
  * Busca o próximo evento da UG em todos os estados e anos usando OUTER APPLY.
@@ -19,6 +30,8 @@ function parseId(value) {
 async function listForcedOutages(filters = {}) {
   const plant = parseId(filters.plant);
   const unit = parseId(filters.unit);
+  const validated = parseFlag(filters.validated, 'Validado');
+  const countedCTG = parseFlag(filters.countedCTG, 'Contabilizado CTG');
   const complex = String(filters.complex || '').trim() || null;
   const year = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric' }).format(new Date()));
   const pool = await getPool();
@@ -27,6 +40,8 @@ async function listForcedOutages(filters = {}) {
     .input('complex', sql.NVarChar(255), complex)
     .input('plant', sql.Int, plant)
     .input('unit', sql.Int, unit)
+    .input('validated', sql.Int, validated)
+    .input('countedCTG', sql.Bit, countedCTG)
     .query(`
       SELECT SG.ID AS Id, P.POLO_NOME AS complexName,
         ATV.UHE_ID AS plantId, P.NOME_CURTO AS plantShortName,
@@ -62,6 +77,8 @@ async function listForcedOutages(filters = {}) {
       WHERE (@complex IS NULL OR complexName = @complex)
         AND (@plant IS NULL OR plantId = @plant)
         AND (@unit IS NULL OR unitId = @unit)
+        AND (@validated IS NULL OR validated = @validated)
+        AND (@countedCTG IS NULL OR countedCTG = @countedCTG)
       ORDER BY plantShortName, unitName, started;
       SELECT DISTINCT complexName AS name FROM #Outages WHERE complexName IS NOT NULL ORDER BY name;
       SELECT DISTINCT plantId AS id, plantShortName AS name FROM #Outages

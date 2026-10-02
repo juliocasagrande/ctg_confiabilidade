@@ -1,0 +1,117 @@
+const { getPool, sql } = require('../config/database');
+
+function fail(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  throw error;
+}
+
+/** Valida identificadores enviados ao formulário e à rota do evento. */
+function id(value, required = false, minimum = 0) {
+  if (value === null || value === undefined || value === '') {
+    if (required) fail('Preencha os campos obrigatórios.');
+    return null;
+  }
+  if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || Number(value) < minimum || Number(value) > 2147483647) fail('Identificador inválido.');
+  return Number(value);
+}
+
+// Datas e vínculo são sempre obtidos do evento no banco, inclusive durante a gravação.
+const EVENT_SQL = `
+  SELECT SG.NUMERO_ONS AS sagerNumber, SG.UG_ID AS unitId,
+    SG.DATA_INICIO_VERIFICADA AS started,
+    COALESCE(PROX.DATA_INICIO_VERIFICADA,
+      DATEADD(DAY, 1, CAST(EOMONTH(SG.DATA_INICIO_VERIFICADA) AS DATETIME))) AS finished,
+    A.NOME AS unitName, P.NOME_CURTO AS plantShortName
+  FROM dbo.PERF_ONS_SAGER SG
+  INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E ON E.ESTADO_ID = SG.ESTADO_ID
+  INNER JOIN dbo.ENG_ATIVOS_UHE A ON A.ATIVO_UHE_ID = SG.UG_ID
+  INNER JOIN dbo.ENG_UHES P ON P.UP_COD = A.UHE_ID
+  OUTER APPLY (
+    SELECT TOP (1) SG2.DATA_INICIO_VERIFICADA
+    FROM dbo.PERF_ONS_SAGER SG2
+    WHERE SG2.UG_ID = SG.UG_ID AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
+    ORDER BY SG2.DATA_INICIO_VERIFICADA
+  ) PROX
+  WHERE SG.ID = @eventId AND E.ESTADO IN ('DEM', 'DAU')
+`;
+
+/** Carrega evento, registro associado e catálogos de edição sem alterar o banco. */
+async function getForcedOutageForm(eventId) {
+  const pool = await getPool();
+  const result = await pool.request().input('eventId', sql.Int, id(eventId, true, 1)).query(`
+    SELECT EV.*, F.* FROM (${EVENT_SQL}) EV
+    LEFT JOIN dbo.PERF_FORCED_OUTAGES F ON F.SAGER_NR = EV.sagerNumber;
+    SELECT ESTADO_ID AS id, NOME AS name FROM dbo.PERF_DESLIG_FORCADO_ESTADOS ORDER BY NOME;
+    SELECT CAUSA_RAIZ_TIPO_ID AS id, CAUSA_RAIZ_TIPO_PT AS name FROM dbo.PERF_DESLIG_FORCADO_CAUSA_RAIZ ORDER BY CAUSA_RAIZ_TIPO_PT;
+    SELECT SISTEMA_ID AS id, SISTEMA_PT AS name FROM dbo.PERF_DESLIG_FORCADO_SISTEMAS ORDER BY SISTEMA_PT;
+    SELECT ID AS id, EQUIPAMENTO_PT AS name FROM dbo.PERF_DESLIG_FORCADO_EQUIPAMENTOS ORDER BY EQUIPAMENTO_PT;
+    SELECT ID AS id, MODO_PT AS name FROM dbo.PERF_DESLIG_FORCADO_MODO_FALHAS ORDER BY MODO_PT;
+  `);
+  if (!result.recordsets[0].length) fail('Evento não encontrado.', 404);
+  if (result.recordsets[0].length > 1) fail('Há mais de um registro vinculado ao evento. Corrija a duplicidade antes de editar.', 409);
+  return { item: result.recordsets[0][0], catalogs: {
+    states: result.recordsets[1], causes: result.recordsets[2], systems: result.recordsets[3], equipment: result.recordsets[4], failureModes: result.recordsets[5]
+  } };
+}
+
+/** Salva ou cadastra o registro vinculado, impondo datas, ativo e SAGER_NR do evento. */
+async function saveForcedOutage(eventId, payload = {}) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Dados do formulário inválidos.');
+  const pool = await getPool();
+  const request = pool.request().input('eventId', sql.Int, id(eventId, true, 1));
+  for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
+    request.input(field, sql.Int, id(payload[field], ['CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID'].includes(field)));
+  }
+  if (![true, false, 0, 1, '0', '1'].includes(payload.CONTABILIZADO_CTG)) fail('Contabilizado CTG deve ser Sim ou Não.');
+  request.input('CONTABILIZADO_CTG', sql.Bit, [true, 1, '1'].includes(payload.CONTABILIZADO_CTG));
+  const hours = payload.CHT_FALHA === '' || payload.CHT_FALHA === null || payload.CHT_FALHA === undefined ? null : Number(payload.CHT_FALHA);
+  if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 3.4e38)) fail('CHT de falha deve ser um número não negativo.');
+  request.input('CHT_FALHA', sql.Real, hours);
+  for (const [field, max] of [['OCORRENCIA', 20000], ['CAUSA_RAIZ', 20000], ['FATOR_CONTRIBUINTE', 20000], ['ROP_NUMERO', 50], ['ROP_LINK', 500]]) {
+    const value = payload[field] === undefined || payload[field] === null ? '' : String(payload[field]).trim();
+    if (value.length > max) fail(`${field} ultrapassa o limite de ${max} caracteres.`);
+    request.input(field, sql.NVarChar(max > 500 ? sql.MAX : max), value || null);
+  }
+  const fields = ['ESTADO_ID', 'CONTABILIZADO_CTG', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];
+  try {
+    const result = await request.query(`
+      SET XACT_ABORT ON;
+      BEGIN TRY
+        BEGIN TRANSACTION;
+        SELECT * INTO #Event FROM (${EVENT_SQL}) EV;
+        IF NOT EXISTS (SELECT 1 FROM #Event) THROW 50001, 'Evento não encontrado.', 1;
+        IF EXISTS (SELECT 1 FROM #Event WHERE sagerNumber IS NULL OR LEN(sagerNumber) = 0)
+          THROW 50002, 'O evento não possui NUMERO_ONS para vinculação.', 1;
+        DECLARE @count int;
+        SELECT @count = COUNT(*) FROM dbo.PERF_FORCED_OUTAGES WITH (UPDLOCK, HOLDLOCK)
+          WHERE SAGER_NR = (SELECT sagerNumber FROM #Event);
+        IF @count > 1 THROW 50003, 'Há mais de um registro vinculado ao evento.', 1;
+        IF @count = 1
+          UPDATE F SET ${fields.map(field => `${field} = @${field}`).join(', ')},
+            ATIVO_UHE_ID = EV.unitId, DATA_INICIO = EV.started, DATA_FINAL = EV.finished,
+            SAGER_NR = EV.sagerNumber
+          FROM dbo.PERF_FORCED_OUTAGES F CROSS JOIN #Event EV WHERE F.SAGER_NR = EV.sagerNumber;
+        ELSE
+          INSERT INTO dbo.PERF_FORCED_OUTAGES (${fields.join(', ')}, ATIVO_UHE_ID, DATA_INICIO, DATA_FINAL, SAGER_NR)
+          SELECT ${fields.map(field => `@${field}`).join(', ')}, unitId, started, finished, sagerNumber FROM #Event;
+        SELECT F.ID AS id FROM dbo.PERF_FORCED_OUTAGES F JOIN #Event EV ON F.SAGER_NR = EV.sagerNumber;
+        DROP TABLE #Event;
+        COMMIT TRANSACTION;
+      END TRY
+      BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+      END CATCH;
+    `);
+    return result.recordset[0];
+  } catch (error) {
+    if (error.number === 50001) fail('Evento não encontrado.', 404);
+    if (error.number === 50002) fail('O evento não possui NUMERO_ONS para vinculação.');
+    if (error.number === 50003) fail('Há mais de um registro vinculado ao evento.', 409);
+    if (error.number === 547) fail('Selecione opções válidas nos campos de classificação.');
+    throw error;
+  }
+}
+
+module.exports = { getForcedOutageForm, saveForcedOutage };

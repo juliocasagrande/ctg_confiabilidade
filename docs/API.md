@@ -13,6 +13,16 @@ reservado às rotas `/api/settings/*`.
 
 ## Endpoints
 
+### `GET /api/forced-outages/:eventId` e `PUT /api/forced-outages/:eventId`
+
+Exigem sessão válida. O GET carrega `{ item, catalogs }` para o evento DEM/DAU, com seus dados, registro associado em `PERF_FORCED_OUTAGES` e catálogos `states`, `causes`, `systems`, `equipment` e `failureModes` (`{ id, name }`).
+
+O PUT atualiza o registro relacionado por `SAGER_NR` ou o cadastra quando ainda não existe. Aceita `ESTADO_ID`, `CONTABILIZADO_CTG` (0/1), `CHT_FALHA`, `OCORRENCIA`, `CAUSA_RAIZ`, `CAUSA_RAIZ_TIPO_ID`, `SISTEMA_ID`, `EQUIPAMENTO_ID`, `MODO_FALHA_ID`, `FATOR_CONTRIBUINTE`, `ROP_NUMERO` e `ROP_LINK`. Tipo de causa raiz e sistema são obrigatórios; CHT deve ser não negativo. Número ROP tem limite de 50 caracteres, link de 500 e textos de 20000.
+
+O servidor impõe `ATIVO_UHE_ID = SG.UG_ID`, `SAGER_NR = SG.NUMERO_ONS`, `DATA_INICIO = started` e `DATA_FINAL = finished`, recalculando o próximo evento com a mesma regra da listagem. Datas e vínculo enviados pelo cliente são ignorados. O formulário mostra essas informações somente para leitura.
+
+A gravação usa transação com bloqueio do vínculo para evitar inserções concorrentes. Evento inexistente retorna 404, dados inválidos retornam 400 e duplicidade de registros para o mesmo `SAGER_NR` retorna 409. O PUT retorna `{ item: { id } }`. A coluna Validado continua derivada da existência de contabilização não nula, inclusive quando Contabilizado CTG é Não.
+
 ### `GET /api/forced-outages`
 
 Exige sessão válida e retorna eventos `DEM` e `DAU` do ano atual em `America/Sao_Paulo`, usando `PERF_ONS_SAGER`, `PERF_FORCED_OUTAGES` e os cadastros de origem, condição, estado, UHE e UG.
@@ -22,6 +32,10 @@ Exige sessão válida e retorna eventos `DEM` e `DAU` do ano atual em `America/S
 | `complex` | Nome exato do complexo (`POLO_NOME`). |
 | `plant` | ID inteiro positivo da UHE. |
 | `unit` | ID inteiro positivo da UG. |
+| `validated` | `1` para somente validados; `0` para somente não validados. Ausente ou vazio inclui todos. |
+| `countedCTG` | `1` para somente contabilizados CTG; `0` para somente não contabilizados. Ausente ou vazio inclui todos. |
+
+Os filtros são combinados por AND. Exemplo: `/api/forced-outages?validated=1&countedCTG=0` lista eventos validados não contabilizados CTG. Valores diferentes de `0` e `1` nos filtros booleanos retornam HTTP 400. Eventos sem análise são não validados e não contabilizados. Os filtros de validação e contabilização não restringem os catálogos nem alteram o cálculo do término.
 
 IDs inválidos retornam HTTP 400; métodos diferentes de GET retornam HTTP 405. Sem filtros, inclui todos os eventos do ano. Exemplo: `/api/forced-outages?plant=1&unit=10`.
 

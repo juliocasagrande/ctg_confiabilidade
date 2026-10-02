@@ -2,7 +2,17 @@
 
 ## Back-end
 
+### Edição de paradas — `backend/repositories/forcedOutageEditRepository.js`
+
+- `fail(message, statusCode)`: gera erro HTTP para validações esperadas.
+- `id(value, required, minimum)`: valida identificadores; catálogos permitem zero e IDs de evento exigem valor positivo.
+- `getForcedOutageForm(eventId)`: consulta evento, registro relacionado e catálogos; rejeita evento inexistente ou vínculo duplicado.
+- `saveForcedOutage(eventId, payload)`: valida campos e cria/atualiza `PERF_FORCED_OUTAGES` em transação. Impõe ativo, datas e `SAGER_NR` a partir do evento, usando `NUMERO_ONS` para vinculação e `OUTER APPLY` para o término.
+
 ### Paradas Forçadas — `backend/repositories/forcedOutagesRepository.js`
+
+- `parseFlag(value, name)`: valida os filtros `validated` e `countedCTG`, aceitando somente 0/1 ou vazio para todos; valores inválidos geram HTTP 400.
+- `listForcedOutages` também aplica validação e contabilização com AND aos filtros de localização, depois do cálculo do término, sem limitar seus catálogos por essas opções.
 
 - `parseId(value)`: valida IDs opcionais como inteiros positivos até 2147483647; inválidos geram HTTP 400.
 - `listForcedOutages(filters = {})`: recebe `complex`, `plant` e `unit`; consulta eventos DEM/DAU do ano atual em `America/Sao_Paulo`. Calcula término com `LEAD` antes dos filtros, preserva os joins da consulta original e retorna registros e catálogos dependentes. A tabela temporária é removida após a consulta.
@@ -47,6 +57,9 @@ Atalho sem parâmetros para obter o payload completo de `/api/dashboard`.
 ## Interface
 
 ### Paradas Forçadas — `public/js/forced-outages.js`
+
+- `openEdit(eventId)`: abre o diálogo pelo botão Editar, carrega catálogos e campos, mantendo início, fim e número ONS somente leitura. Bloqueia salvar durante o carregamento ou quando não há número ONS.
+- `saveEdit(event)`: envia somente campos editáveis via PUT, apresenta erros no diálogo e recarrega a listagem após salvar.
 
 - `setOptions(select, items, allLabel)`: atualiza catálogos preservando seleções válidas; identifica as UGs com o nome da UHE.
 - `formatDate(value)`: apresenta datas em pt-BR usando UTC para preservar o horário SQL serializado, sem deslocamento pelo fuso do navegador.

@@ -4,3 +4,9 @@
 .outages-table .event-date { white-space: nowrap; }
 .outages-table .event-comments { min-width: 240px; white-space: pre-wrap; }
 #outages-status { margin: 12px 18px; color: var(--color-on-surface-variant); font: 12px/1.6 Inter, sans-serif; }
+#outage-event-summary { margin-bottom: 16px; }
+#outage-form input[readonly] { opacity: .8; cursor: default; }
+#outages-filters { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 900px) {
+  #outages-filters { justify-content: flex-start; }
+}
