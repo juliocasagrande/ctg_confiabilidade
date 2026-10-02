@@ -7,16 +7,12 @@
     sans-serif;
 }
 .availability-table {
-  min-width: 1500px;
-  table-layout: auto;
-}
-.availability-table th:nth-child(n) {
-  width: auto;
+  table-layout: fixed;
 }
 .availability-table th,
 .availability-table td {
   text-align: right;
-  white-space: nowrap;
+  white-space: normal;
 }
 .availability-table th:first-child,
 .availability-table td:first-child {
@@ -57,7 +53,7 @@
 #availability-schedules-status {
   margin: 12px 18px;
 }
-#availability-schedules-page .planning-table-wrap {
+#availability-schedules-page .availability-table-wrap {
   overflow: auto;
 }
 #availability-schedules-title {
@@ -78,18 +74,97 @@
   outline-offset: 3px;
 }
 .availability-schedules-table {
-  min-width: 1700px;
-  table-layout: auto;
+  table-layout: fixed;
 }
 .availability-schedules-table th,
 .availability-schedules-table td {
-  white-space: nowrap;
+  white-space: normal;
 }
 .availability-schedules-table td:nth-child(4),
 .availability-schedules-table td:nth-child(6) {
-  min-width: 250px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* Estilos exclusivos das tabelas de disponibilidade, sem classes de planning.css. */
+.availability-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+.availability-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--color-on-surface);
+  font:
+    11px/1.5 Inter,
+    sans-serif;
+}
+.availability-data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 5px;
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container);
+  font-size: 10px;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.availability-data-table td {
+  padding: 10px 5px;
+  border-top: 1px solid var(--color-outline-variant);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.availability-schedules-table th,
+.availability-schedules-table td {
+  text-align: left;
+}
+.availability-schedules-table th:nth-child(1) {
+  width: 55px;
+}
+.availability-schedules-table th:nth-child(7),
+.availability-schedules-table th:nth-child(8),
+.availability-schedules-table th:nth-child(2) {
+  width: 9%;
+}
+.availability-schedules-table th:nth-child(6),
+.availability-schedules-table th:nth-child(4) {
+  width: 20%;
+}
+.availability-schedules-table th:nth-child(9),
+.availability-schedules-table th:nth-child(10),
+.availability-schedules-table th:nth-child(11) {
+  width: 8%;
+}
+.availability-table th:nth-child(2){
+  width: 50px;
+}
+.availability-table th:nth-child(3),
+.availability-table th:nth-child(4),
+.availability-table th:nth-child(5),
+.availability-table th:nth-child(6),
+.availability-table th:nth-child(7),
+.availability-table th:nth-child(8),
+.availability-table th:nth-child(9),
+.availability-table th:nth-child(10),
+.availability-table th:nth-child(11),
+.availability-table th:nth-child(12),
+.availability-table th:nth-child(13),
+.availability-table th:nth-child(14) {
+  width: 7%;
+}
+.availability-table th:first-child {
+  width: 50px;
+}
+.availability-table th:nth-last-child(-n + 3) {
+  width: 8%;
+}
+@media (max-width: 700px) {
+  .availability-data-table {
+    min-width: 850px;
+  }
 }
 @media (max-width: 900px) {
   #availability-filters select {

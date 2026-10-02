@@ -5,6 +5,7 @@ const {
   toSlug
 } = require('../repositories/uheRepository');
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
+const { listForecast } = require('../repositories/forecastRepository');
 const { getUgDashboard } = require('../data/UGData');
 const { listUgFilterCatalog, getUgDynamicData } = require('../repositories/UGRepository');
 const {
@@ -547,6 +548,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
+    '/api/forecast': () => listForecast(url.searchParams.get('year')),
     '/api/availability/schedules': () => listAvailabilitySchedules({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
     '/api/availability': () => listAvailability({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),

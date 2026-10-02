@@ -45,7 +45,7 @@ function formatScheduleValue(key, value) {
 async function openSchedules(item, byUnit) {
   const current = ++scheduleRequestId;
   const dialogStatus = document.querySelector('#availability-schedules-status');
-  document.querySelector('#availability-schedules-title').textContent = `Programações · ${item.UHE}${byUnit ? ` / ${item.UG}` : ''} · ${item.ANO}`;
+  document.querySelector('#availability-schedules-title').textContent = `Programação · ${item.UHE}${byUnit ? ` / ${item.UG}` : ''} · ${item.ANO}`;
   document.querySelector('#availability-schedules-body').replaceChildren();
   const head = document.createElement('tr');
   scheduleColumns.forEach(([, label]) => {
@@ -55,7 +55,7 @@ async function openSchedules(item, byUnit) {
     head.append(cell);
   });
   document.querySelector('#availability-schedules-head').replaceChildren(head);
-  dialogStatus.textContent = 'Carregando programações...';
+  dialogStatus.textContent = 'Carregando Atividades Programadas...';
   overviewPosition = { x: window.scrollX, y: window.scrollY, focus: document.activeElement };
   document.querySelector('#availability-header').hidden = true;
   document.querySelector('#availability-overview').hidden = true;
@@ -77,9 +77,9 @@ async function openSchedules(item, byUnit) {
       return row;
     });
     document.querySelector('#availability-schedules-body').replaceChildren(...rows);
-    dialogStatus.textContent = rows.length ? `${rows.length} programação(ões)` : 'Nenhuma programação encontrada para esta seleção.';
+    dialogStatus.textContent = rows.length ? `${rows.length} atividade(s) programada(s)` : 'Nenhuma atividade programada encontrada para esta seleção.';
   } catch (error) {
-    if (current === scheduleRequestId && !schedulesPage.hidden) dialogStatus.textContent = error.message || 'Não foi possível carregar as programações.';
+    if (current === scheduleRequestId && !schedulesPage.hidden) dialogStatus.textContent = error.message || 'Não foi possível carregar as atividades programadas.';
   }
 }
 
@@ -104,11 +104,11 @@ function formatNumber(value, percent = false) {
   return Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (percent ? '%' : '');
 }
 
-/** Renderiza linhas por UHE/UG com abertura de programações por clique ou teclado. */
+/** Exibe UHE no consolidado ou UG em seu lugar no detalhe; abre programações por clique/teclado. */
 function render(data) {
   const byUnit = data.mode === 'units';
   const columns = [
-    ['UHE', 'UHE'], ...(byUnit ? [['UG', 'UG']] : []), ['ANO', 'Ano'],
+    byUnit ? ['UG', 'UG'] : ['UHE', 'UHE'], ['ANO', 'Ano'],
     ...months.map((month) => [month, month]),
     ['TotalHorasAno', 'Horas do ano'], ['INDISPONIBILIDADE', 'Indisponibilidade (h)'], ['DISPONIBILIDADE', 'Disponibilidade (%)']
   ];
@@ -123,8 +123,8 @@ function render(data) {
   const rows = data.items.map((item) => {
     const row = document.createElement('tr');
     row.tabIndex = 0;
-    row.title = 'Abrir programações desta linha (clique ou Enter)';
-    row.setAttribute('aria-label', `Ver programações de ${item.UHE}${byUnit ? ` / ${item.UG}` : ''}, ${item.ANO}`);
+    row.title = 'Abrir Atividades programadas desta linha (clique ou Enter)';
+    row.setAttribute('aria-label', `Ver programação de ${item.UHE}${byUnit ? ` / ${item.UG}` : ''}, ${item.ANO}`);
     row.addEventListener('click', () => void openSchedules(item, byUnit));
     row.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -140,7 +140,7 @@ function render(data) {
     return row;
   });
   document.querySelector('#availability-body').replaceChildren(...rows);
-  document.querySelector('#availability-title').textContent = byUnit ? `Disponibilidade por UG · ${plantSelect.selectedOptions[0].textContent}` : 'Consolidado por UHE';
+  document.querySelector('#availability-title').textContent = byUnit ? `Paradas Programadas por UG · ${plantSelect.selectedOptions[0].textContent}` : 'Consolidado por UHE';
   document.querySelector('#availability-count').textContent = `${rows.length} registro(s)`;
   status.textContent = rows.length ? '' : 'Nenhum registro encontrado para os filtros selecionados.';
   document.querySelector('#availability-update').textContent = new Date().toLocaleString('pt-BR');
@@ -167,7 +167,7 @@ async function loadAvailability() {
     updateUnitToggle();
     render(data);
   } catch (error) {
-    if (current === requestId) status.textContent = error.message || 'Não foi possível carregar a disponibilidade.';
+    if (current === requestId) status.textContent = error.message || 'Não foi possível carregar as paradas programadas.';
   }
 }
 

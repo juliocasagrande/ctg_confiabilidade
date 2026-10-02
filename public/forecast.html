@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#04111d" />
+    <title>Desempenho - Forecast — CTG Brasil</title>
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/themes-CTG.css" />
+    <link rel="stylesheet" href="/css/index.css" />
+    <link rel="stylesheet" href="/css/planning.css" />
+    <link rel="stylesheet" href="/css/forecast.css" />
+    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <script type="module" src="/js/forecast.js"></script>
+  </head>
+  <body class="planning-body">
+    <div class="app-shell">
+      <aside class="sidebar executive-sidebar" id="sidebar">
+        <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
+        <nav class="side-nav" aria-label="Navegação principal">
+          <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão Geral</span></a>
+          <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
+          <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
+          <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
+          <a class="nav-item active" aria-current="page" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
+          <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
+          <a class="nav-item nav-separated" href="/settings.html"><i data-local-icon="settings"></i><span>Configurações</span></a>
+          <a class="nav-item nav-separated" href="#"><img class="avatar" src="/assets/avatar-default.svg" alt="" /><span id="username">Usuário</span><i id="logout-button" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></i></a>
+        </nav>
+        <div class="sidebar-theme-footer">
+          <p>Última atualização</p>
+          <div><strong id="forecast-update">—</strong><button class="icon-button" id="forecast-refresh" type="button" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
+          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+            <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
+            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
+            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+          </button>
+        </div>
+      </aside>
+      <main class="planning-main">
+        <header class="planning-header">
+          <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading"><span>INDICADORES OPERACIONAIS</span><h1>Desempenho - Forecast</h1><p>Projeções mensais e metas anuais das UHEs e da CTG</p></div>
+          <form class="planning-filters" id="forecast-filters"><label>Ano<select id="forecast-year" aria-label="Ano das projeções"><option value="">Ano atual</option></select></label></form>
+        </header>
+        <div class="planning-page forecast-cards">
+          <section class="planning-panel forecast-card" aria-labelledby="forecast-fid-title">
+            <div class="planning-panel-header"><div><span>01 · UHEs</span><h2 id="forecast-fid-title">FID por UHE</h2></div></div>
+            <p class="forecast-note">Valores mensais e metas na escala original da consulta.</p>
+            <p class="forecast-status" id="forecast-fid-status" role="status" aria-live="polite">Carregando dados...</p>
+            <div class="forecast-table-wrap" tabindex="0" role="region" aria-label="Tabela FID por UHE"><table class="forecast-table" id="forecast-fid-table"><caption></caption><thead></thead><tbody></tbody></table></div>
+          </section>
+          <section class="planning-panel forecast-card" aria-labelledby="forecast-id-title">
+            <div class="planning-panel-header"><div><span>02 · UHEs</span><h2 id="forecast-id-title">ID por UHE</h2></div></div>
+            <p class="forecast-note">Valores mensais e metas na escala original da consulta.</p>
+            <p class="forecast-status" id="forecast-id-status" role="status" aria-live="polite">Carregando dados...</p>
+            <div class="forecast-table-wrap" tabindex="0" role="region" aria-label="Tabela ID por UHE"><table class="forecast-table" id="forecast-id-table"><caption></caption><thead></thead><tbody></tbody></table></div>
+          </section>
+          <section class="planning-panel forecast-card" aria-labelledby="forecast-ctg-title">
+            <div class="planning-panel-header"><div><span>03 · CONSOLIDADO</span><h2 id="forecast-ctg-title">Índices CTG</h2></div></div>
+            <p class="forecast-note">FID e ID consolidados, com os 12 meses e as metas anuais.</p>
+            <p class="forecast-status" id="forecast-ctg-status" role="status" aria-live="polite">Carregando dados...</p>
+            <div class="forecast-table-wrap" tabindex="0" role="region" aria-label="Tabela de índices CTG"><table class="forecast-table" id="forecast-ctg-table"><caption></caption><thead></thead><tbody></tbody></table></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

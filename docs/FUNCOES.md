@@ -78,7 +78,7 @@ Atalho sem parâmetros para obter o payload completo de `/api/dashboard`.
 | `formatScheduleValue(key, value)` | Formata números e datas SQL da tela de programações; preserva o dia informado sem deslocamento de fuso e apresenta `—` para nulos. |
 | `openSchedules(item, byUnit)` | Abre tela de programações na área principal, preservando a disponibilidade no DOM. Consulta por IDs e ano da linha, omite IDs, Polo, UHE, Potência e Retorno diário na tabela e informa carregamento, vazio ou erro. Ignora respostas obsoletas. |
 | `returnToAvailability()` | Invalida consultas de programações pendentes, restaura a tela anterior, foco e rolagem sem recarregar dados ou filtros. |
-| `render(data)` | Cria cabeçalhos e células com `textContent`, incluindo UG somente em `mode = units`; atualiza título, contagem, mensagem vazia e horário da carga. |
+| `render(data)` | Cria cabeçalhos e células com `textContent`: em `mode = units`, substitui a coluna UHE por UG; no consolidado, exibe UHE. Atualiza título, contagem, mensagem vazia e horário da carga. |
 | `loadAvailability()` | Consulta filtros, atualiza catálogos e tabela, ignora respostas antigas e apresenta erros. Envia `byUnit=true` apenas com UHE selecionada e checkbox marcado. |
 | `init()` | Inicializa ícones, menu, filtros, checkbox e atualização; valida a sessão antes da primeira carga. |
 
@@ -356,6 +356,35 @@ Geram no navegador uma planilha OOXML e empacotam seus componentes em um ZIP com
 
 Baixa um `.xlsx` real usando os itens já filtrados, independentemente de a visualização ativa ser Gantt ou Tabela. Quando não há registros, apenas apresenta uma mensagem ao usuário.
 
+## Desempenho - Forecast
+
+### `listForecast(value)` — `backend/repositories/forecastRepository.js`
+
+Valida o ano opcional antes de acessar o banco e o envia como `sql.Int`.
+Usa o ano atual de `SYSDATETIME()` quando o filtro está ausente. Consulta
+FID e ID por UHE (`UHE_ID > 0`), ordenados por `ORDEM`, e índices CTG
+(`UHE_ID = 0`) com `UNION`, além do catálogo de anos da view anual.
+Retorna `{ year, currentYear, years, fid, id, ctg }`, preservando a escala
+original dos números e os valores nulos. Não grava dados.
+
+### Funções de `public/js/forecast.js`
+
+- `formatValue(value)`: formata números em pt-BR com duas a quatro casas,
+  preserva zero e mostra `—` para valores ausentes; não converte em percentual.
+- `renderCard(key, items, year)`: monta cabeçalho e linhas usando `textContent`,
+  exibindo sigla/KPI, os 12 meses e metas; oculta IDs e `ORDEM`, preservando
+  a ordenação recebida. Informa quando não há registros no ano selecionado.
+- `loadForecast()`: consulta `/api/forecast`, atualiza os três cards e o filtro
+  com os anos disponíveis, incluindo ano atual e selecionado. Limpa dados
+  anteriores, apresenta erros e ignora respostas de solicitações antigas.
+- `init()`: valida a sessão e configura ícones, menu móvel, filtro anual e
+  atualização manual antes da carga inicial.
+
+`public/forecast.html` usa três seções semânticas e tabelas com rolagem
+horizontal própria. `public/css/forecast.css` separa os cards e destaca as
+metas, respeitando os temas existentes. `server.js` protege a nova página;
+`handleApiRequest()` expõe a rota autenticada de consulta.
+
 ## Autenticação e autorização
 
 ### `getAuthConfig()` — `backend/config/auth.js`
@@ -399,3 +428,5 @@ registra os botões de logout.
 
 Inicializa o MSAL Browser, processa o redirect, envia o ID token ao backend e
 retorna ao destino interno solicitado originalmente.
+
+As tabelas de disponibilidade usam exclusivamente as classes availability-data-table e availability-table-wrap, definidas em availability.css. planning.css permanece para a estrutura da página. As tabelas ocupam 100% da largura disponível com quebra de textos; em telas até 700px, a rolagem horizontal fica limitada ao contêiner da tabela para preservar a leitura.

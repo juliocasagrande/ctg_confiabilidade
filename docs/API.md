@@ -1,5 +1,23 @@
 # API do dashboard
 
+## Forecast anual
+
+`GET /api/forecast?year=2026` exige sessão autenticada. `year` é opcional:
+ausente ou vazio usa `YEAR(SYSDATETIME())` do SQL Server. Valores fornecidos
+devem ter quatro dígitos, entre 1000 e 9999; inválidos retornam HTTP 400.
+Outros métodos retornam HTTP 405.
+
+A resposta contém `year`, `currentYear`, `years`, `fid`, `id` e `ctg`.
+`years` lista os anos disponíveis na view. `fid` e `id` contêm `ORDEM`,
+`UHE_ID`, `UHE_SIGLA`, `JAN` a `DEZ`, `80%`, `100%` e `120%`, com `UHE_ID > 0`,
+ordenados por `ORDEM`, sigla e ID. `ctg` contém `KPI` (FID/ID), os mesmos meses
+e metas, consultando `UHE_ID = 0` e combinando os resultados com `UNION`.
+Valores numéricos e nulos preservam a escala original da view
+`[Engenharia].[dbo].[vPERF_KPI_PARAMETROS_ANUAL]`.
+IDs e `ORDEM` são metadados da API e não aparecem nas tabelas da tela.
+Sem dados, os conjuntos são arrays vazios. A consulta usa `sql.Int` para
+parametrizar o ano; não há gravações.
+
 Base local: `http://localhost:3200`
 
 Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.

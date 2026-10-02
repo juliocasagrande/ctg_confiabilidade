@@ -11,7 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/index.css" />
-    <link rel="stylesheet" href="/css/planning.css" /> -->
+    <link rel="stylesheet" href="/css/planning.css" />
     <link rel="stylesheet" href="/css/availability.css" />
     <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
     <script type="module" src="/js/availability.js"></script>
@@ -44,7 +44,7 @@
       <main class="planning-main">
         <header class="planning-header" id="availability-header">
           <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
-          <div class="planning-heading"><span>INDICADORES OPERACIONAIS</span><h1>Disponibilidade</h1><p>Consolidado anual das usinas e unidades geradoras</p></div>
+          <div class="planning-heading"><span>INDICADORES OPERACIONAIS</span><h1>Paradas Programadas</h1><p>Consolidado das horas de paradas programadas das unidades geradoras</p></div>
           <form class="planning-filters" id="availability-filters">
             <label id="availability-unit-toggle" hidden><input id="availability-by-unit" type="checkbox" disabled />Listar por UG</label>
             <label>UHE<select id="availability-plant"><option value="">Todas</option></select></label>
@@ -56,7 +56,7 @@
             <div class="planning-panel-header"><div><span>DISPONIBILIDADE ANUAL</span><h2 id="availability-title">Consolidado por UHE</h2></div><span id="availability-count" aria-live="polite"></span></div>
             <p class="availability-note">Selecione uma UHE e marque Listar por UG para consultar suas unidades. Valores mensais e indisponibilidade em horas; disponibilidade em %.</p>
             <p id="availability-status" role="status" aria-live="polite">Carregando dados...</p>
-            <div class="planning-table-wrap"><table class="planning-table availability-table"><thead id="availability-head"></thead><tbody id="availability-body"></tbody></table></div>
+            <div class="availability-table-wrap"><table class="availability-data-table availability-table"><thead id="availability-head"></thead><tbody id="availability-body"></tbody></table></div>
           </section>
         </section>
         <section class="planning-page" id="availability-schedules-page" hidden aria-labelledby="availability-schedules-title">
@@ -66,7 +66,7 @@
               <button id="availability-schedules-back" type="button" class="availability-back">← Voltar</button>
             </div>
             <p id="availability-schedules-status" role="status" aria-live="polite"></p>
-            <div class="planning-table-wrap"><table class="planning-table availability-schedules-table"><thead id="availability-schedules-head"></thead><tbody id="availability-schedules-body"></tbody></table></div>
+            <div class="availability-table-wrap"><table class="availability-data-table availability-schedules-table"><thead id="availability-schedules-head"></thead><tbody id="availability-schedules-body"></tbody></table></div>
           </section>
         </section>
       </main>

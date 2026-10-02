@@ -4,6 +4,14 @@ Projeto responsivo com cinco visões operacionais: painel executivo multiusinas,
 
 ## Executar
 
+A tela `/forecast.html`, acessível pelo botão **Desempenho - Forecast** do
+`index.html`, apresenta três cards: FID por UHE, ID por UHE e índices CTG.
+O cabeçalho filtra por ano, iniciando no ano atual do SQL Server. Os dados
+vêm de `[Engenharia].[dbo].[vPERF_KPI_PARAMETROS_ANUAL]`, com os 12 meses e
+metas de 80%, 100% e 120%. As UHEs seguem `ORDEM`; IDs e o campo de ordenação
+ficam ocultos. A tela exige sessão autenticada.
+Consulte o contrato em `docs/API.md` e as funções em `docs/FUNCOES.md`.
+
 Requisito: Node.js 18 ou superior e acesso ao SQL Server configurado no `.env`.
 
 Na primeira execução, instale as dependências:
