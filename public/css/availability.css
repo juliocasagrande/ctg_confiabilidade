@@ -1,17 +1,98 @@
-.availability-note, #availability-status {
+.availability-note,
+#availability-status {
   margin: 12px 18px;
   color: var(--color-on-surface-variant);
-  font: 12px/1.6 Inter, sans-serif;
+  font:
+    12px/1.6 Inter,
+    sans-serif;
 }
-.availability-table { min-width: 1500px; table-layout: auto; }
-.availability-table th:nth-child(n) { width: auto; }
-.availability-table th, .availability-table td { text-align: right; white-space: nowrap; }
-.availability-table th:first-child, .availability-table td:first-child { text-align: left; }
-.availability-table td:last-child { color: var(--color-primary); font-weight: 700; }
-#availability-filters select { width: 180px; }
-#availability-unit-toggle { flex-direction: row; align-items: center; height: 34px; }
-#availability-unit-toggle[hidden] { display: none; }
-#availability-by-unit { accent-color: var(--color-primary); }
+.availability-table {
+  min-width: 1500px;
+  table-layout: auto;
+}
+.availability-table th:nth-child(n) {
+  width: auto;
+}
+.availability-table th,
+.availability-table td {
+  text-align: right;
+  white-space: nowrap;
+}
+.availability-table th:first-child,
+.availability-table td:first-child {
+  text-align: left;
+}
+.availability-table td:last-child {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+#availability-filters select {
+  width: 180px;
+}
+#availability-unit-toggle {
+  flex-direction: row;
+  align-items: center;
+  height: 34px;
+}
+#availability-unit-toggle[hidden] {
+  display: none;
+}
+#availability-by-unit {
+  accent-color: var(--color-primary);
+}
+.availability-table tbody tr {
+  cursor: pointer;
+}
+.availability-table tbody tr:hover,
+.availability-table tbody tr:focus-visible {
+  background: var(--color-surface-container);
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+#availability-header[hidden],
+#availability-overview[hidden],
+#availability-schedules-page[hidden] {
+  display: none;
+}
+#availability-schedules-status {
+  margin: 12px 18px;
+}
+#availability-schedules-page .planning-table-wrap {
+  overflow: auto;
+}
+#availability-schedules-title {
+  margin: 6px 0;
+  font-size: 24px;
+}
+.availability-back {
+  padding: 10px 18px;
+  border: 1px solid var(--color-primary);
+  border-radius: 8px;
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.availability-back:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+.availability-schedules-table {
+  min-width: 1700px;
+  table-layout: auto;
+}
+.availability-schedules-table th,
+.availability-schedules-table td {
+  white-space: nowrap;
+}
+.availability-schedules-table td:nth-child(4),
+.availability-schedules-table td:nth-child(6) {
+  min-width: 250px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 900px) {
-  #availability-filters select { width: 100%; }
+  #availability-filters select {
+    width: 100%;
+  }
 }

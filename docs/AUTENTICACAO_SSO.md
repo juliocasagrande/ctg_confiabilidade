@@ -2,7 +2,7 @@
 
 ## Fluxo
 
-A página `/availability.html` exige sessão SSO e redireciona ao login quando necessário. Sua inicialização usa `initializeAuthenticatedPage`; a consulta `GET /api/availability` exige o cookie de sessão e retorna HTTP 401 quando ele estiver ausente ou expirado.
+A página `/availability.html` exige sessão SSO e redireciona ao login quando necessário. Sua inicialização usa `initializeAuthenticatedPage`; as consultas `GET /api/availability` e `GET /api/availability/schedules` exigem o cookie de sessão e retornam HTTP 401 quando ele estiver ausente ou expirado.
 
 1. `login.html` consulta `GET /api/auth/config` e inicializa o MSAL Browser local.
 2. O navegador usa redirect com os escopos `openid`, `profile` e `email`.

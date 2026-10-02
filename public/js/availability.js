@@ -4,10 +4,84 @@ import { replaceLocalIcons } from './icons.js';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const yearSelect = document.querySelector('#availability-year');
+const currentYear = new Date().getFullYear();
 const plantSelect = document.querySelector('#availability-plant');
 const byUnitCheckbox = document.querySelector('#availability-by-unit');
 const status = document.querySelector('#availability-status');
 let requestId = 0;
+let scheduleRequestId = 0;
+const schedulesPage = document.querySelector('#availability-schedules-page');
+let overviewPosition = { x: 0, y: 0, focus: null };
+const scheduleColumns = [
+  ['UG', 'UG'], ['CLASSIFICACAO', 'Classificação'],
+  ['TIPO', 'Tipo'], ['DESCRICAO_COMPLETA', 'Descrição'], ['STATUS', 'Status'],
+  ['OBSERVACAO', 'Observação'], ['INICIO', 'Início'], ['TERMINO', 'Término'], 
+  ['DURACAO_DIAS', 'Duração (dias)'], ['EXPURGO_HORAS', 'Expurgo (h)'], 
+  ['INDISP_HORAS', 'Indisp. (h)']
+];
+
+/** Restaura a tela anterior sem consultar novamente nem reconstruir filtros e tabela. */
+function returnToAvailability() {
+  ++scheduleRequestId;
+  schedulesPage.hidden = true;
+  document.querySelector('#availability-header').hidden = false;
+  document.querySelector('#availability-overview').hidden = false;
+  overviewPosition.focus?.focus({ preventScroll: true });
+  window.scrollTo(overviewPosition.x, overviewPosition.y);
+}
+
+/** Formata datas SQL sem deslocar o dia por conversões de fuso horário. */
+function formatScheduleValue(key, value) {
+  if (value === null || value === undefined) return '—';
+  if (['INICIO', 'TERMINO'].includes(key)) {
+    const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  if (['POTENCIA', 'DURACAO_DIAS', 'EXPURGO_HORAS', 'INDISP_HORAS'].includes(key)) return formatNumber(value);
+  return String(value);
+}
+
+/** Abre tela de programações por UHE/UG e ano, preservando a tela anterior no DOM. */
+async function openSchedules(item, byUnit) {
+  const current = ++scheduleRequestId;
+  const dialogStatus = document.querySelector('#availability-schedules-status');
+  document.querySelector('#availability-schedules-title').textContent = `Programações · ${item.UHE}${byUnit ? ` / ${item.UG}` : ''} · ${item.ANO}`;
+  document.querySelector('#availability-schedules-body').replaceChildren();
+  const head = document.createElement('tr');
+  scheduleColumns.forEach(([, label]) => {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = label;
+    head.append(cell);
+  });
+  document.querySelector('#availability-schedules-head').replaceChildren(head);
+  dialogStatus.textContent = 'Carregando programações...';
+  overviewPosition = { x: window.scrollX, y: window.scrollY, focus: document.activeElement };
+  document.querySelector('#availability-header').hidden = true;
+  document.querySelector('#availability-overview').hidden = true;
+  schedulesPage.hidden = false;
+  document.querySelector('#availability-schedules-title').focus();
+  window.scrollTo(0, 0);
+  const query = new URLSearchParams({ year: item.ANO, plant: item.UHE_ID });
+  if (byUnit) query.set('unit', item.UG_ID);
+  try {
+    const data = await getJson(`/api/availability/schedules?${query}`);
+    if (current !== scheduleRequestId || schedulesPage.hidden) return;
+    const rows = data.items.map((schedule) => {
+      const row = document.createElement('tr');
+      scheduleColumns.forEach(([key]) => {
+        const cell = document.createElement('td');
+        cell.textContent = formatScheduleValue(key, schedule[key]);
+        row.append(cell);
+      });
+      return row;
+    });
+    document.querySelector('#availability-schedules-body').replaceChildren(...rows);
+    dialogStatus.textContent = rows.length ? `${rows.length} programação(ões)` : 'Nenhuma programação encontrada para esta seleção.';
+  } catch (error) {
+    if (current === scheduleRequestId && !schedulesPage.hidden) dialogStatus.textContent = error.message || 'Não foi possível carregar as programações.';
+  }
+}
 
 /** Exibe e habilita Listar por UG com UHE selecionada; em Todas, oculta e desmarca. */
 function updateUnitToggle() {
@@ -30,7 +104,7 @@ function formatNumber(value, percent = false) {
   return Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (percent ? '%' : '');
 }
 
-/** Renderiza o consolidado ou as UGs conforme mode, contagem e horário da última carga. */
+/** Renderiza linhas por UHE/UG com abertura de programações por clique ou teclado. */
 function render(data) {
   const byUnit = data.mode === 'units';
   const columns = [
@@ -48,6 +122,16 @@ function render(data) {
   document.querySelector('#availability-head').replaceChildren(headRow);
   const rows = data.items.map((item) => {
     const row = document.createElement('tr');
+    row.tabIndex = 0;
+    row.title = 'Abrir programações desta linha (clique ou Enter)';
+    row.setAttribute('aria-label', `Ver programações de ${item.UHE}${byUnit ? ` / ${item.UG}` : ''}, ${item.ANO}`);
+    row.addEventListener('click', () => void openSchedules(item, byUnit));
+    row.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        void openSchedules(item, byUnit);
+      }
+    });
     columns.forEach(([key]) => {
       const cell = document.createElement('td');
       cell.textContent = ['UHE', 'UG', 'ANO'].includes(key) ? (item[key] ?? '—') : formatNumber(item[key], key === 'DISPONIBILIDADE');
@@ -62,8 +146,10 @@ function render(data) {
   document.querySelector('#availability-update').textContent = new Date().toLocaleString('pt-BR');
 }
 
-/** Consulta os filtros atuais, atualiza catálogos e ignora respostas de cargas anteriores. */
+/** Consulta filtros e preserva o ano atual no catálogo; ignora cargas antigas. */
 async function loadAvailability() {
+  if (!schedulesPage.hidden) returnToAvailability();
+  ++scheduleRequestId;
   const current = ++requestId;
   status.textContent = 'Carregando dados...';
   document.querySelector('#availability-body').replaceChildren();
@@ -75,7 +161,8 @@ async function loadAvailability() {
   try {
     const data = await getJson(`/api/availability?${query}`);
     if (current !== requestId) return;
-    setOptions(yearSelect, data.years.map((year) => ({ id: year, name: year })), 'Todos');
+    const years = [...new Set([currentYear, ...data.years.map(Number)])].sort((a, b) => b - a);
+    setOptions(yearSelect, years.map((year) => ({ id: year, name: year })), 'Todos');
     setOptions(plantSelect, data.plants, 'Todas');
     updateUnitToggle();
     render(data);
@@ -84,9 +171,12 @@ async function loadAvailability() {
   }
 }
 
-/** Associa filtros, checkbox, atualização e menu; valida a sessão antes da primeira carga. */
+/** Seleciona o ano atual, associa filtros e navegação e valida a sessão antes da carga. */
 async function init() {
+  yearSelect.add(new Option(currentYear, currentYear));
+  yearSelect.value = String(currentYear);
   replaceLocalIcons();
+  document.querySelector('#availability-schedules-back').addEventListener('click', returnToAvailability);
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelector('#availability-filters').addEventListener('submit', (event) => event.preventDefault());
   yearSelect.addEventListener('change', loadAvailability);

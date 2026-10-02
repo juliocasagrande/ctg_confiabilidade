@@ -104,7 +104,7 @@ No dashboard `UG.html`, os filtros e os indicadores com regra consolidada vêm d
 
 Em `planning.html`, os filtros de UHE, UG, tipo de manutenção e ano são aplicados por `GET /api/planning`. O Gantt agrupa todos os planejamentos da mesma UHE/UG em uma única linha e apresenta os detalhes de cada barra por tooltip. A tabela mantém uma linha por planejamento. Inclusões, edições e transições de estado são gravadas nas tabelas `PLAN_MANUTENCAO*`; a exportação gera localmente um arquivo `.xlsx` real com os registros já filtrados.
 
-Em `availability.html`, os filtros de ano e UHE consultam `GET /api/availability`, alimentado por `dbo.vPERF_DISPONIBILIDADE_UGS`. A seleção inicial inclui todos os anos e UHEs. O checkbox **Listar por UG** aparece somente com uma UHE selecionada: desmarcado, mantém o consolidado da UHE; marcado, apresenta uma linha por UG e ano. Ao selecionar **Todas**, o checkbox fica oculto, desabilitado e desmarcado. A tabela exibe JAN–DEZ, horas do ano, indisponibilidade em horas e disponibilidade em percentual, ordenando por `ORDEM` sem mostrar IDs, `NR_UGS` ou `ORDEM`.
+Em `availability.html`, os filtros de ano e UHE consultam `GET /api/availability`, alimentado por `dbo.vPERF_DISPONIBILIDADE_UGS`. A seleção inicial usa o ano atual do navegador e todas as UHEs. O checkbox **Listar por UG** aparece somente com uma UHE selecionada: desmarcado, mantém o consolidado da UHE; marcado, apresenta uma linha por UG e ano. Ao selecionar **Todas**, o checkbox fica oculto, desabilitado e desmarcado. A tabela exibe JAN–DEZ, horas do ano, indisponibilidade em horas e disponibilidade em percentual, ordenando por `ORDEM` sem mostrar IDs, `NR_UGS` ou `ORDEM`.
 
 O total de horas do ano considera `horas do ano × NR_UGS` na visão por UHE e somente as horas do ano na visão por UG, incluindo o ajuste de anos bissextos.
 
@@ -124,6 +124,7 @@ Em `forced-outages.html`, o botão **Paradas Forçadas** abre a listagem de even
 - Dashboard de Reliability Engineering com KPIs, Health Index, Pareto, manutenção, falhas e eventos das UGs.
 - Planejamento anual com Gantt agrupado por UHE/UG, tabela detalhada e filtros por UHE, UG, tipo e ano.
 - Disponibilidade anual com filtros de ano e UHE e detalhamento opcional por UG.
+- Em Disponibilidade, clique em uma linha ou use Enter/Espaço para abrir a tela de programações baseline daquela UHE ou UG e ano. A consulta usa `Engenharia.dbo.vPLAN_MANUTENCAO_UGS`, com `plano = 'sim'` e `baseline = 'sim'`, via `GET /api/availability/schedules`. A visualização omite IDs, Polo, UHE, Potência e Retorno diário. O botão **Voltar** restaura a disponibilidade com filtros, dados e posição de rolagem preservados, sem nova consulta.
 - Fluxo de estados Programado, Reprogramado, Executado e Cancelado, preservando o histórico de períodos.
 - Exportação XLSX dos planejamentos filtrados, com Polo, Unidade, UG e dados da manutenção.
 - Histórico visual de modernizações.

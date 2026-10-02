@@ -45,7 +45,23 @@ A resposta contém `year`, `items`, `complexes`, `plants` e `units`. `items` man
 
 ### `GET /api/availability`
 
+A página seleciona inicialmente o ano atual do navegador. A API mantém a consulta a todos os anos quando `year` está ausente.
+
 Consulta `dbo.vPERF_DISPONIBILIDADE_UGS` para listar a disponibilidade anual por UHE ou UG. Exige sessão válida.
+
+#### `GET /api/availability/schedules`
+
+Retorna `{ items }` com as programações de `[Engenharia].[dbo].[vPLAN_MANUTENCAO_UGS]`, sempre com `plano = 'sim' AND baseline = 'sim'`. Exige sessão válida; aceita somente GET.
+
+- `year`: obrigatório, inteiro de 1 a 9998, comparado à coluna `ANO`.
+- `plant`: obrigatório, `UHE_ID` inteiro positivo.
+- `unit`: opcional, `UG_ID` inteiro positivo; quando informado, é aplicado junto à UHE e ano.
+
+Filtros ausentes obrigatórios ou inválidos retornam HTTP 400. Sem resultados, retorna `items: []`. Cada item contém `PLAN_ID`, `POLO`, `UHE_ID`, `UHE`, `UG_ID`, `UG`, `POTENCIA`, `CLASSIFICACAO`, `RETORNO_DIARIO`, `TIPO`, `DESCRICAO_COMPLETA`, `STATUS`, `OBSERVACAO`, `MES`, `ANO`, `INICIO`, `TERMINO`, `DURACAO_DIAS`, `EXPURGO_HORAS` e `INDISP_HORAS`, ordenados por início, UG e ID.
+
+Exemplo: `GET /api/availability/schedules?year=2026&plant=1&unit=10`. A tela de programações envia UHE, ano e, quando aplicável, UG da linha selecionada. Mesmo com **Todos** os anos, cada linha corresponde a um ano específico. IDs, Polo, UHE, Potência e Retorno diário permanecem na resposta da API, mas não aparecem na visualização. O botão **Voltar** preserva os dados e filtros da tela anterior sem nova consulta.
+
+#### Parâmetros e resposta de `GET /api/availability`
 
 | Parâmetro | Regra |
 | --- | --- |
@@ -64,7 +80,7 @@ GET /api/availability?year=2026&plant=1&byUnit=true
 
 | Campo da resposta | Conteúdo |
 | --- | --- |
-| `items` | Registros com `UHE`, `ANO`, `JAN` a `DEZ`, `TotalHorasAno`, `INDISPONIBILIDADE` e `DISPONIBILIDADE`. Inclui `UG` somente no detalhamento. |
+| `items` | Registros com `UHE`, `ANO`, `JAN` a `DEZ`, `TotalHorasAno`, `INDISPONIBILIDADE` e `DISPONIBILIDADE`. Inclui `UHE_ID` e, somente no detalhamento, `UG` e `UG_ID`. |
 | `years` | Anos da view em ordem decrescente, independentemente dos filtros. |
 | `plants` | Catálogo `{ id, name }`, ordenado por `ORDEM` e nome, independentemente dos filtros. ID usado para selecionar a UHE. |
 | `mode` | `plants` para consolidado; `units` para detalhamento. |

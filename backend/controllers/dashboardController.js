@@ -50,7 +50,7 @@ const {
   updateConfiguredAsset
 } = require('../repositories/assetSettingsRepository');
 
-const { listAvailability } = require('../repositories/availabilityRepository');
+const { listAvailability, listAvailabilitySchedules } = require('../repositories/availabilityRepository');
 const { listForcedOutages } = require('../repositories/forcedOutagesRepository');
 const { getForcedOutageForm, saveForcedOutage } = require('../repositories/forcedOutageEditRepository');
 
@@ -547,6 +547,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
+    '/api/availability/schedules': () => listAvailabilitySchedules({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
     '/api/availability': () => listAvailability({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
