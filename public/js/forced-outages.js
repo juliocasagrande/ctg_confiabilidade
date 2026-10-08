@@ -45,8 +45,7 @@ async function openEdit(eventId) {
     document.querySelector('#outage-event-summary').textContent = `${item.plantShortName} · ${item.unitName}`;
     editingEventId = eventId;
     feedback.textContent = item.ID ? '' : 'Preencha a classificação para cadastrar a análise deste evento.';
-    save.disabled = !item.sagerNumber;
-    if (!item.sagerNumber) feedback.textContent = 'O evento não possui NUMERO_ONS para vinculação.';
+    save.disabled = false;
   } catch (error) {
     if (current === openingId) feedback.textContent = error.message;
   }

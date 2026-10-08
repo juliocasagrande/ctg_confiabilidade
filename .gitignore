@@ -49,3 +49,8 @@ Desktop.ini
 *.7z
 *.tar.gz
 
+# Arquivos do latex
+*.aux
+*.log
+*.toc
+*.gz

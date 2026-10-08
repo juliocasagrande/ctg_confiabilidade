@@ -1,0 +1,99 @@
+\documentclass{report} % Define o tipo de documento (artigo)
+\usepackage[utf8]{inputenc} % Permite o uso de acentuação correta
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+
+\title{Tendencia de ROCOF}
+\author{Marco Antonio Silva}
+\date{\today}
+
+\begin{document} % Início do texto principal
+
+\maketitle % Cria o título com as informações acima
+
+Documento base para gerar uma analise ROCOF. 
+
+\section{Teste de Laplace:}
+
+\begin{equation}
+    U=  \frac {\frac{1}{n} \sum_{i=1}^{n}  ti-\frac{T}{2}} {T \sqrt{\frac{1}{12n}}}
+\end{equation}
+\vspace{0.5cm}
+Exemplo de Aplicação:
+
+T = tempo toal de teste = 1.000 horas
+
+n = numero de falhas = 5 falhas
+
+ti = Momentos de falhas = 20, 50, 100, 200 e 400 horas
+
+\vspace{1cm}
+Resolução:
+
+
+ \hspace{0.5cm} Soma:  \(\displaystyle \sum_{i=1}^{n}  = 20+50+100+200+400 = 770 horas \)
+
+\vspace{0.5cm}
+ \hspace{0.5cm} Média:  \(\displaystyle \frac{1}{n} \sum_{i=1}^{n} = \frac{770 horas}{5 falhas}  = 154 horas\) 
+
+\vspace{0.5cm}
+ \hspace{0.5cm} Numerador:  \(\displaystyle ti-\frac{T}{2} = 154-\frac{1.000 horas}{2} = -346 \) 
+
+\vspace{0.5cm}
+\hspace{0.5cm} Denominador:  \(\displaystyle T \sqrt{\frac{1}{12n}} = 1.000 \times \sqrt{\frac{1}{12 \times 5}} = 1.000 \times 0{,}1291 = 129{,}1  \) 
+
+\vspace{1cm}
+Encontrar o valor de U:
+
+\vspace{0.5cm}
+\hspace{0.5cm}  \(\displaystyle U =  \frac {-346}{129{,}1} \cong -2{,}68  \)
+
+
+\begin{tcolorbox}[colback=yellow!20, colframe=orange, title=Interpretação]
+Se
+
+ \hspace{0.5cm} $U < -1{,}96 \rightarrow$ Confiabilidade Subindo
+\vspace{0.5cm}
+
+\hspace{0.5cm} $ 1{,}96 \geq U \leq 1{,}96 \rightarrow$ Sem Tendência
+\vspace{0.5cm}
+
+\hspace{0.5cm} $U > 1{,}96 \rightarrow$ Confiabilidade Caindo
+
+
+\end{tcolorbox}
+
+\newpage
+ 
+\section{ Distribuição de Weibull:}
+
+É uma função matemática que modela tempos até falha, tempos de vida ou intensidade de ventos, entre outros fenômenos. Sua função densidade de probabilidade é:
+
+\begin{equation}
+    f(t)=  \frac {\beta}{\eta} \cdot \left(\frac{t}{\eta} \right)^{\beta - 1} \cdot e^{-(t/\eta)^{\beta}}
+\end{equation}
+\vspace{0.5cm}
+
+Onde:
+
+ \hspace{0.5cm}t: tempo ou variável de interesse
+
+ \hspace{0.5cm}$\beta$ (beta): parâmetro de forma — controla o comportamento da taxa de falha
+
+ \hspace{0.5cm}$\eta$ (eta): parâmetro de escala — relacionado à vida característica
+
+\vspace{1cm}
+
+
+Na confiabilidade, a Weibull é frequentemente usada para construir a curva da banheira, que representa as três fases da vida de um componente:
+
+\begin{enumerate}
+\item Mortalidade infantil ($\beta < 1$) — falhas precoces
+\item Vida útil ($\beta = 1$) — falhas aleatórias
+\item Desgaste ($\beta > 1$) — falhas por envelhecimento
+\end{enumerate}
+
+Weibull é uma distribuição de probabilidade flexível usada para modelar tempos de vida, falhas e velocidades de vento. Seu poder está no parâmetro de forma $\beta$, que indica se a taxa de falha é decrescente, constante ou crescente — tornando-a uma das ferramentas mais importantes da engenharia de confiabilidade e da análise de dados.
+
+\end{document} % Fim do documento

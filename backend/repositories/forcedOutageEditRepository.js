@@ -18,22 +18,30 @@ function id(value, required = false, minimum = 0) {
 
 // Datas e vínculo são sempre obtidos do evento no banco, inclusive durante a gravação.
 const EVENT_SQL = `
-  SELECT SG.NUMERO_ONS AS sagerNumber, SG.UG_ID AS unitId,
+  SELECT SG.ID AS sagerId, SG.NUMERO_ONS AS sagerNumber, SG.UG_ID AS unitId,
     SG.DATA_INICIO_VERIFICADA AS started,
     COALESCE(PROX.DATA_INICIO_VERIFICADA,
       DATEADD(DAY, 1, CAST(EOMONTH(SG.DATA_INICIO_VERIFICADA) AS DATETIME))) AS finished,
     A.NOME AS unitName, P.NOME_CURTO AS plantShortName
-  FROM dbo.PERF_ONS_SAGER SG
+  FROM (
+    SELECT S.*, LAG(SE.ESTADO) OVER (
+      PARTITION BY S.UG_ID ORDER BY S.DATA_INICIO_VERIFICADA, S.ID
+    ) AS estadoAnterior
+    FROM dbo.PERF_ONS_SAGER S
+    INNER JOIN dbo.PERF_ONS_SAGER_ESTADO SE ON SE.ESTADO_ID = S.ESTADO_ID
+  ) SG
   INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E ON E.ESTADO_ID = SG.ESTADO_ID
   INNER JOIN dbo.ENG_ATIVOS_UHE A ON A.ATIVO_UHE_ID = SG.UG_ID
   INNER JOIN dbo.ENG_UHES P ON P.UP_COD = A.UHE_ID
   OUTER APPLY (
     SELECT TOP (1) SG2.DATA_INICIO_VERIFICADA
     FROM dbo.PERF_ONS_SAGER SG2
-    WHERE SG2.UG_ID = SG.UG_ID AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
-    ORDER BY SG2.DATA_INICIO_VERIFICADA
+    INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E2 ON E2.ESTADO_ID = SG2.ESTADO_ID
+    WHERE SG2.UG_ID = SG.UG_ID AND E2.ESTADO = 'LIG' AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
+    ORDER BY SG2.DATA_INICIO_VERIFICADA, SG2.ID
   ) PROX
   WHERE SG.ID = @eventId AND E.ESTADO IN ('DEM', 'DAU')
+    AND (SG.estadoAnterior IS NULL OR SG.estadoAnterior NOT IN ('DEM', 'DAU'))
 `;
 
 /** Carrega evento, registro associado e catálogos de edição sem alterar o banco. */
@@ -41,7 +49,7 @@ async function getForcedOutageForm(eventId) {
   const pool = await getPool();
   const result = await pool.request().input('eventId', sql.Int, id(eventId, true, 1)).query(`
     SELECT EV.*, F.* FROM (${EVENT_SQL}) EV
-    LEFT JOIN dbo.PERF_FORCED_OUTAGES F ON F.SAGER_NR = EV.sagerNumber;
+    LEFT JOIN dbo.PERF_DESLIG_FORCADO F ON F.SAGER_ID = EV.sagerId;
     SELECT ESTADO_ID AS id, NOME AS name FROM dbo.PERF_DESLIG_FORCADO_ESTADOS ORDER BY NOME;
     SELECT CAUSA_RAIZ_TIPO_ID AS id, CAUSA_RAIZ_TIPO_PT AS name FROM dbo.PERF_DESLIG_FORCADO_CAUSA_RAIZ ORDER BY CAUSA_RAIZ_TIPO_PT;
     SELECT SISTEMA_ID AS id, SISTEMA_PT AS name FROM dbo.PERF_DESLIG_FORCADO_SISTEMAS ORDER BY SISTEMA_PT;
@@ -55,7 +63,7 @@ async function getForcedOutageForm(eventId) {
   } };
 }
 
-/** Salva ou cadastra o registro vinculado, impondo datas, ativo e SAGER_NR do evento. */
+/** Salva ou cadastra o registro vinculado, impondo datas, ativo e SAGER_ID do evento. */
 async function saveForcedOutage(eventId, payload = {}) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Dados do formulário inválidos.');
   const pool = await getPool();
@@ -81,21 +89,19 @@ async function saveForcedOutage(eventId, payload = {}) {
         BEGIN TRANSACTION;
         SELECT * INTO #Event FROM (${EVENT_SQL}) EV;
         IF NOT EXISTS (SELECT 1 FROM #Event) THROW 50001, 'Evento não encontrado.', 1;
-        IF EXISTS (SELECT 1 FROM #Event WHERE sagerNumber IS NULL OR LEN(sagerNumber) = 0)
-          THROW 50002, 'O evento não possui NUMERO_ONS para vinculação.', 1;
         DECLARE @count int;
-        SELECT @count = COUNT(*) FROM dbo.PERF_FORCED_OUTAGES WITH (UPDLOCK, HOLDLOCK)
-          WHERE SAGER_NR = (SELECT sagerNumber FROM #Event);
+        SELECT @count = COUNT(*) FROM dbo.PERF_DESLIG_FORCADO WITH (UPDLOCK, HOLDLOCK)
+          WHERE SAGER_ID = (SELECT sagerId FROM #Event);
         IF @count > 1 THROW 50003, 'Há mais de um registro vinculado ao evento.', 1;
         IF @count = 1
           UPDATE F SET ${fields.map(field => `${field} = @${field}`).join(', ')},
             ATIVO_UHE_ID = EV.unitId, DATA_INICIO = EV.started, DATA_FINAL = EV.finished,
-            SAGER_NR = EV.sagerNumber
-          FROM dbo.PERF_FORCED_OUTAGES F CROSS JOIN #Event EV WHERE F.SAGER_NR = EV.sagerNumber;
+            SAGER_ID = EV.sagerId
+          FROM dbo.PERF_DESLIG_FORCADO F CROSS JOIN #Event EV WHERE F.SAGER_ID = EV.sagerId;
         ELSE
-          INSERT INTO dbo.PERF_FORCED_OUTAGES (${fields.join(', ')}, ATIVO_UHE_ID, DATA_INICIO, DATA_FINAL, SAGER_NR)
-          SELECT ${fields.map(field => `@${field}`).join(', ')}, unitId, started, finished, sagerNumber FROM #Event;
-        SELECT F.ID AS id FROM dbo.PERF_FORCED_OUTAGES F JOIN #Event EV ON F.SAGER_NR = EV.sagerNumber;
+          INSERT INTO dbo.PERF_DESLIG_FORCADO (${fields.join(', ')}, ATIVO_UHE_ID, DATA_INICIO, DATA_FINAL, SAGER_ID)
+          SELECT ${fields.map(field => `@${field}`).join(', ')}, unitId, started, finished, sagerId FROM #Event;
+        SELECT F.ID AS id FROM dbo.PERF_DESLIG_FORCADO F JOIN #Event EV ON F.SAGER_ID = EV.sagerId;
         DROP TABLE #Event;
         COMMIT TRANSACTION;
       END TRY
@@ -107,7 +113,6 @@ async function saveForcedOutage(eventId, payload = {}) {
     return result.recordset[0];
   } catch (error) {
     if (error.number === 50001) fail('Evento não encontrado.', 404);
-    if (error.number === 50002) fail('O evento não possui NUMERO_ONS para vinculação.');
     if (error.number === 50003) fail('Há mais de um registro vinculado ao evento.', 409);
     if (error.number === 547) fail('Selecione opções válidas nos campos de classificação.');
     throw error;

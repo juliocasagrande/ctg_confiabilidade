@@ -7,7 +7,7 @@
 - `fail(message, statusCode)`: gera erro HTTP para validações esperadas.
 - `id(value, required, minimum)`: valida identificadores; catálogos permitem zero e IDs de evento exigem valor positivo.
 - `getForcedOutageForm(eventId)`: consulta evento, registro relacionado e catálogos; rejeita evento inexistente ou vínculo duplicado.
-- `saveForcedOutage(eventId, payload)`: valida campos e cria/atualiza `PERF_FORCED_OUTAGES` em transação. Impõe ativo, datas e `SAGER_NR` a partir do evento, usando `NUMERO_ONS` para vinculação e `OUTER APPLY` para o término.
+- `saveForcedOutage(eventId, payload)`: valida campos e cria/atualiza `PERF_DESLIG_FORCADO` em transação. Impõe ativo, datas e `SAGER_ID` a partir do evento, usando `PERF_ONS_SAGER.ID` para vinculação e `OUTER APPLY` para o término.
 
 ### Paradas Forçadas — `backend/repositories/forcedOutagesRepository.js`
 

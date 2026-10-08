@@ -92,7 +92,7 @@ async function listExecutiveKpis(complexName = null) {
         DATEFROMPARTS(YEAR(DATA_INICIO), MONTH(DATA_INICIO), 1) AS DATA_MES,
         COUNT(*) AS DESLIGAMENTOS,
         CAST(SUM(DATEDIFF(MINUTE, DATA_INICIO, COALESCE(DATA_FINAL, @Agora))) / 60.0 AS decimal(18, 2)) AS HORAS
-      FROM dbo.PERF_FORCED_OUTAGES AS PFO
+      FROM dbo.PERF_DESLIG_FORCADO AS PFO
       INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
         ON ATV.ATIVO_UHE_ID = PFO.ATIVO_UHE_ID
       INNER JOIN dbo.ENG_UHES AS UH
@@ -580,7 +580,7 @@ async function listForcedOutageHistory(complexName = null) {
             THEN 1 ELSE 0
           END
         ) AS FO_REFERENCIA
-      FROM dbo.PERF_FORCED_OUTAGES AS PFO
+      FROM dbo.PERF_DESLIG_FORCADO AS PFO
       INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
         ON ATV.ATIVO_UHE_ID = PFO.ATIVO_UHE_ID
       WHERE PFO.CONTABILIZADO_CTG = 1

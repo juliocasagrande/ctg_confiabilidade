@@ -33,17 +33,17 @@ reservado às rotas `/api/settings/*`.
 
 ### `GET /api/forced-outages/:eventId` e `PUT /api/forced-outages/:eventId`
 
-Exigem sessão válida. O GET carrega `{ item, catalogs }` para o evento DEM/DAU, com seus dados, registro associado em `PERF_FORCED_OUTAGES` e catálogos `states`, `causes`, `systems`, `equipment` e `failureModes` (`{ id, name }`).
+Exigem sessão válida. O GET carrega `{ item, catalogs }` para o evento DEM/DAU, com seus dados, registro associado em `PERF_DESLIG_FORCADO` e catálogos `states`, `causes`, `systems`, `equipment` e `failureModes` (`{ id, name }`).
 
-O PUT atualiza o registro relacionado por `SAGER_NR` ou o cadastra quando ainda não existe. Aceita `ESTADO_ID`, `CONTABILIZADO_CTG` (0/1), `CHT_FALHA`, `OCORRENCIA`, `CAUSA_RAIZ`, `CAUSA_RAIZ_TIPO_ID`, `SISTEMA_ID`, `EQUIPAMENTO_ID`, `MODO_FALHA_ID`, `FATOR_CONTRIBUINTE`, `ROP_NUMERO` e `ROP_LINK`. Tipo de causa raiz e sistema são obrigatórios; CHT deve ser não negativo. Número ROP tem limite de 50 caracteres, link de 500 e textos de 20000.
+O PUT atualiza o registro relacionado por `SAGER_ID` ou o cadastra quando ainda não existe. Aceita `ESTADO_ID`, `CONTABILIZADO_CTG` (0/1), `CHT_FALHA`, `OCORRENCIA`, `CAUSA_RAIZ`, `CAUSA_RAIZ_TIPO_ID`, `SISTEMA_ID`, `EQUIPAMENTO_ID`, `MODO_FALHA_ID`, `FATOR_CONTRIBUINTE`, `ROP_NUMERO` e `ROP_LINK`. Tipo de causa raiz e sistema são obrigatórios; CHT deve ser não negativo. Número ROP tem limite de 50 caracteres, link de 500 e textos de 20000.
 
-O servidor impõe `ATIVO_UHE_ID = SG.UG_ID`, `SAGER_NR = SG.NUMERO_ONS`, `DATA_INICIO = started` e `DATA_FINAL = finished`, recalculando o próximo evento com a mesma regra da listagem. Datas e vínculo enviados pelo cliente são ignorados. O formulário mostra essas informações somente para leitura.
+O servidor impõe `ATIVO_UHE_ID = SG.UG_ID`, `SAGER_ID = SG.ID`, `DATA_INICIO = started` e `DATA_FINAL = finished`. Considera o início da sequência DEM/DAU e o próximo LIG, com a mesma regra da listagem. Datas e vínculo enviados pelo cliente são ignorados. Número ONS é apenas informativo e não é gravado na análise; eventos sem número ONS podem ser salvos.
 
-A gravação usa transação com bloqueio do vínculo para evitar inserções concorrentes. Evento inexistente retorna 404, dados inválidos retornam 400 e duplicidade de registros para o mesmo `SAGER_NR` retorna 409. O PUT retorna `{ item: { id } }`. A coluna Validado continua derivada da existência de contabilização não nula, inclusive quando Contabilizado CTG é Não.
+A gravação usa transação com bloqueio do vínculo para evitar inserções concorrentes. Evento inexistente retorna 404, dados inválidos retornam 400 e duplicidade de registros para o mesmo `SAGER_ID` retorna 409. O PUT retorna `{ item: { id } }`. A coluna Validado indica a existência de uma análise vinculada por SAGER_ID, inclusive quando Contabilizado CTG é Não.
 
 ### `GET /api/forced-outages`
 
-Exige sessão válida e retorna eventos `DEM` e `DAU` do ano atual em `America/Sao_Paulo`, usando `PERF_ONS_SAGER`, `PERF_FORCED_OUTAGES` e os cadastros de origem, condição, estado, UHE e UG.
+Exige sessão válida e retorna eventos `DEM` e `DAU` do ano atual em `America/Sao_Paulo`, usando `PERF_ONS_SAGER`, `PERF_DESLIG_FORCADO` e os cadastros de origem, condição, estado, UHE e UG.
 
 | Parâmetro opcional | Conteúdo |
 | --- | --- |
@@ -59,7 +59,7 @@ IDs inválidos retornam HTTP 400; métodos diferentes de GET retornam HTTP 405. 
 
 A resposta contém `year`, `items`, `complexes`, `plants` e `units`. `items` mantém os aliases da consulta: `Id`, `complexName`, `plantId`, `plantShortName`, `unitId`, `unitName`, `started`, `finished`, `origin`, `condition`, `state`, `countedCTG`, `validated` e `comments`. Os IDs são internos e não aparecem na tabela. Os catálogos incluem somente entidades com eventos no ano: complexos `{ name }`; UHEs `{ id, name }` limitadas ao complexo; UGs `{ id, name, plantShortName }` limitadas ao complexo e à UHE.
 
-`finished` usa `OUTER APPLY` com `TOP (1)` para buscar o pr?ximo evento da mesma UG com in?cio estritamente posterior. Essa busca considera todos os estados e anos; o filtro de ano e estados `DEM`/`DAU` restringe somente os eventos apresentados. Sem próximo evento, usa o primeiro dia do mês seguinte. Os filtros da tela são aplicados após esse cálculo. A ordenação segue UHE, UG e início. `countedCTG` é zero quando não existe contabilização; `validated` é um quando `CONTABILIZADO_CTG` não é nulo, inclusive quando seu valor é zero.
+`finished` busca o primeiro LIG da mesma UG posterior ao evento, considerando todos os anos. Sem LIG posterior, usa o primeiro dia do mes seguinte. A lista inclui apenas o inicio de cada sequencia DEM/DAU do ano selecionado. `countedCTG` usa zero na ausencia de valor; `validated` indica uma analise vinculada por `SAGER_ID`.
 
 ### `GET /api/availability`
 

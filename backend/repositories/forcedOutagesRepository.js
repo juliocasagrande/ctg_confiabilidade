@@ -43,35 +43,92 @@ async function listForcedOutages(filters = {}) {
     .input('validated', sql.Int, validated)
     .input('countedCTG', sql.Bit, countedCTG)
     .query(`
-      SELECT SG.ID AS Id, P.POLO_NOME AS complexName,
-        ATV.UHE_ID AS plantId, P.NOME_CURTO AS plantShortName,
-        SG.UG_ID AS unitId, ATV.NOME AS unitName,
-        SG.DATA_INICIO_VERIFICADA AS started,
-        COALESCE(PROX.DATA_INICIO_VERIFICADA,
-          DATEADD(DAY, 1, CAST(EOMONTH(SG.DATA_INICIO_VERIFICADA) AS DATETIME))) AS finished,
-        ORG.ORIGEM AS origin, C.CONDICAO AS condition, E.ESTADO AS state,
-        ISNULL(F.CONTABILIZADO_CTG, 0) AS countedCTG,
-        CASE WHEN F.CONTABILIZADO_CTG IS NULL THEN 0 ELSE 1 END AS validated,
-        SG.COMENTARIOS AS comments
+      WITH Eventos AS
+      (
+          SELECT
+              SG.*,
+              ATV.UHE_ID,
+              E.ESTADO,
+              LAG(E.ESTADO) OVER
+              (
+                  PARTITION BY ATV.UHE_ID, SG.UG_ID
+                  ORDER BY SG.DATA_INICIO_VERIFICADA, SG.ID
+              ) AS estadoAnterior
+          FROM dbo.PERF_ONS_SAGER SG
+          INNER JOIN dbo.ENG_ATIVOS_UHE ATV
+              ON SG.UG_ID = ATV.ATIVO_UHE_ID
+          INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E
+              ON E.ESTADO_ID = SG.ESTADO_ID
+      ),
+      InicioEvento AS
+      (
+          SELECT *
+          FROM Eventos
+          WHERE ESTADO IN ('DAU', 'DEM')
+            AND
+            (
+                estadoAnterior IS NULL
+                OR estadoAnterior NOT IN ('DAU', 'DEM')
+            )
+      )
+      SELECT
+          SG.ID AS Id,
+          P.POLO_NOME AS complexName,
+          ATV.UHE_ID AS plantId,
+          P.NOME_CURTO AS plantShortName,
+          SG.UG_ID AS unitId,
+          ATV.NOME AS unitName,
+          SG.DATA_INICIO_VERIFICADA AS started,
+          COALESCE
+          (
+              LIG.DATA_INICIO_VERIFICADA,
+              DATEADD
+              (
+                  DAY,
+                  1,
+                  CAST(EOMONTH(SG.DATA_INICIO_VERIFICADA) AS DATETIME)
+              )
+          ) AS finished,
+          ORG.ORIGEM AS origin,
+          C.CONDICAO AS condition,
+          SG.ESTADO  AS state,
+          ISNULL(F.CONTABILIZADO_CTG, 0) AS countedCTG,
+          CASE WHEN F.SAGER_ID IS NULL THEN 0 ELSE 1 END AS validated,
+          SG.COMENTARIOS AS comments
       INTO #Outages
-      FROM dbo.PERF_ONS_SAGER SG
-      LEFT JOIN dbo.PERF_FORCED_OUTAGES F ON F.SAGER_NR = SG.NUMERO_ONS
-      INNER JOIN dbo.PERF_ONS_SAGER_ORIGEM ORG ON ORG.ORIGEM_ID = SG.ORIGEM_ID
-      INNER JOIN dbo.PERF_ONS_SAGER_CONDICAO C ON C.CONDICAO_ID = SG.CONDICAO_ID
-      INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E ON E.ESTADO_ID = SG.ESTADO_ID
-      INNER JOIN dbo.ENG_ATIVOS_UHE ATV ON SG.UG_ID = ATV.ATIVO_UHE_ID
-      INNER JOIN dbo.ENG_UHES P ON ATV.UHE_ID = P.UP_COD
-      INNER JOIN dbo.ENG_UG_ONS_NAME O ON ATV.ATIVO_UHE_ID = O.ATIVO_UHE_ID
-      INNER JOIN dbo.ENG_UGS U ON ATV.ATIVO_UHE_ID = U.UG_COD
-      OUTER APPLY (
-        SELECT TOP (1) SG2.DATA_INICIO_VERIFICADA
-        FROM dbo.PERF_ONS_SAGER SG2
-        WHERE SG2.UG_ID = SG.UG_ID
-          AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
-        ORDER BY SG2.DATA_INICIO_VERIFICADA
-      ) PROX
-      WHERE YEAR(SG.DATA_INICIO_VERIFICADA) = @year
-        AND E.ESTADO IN ('DEM', 'DAU');
+      FROM InicioEvento SG
+      LEFT JOIN dbo.PERF_DESLIG_FORCADO F
+          ON F.SAGER_ID = SG.ID
+      INNER JOIN dbo.PERF_ONS_SAGER_ORIGEM ORG
+          ON ORG.ORIGEM_ID = SG.ORIGEM_ID
+      INNER JOIN dbo.PERF_ONS_SAGER_CONDICAO C
+          ON C.CONDICAO_ID = SG.CONDICAO_ID
+      INNER JOIN dbo.ENG_ATIVOS_UHE ATV
+          ON SG.UG_ID = ATV.ATIVO_UHE_ID
+        AND SG.UHE_ID = ATV.UHE_ID
+      INNER JOIN dbo.ENG_UHES P
+          ON ATV.UHE_ID = P.UP_COD
+      INNER JOIN dbo.ENG_UG_ONS_NAME O
+          ON ATV.ATIVO_UHE_ID = O.ATIVO_UHE_ID
+      INNER JOIN dbo.ENG_UGS U
+          ON ATV.ATIVO_UHE_ID = U.UG_COD
+      OUTER APPLY
+      (
+          SELECT TOP (1)
+              SG2.DATA_INICIO_VERIFICADA
+          FROM dbo.PERF_ONS_SAGER SG2
+          INNER JOIN dbo.ENG_ATIVOS_UHE ATV2
+              ON SG2.UG_ID = ATV2.ATIVO_UHE_ID
+            AND ATV2.UHE_ID = SG.UHE_ID
+          INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E2
+              ON E2.ESTADO_ID = SG2.ESTADO_ID
+          WHERE SG2.UG_ID = SG.UG_ID
+            AND E2.ESTADO = 'LIG'
+            AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
+          ORDER BY SG2.DATA_INICIO_VERIFICADA, SG2.ID
+      ) LIG
+      WHERE SG.DATA_INICIO_VERIFICADA >= DATEFROMPARTS(@year, 1, 1)
+        AND SG.DATA_INICIO_VERIFICADA <  DATEFROMPARTS(@year + 1, 1,1);
 
       SELECT * FROM #Outages
       WHERE (@complex IS NULL OR complexName = @complex)

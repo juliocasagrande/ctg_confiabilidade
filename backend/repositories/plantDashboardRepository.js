@@ -156,7 +156,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
           THEN DATEDIFF(MINUTE, F.DATA_INICIO, CASE WHEN F.DATA_FINAL IS NULL OR F.DATA_FINAL > @Agora THEN @Agora ELSE F.DATA_FINAL END) / 60.0 ELSE 0 END) AS currentHours,
         SUM(CASE WHEN F.DATA_INICIO >= @InicioAnoAnterior AND F.DATA_INICIO < @FimReferenciaAnterior
           THEN DATEDIFF(MINUTE, F.DATA_INICIO, CASE WHEN F.DATA_FINAL IS NULL OR F.DATA_FINAL > @FimReferenciaAnterior THEN @FimReferenciaAnterior ELSE F.DATA_FINAL END) / 60.0 ELSE 0 END) AS previousHours
-      FROM dbo.PERF_FORCED_OUTAGES AS F
+      FROM dbo.PERF_DESLIG_FORCADO AS F
       INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = F.ATIVO_UHE_ID
       WHERE A.UHE_ID = @plantId
         AND F.CONTABILIZADO_CTG = 1
@@ -166,7 +166,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
       SELECT TOP (5)
         COALESCE(NULLIF(LTRIM(RTRIM(M.SISTEMA_PT)), ''), N'Não informado') AS name,
         COUNT(*) AS value
-      FROM dbo.PERF_FORCED_OUTAGES AS F
+      FROM dbo.PERF_DESLIG_FORCADO AS F
       INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = F.ATIVO_UHE_ID
       LEFT JOIN dbo.PERF_DESLIG_FORCADO_SISTEMAS AS M ON M.SISTEMA_ID = F.SISTEMA_ID
       WHERE A.UHE_ID = @plantId
@@ -179,7 +179,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
       SELECT TOP (5)
         COALESCE(NULLIF(LTRIM(RTRIM(C.CAUSA_RAIZ_TIPO_PT)), ''), N'Não informada') AS name,
         COUNT(*) AS value
-      FROM dbo.PERF_FORCED_OUTAGES AS F
+      FROM dbo.PERF_DESLIG_FORCADO AS F
       INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = F.ATIVO_UHE_ID
       LEFT JOIN dbo.PERF_DESLIG_FORCADO_CAUSA_RAIZ AS C ON C.CAUSA_RAIZ_TIPO_ID = F.CAUSA_RAIZ_TIPO_ID
       WHERE A.UHE_ID = @plantId
@@ -233,7 +233,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
         SELECT
           COUNT(*) AS outages,
           SUM(DATEDIFF(MINUTE, F.DATA_INICIO, CASE WHEN F.DATA_FINAL IS NULL OR F.DATA_FINAL > @Agora THEN @Agora ELSE F.DATA_FINAL END) / 60.0) AS outageHours
-        FROM dbo.PERF_FORCED_OUTAGES AS F
+        FROM dbo.PERF_DESLIG_FORCADO AS F
         WHERE F.ATIVO_UHE_ID = A.ATIVO_UHE_ID
           AND F.CONTABILIZADO_CTG = 1
           AND F.DATA_INICIO >= @InicioAno
