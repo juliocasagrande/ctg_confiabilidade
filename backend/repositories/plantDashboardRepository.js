@@ -268,18 +268,29 @@ async function getPlantDashboard(plant, referenceDate = null) {
         AND TIPO_ID IN (2, 3, 4, 5, 6, 7)
         AND ANO IN (YEAR(@Hoje), YEAR(@Hoje) - 1);
 
-      SELECT TOP (4)
-        YEAR(MAX(TERMINO)) AS [year],
-        COALESCE(NULLIF(LTRIM(RTRIM(DESCRICAO_COMPLETA)), ''), NULLIF(LTRIM(RTRIM(DESCRICAO)), ''), N'Modernização') AS title,
-        COUNT(DISTINCT UG_ID) AS unitCount,
-        MAX(STATUS) AS status
-      FROM dbo.vPLAN_MANUTENCAO_UGS
-      WHERE UHE_ID = @plantId
-        AND PLANO = 'SIM'
-        AND TERMINO <= @Hoje
-        AND (UPPER(LTRIM(RTRIM(TIPO))) = 'MOD' OR UPPER(DESCRICAO) LIKE N'%MODERNIZA%')
-      GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(DESCRICAO_COMPLETA)), ''), NULLIF(LTRIM(RTRIM(DESCRICAO)), ''), N'Modernização')
-      ORDER BY MAX(TERMINO) DESC;
+      ;WITH UltimaManutencao AS (
+        SELECT PHM.*,
+          ROW_NUMBER() OVER (PARTITION BY PHM.ATIVO_UHE_ID ORDER BY PHM.INICIO DESC) AS RN
+        FROM dbo.PLAN_HORIMETRO_MANUTENCOES AS PHM
+        WHERE PHM.TIPO_COD = 2
+      )
+      SELECT
+        U.UP_COD AS UHE_ID,
+        U.SIGLA AS UHE_SIGLA,
+        U.NOME_CURTO AS UHE,
+        UM.ATIVO_UHE_ID AS UG_ID,
+        A.NOME AS UG,
+        UM.INICIO,
+        UM.TERMINO,
+        UM.TIPO_COD,
+        T.TIPO,
+        UM.HORIMETRO
+      FROM UltimaManutencao AS UM
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON UM.ATIVO_UHE_ID = A.ATIVO_UHE_ID
+      INNER JOIN dbo.ENG_UHES AS U ON A.UHE_ID = U.UP_COD
+      INNER JOIN dbo.PLAN_MANUTENCAO_TIPOS AS T ON UM.TIPO_COD = T.TIPO_ID
+      WHERE UM.RN = 1 AND U.UP_COD = @plantId
+      ORDER BY UM.INICIO DESC, A.NOME;
 
       SELECT YEAR(MAX(M.TERMINO)) AS lastModernization
       FROM dbo.PLAN_HORIMETRO_MANUTENCOES AS M
@@ -381,7 +392,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
       { icon: 'wrench', label: 'Última Modernização', value: formatYear(lastModernization) },
       { icon: 'chart-no-axes-combined', label: 'Garantia Física', value: formatWithUnit(plant.physicalGuarantee, 'MW médios') },
       { icon: 'columns-3', label: 'Queda Nominal', value: formatWithUnit(plant.nominalHead, 'm') },
-      { icon: 'waves', label: 'Vazão MLT', value: formatWithUnit(plant.averageLongTermFlow, 'm³/s') }
+      { icon: 'calendar-off', label: 'Fim da Concessão', value: formatYear(plant.concessionEnd) }
     ],
     kpis: [
       {
@@ -430,10 +441,13 @@ async function getPlantDashboard(plant, referenceDate = null) {
       mtbf: formatNumber(mtbf)
     },
     modernizations: modernizationRows.map((row) => ({
-      year: formatYear(row.year),
-      title: String(row.title || 'Modernização').trim(),
-      detail: Number(row.unitCount) === 1 ? '1 unidade' : `${formatInteger(row.unitCount)} unidades`,
-      status: String(row.status || 'CONCLUÍDA').trim().toUpperCase()
+      year: row.TERMINO ? String(new Date(row.TERMINO).getUTCFullYear()) : '—',
+      title: String(row.UG || row.UG_ID || 'UG não informada').trim(),
+      type: String(row.TIPO || 'Modernização').trim(),
+      start: formatDatabaseDate(row.INICIO),
+      end: formatDatabaseDate(row.TERMINO),
+      endDate: row.TERMINO ? new Date(row.TERMINO).toISOString().slice(0, 10) : null,
+      horimeter: formatWithUnit(row.HORIMETRO, 'h')
     }))
   };
 }

@@ -174,14 +174,16 @@ function renderGenerators(rows, totals) {
   </tr>`;
 }
 
-/** Monta a linha do tempo de modernizações concluídas. */
+/** Exibe a última modernização cadastrada de cada unidade geradora. */
 function renderModernizations(items) {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   document.querySelector('#timeline').innerHTML = items.length ? items.map((item) => `
-    <div class="timeline-item">
+    <div class="timeline-item${item.endDate && item.endDate > today ? ' timeline-item-future' : ''}">
       <strong class="timeline-year">${escapeHtml(item.year)}</strong>
-      <div class="timeline-copy"><span>${escapeHtml(item.title)}</span><small>${escapeHtml(item.detail)}</small></div>
-      <b class="done-pill">${escapeHtml(item.status)}</b>
-    </div>`).join('') : '<p class="empty-detail-message">Nenhuma modernização concluída encontrada.</p>';
+      <div class="timeline-copy"><span>${escapeHtml(item.title)}</span>
+        <small>Início: ${escapeHtml(item.start)}<br>Término: ${escapeHtml(item.end)}<br>Horímetro: ${escapeHtml(item.horimeter)}</small>
+      </div>
+    </div>`).join('') : '<p class="empty-detail-message">Nenhuma modernização cadastrada encontrada.</p>';
 }
 
 /** Recria os gráficos usando as cores correspondentes ao tema ativo. */

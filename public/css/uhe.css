@@ -867,19 +867,33 @@ tfoot td:first-child {
 .modernization-panel {
   position: relative;
 }
+.modernization-panel {
+  display: flex;
+  flex-direction: column;
+}
+.modernization-panel > h2,
+.modernization-caption {
+  flex-shrink: 0;
+}
+.modernization-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: var(--color-outline) var(--color-surface-container-lowest);
+}
+.modernization-scroll:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.modernization-caption {
+  margin: 0 0 8px 13px;
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
+}
 .timeline {
   position: relative;
   margin: 5px 8px 0 13px;
   padding-left: 16px;
-}
-.timeline::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 13px;
-  bottom: 12px;
-  width: 1px;
-  background: var(--color-primary-container);
 }
 .timeline-item {
   position: relative;
@@ -901,6 +915,24 @@ tfoot td:first-child {
   border-radius: 50%;
   background: var(--color-primary);
   box-shadow: 0 0 0 2px var(--color-primary-container);
+  z-index: 1;
+}
+.timeline-item::after {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--color-primary-container);
+}
+.timeline-item-future::after {
+  border-left-style: dashed;
+}
+.timeline-item:first-child::after {
+  top: 14px;
+}
+.timeline-item:last-child::after {
+  bottom: 12px;
 }
 .timeline-year {
   font-size: 15px;
@@ -914,26 +946,9 @@ tfoot td:first-child {
   color: var(--color-on-surface-variant);
   font-size: 12px;
 }
-.history-link {
-  position: absolute;
-  left: 13px;
-  right: 0;
-  bottom: 0;
-  height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 7px 0 0;
-  color: var(--color-primary);
-  text-decoration: none;
-  font-size: 14px;
-}
-.history-link svg {
-  width: 17px;
-}
-.history-link .local-icon {
-  width: 17px;
-  height: 17px;
+.timeline-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toast {
