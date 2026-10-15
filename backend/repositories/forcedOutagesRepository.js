@@ -64,15 +64,16 @@ async function listForcedOutages(filters = {}) {
       (
           SELECT *
           FROM Eventos
-          WHERE ESTADO IN ('DAU', 'DEM')
+          WHERE ESTADO IN ('DAU', 'DEM', 'DUR')
             AND
             (
                 estadoAnterior IS NULL
-                OR estadoAnterior NOT IN ('DAU', 'DEM')
+                OR estadoAnterior NOT IN ('DAU', 'DEM', 'DUR')
             )
       )
       SELECT
           SG.ID AS Id,
+          SG.NUMERO_ONS AS sagerNumber,
           P.POLO_NOME AS complexName,
           ATV.UHE_ID AS plantId,
           P.NOME_CURTO AS plantShortName,
@@ -93,7 +94,17 @@ async function listForcedOutages(filters = {}) {
           C.CONDICAO AS condition,
           SG.ESTADO  AS state,
           ISNULL(F.CONTABILIZADO_CTG, 0) AS countedCTG,
-          CASE WHEN F.SAGER_ID IS NULL THEN 0 ELSE 1 END AS validated,
+          CASE WHEN 
+            ISNULL(F.SAGER_ID,0) = 0 
+            OR ISNULL(F.CAUSA_RAIZ_TIPO_ID,0) = 0
+            OR ISNULL(F.SISTEMA_ID,0) = 0
+            OR ISNULL(F.EQUIPAMENTO_ID,0) = 0
+            OR ISNULL(F.MODO_FALHA_ID,0) = 0
+          THEN 
+            0 
+          ELSE 
+            1 
+          END AS validated,
           SG.COMENTARIOS AS comments
       INTO #Outages
       FROM InicioEvento SG
@@ -123,7 +134,7 @@ async function listForcedOutages(filters = {}) {
           INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E2
               ON E2.ESTADO_ID = SG2.ESTADO_ID
           WHERE SG2.UG_ID = SG.UG_ID
-            AND E2.ESTADO = 'LIG'
+            AND E2.ESTADO IN ('LIG', 'DCO')
             AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
           ORDER BY SG2.DATA_INICIO_VERIFICADA, SG2.ID
       ) LIG

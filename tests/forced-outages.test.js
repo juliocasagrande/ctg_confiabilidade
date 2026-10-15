@@ -42,6 +42,42 @@ test('formulário aceita evento sem número ONS e sem análise', async () => {
   assert.equal(result.item.sagerId, 123);
   assert.equal(result.item.sagerNumber, null);
   assert.match(repo.calls[0].query, /F.SAGER_ID = EV.sagerId/);
+  assert.match(repo.calls[0].query, /E\.ESTADO IN \('DEM', 'DAU', 'DUR'\)/);
+  assert.match(repo.calls[0].query, /estadoAnterior NOT IN \('DEM', 'DAU', 'DUR'\)/);
+  assert.match(repo.calls[0].query, /E2\.ESTADO IN \('LIG', 'DCO'\)/);
+});
+
+test('edição preenche dados da linha durante a consulta e carrega classificações salvas', async () => {
+  const controls = {};
+  const names = ['started', 'finished', 'sagerNumber', 'CONTABILIZADO_CTG', 'ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];
+  for (const name of names) controls[name] = { value: '', replaceChildren(...options) { this.options = options; } };
+  const form = { reset() { for (const control of Object.values(controls)) control.value = ''; }, elements: { namedItem: name => controls[name] } };
+  const dialog = { open: false, showModal() { this.open = true; } };
+  const nodes = { '#outage-form': form, '#outage-dialog': dialog };
+  let resolve;
+  const context = {
+    document: { querySelector: selector => nodes[selector] ||= {} },
+    Option: function (text, value) { this.text = text; this.value = value; },
+    getJson: () => new Promise(done => { resolve = done; })
+  };
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/forced-outages.js'), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
+  vm.runInNewContext(source, context);
+  const event = { Id: 123, started: '2026-01-02T03:04:05Z', finished: '2026-01-02T06:07:08Z', sagerNumber: 'ONS-123', countedCTG: true, plantShortName: 'UHE', unitName: 'UG01' };
+  const pending = context.openEdit(event);
+  assert.match(controls.started.value, /02\/01\/2026/);
+  assert.match(controls.finished.value, /06:07:08/);
+  assert.equal(controls.sagerNumber.value, 'ONS-123');
+  assert.equal(controls.CONTABILIZADO_CTG.value, '1');
+  assert.equal(nodes['#outage-save'].disabled, true);
+  const catalogs = Object.fromEntries(['states', 'causes', 'systems', 'equipment', 'failureModes'].map(key => [key, [{ id: 7, name: 'Opção salva' }]]));
+  resolve({ item: { ...event, ID: 42, ESTADO_ID: 7, CAUSA_RAIZ_TIPO_ID: 7, SISTEMA_ID: 7, EQUIPAMENTO_ID: 7, MODO_FALHA_ID: 7, CONTABILIZADO_CTG: false }, catalogs });
+  await pending;
+  for (const name of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
+    assert.equal(controls[name].value, 7);
+    assert.equal(controls[name].options[1].text, 'Opção salva');
+  }
+  assert.equal(controls.CONTABILIZADO_CTG.value, '0');
+  assert.equal(nodes['#outage-save'].disabled, false);
 });
 
 test('duplicidade do vínculo impede edição e gravação com HTTP 409', async () => {

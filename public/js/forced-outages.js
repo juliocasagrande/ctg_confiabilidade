@@ -15,12 +15,21 @@ const dialog = document.querySelector('#outage-dialog');
 const form = document.querySelector('#outage-form');
 
 /** Abre a edição com datas e NUMERO_ONS somente leitura e catálogos do banco. */
-async function openEdit(eventId) {
+async function openEdit(event) {
+  const eventId = event.Id;
   const current = ++openingId;
   const feedback = document.querySelector('#outage-form-status');
   const save = document.querySelector('#outage-save');
   editingEventId = null;
   form.reset();
+  form.elements.namedItem('started').value = formatDate(event.started);
+  form.elements.namedItem('finished').value = formatDate(event.finished);
+  form.elements.namedItem('sagerNumber').value = event.sagerNumber ?? '';
+  form.elements.namedItem('CONTABILIZADO_CTG').value = Number(event.countedCTG) ? '1' : '0';
+  document.querySelector('#outage-event-summary').textContent = `${event.plantShortName} · ${event.unitName}`;
+  for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
+    form.elements.namedItem(field).replaceChildren(new Option('Carregando...', ''));
+  }
   feedback.textContent = 'Carregando dados do evento...';
   save.disabled = true;
   if (!dialog.open) dialog.showModal();
@@ -122,7 +131,7 @@ function render(data) {
     edit.className = 'secondary-action';
     edit.textContent = 'Editar';
     edit.setAttribute('aria-label', `Editar evento de ${item.unitName} em ${formatDate(item.started)}`);
-    edit.addEventListener('click', () => void openEdit(item.Id));
+    edit.addEventListener('click', () => void openEdit(item));
     actions.append(edit);
     row.append(actions);
     return row;
