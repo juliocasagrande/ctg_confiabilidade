@@ -107,9 +107,18 @@ function formatDate(value) {
   return date.toLocaleString('pt-BR', { timeZone: 'UTC' });
 }
 
-/** Renderiza apenas os campos de negócio da consulta, omitindo todos os IDs. */
+/** Formata os indicadores SQL em pt-BR, preservando zeros e a precisão da consulta. */
+function formatIndicator(value, decimals) {
+  if (value === null || value === undefined || value === '') return '—';
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? number.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+    : '—';
+}
+
+/** Renderiza ocorrência, indicadores e ROP antes das ações; omite IDs, origem e condição. */
 function render(data) {
-  const fields = ['complexName', 'plantShortName', 'unitName', 'started', 'finished', 'origin', 'condition', 'state', 'countedCTG', 'validated', 'comments'];
+  const fields = ['complexName', 'plantShortName', 'unitName', 'started', 'finished', 'unavailabilit', 'impactToAvailability', 'state', 'countedCTG', 'validated', 'occurrence', 'rootCause', 'equipment', 'ropNumber'];
   const rows = data.items.map((item) => {
     const row = document.createElement('tr');
     fields.forEach((field) => {
@@ -119,9 +128,26 @@ function render(data) {
         cell.className = 'event-date';
       } else if (['countedCTG', 'validated'].includes(field)) {
         cell.textContent = Number(item[field]) ? 'Sim' : 'Não';
+      } else if (['unavailabilit', 'impactToAvailability'].includes(field)) {
+        cell.textContent = formatIndicator(item[field], field === 'unavailabilit' ? 2 : 8);
+      } else if (field === 'ropNumber') {
+        cell.textContent = item.ropNumber || '—';
+        if (item.ropLink && item.ropNumber) {
+          try {
+            const url = new URL(item.ropLink, window.location.href);
+            if (['http:', 'https:'].includes(url.protocol)) {
+              const link = document.createElement('a');
+              link.href = url.href;
+              link.textContent = item.ropNumber;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              cell.replaceChildren(link);
+            }
+          } catch { /* Mantém o número como texto quando o link é inválido. */ }
+        }
       } else {
         cell.textContent = item[field] ?? '—';
-        if (field === 'comments') cell.className = 'event-comments';
+        if (field === 'occurrence') cell.className = 'event-comments';
       }
       row.append(cell);
     });

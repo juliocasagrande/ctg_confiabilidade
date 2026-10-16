@@ -47,6 +47,11 @@ async function listForcedOutages(filters = {}) {
       (
           SELECT
               SG.*,
+              ISNULL(F.OCORRENCIA,'') AS OCORRENCIA,
+              ISNULL(F.ROP_NUMERO,'') AS ROP_NUMERO,
+              ISNULL(F.ROP_LINK,'') AS ROP_LINK,
+              ISNULL(C.CAUSA_RAIZ_TIPO_PT,'') AS CAUSA_RAIZ,
+              ISNULL(EQ.EQUIPAMENTO_PT,'') AS EQUIPAMENTO,
               ATV.UHE_ID,
               E.ESTADO,
               LAG(E.ESTADO) OVER
@@ -59,6 +64,12 @@ async function listForcedOutages(filters = {}) {
               ON SG.UG_ID = ATV.ATIVO_UHE_ID
           INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E
               ON E.ESTADO_ID = SG.ESTADO_ID
+          LEFT JOIN dbo.PERF_DESLIG_FORCADO F
+              ON F.SAGER_ID =  SG.ID
+          LEFT JOIN dbo.PERF_DESLIG_FORCADO_CAUSA_RAIZ C
+              ON C.CAUSA_RAIZ_TIPO_ID = F.CAUSA_RAIZ_TIPO_ID
+          LEFT JOIN dbo.PERF_DESLIG_FORCADO_EQUIPAMENTOS EQ
+              ON EQ.ID = F.EQUIPAMENTO_ID
       ),
       InicioEvento AS
       (
@@ -77,6 +88,7 @@ async function listForcedOutages(filters = {}) {
           P.POLO_NOME AS complexName,
           ATV.UHE_ID AS plantId,
           P.NOME_CURTO AS plantShortName,
+          P.NR_UGS_ONS AS unitNumbers,
           SG.UG_ID AS unitId,
           ATV.NOME AS unitName,
           SG.DATA_INICIO_VERIFICADA AS started,
@@ -105,7 +117,12 @@ async function listForcedOutages(filters = {}) {
           ELSE 
             1 
           END AS validated,
-          SG.COMENTARIOS AS comments
+          SG.COMENTARIOS AS comments,
+          SG.OCORRENCIA AS occurrence,
+          SG.ROP_NUMERO AS ropNumber,
+          sg.ROP_LINK AS ropLink,
+          sg.CAUSA_RAIZ as rootCause,
+          sg.EQUIPAMENTO as equipment
       INTO #Outages
       FROM InicioEvento SG
       LEFT JOIN dbo.PERF_DESLIG_FORCADO F
@@ -141,7 +158,10 @@ async function listForcedOutages(filters = {}) {
       WHERE SG.DATA_INICIO_VERIFICADA >= DATEFROMPARTS(@year, 1, 1)
         AND SG.DATA_INICIO_VERIFICADA <  DATEFROMPARTS(@year + 1, 1,1);
 
-      SELECT * FROM #Outages
+      SELECT O.*,
+        (CASE WHEN O.finished IS NOT NULL THEN CAST((DATEDIFF(MINUTE, O.started, O.finished) / 60.0) AS numeric(15, 2)) ELSE NULL END) AS unavailabilit, 
+        (CASE WHEN O.finished IS NOT NULL THEN CAST((((DATEDIFF(MINUTE, O.started, O.finished) / 60.0) / (438 * o.unitNumbers))) AS numeric(15, 8)) ELSE NULL END) AS impactToAvailability
+      FROM #Outages O
       WHERE (@complex IS NULL OR complexName = @complex)
         AND (@plant IS NULL OR plantId = @plant)
         AND (@unit IS NULL OR unitId = @unit)

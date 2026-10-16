@@ -4,6 +4,42 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+test('tabela usa ocorrência, indicadores e ROP seguro antes das ações', () => {
+  function element() {
+    return { children: [], append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; }, setAttribute() {}, addEventListener() {} };
+  }
+  const nodes = {};
+  const context = {
+    URL, window: { location: { href: 'https://dashboard.example/forced-outages.html' } },
+    document: { querySelector: selector => nodes[selector] ||= element(), createElement: element }
+  };
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/forced-outages.js'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
+  vm.runInNewContext(source, context);
+  const item = { occurrence: 'Ocorrência registrada', comments: 'Comentário antigo', rootCause: 'Causa registrada', equipment: 'Turbina', unavailabilit: 0,
+    impactToAvailability: 0.00001234, ropNumber: 'ROP-123', ropLink: 'https://example.com/rop/123' };
+  context.render({ year: 2026, items: [item, { ...item, ropLink: '' }, { ...item, ropLink: 'javascript:alert(1)' }, {}] });
+  const rows = nodes['#outages-body'].children;
+  const cells = rows[0].children;
+  assert.equal(cells.length, 15);
+  assert.equal(cells[5].textContent, '0,00');
+  assert.equal(cells[6].textContent, '0,00001234');
+  assert.equal(cells[10].textContent, item.occurrence);
+  assert.equal(cells[11].textContent, item.rootCause);
+  assert.equal(cells[12].textContent, item.equipment);
+  assert.equal(cells[13].children[0].href, item.ropLink);
+  assert.equal(cells[13].children[0].textContent, item.ropNumber);
+  assert.equal(cells[13].children[0].rel, 'noopener noreferrer');
+  assert.equal(cells[14].children[0].textContent, 'Editar');
+  for (const row of rows.slice(1, 3)) {
+    assert.equal(row.children[13].textContent, item.ropNumber);
+    assert.equal(row.children[13].children.length, 0);
+  }
+  assert.equal(rows[3].children[5].textContent, '—');
+  assert.equal(rows[3].children[13].textContent, '—');
+});
+
 function repository(result, error) {
   const calls = [];
   const database = {
