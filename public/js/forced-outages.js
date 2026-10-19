@@ -169,9 +169,15 @@ function render(data) {
   status.textContent = rows.length ? '' : 'Nenhuma parada forçada encontrada para os filtros selecionados.';
 }
 
+function setLoading(loading) {
+  document.querySelector('#outages-skeleton').hidden = !loading;
+  document.querySelector('#outages-results').setAttribute('aria-busy', String(loading));
+}
+
 /** Consulta filtros dependentes e ignora respostas antigas durante mudanças rápidas. */
 async function loadOutages() {
   const current = ++requestId;
+  setLoading(true);
   const query = new URLSearchParams();
   for (const [name, select] of [['complex', complex], ['plant', plant], ['unit', unit], ['validated', validated], ['countedCTG', countedCTG]]) {
     if (select.value) query.set(name, select.value);
@@ -188,6 +194,8 @@ async function loadOutages() {
     render(data);
   } catch (error) {
     if (current === requestId) status.textContent = error.message;
+  } finally {
+    if (current === requestId) setLoading(false);
   }
 }
 
@@ -208,7 +216,7 @@ async function init() {
   countedCTG.addEventListener('change', loadOutages);
   document.querySelector('#outages-refresh').addEventListener('click', loadOutages);
   try { await initializeAuthenticatedPage(); await loadOutages(); }
-  catch (error) { status.textContent = error.message; }
+  catch (error) { status.textContent = error.message; setLoading(false); }
 }
 
 init();
