@@ -246,3 +246,22 @@ UHEs, empresas e áreas retornadas nos catálogos são sempre ativas. A área de
 - `404`: rota ou arquivo inexistente.
 - `405`: método HTTP não permitido.
 - `409`: código ou chave exclusiva já cadastrada.
+# Consulta de riscos de equipamentos
+
+`GET /api/risks` exige sessão autenticada. Parâmetros opcionais: `plant` (ID da UHE ativa), `year` (ano de abertura) e `report` (`true` ou `false`). Identificadores/anos inválidos retornam HTTP 400. Sem `plant`, seleciona a primeira UHE ativa por `ORDEM` e `NOME_CURTO`; sem `year`, retorna todos os anos. `report=true` restringe a `PERF_CONTROLE_RISCO.CRITICIDADE = 1`.
+
+A resposta contém `plants` (`id`, `name`), `years`, `selectedPlant`, `locations` (`systemId`, `systemName`, `locationId`, `locationName`) e `items` com os riscos e descrições dos catálogos relacionados. A árvore inclui sistemas e localizações da UHE independentemente dos filtros de ano/relatório. A seleção de sistema/localização ocorre na interface sobre o resultado já filtrado; **Todos os riscos da UHE** remove essa seleção. Riscos sem localização permanecem na lista geral.
+
+O sistema é obtido por `PERF_CONTROLE_RISCO.LOCALIZACAO_ID → PERF_CONTROLE_RISCO_LOCALIZACAO.SISTEMA_ID`. Subsistema, especialidade, ação, consequência, classificação de risco, probabilidade, responsável e status são consultados por suas chaves na tabela principal. Cada item inclui `riskColor` (cor numérica RGB/ARGB do cadastro de riscos) e `evidence` (`EVIDENCIA_LINK`).
+
+### Cadastro e edição de riscos
+
+A consulta `GET /api/risks` também aceita `status` (ID de `PERF_CONTROLE_RISCO_STATUS`). Ausente ou vazio, inclui todos os status; informado, combina `R.STATUS_ID = @status` com os demais filtros. A resposta inclui `statuses` (`id`, `name`) para preencher o seletor do cabeçalho.
+
+- `GET /api/risks/form`: catálogos completos para um novo risco. Com `?id=293`, retorna também o registro bruto (`item`) para edição; ID inexistente retorna 404.
+- `POST /api/risks`: insere um risco e retorna `{ "id": 123 }` com HTTP 201.
+- `PUT /api/risks/:id`: atualiza o registro do ID da rota e retorna `{ "id": 123 }` com HTTP 200.
+
+Todas as rotas exigem autenticação. O corpo JSON usa os nomes das colunas: `ID_RISCO`, `ANO_ABERTURA`, `UHE_ID`, `STATUS_ID`, `OBS_STATUS`, `LOCALIZACAO_ID`, `SUBSISTEMA_ID`, `EQUIPAMENTO`, `DESVIO`, `ESPECIALIDADE_ID`, `RECOMENDACAO`, `PROBABILIDADE_ID`, `CONSEQUENCIA_ID`, `RISCO_ID`, `ACAO_ID`, `RASTREAMENTO_ACAO`, `RESPONSAVEL_ID`, `PRAZO_EXECUCAO`, `EVIDENCIA_LINK`, `CRITICIDADE_SUBSISTEMA`, `COMENTARIOS`, `EXPECTATIVA`, `SOBRESSALENTE` e `CRITICIDADE`. UHE ativa e ano de abertura são obrigatórios; os dois campos booleanos aceitam booleanos JSON. Campos textuais respeitam os limites reais das colunas. Referências e compatibilidade entre UHE, localização e subsistema são verificadas antes da gravação. `SISTEMA_ID` é um filtro auxiliar do formulário e não é gravado na tabela principal.
+
+O ID da tabela não é identity: a inclusão reserva `MAX(ID)+1` sob bloqueio exclusivo dentro de uma transação. Falhas desfazem a transação; referências inválidas retornam 400, registros ausentes 404 e duplicidades 409. Não há exclusão de riscos nesta tela.

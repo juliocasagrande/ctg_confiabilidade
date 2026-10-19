@@ -147,3 +147,8 @@ Em `forced-outages.html`, o botão **Paradas Forçadas** abre a listagem de even
 ## Observação sobre conectividade
 
 Na primeira abertura, o navegador precisa de internet para carregar as fontes e os tiles públicos do OpenStreetMap. A imagem principal, ECharts, Leaflet, os ícones Lucide e todo o código da aplicação são locais.
+# Controle de Riscos de equipamentos
+
+Use **Novo risco** para cadastrar ou **Editar** na linha para alterar um registro. O formulário oferece os catálogos relacionados e mantém localização/subsistema compatíveis com a UHE e o sistema. A tabela tem rolagem horizontal, colunas na ordem do cadastro e cor de fundo na célula de classificação de risco conforme o catálogo. Evidências HTTP/HTTPS abrem em nova aba.
+
+Acesse **Controle de Riscos** no menu da página inicial (`/risks.html`). A tela abre com a primeira UHE ativa selecionada e todos os anos. Use os filtros de UHE, ano de abertura e **Para o Relatório** (campo `CRITICIDADE = 1`). Na árvore à esquerda, expanda sistemas e clique no sistema ou em uma localização para filtrar a lista à direita. Use **Voltar**, no cabeçalho, para retornar ao `index.html`. **Todos os riscos da UHE** restaura a listagem geral do recorte. Os dados são consultados via `/api/risks`; consulte `docs/API.md` e `docs/FUNCOES.md` para detalhes.

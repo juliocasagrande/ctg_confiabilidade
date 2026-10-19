@@ -431,3 +431,14 @@ Inicializa o MSAL Browser, processa o redirect, envia o ID token ao backend e
 retorna ao destino interno solicitado originalmente.
 
 As tabelas de disponibilidade usam exclusivamente as classes availability-data-table e availability-table-wrap, definidas em availability.css. planning.css permanece para a estrutura da página. As tabelas ocupam 100% da largura disponível com quebra de textos; em telas até 700px, a rolagem horizontal fica limitada ao contêiner da tabela para preservar a leitura.
+# Controle de Riscos
+
+O filtro de status no cabeçalho usa o catálogo `PERF_CONTROLE_RISCO_STATUS`, inicia em **Todos** e mantém a seleção nas atualizações. `load` envia `status` à API e `listRisks` valida e aplica o ID com parâmetro SQL, combinado com UHE, ano e relatório.
+
+- `backend/repositories/riskRepository.js`: `optionalInteger` valida identificadores e ano; `listRisks` consulta UHEs ativas, anos de abertura, sistemas/localizações e riscos com todos os catálogos relacionados. Usa parâmetros SQL e junções externas para preservar registros sem referências opcionais.
+- `public/js/risks.js`: `load` atualiza filtros e dados e descarta respostas antigas; `renderTree` monta sistemas expansíveis e suas localizações; `renderRows` filtra a lista pelo sistema ou localização selecionados; `element` insere textos sem interpretar HTML do banco.
+- `backend/scripts/inspectRiskSchema.js`: inspeção somente leitura de colunas e chaves estrangeiras das tabelas de riscos e de `ENG_UHES`.
+- `backend/repositories/riskEditRepository.js`: `getRiskForm` carrega registro e catálogos; `bindRisk` valida tipos e tamanhos e vincula parâmetros; `saveRisk` valida referências e grava em transação, reservando o ID durante a inclusão.
+- `public/js/risk-form.js`: `initializeRiskForm` monta o diálogo de inclusão/edição, filtra localização/subsistema, preenche valores existentes e envia POST/PUT com tratamento de erros.
+- `public/js/risks.js`: `riskColor` converte RGB/ARGB numérico para CSS. `renderRows` aplica a cor à classificação de risco, cria links HTTP/HTTPS para evidências e adiciona a ação Editar por registro.
+- A página `/risks.html` exige autenticação e é aberta pelo botão **Controle de Riscos** do `index.html`.

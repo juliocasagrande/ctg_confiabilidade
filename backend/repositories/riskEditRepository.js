@@ -1,0 +1,93 @@
+const { getPool, sql } = require('../config/database');
+const { optionalInteger } = require('./riskRepository');
+const catalogs = {
+  STATUS_ID:'STATUS', LOCALIZACAO_ID:'LOCALIZACAO', SUBSISTEMA_ID:'SUBSISTEMAS',
+  ESPECIALIDADE_ID:'ESPECIALIDADE', PROBABILIDADE_ID:'PROBABILIDADE', CONSEQUENCIA_ID:'CONSEQUENCIA',
+  RISCO_ID:'RISCOS', ACAO_ID:'ACAO', RESPONSAVEL_ID:'RESPONSAVEIS'
+};
+const texts = { ID_RISCO:20, OBS_STATUS:300, CRITICIDADE_SUBSISTEMA:10, EQUIPAMENTO:200,
+  DESVIO:sql.MAX, RECOMENDACAO:sql.MAX, RASTREAMENTO_ACAO:300, PRAZO_EXECUCAO:50,
+  COMENTARIOS:sql.MAX, EVIDENCIA_LINK:sql.MAX };
+function fail(message, statusCode = 400) { const error = new Error(message); error.statusCode = statusCode; throw error; }
+
+/** Carrega o registro completo e os catálogos usados no formulário. */
+async function getRiskForm(value) {
+  const id = optionalInteger(value, 'Risco');
+  const pool = await getPool();
+  const result = await pool.request().input('id', sql.Int, id).query(`
+    SELECT * FROM dbo.PERF_CONTROLE_RISCO WHERE ID=@id;
+    SELECT UP_COD AS ID,NOME_CURTO AS NOME FROM dbo.ENG_UHES WHERE ATIVO=1 ORDER BY ORDEM,NOME_CURTO;
+    ${Object.values(catalogs).map(table => `SELECT * FROM dbo.PERF_CONTROLE_RISCO_${table} ORDER BY NOME;`).join('\n')}
+    SELECT * FROM dbo.PERF_CONTROLE_RISCO_SISTEMAS ORDER BY ORDEM,NOME;
+  `);
+  if (id && !result.recordsets[0].length) fail('Risco não encontrado.', 404);
+  const lists = { UHE_ID:result.recordsets[1] };
+  Object.keys(catalogs).forEach((key,index) => { lists[key] = result.recordsets[index+2]; });
+  lists.SISTEMA_ID = result.recordsets[Object.keys(catalogs).length+2];
+  return { item:result.recordsets[0][0] || null, catalogs:lists };
+}
+
+/** Valida e vincula somente campos conhecidos; preserva campos fora do formulário. */
+function bindRisk(request, payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Formulário inválido.');
+  const fields = [];
+  for (const key of ['UHE_ID','ANO_ABERTURA','EXPECTATIVA',...Object.keys(catalogs)]) {
+    const value = optionalInteger(payload[key], key);
+    if (['UHE_ID','ANO_ABERTURA'].includes(key) && value === null) fail('Informe UHE e ano de abertura.');
+    if (key === 'ANO_ABERTURA' && value > 9999) fail('Ano de abertura inválido.');
+    request.input(key, sql.Int, value); fields.push(key);
+  }
+  for (const [key,max] of Object.entries(texts)) {
+    const value = String(payload[key] ?? '').trim();
+    if (max !== sql.MAX && value.length > max) fail(`${key}: máximo de ${max} caracteres.`);
+    request.input(key, sql.NVarChar(max), value || null); fields.push(key);
+  }
+  for (const key of ['SOBRESSALENTE','CRITICIDADE']) {
+    if (typeof payload[key] !== 'boolean') fail(`${key} inválido.`);
+    request.input(key, sql.Bit, payload[key]); fields.push(key);
+  }
+  return fields;
+}
+
+/** Insere ou atualiza com validação das referências e alocação serializada do ID não identity. */
+async function saveRisk(value, payload) {
+  const id = optionalInteger(value, 'Risco');
+  const pool = await getPool();
+  const request = pool.request().input('id', sql.Int, id);
+  const fields = bindRisk(request, payload);
+  try {
+    const result = await request.query(`
+      SET XACT_ABORT ON;
+      BEGIN TRY
+        BEGIN TRANSACTION;
+        IF NOT EXISTS (SELECT 1 FROM dbo.ENG_UHES WHERE UP_COD=@UHE_ID AND ATIVO=1)
+          THROW 50001,'UHE inválida.',1;
+        ${Object.entries(catalogs).map(([field,table]) => `IF @${field} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.PERF_CONTROLE_RISCO_${table} WHERE ID=@${field}) THROW 50001,'Referência inválida: ${field}.',1;`).join('\n')}
+        IF @LOCALIZACAO_ID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.PERF_CONTROLE_RISCO_LOCALIZACAO WHERE ID=@LOCALIZACAO_ID AND UHE_ID=@UHE_ID)
+          THROW 50001,'A localização não pertence à UHE.',1;
+        IF @LOCALIZACAO_ID IS NOT NULL AND @SUBSISTEMA_ID IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM dbo.PERF_CONTROLE_RISCO_LOCALIZACAO L JOIN dbo.PERF_CONTROLE_RISCO_SUBSISTEMAS S ON S.SISTEMA_ID=L.SISTEMA_ID WHERE L.ID=@LOCALIZACAO_ID AND S.ID=@SUBSISTEMA_ID)
+          THROW 50001,'Subsistema incompatível com a localização.',1;
+        IF @id IS NULL BEGIN
+          SELECT @id=ISNULL(MAX(ID),0)+1 FROM dbo.PERF_CONTROLE_RISCO WITH (TABLOCKX,HOLDLOCK);
+          INSERT dbo.PERF_CONTROLE_RISCO (ID,${fields.join(',')}) VALUES (@id,${fields.map(key => '@'+key).join(',')});
+        END ELSE BEGIN
+          UPDATE dbo.PERF_CONTROLE_RISCO SET ${fields.map(key => `${key}=@${key}`).join(',')} WHERE ID=@id;
+          IF @@ROWCOUNT=0 THROW 50004,'Risco não encontrado.',1;
+        END;
+        COMMIT;
+        SELECT @id AS id;
+      END TRY BEGIN CATCH
+        IF @@TRANCOUNT>0 ROLLBACK;
+        THROW;
+      END CATCH;
+    `);
+    return result.recordset[0];
+  } catch (error) {
+    if (error.number === 50001 || error.number === 547) fail(error.number === 547 ? 'Referência inválida.' : error.message);
+    if (error.number === 50004) fail('Risco não encontrado.',404);
+    if ([2601,2627].includes(error.number)) fail('Já existe um risco com esse identificador.',409);
+    throw error;
+  }
+}
+module.exports = { getRiskForm, saveRisk, bindRisk };

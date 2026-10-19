@@ -6,6 +6,8 @@ const {
 } = require('../repositories/uheRepository');
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
 const { listForecast } = require('../repositories/forecastRepository');
+const { listRisks } = require('../repositories/riskRepository');
+const { getRiskForm, saveRisk } = require('../repositories/riskEditRepository');
 const { getUgDashboard } = require('../data/UGData');
 const { listUgFilterCatalog, getUgDynamicData } = require('../repositories/UGRepository');
 const {
@@ -495,6 +497,18 @@ async function getExecutiveDashboard(complexName = '') {
  * Retorna true quando a rota foi reconhecida.
  */
 async function handleApiRequest(request, response, url, sendJson) {
+  if (url.pathname === '/api/risks/form') {
+    if (request.method === 'GET') sendJson(response, 200, await getRiskForm(url.searchParams.get('id')));
+    else sendJson(response,405,{ error:'Método não permitido.' });
+    return true;
+  }
+  const riskMatch = url.pathname.match(/^\/api\/risks(?:\/(\d+))?$/);
+  if (riskMatch && request.method !== 'GET') {
+    if ((request.method === 'POST' && !riskMatch[1]) || (request.method === 'PUT' && riskMatch[1])) {
+      sendJson(response,request.method === 'POST' ? 201 : 200,await saveRisk(riskMatch[1],await readJsonBody(request)));
+    } else sendJson(response,405,{ error:'Método não permitido.' });
+    return true;
+  }
   const outageEditMatch = url.pathname.match(/^\/api\/forced-outages\/(\d+)$/);
   if (outageEditMatch) {
     if (request.method === 'GET') sendJson(response, 200, await getForcedOutageForm(outageEditMatch[1]));
@@ -548,6 +562,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
+    '/api/risks': () => listRisks({ plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status') }),
     '/api/forecast': () => listForecast(url.searchParams.get('year')),
     '/api/availability/schedules': () => listAvailabilitySchedules({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),

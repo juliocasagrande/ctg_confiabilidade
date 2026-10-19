@@ -1,0 +1,107 @@
+import { getJson } from './api.js';
+
+const fields = [
+  ['ID_RISCO','Código','text',20],['ANO_ABERTURA','Ano','number'],['UHE_ID','UHE','select'],
+  ['STATUS_ID','Status','select'],['OBS_STATUS','Observação do status','textarea',300],
+  ['SISTEMA_ID','Sistema','select'],['LOCALIZACAO_ID','Localização','select'],['SUBSISTEMA_ID','Subsistema','select'],
+  ['EQUIPAMENTO','Equipamento','text',200],['DESVIO','Desvio','textarea'],['ESPECIALIDADE_ID','Especialidade','select'],
+  ['RECOMENDACAO','Recomendação','textarea'],['PROBABILIDADE_ID','Probabilidade','select'],
+  ['CONSEQUENCIA_ID','Consequência','select'],['RISCO_ID','Risco','select'],['ACAO_ID','Ação','select'],
+  ['RASTREAMENTO_ACAO','Rastreamento da ação','textarea',300],['RESPONSAVEL_ID','Responsável','select'],
+  ['PRAZO_EXECUCAO','Prazo','text',50],['EVIDENCIA_LINK','Evidência','textarea'],
+  ['CRITICIDADE_SUBSISTEMA','Criticidade do subsistema','text',10],['COMENTARIOS','Comentários','textarea'],
+  ['EXPECTATIVA','Expectativa','number'],['SOBRESSALENTE','Sobressalente','checkbox'],['CRITICIDADE','Para o Relatório','checkbox']
+];
+
+/** Cria o formulário e controla catálogos dependentes, carregamento e gravação. */
+export function initializeRiskForm(onSaved, context) {
+  const dialog = document.querySelector('#risk-dialog');
+  const form = document.querySelector('#risk-form');
+  const grid = document.querySelector('#risk-form-fields');
+  const feedback = document.querySelector('#risk-form-status');
+  const save = document.querySelector('#risk-save');
+  let catalogs = {};
+  let editingId = null;
+  let opening = 0;
+  let saving = false;
+  const controls = {};
+  fields.forEach(([key,title,type,max]) => {
+    const label = document.createElement('label');
+    const caption = document.createElement('span'); caption.textContent = title; label.append(caption);
+    const input = document.createElement(type === 'select' ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+    input.name = key;
+    if (type !== 'select' && type !== 'textarea') input.type = type;
+    if (max) input.maxLength = max;
+    if (type === 'textarea') { input.rows = 3; label.classList.add('span-2'); }
+    if (type === 'number') { input.min = '1'; input.max = key === 'ANO_ABERTURA' ? '9999' : '2147483647'; input.step = '1'; }
+    if (['UHE_ID','ANO_ABERTURA'].includes(key)) input.required = true;
+    if (type === 'checkbox') label.classList.add('risk-form-check');
+    label.append(input); grid.append(label); controls[key] = input;
+  });
+  function options(key, items, value = controls[key].value) {
+    controls[key].replaceChildren(new Option('Selecione', ''), ...items.map(item => new Option(item.NOME, item.ID)));
+    controls[key].value = value == null ? '' : String(value);
+  }
+  function refreshDependents(location = '', subsystem = '') {
+    const system = controls.SISTEMA_ID.value;
+    options('LOCALIZACAO_ID', catalogs.LOCALIZACAO_ID.filter(item => String(item.UHE_ID) === controls.UHE_ID.value && (!system || String(item.SISTEMA_ID) === system)), location);
+    options('SUBSISTEMA_ID', catalogs.SUBSISTEMA_ID.filter(item => !system || String(item.SISTEMA_ID) === system), subsystem);
+  }
+  controls.UHE_ID.addEventListener('change', () => { controls.SISTEMA_ID.value = ''; refreshDependents(); });
+  controls.SISTEMA_ID.addEventListener('change', () => refreshDependents());
+  controls.LOCALIZACAO_ID.addEventListener('change', () => {
+    const location = catalogs.LOCALIZACAO_ID.find(item => String(item.ID) === controls.LOCALIZACAO_ID.value);
+    if (location) {
+      controls.SISTEMA_ID.value = String(location.SISTEMA_ID);
+      refreshDependents(location.ID, controls.SUBSISTEMA_ID.value);
+    }
+  });
+  async function open(id = null) {
+    const current = ++opening;
+    editingId = id;
+    form.reset(); feedback.textContent = 'Carregando formulário...';
+    save.disabled = true; grid.hidden = true;
+    document.querySelector('#risk-dialog-title').textContent = id ? 'Editar risco' : 'Novo risco';
+    dialog.showModal();
+    try {
+      const result = await getJson(`/api/risks/form${id ? `?id=${id}` : ''}`);
+      if (current !== opening || !dialog.open) return;
+      catalogs = result.catalogs;
+      const item = result.item || { UHE_ID:context().plant, ANO_ABERTURA:context().year || new Date().getFullYear(), CRITICIDADE:false, SOBRESSALENTE:false };
+      Object.keys(catalogs).forEach(key => options(key, catalogs[key], item[key]));
+      fields.forEach(([key,,type]) => {
+        if (type === 'checkbox') controls[key].checked = Boolean(item[key]);
+        else if (type !== 'select') controls[key].value = item[key] ?? '';
+      });
+      const location = catalogs.LOCALIZACAO_ID.find(row => row.ID === item.LOCALIZACAO_ID);
+      const subsystem = catalogs.SUBSISTEMA_ID.find(row => row.ID === item.SUBSISTEMA_ID);
+      controls.SISTEMA_ID.value = String(location?.SISTEMA_ID ?? subsystem?.SISTEMA_ID ?? '');
+      refreshDependents(item.LOCALIZACAO_ID, item.SUBSISTEMA_ID);
+      grid.hidden = false; save.disabled = false; feedback.textContent = '';
+    } catch (error) { if (current === opening) feedback.textContent = error.message; }
+  }
+  function close() { if (!saving) { opening++; dialog.close(); } }
+  document.querySelector('#risk-cancel').addEventListener('click',close);
+  document.querySelector('#risk-close').addEventListener('click',close);
+  dialog.addEventListener('cancel',event => { if (saving) event.preventDefault(); else opening++; });
+  form.addEventListener('submit',async event => {
+    event.preventDefault(); if (saving || save.disabled) return;
+    const payload = {};
+    fields.forEach(([key,,type]) => { if (key !== 'SISTEMA_ID') payload[key] = type === 'checkbox' ? controls[key].checked : controls[key].value; });
+    saving = true; save.disabled = true; feedback.textContent = 'Salvando...';
+    grid.inert = true;
+    try {
+      const response = await fetch(editingId ? `/api/risks/${editingId}` : '/api/risks', {
+        method:editingId ? 'PUT' : 'POST', credentials:'same-origin',
+        headers:{ 'Content-Type':'application/json', Accept:'application/json' }, body:JSON.stringify(payload)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Não foi possível salvar o risco.');
+      dialog.close();
+      await onSaved(payload.UHE_ID);
+    } catch (error) { feedback.textContent = error.message; }
+    finally { saving = false; save.disabled = false; grid.inert = false; }
+  });
+  document.querySelector('#risk-new').addEventListener('click',() => open());
+  return open;
+}

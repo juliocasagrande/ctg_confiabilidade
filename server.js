@@ -40,6 +40,7 @@ function redirectToLogin(response, url) {
 
 /** Identifica somente os documentos HTML que exigem uma sessão autenticada. */
 function isProtectedPage(pathname) {
+  if (pathname === '/risks.html') return true;
   return ['/', '/index.html', '/uhe.html', '/UG.html', '/ug.html', '/settings.html', '/planning.html', '/availability.html', '/forced-outages.html', '/forecast.html'].includes(pathname);
 }
 
