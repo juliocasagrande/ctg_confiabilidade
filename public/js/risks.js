@@ -33,7 +33,10 @@ function element(tag, text) {
 }
 /** Aplica o nível selecionado da árvore aos riscos do recorte atual. */
 function renderRows() {
-  const rows = data.items.filter(item => !selected || item[selected.field] === selected.id);
+  const rows = data.items.filter(item => !selected || (
+    item[selected.field] === selected.id &&
+    (selected.locationId === undefined || item.locationId === selected.locationId)
+  ));
   body.replaceChildren(...rows.map(item => {
     const row = element('tr');
     columns.forEach(([key]) => {
@@ -41,9 +44,22 @@ function renderRows() {
       if (longColumns.has(key)) cell.classList.add('risk-long');
       if (key === 'edit') {
         cell.classList.add('risk-edit');
-        const edit = element('button','Editar'); edit.type = 'button'; edit.className = 'secondary-action';
+        const edit = element('button'); edit.type = 'button'; edit.className = 'secondary-action risk-edit-button';
+        // edit.title = 'Editar';
+        const icon = element('i'); icon.setAttribute('data-local-icon','pencil'); edit.append(icon);
         edit.setAttribute('aria-label',`Editar risco ${item.code || item.id}`);
         edit.addEventListener('click',() => openRisk(item.id)); cell.append(edit);
+      } else if (key === 'code') {
+        const code = element('button'); code.type = 'button'; code.className = 'risk-code-button';
+        code.title = 'Editar';
+        code.setAttribute('aria-label', `Editar risco ${item.code || item.id}`);
+        const dot = element('span'); dot.className = 'risk-code-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        const color = riskColor(item.riskColor);
+        if (color) dot.style.backgroundColor = color;
+        code.append(dot, element('span', item.code || String(item.id)));
+        code.addEventListener('click', () => openRisk(item.id));
+        cell.append(code);
       } else if (key === 'evidence' && item.evidence) {
         let url;
         try { url = new URL(item.evidence); } catch { /* Evidência textual é exibida sem link. */ }
@@ -63,13 +79,14 @@ function renderRows() {
     });
     return row;
   }));
+  replaceLocalIcons(body);
   if (!rows.length) { const cell = element('td', 'Nenhum risco encontrado para os filtros selecionados.'); cell.colSpan = columns.length; const row = element('tr'); row.append(cell); body.append(row); }
   document.querySelector('#risk-count').textContent = `${rows.length} risco(s)`;
   const plantName = data.plants?.find(item => String(item.id) === plant.value)?.name;
-  const title = selected?.name || 'Todos os riscos da UHE';
+  const title = selected?.name || 'Riscos da UHE';
   document.querySelector('#risk-scope').textContent = plantName ? `${title} — ${plantName}` : title;
 }
-/** Monta a navegação em sistemas e localizações, com botões acessíveis por teclado. */
+/** Monta sistemas, localizações e subsistemas, com inclusão contextual no terceiro nível. */
 function renderTree() {
   tree.replaceChildren();
   const buttons = [];
@@ -93,8 +110,36 @@ function renderTree() {
     summary.append(button(locations[0].systemName, { field:'systemId', id, name:locations[0].systemName }));
     details.append(summary);
     const list = element('ul');
-    locations.filter(item => item.locationId !== null).forEach(location => {
-      const item = element('li'); item.append(button(location.locationName, { field:'locationId', id:location.locationId, name:location.locationName })); list.append(item);
+    const groupedLocations = new Map();
+    locations.forEach(location => {
+      if (!groupedLocations.has(location.locationId)) groupedLocations.set(location.locationId, []);
+      groupedLocations.get(location.locationId).push(location);
+    });
+    groupedLocations.forEach(subsystems => {
+      const location = subsystems[0];
+      const item = element('li');
+      const locationDetails = element('details'); locationDetails.open = true;
+      const locationSummary = element('summary');
+      locationSummary.append(button(location.locationName, { field:'locationId', id:location.locationId, name:location.locationName }));
+      locationDetails.append(locationSummary);
+      const children = element('ul');
+      const seen = new Set();
+      subsystems.forEach(subsystem => {
+        if (seen.has(subsystem.subsystemId)) return;
+        seen.add(subsystem.subsystemId);
+        const child = element('li'); child.className = 'risk-subsystem-row';
+        child.append(button(subsystem.subsystemName, { field:'subsystemId', id:subsystem.subsystemId, locationId:location.locationId, name:`${location.locationName} / ${subsystem.subsystemName}` }));
+        const add = element('button','+'); add.type = 'button'; add.className = 'risk-add-button';
+        add.title = 'Novo risco';
+        add.setAttribute('aria-label',`Novo risco em ${location.locationName} / ${subsystem.subsystemName}`);
+        add.addEventListener('click', () => openRisk(null, {
+          UHE_ID:subsystem.plantId, SISTEMA_ID:subsystem.systemId,
+          LOCALIZACAO_ID:subsystem.locationId, SUBSISTEMA_ID:subsystem.subsystemId,
+          systemName:subsystem.systemName, subsystemName:subsystem.subsystemName
+        }));
+        child.append(add); children.append(child);
+      });
+      locationDetails.append(children); item.append(locationDetails); list.append(item);
     });
     details.append(list); tree.append(details);
   });

@@ -8,39 +8,111 @@
     <script src="/js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/index.css" />
-    <link rel="stylesheet" href="/css/planning.css" /><link rel="stylesheet" href="/css/risks.css" />
+    <link rel="stylesheet" href="/css/planning.css" />
+    <link rel="stylesheet" href="/css/risks.css" />
     <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
     <script type="module" src="/js/risks.js"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
-<main class="planning-main">
-<header class="planning-header">
-<div class="risk-heading-group"><a class="risk-back" href="/index.html" aria-label="Voltar para a p&#225;gina inicial">&#8592; Voltar</a>
-<div class="planning-heading"><span>GESTÃO DE CRITICIDADES</span><h1>Controle de Riscos</h1><p>Consulta dos riscos por sistema e localização</p></div>
-</div>
-<div class="planning-filters">
-<label>UHE<select id="risk-plant" aria-label="UHE"></select></label>
-<label>Ano de abertura<select id="risk-year" aria-label="Ano de abertura"><option value="">Todos</option></select></label>
-<label>Status<select id="risk-status-filter" aria-label="Status"><option value="">Todos</option></select></label>
-<label class="risk-checkbox"><input type="checkbox" id="risk-report">Para o Relatório</label>
-<button class="secondary-action" id="risk-refresh" type="button">Atualizar</button>
-<button class="primary-action" id="risk-new" type="button">Novo risco</button>
-</div></header>
-<p id="risk-status" role="status" aria-live="polite"></p>
-<div class="risk-layout">
-<aside class="risk-panel" aria-labelledby="risk-tree-title"><h2 id="risk-tree-title">Sistemas e localizações</h2><nav class="risk-tree" id="risk-tree" aria-label="Filtrar riscos por sistema ou localização"></nav></aside>
-<section class="risk-panel" aria-labelledby="risk-scope"><h2 id="risk-scope">Todos os riscos da UHE</h2><p id="risk-count" class="risk-count" aria-live="polite"></p>
-<div class="risk-scroll" id="risk-results" aria-busy="true"><table class="risk-table"><thead id="risk-head"></thead><tbody id="risk-body"></tbody></table></div></section>
-
-</div></main></div>
-<dialog class="planning-dialog" id="risk-dialog" aria-labelledby="risk-dialog-title">
-<form id="risk-form">
-<header class="dialog-header"><h2 id="risk-dialog-title">Novo risco</h2><button class="dialog-close" id="risk-close" type="button" aria-label="Fechar">×</button></header>
-<div class="planning-dialog-body"><div class="form-grid" id="risk-form-fields"></div><p id="risk-form-status" role="status" aria-live="polite"></p></div>
-<footer class="dialog-actions"><button class="secondary-action" id="risk-cancel" type="button">Cancelar</button><button class="primary-action" id="risk-save" type="submit">Salvar</button></footer>
-</form></dialog>
-</body></html>
+      <main class="planning-main">
+        <header class="planning-header">
+          <div class="risk-heading-group">
+            <a
+              class="risk-back"
+              href="/index.html"
+              aria-label="Voltar para a p&#225;gina inicial"
+            >
+              <i class="local-icon" data-local-icon="panels-top-left"></i>
+              &#8592; Voltar</a
+            >
+            <div class="planning-heading">
+              <span>GESTÃO DE CRITICIDADES</span>
+              <h1>Controle de Riscos</h1>
+              <p>Consulta dos riscos por sistema e localização</p>
+            </div>
+          </div>
+          <div class="planning-filters">
+            <label>UHE<select id="risk-plant" aria-label="UHE"></select></label>
+            <label
+              >Ano de abertura<select
+                id="risk-year"
+                aria-label="Ano de abertura"
+              >
+                <option value="">Todos</option>
+              </select></label
+            >
+            <label
+              >Status<select id="risk-status-filter" aria-label="Status">
+                <option value="">Todos</option>
+              </select></label
+            >
+            <label class="risk-checkbox"
+              ><input type="checkbox" id="risk-report" />Para o Relatório</label
+            >
+            <button class="secondary-action" id="risk-refresh" type="button">
+              Atualizar
+            </button>
+          </div>
+        </header>
+        <p id="risk-status" role="status" aria-live="polite"></p>
+        <div class="risk-layout">
+          <aside class="risk-panel" aria-labelledby="risk-tree-title">
+            <h2 id="risk-tree-title">Sistemas, localizações e subsistemas</h2>
+            <nav
+              class="risk-tree"
+              id="risk-tree"
+              aria-label="Filtrar riscos por sistema, localização ou subsistema"
+            ></nav>
+          </aside>
+          <section class="risk-panel" aria-labelledby="risk-scope">
+            <h2 id="risk-scope">Todos os riscos da UHE</h2>
+            <p id="risk-count" class="risk-count" aria-live="polite"></p>
+            <div class="risk-scroll" id="risk-results" aria-busy="true">
+              <table class="risk-table">
+                <thead id="risk-head"></thead>
+                <tbody id="risk-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <dialog
+      class="planning-dialog"
+      id="risk-dialog"
+      aria-labelledby="risk-dialog-title"
+    >
+      <form id="risk-form">
+        <header class="dialog-header">
+          <h2 id="risk-dialog-title">Novo risco</h2>
+          <button
+            class="dialog-close"
+            id="risk-close"
+            type="button"
+            aria-label="Fechar"
+          >
+            ×
+          </button>
+        </header>
+        <div class="planning-dialog-body">
+          <div class="form-grid" id="risk-form-fields"></div>
+          <p id="risk-form-status" role="status" aria-live="polite"></p>
+        </div>
+        <footer class="dialog-actions">
+          <button class="secondary-action" id="risk-cancel" type="button">
+            Cancelar</button
+          ><button class="primary-action" id="risk-save" type="submit">
+            Salvar
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>

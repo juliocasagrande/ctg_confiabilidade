@@ -35,12 +35,19 @@ async function listRisks(filters = {}) {
   const result = await pool.request().input('plant', sql.Int, selectedPlant).input('year', sql.Int, year)
     .input('status', sql.Int, status)
     .input('report', sql.Bit, filters.report === 'true').query(`
-    SELECT S.ID AS systemId,S.NOME AS systemName,L.ID AS locationId,L.NOME AS locationName
-    FROM dbo.PERF_CONTROLE_RISCO_SISTEMAS S
-    LEFT JOIN dbo.PERF_CONTROLE_RISCO_LOCALIZACAO L ON L.SISTEMA_ID=S.ID AND L.UHE_ID=@plant
-    ORDER BY S.ORDEM,S.NOME,L.NOME;
+    SELECT L.UHE_ID AS plantId,L.SISTEMA_ID AS systemId,
+      CASE WHEN S.NOME IS NOT NULL AND S.NOME != '' THEN S.NOME ELSE AT1.NOME END AS systemName,
+      L.ID AS locationId,L.NOME AS locationName,SB.ID AS subsystemId,
+      CASE WHEN SB.NOME IS NOT NULL AND SB.NOME != '' THEN SB.NOME ELSE AT2.NOME END AS subsystemName
+    FROM dbo.PERF_CONTROLE_RISCO_LOCALIZACAO L
+    INNER JOIN dbo.PERF_CONTROLE_RISCO_SISTEMAS S ON S.ID=L.SISTEMA_ID
+    INNER JOIN dbo.ENG_ATIVOS_UHE AT1 ON AT1.ATIVO_UHE_ID=L.ATIVO_UHE_ID
+    INNER JOIN dbo.PERF_CONTROLE_RISCO_SUBSISTEMAS SB ON S.ID=SB.SISTEMA_ID
+    INNER JOIN dbo.ENG_ATIVOS AT2 ON AT2.ATIVO_ID=SB.ATIVO_ID
+    WHERE L.UHE_ID=@plant
+    ORDER BY systemName,locationName,subsystemName;
     SELECT R.ID AS id,R.ID_RISCO AS code,R.ANO_ABERTURA AS year,R.EQUIPAMENTO AS equipment,
-      R.LOCALIZACAO_ID AS locationId,L.SISTEMA_ID AS systemId,L.NOME AS location,
+      R.LOCALIZACAO_ID AS locationId,R.SUBSISTEMA_ID AS subsystemId,L.SISTEMA_ID AS systemId,L.NOME AS location,
       S.NOME AS system,SS.NOME AS subsystem,E.NOME AS specialty,ST.NOME AS status,
       R.DESVIO AS deviation,R.RECOMENDACAO AS recommendation,P.NOME AS probability,
       C.NOME AS consequence,RI.NOME AS risk,RI.COR AS riskColor,R.EVIDENCIA_LINK AS evidence,A.NOME AS action,RE.NOME AS responsible,

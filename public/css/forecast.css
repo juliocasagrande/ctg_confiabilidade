@@ -1,14 +1,69 @@
-.forecast-cards { display: grid; gap: 26px; }
-.forecast-card { overflow: hidden; border-top: 3px solid var(--color-primary); }
-.forecast-card .planning-panel-header { padding: 18px; }
-.forecast-card h2 { margin: 6px 0 0; font-size: 22px; }
-.forecast-note, .forecast-status { margin: 0 18px 14px; color: var(--color-on-surface-variant); font: 12px/1.6 Inter, sans-serif; }
-.forecast-table-wrap { overflow-x: auto; }
-.forecast-table { width: 100%; min-width: 1100px; border-collapse: collapse; font: 12px/1.5 Inter, sans-serif; font-variant-numeric: tabular-nums; }
-.forecast-table th, .forecast-table td { padding: 12px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--color-outline-variant); }
-.forecast-table thead th { color: var(--color-on-surface-variant); background: var(--color-surface-container); font-size: 10px; }
-.forecast-table th:first-child { text-align: left; position: sticky; left: 0; background: var(--color-surface-container-lowest); z-index: 1; }
-.forecast-table .forecast-goal { background: var(--color-surface-container); color: var(--color-primary); }
-.forecast-table .forecast-first-goal { border-left: 2px solid var(--color-outline-variant); }
-.forecast-table tbody tr:hover td { background: var(--color-surface-container); }
-.forecast-table caption { text-align: left; padding: 0 18px 12px; color: var(--color-on-surface-variant); }
+.forecast-cards {
+  display: grid;
+  gap: 26px;
+}
+.forecast-card {
+  overflow: hidden;
+  border-top: 3px solid var(--color-primary);
+}
+.forecast-card .planning-panel-header {
+  padding: 18px;
+}
+.forecast-card h2 {
+  margin: 6px 0 0;
+  font-size: 22px;
+}
+.forecast-note,
+.forecast-status {
+  margin: 0 18px 14px;
+  color: var(--color-on-surface-variant);
+  font:
+    12px/1.6 Inter,
+    sans-serif;
+}
+.forecast-table-wrap {
+  overflow-x: auto;
+}
+.forecast-table {
+  width: 100%;
+  min-width: 1100px;
+  border-collapse: collapse;
+  font:
+    12px/1.5 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.forecast-table th,
+.forecast-table td {
+  padding: 12px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-outline-variant);
+}
+.forecast-table thead th {
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container);
+  font-size: 10px;
+}
+.forecast-table th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: var(--color-surface-container-lowest);
+  z-index: 1;
+}
+.forecast-table .forecast-goal {
+  background: var(--color-surface-container);
+  color: var(--color-primary);
+}
+.forecast-table .forecast-first-goal {
+  border-left: 2px solid var(--color-outline-variant);
+}
+.forecast-table tbody tr:hover td {
+  background: var(--color-surface-container);
+}
+.forecast-table caption {
+  text-align: left;
+  padding: 0 18px 12px;
+  color: var(--color-on-surface-variant);
+}

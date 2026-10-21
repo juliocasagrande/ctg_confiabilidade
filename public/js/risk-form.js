@@ -56,7 +56,7 @@ export function initializeRiskForm(onSaved, context) {
       refreshDependents(location.ID, controls.SUBSISTEMA_ID.value);
     }
   });
-  async function open(id = null) {
+  async function open(id = null, defaults = {}) {
     const current = ++opening;
     editingId = id;
     form.reset(); feedback.textContent = 'Carregando formulário...';
@@ -67,7 +67,13 @@ export function initializeRiskForm(onSaved, context) {
       const result = await getJson(`/api/risks/form${id ? `?id=${id}` : ''}`);
       if (current !== opening || !dialog.open) return;
       catalogs = result.catalogs;
-      const item = result.item || { UHE_ID:context().plant, ANO_ABERTURA:context().year || new Date().getFullYear(), CRITICIDADE:false, SOBRESSALENTE:false };
+      const item = result.item || { UHE_ID:context().plant, ANO_ABERTURA:context().year || new Date().getFullYear(), CRITICIDADE:false, SOBRESSALENTE:false, ...defaults };
+      if (!result.item) {
+        // Usa os mesmos nomes resolvidos pela consulta da árvore, inclusive os fallbacks de ativos.
+        for (const [key,label] of [['SISTEMA_ID','systemName'],['SUBSISTEMA_ID','subsystemName']]) {
+          if (defaults[label]) catalogs[key] = catalogs[key].map(row => row.ID === defaults[key] ? { ...row, NOME:defaults[label] } : row);
+        }
+      }
       Object.keys(catalogs).forEach(key => options(key, catalogs[key], item[key]));
       fields.forEach(([key,,type]) => {
         if (type === 'checkbox') controls[key].checked = Boolean(item[key]);
@@ -75,7 +81,7 @@ export function initializeRiskForm(onSaved, context) {
       });
       const location = catalogs.LOCALIZACAO_ID.find(row => row.ID === item.LOCALIZACAO_ID);
       const subsystem = catalogs.SUBSISTEMA_ID.find(row => row.ID === item.SUBSISTEMA_ID);
-      controls.SISTEMA_ID.value = String(location?.SISTEMA_ID ?? subsystem?.SISTEMA_ID ?? '');
+      controls.SISTEMA_ID.value = String(item.SISTEMA_ID ?? location?.SISTEMA_ID ?? subsystem?.SISTEMA_ID ?? '');
       refreshDependents(item.LOCALIZACAO_ID, item.SUBSISTEMA_ID);
       grid.hidden = false; save.disabled = false; feedback.textContent = '';
     } catch (error) { if (current === opening) feedback.textContent = error.message; }
@@ -102,6 +108,5 @@ export function initializeRiskForm(onSaved, context) {
     } catch (error) { feedback.textContent = error.message; }
     finally { saving = false; save.disabled = false; grid.inert = false; }
   });
-  document.querySelector('#risk-new').addEventListener('click',() => open());
   return open;
 }

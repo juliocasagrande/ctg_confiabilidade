@@ -56,7 +56,56 @@ test('lista respeita ordem, colore risco e não cria links para protocolos inseg
   assert.equal(cells[12].textContent,'Alto');
   assert.equal(cells[12].style.backgroundColor,'#ffc000');
   assert.equal(cells[17].children.length,0);
-  assert.equal(cells[18].children[0].textContent,'Editar');
+  assert.match(cells[18].children[0].className,/risk-edit-button/);
+  assert.equal(cells[18].children[0].children.length,1);
   assert.equal(context.riskColor(16711680),'#ff0000');
   assert.equal(context.riskColor(null),null);
+});
+
+test('árvore agrupa três níveis, filtra pela localização e abre inclusão contextual',()=>{
+  function node() { return {children:[],events:{},style:{},classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},setAttribute(){},addEventListener(name,fn){this.events[name]=fn;} }; }
+  const nodes={}; let opened;
+  const context={URL,initializeRiskForm:()=> (...args)=>{opened=args;},replaceLocalIcons(){},initializeAuthenticatedPage:()=>new Promise(()=>{}),document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
+  const source=fs.readFileSync(path.join(__dirname,'../public/js/risks.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export function riskColor','function riskColor');
+  vm.runInNewContext(source,context);
+  vm.runInNewContext(`data.locations=[
+    {plantId:1,systemId:2,systemName:'Sistema',locationId:10,locationName:'Local A',subsystemId:3,subsystemName:'Sub A'},
+    {plantId:1,systemId:2,systemName:'Sistema',locationId:10,locationName:'Local A',subsystemId:4,subsystemName:'Sub B'},
+    {plantId:1,systemId:2,systemName:'Sistema',locationId:20,locationName:'Local B',subsystemId:3,subsystemName:'Sub A'}
+  ]; data.items=[{id:1,locationId:10,subsystemId:3},{id:2,locationId:20,subsystemId:3}]; renderTree();`,context);
+  const system=nodes['#risk-tree'].children[1];
+  const locations=system.children[1].children;
+  assert.equal(locations.length,2);
+  const subsystems=locations[0].children[0].children[1].children;
+  assert.equal(subsystems.length,2);
+  subsystems[0].children[0].events.click();
+  assert.equal(nodes['#risk-body'].children.length,1);
+  subsystems[0].children[1].events.click();
+  assert.equal(opened[0],null);
+  assert.equal(opened[1].UHE_ID,1);
+  assert.equal(opened[1].SISTEMA_ID,2);
+  assert.equal(opened[1].LOCALIZACAO_ID,10);
+  assert.equal(opened[1].SUBSISTEMA_ID,3);
+});
+
+test('novo risco recebe os quatro campos da árvore e mantém edição preenchida pelo registro',async()=>{
+  function node() { return {children:[],value:'',classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},addEventListener(){},reset(){},showModal(){this.open=true;}}; }
+  const nodes={};
+  const catalogs={UHE_ID:[{ID:1,NOME:'UHE'}],SISTEMA_ID:[{ID:2,NOME:''}],LOCALIZACAO_ID:[{ID:10,NOME:'Local',UHE_ID:1,SISTEMA_ID:2}],SUBSISTEMA_ID:[{ID:3,NOME:'',SISTEMA_ID:2}]};
+  const context={getJson:async()=>({item:null,catalogs}),Option:function(text,value){this.text=text;this.value=value;},document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
+  const source=fs.readFileSync(path.join(__dirname,'../public/js/risk-form.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export function initializeRiskForm','function initializeRiskForm');
+  vm.runInNewContext(source,context);
+  const open=context.initializeRiskForm(()=>{},()=>({plant:'9',year:'2026'}));
+  await open(null,{UHE_ID:1,SISTEMA_ID:2,LOCALIZACAO_ID:10,SUBSISTEMA_ID:3,systemName:'Ativo sistema',subsystemName:'Ativo subsistema'});
+  const inputs=Object.fromEntries(nodes['#risk-form-fields'].children.map(label=>{const input=label.children[1];return [input.name,input];}));
+  assert.equal(inputs.UHE_ID.value,'1');
+  assert.equal(inputs.SISTEMA_ID.value,'2');
+  assert.equal(inputs.LOCALIZACAO_ID.value,'10');
+  assert.equal(inputs.SUBSISTEMA_ID.value,'3');
+  assert.equal(inputs.SISTEMA_ID.children[1].text,'Ativo sistema');
+  assert.equal(inputs.SUBSISTEMA_ID.children[1].text,'Ativo subsistema');
+  context.getJson=async()=>({item:{UHE_ID:1,LOCALIZACAO_ID:10,SUBSISTEMA_ID:3},catalogs});
+  await open(123);
+  assert.equal(inputs.LOCALIZACAO_ID.value,'10');
+  assert.equal(nodes['#risk-dialog-title'].textContent,'Editar risco');
 });
