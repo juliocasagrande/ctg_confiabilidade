@@ -1,7 +1,7 @@
 import { getJson } from './api.js';
 
 const fields = [
-  ['ID_RISCO','Código','text',20],['ANO_ABERTURA','Ano','number'],['UHE_ID','UHE','select'],
+  ['ID_RISCO','Código','text',100],['ANO_ABERTURA','Ano','number'],['UHE_ID','UHE','select'],
   ['STATUS_ID','Status','select'],['OBS_STATUS','Observação do status','textarea',300],
   ['SISTEMA_ID','Sistema','select'],['LOCALIZACAO_ID','Localização','select'],['SUBSISTEMA_ID','Subsistema','select'],
   ['EQUIPAMENTO','Equipamento','text',200],['DESVIO','Desvio','textarea'],['ESPECIALIDADE_ID','Especialidade','select'],
@@ -32,6 +32,8 @@ export function initializeRiskForm(onSaved, context) {
     input.name = key;
     if (type !== 'select' && type !== 'textarea') input.type = type;
     if (max) input.maxLength = max;
+    if (['ID_RISCO','ANO_ABERTURA'].includes(key)) input.readOnly = true;
+    if (key === 'ID_RISCO') input.placeholder = 'Gerado automaticamente ao salvar';
     if (type === 'textarea') { input.rows = 3; label.classList.add('span-2'); }
     if (type === 'number') { input.min = '1'; input.max = key === 'ANO_ABERTURA' ? '9999' : '2147483647'; input.step = '1'; }
     if (['UHE_ID','ANO_ABERTURA'].includes(key)) input.required = true;
@@ -67,7 +69,9 @@ export function initializeRiskForm(onSaved, context) {
       const result = await getJson(`/api/risks/form${id ? `?id=${id}` : ''}`);
       if (current !== opening || !dialog.open) return;
       catalogs = result.catalogs;
-      const item = result.item || { UHE_ID:context().plant, ANO_ABERTURA:context().year || new Date().getFullYear(), CRITICIDADE:false, SOBRESSALENTE:false, ...defaults };
+      const item = result.item || { UHE_ID:context().plant, CRITICIDADE:false, SOBRESSALENTE:false, ...defaults,
+        ANO_ABERTURA:result.currentYear, ID_RISCO:'' };
+      controls.ESPECIALIDADE_ID.required = !result.item;
       if (!result.item) {
         // Usa os mesmos nomes resolvidos pela consulta da árvore, inclusive os fallbacks de ativos.
         for (const [key,label] of [['SISTEMA_ID','systemName'],['SUBSISTEMA_ID','subsystemName']]) {
@@ -93,7 +97,7 @@ export function initializeRiskForm(onSaved, context) {
   form.addEventListener('submit',async event => {
     event.preventDefault(); if (saving || save.disabled) return;
     const payload = {};
-    fields.forEach(([key,,type]) => { if (key !== 'SISTEMA_ID') payload[key] = type === 'checkbox' ? controls[key].checked : controls[key].value; });
+    fields.forEach(([key,,type]) => { if (!['SISTEMA_ID','ID_RISCO','ANO_ABERTURA'].includes(key)) payload[key] = type === 'checkbox' ? controls[key].checked : controls[key].value; });
     saving = true; save.disabled = true; feedback.textContent = 'Salvando...';
     grid.inert = true;
     try {

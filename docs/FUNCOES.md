@@ -433,6 +433,9 @@ retorna ao destino interno solicitado originalmente.
 As tabelas de disponibilidade usam exclusivamente as classes availability-data-table e availability-table-wrap, definidas em availability.css. planning.css permanece para a estrutura da página. As tabelas ocupam 100% da largura disponível com quebra de textos; em telas até 700px, a rolagem horizontal fica limitada ao contêiner da tabela para preservar a leitura.
 # Controle de Riscos
 
+- `backend/migrations/002_create_risk_numbering.sql` e `backend/scripts/runRiskNumberingMigration.js`: criam `PERF_CONTROLE_RISCO_NUMERACAO` (`ANO`, `ULTIMO_NUMERO`), inicializam cada ano pelo maior sufixo numérico dos códigos existentes, ampliam `ID_RISCO` para 100 caracteres e criam índice único para códigos não nulos. Execução idempotente: `npm run db:migrate:risks`.
+- `riskEditRepository.currentRiskYear` usa o ano civil de São Paulo no servidor. `saveRisk` ignora código/ano enviados pelo cliente: novos riscos recebem o ano atual e `RC-{SIGLA}-{ANO}-{ABREV}-{SEQUÊNCIA}`, com no mínimo três dígitos; edições preservam código e ano originais. A sequência é única por ano entre todas as UHEs/especialidades e avança na mesma transação da inclusão, sob bloqueio. O formulário exibe código/ano somente leitura e exige especialidade no cadastro.
+
 O filtro de status no cabeçalho usa o catálogo `PERF_CONTROLE_RISCO_STATUS`, inicia em **Todos** e mantém a seleção nas atualizações. `load` envia `status` à API e `listRisks` valida e aplica o ID com parâmetro SQL, combinado com UHE, ano e relatório.
 
 - `backend/repositories/riskRepository.js`: `optionalInteger` valida identificadores e ano; `listRisks` consulta UHEs ativas, anos de abertura, sistemas/localizações e riscos com todos os catálogos relacionados. Usa parâmetros SQL e junções externas para preservar registros sem referências opcionais.

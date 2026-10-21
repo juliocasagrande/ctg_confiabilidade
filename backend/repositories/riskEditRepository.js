@@ -5,10 +5,19 @@ const catalogs = {
   ESPECIALIDADE_ID:'ESPECIALIDADE', PROBABILIDADE_ID:'PROBABILIDADE', CONSEQUENCIA_ID:'CONSEQUENCIA',
   RISCO_ID:'RISCOS', ACAO_ID:'ACAO', RESPONSAVEL_ID:'RESPONSAVEIS'
 };
-const texts = { ID_RISCO:20, OBS_STATUS:300, CRITICIDADE_SUBSISTEMA:10, EQUIPAMENTO:200,
+const texts = { OBS_STATUS:300, CRITICIDADE_SUBSISTEMA:10, EQUIPAMENTO:200,
   DESVIO:sql.MAX, RECOMENDACAO:sql.MAX, RASTREAMENTO_ACAO:300, PRAZO_EXECUCAO:50,
   COMENTARIOS:sql.MAX, EVIDENCIA_LINK:sql.MAX };
 function fail(message, statusCode = 400) { const error = new Error(message); error.statusCode = statusCode; throw error; }
+
+/** Ano civil da abertura, sempre obtido no servidor no fuso de São Paulo. */
+function currentRiskYear() {
+  return Number(new Intl.DateTimeFormat('en-US',{ year:'numeric', timeZone:'America/Sao_Paulo' }).format(new Date()));
+}
+
+function catalogId(value, field) {
+  return value === 0 || value === '0' ? 0 : optionalInteger(value, field);
+}
 
 /** Carrega o registro completo e os catálogos usados no formulário. */
 async function getRiskForm(value) {
@@ -24,17 +33,20 @@ async function getRiskForm(value) {
   const lists = { UHE_ID:result.recordsets[1] };
   Object.keys(catalogs).forEach((key,index) => { lists[key] = result.recordsets[index+2]; });
   lists.SISTEMA_ID = result.recordsets[Object.keys(catalogs).length+2];
-  return { item:result.recordsets[0][0] || null, catalogs:lists };
+  return { item:result.recordsets[0][0] || null, catalogs:lists, currentYear:currentRiskYear() };
 }
 
 /** Valida e vincula somente campos conhecidos; preserva campos fora do formulário. */
-function bindRisk(request, payload) {
+function bindRisk(request, payload, creating = false) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Formulário inválido.');
   const fields = [];
-  for (const key of ['UHE_ID','ANO_ABERTURA','EXPECTATIVA',...Object.keys(catalogs)]) {
-    const value = optionalInteger(payload[key], key);
-    if (['UHE_ID','ANO_ABERTURA'].includes(key) && value === null) fail('Informe UHE e ano de abertura.');
-    if (key === 'ANO_ABERTURA' && value > 9999) fail('Ano de abertura inválido.');
+  if (creating) {
+    request.input('ANO_ABERTURA',sql.Int,currentRiskYear()); fields.push('ANO_ABERTURA');
+    if (catalogId(payload.ESPECIALIDADE_ID,'Especialidade') === null) fail('Informe a especialidade para gerar o código.');
+  }
+  for (const key of ['UHE_ID','EXPECTATIVA',...Object.keys(catalogs)]) {
+    const value = Object.hasOwn(catalogs,key) ? catalogId(payload[key], key) : optionalInteger(payload[key], key);
+    if (key === 'UHE_ID' && value === null) fail('Informe a UHE.');
     request.input(key, sql.Int, value); fields.push(key);
   }
   for (const [key,max] of Object.entries(texts)) {
@@ -54,7 +66,7 @@ async function saveRisk(value, payload) {
   const id = optionalInteger(value, 'Risco');
   const pool = await getPool();
   const request = pool.request().input('id', sql.Int, id);
-  const fields = bindRisk(request, payload);
+  const fields = bindRisk(request, payload, id === null);
   try {
     const result = await request.query(`
       SET XACT_ABORT ON;
@@ -70,13 +82,30 @@ async function saveRisk(value, payload) {
           THROW 50001,'Subsistema incompatível com a localização.',1;
         IF @id IS NULL BEGIN
           SELECT @id=ISNULL(MAX(ID),0)+1 FROM dbo.PERF_CONTROLE_RISCO WITH (TABLOCKX,HOLDLOCK);
-          INSERT dbo.PERF_CONTROLE_RISCO (ID,${fields.join(',')}) VALUES (@id,${fields.map(key => '@'+key).join(',')});
+          ${id === null ? `
+          DECLARE @sigla nvarchar(100),@abreviacao nvarchar(100),@numero int,@codigo nvarchar(400);
+          SELECT @sigla=LTRIM(RTRIM(SIGLA)) FROM dbo.ENG_UHES WHERE UP_COD=@UHE_ID;
+          SELECT @abreviacao=LTRIM(RTRIM(ABREV)) FROM dbo.PERF_CONTROLE_RISCO_ESPECIALIDADE WHERE ID=@ESPECIALIDADE_ID;
+          IF NULLIF(@sigla,'') IS NULL OR NULLIF(@abreviacao,'') IS NULL
+            THROW 50001,'Preencha a sigla da UHE e a abreviação da especialidade antes de cadastrar o risco.',1;
+          SELECT @numero=ULTIMO_NUMERO FROM dbo.PERF_CONTROLE_RISCO_NUMERACAO WITH (UPDLOCK,HOLDLOCK) WHERE ANO=@ANO_ABERTURA;
+          IF @numero IS NULL BEGIN
+            SET @numero=0;
+            INSERT dbo.PERF_CONTROLE_RISCO_NUMERACAO (ANO,ULTIMO_NUMERO) VALUES (@ANO_ABERTURA,0);
+          END;
+          SET @numero=@numero+1;
+          UPDATE dbo.PERF_CONTROLE_RISCO_NUMERACAO SET ULTIMO_NUMERO=@numero WHERE ANO=@ANO_ABERTURA;
+          SET @codigo=CONCAT('RC-',@sigla,'-',@ANO_ABERTURA,'-',@abreviacao,'-',
+            CASE WHEN @numero<1000 THEN RIGHT('000'+CONVERT(varchar(10),@numero),3) ELSE CONVERT(varchar(10),@numero) END);
+          IF LEN(@codigo)>100 THROW 50001,'Código gerado ultrapassa 100 caracteres.',1;
+          INSERT dbo.PERF_CONTROLE_RISCO (ID,ID_RISCO,${fields.join(',')}) VALUES (@id,@codigo,${fields.map(key => '@'+key).join(',')});
+          ` : ''}
         END ELSE BEGIN
           UPDATE dbo.PERF_CONTROLE_RISCO SET ${fields.map(key => `${key}=@${key}`).join(',')} WHERE ID=@id;
           IF @@ROWCOUNT=0 THROW 50004,'Risco não encontrado.',1;
         END;
         COMMIT;
-        SELECT @id AS id;
+        SELECT ID AS id,ID_RISCO AS code,ANO_ABERTURA AS year FROM dbo.PERF_CONTROLE_RISCO WHERE ID=@id;
       END TRY BEGIN CATCH
         IF @@TRANCOUNT>0 ROLLBACK;
         THROW;
@@ -90,4 +119,4 @@ async function saveRisk(value, payload) {
     throw error;
   }
 }
-module.exports = { getRiskForm, saveRisk, bindRisk };
+module.exports = { getRiskForm, saveRisk, bindRisk, currentRiskYear };

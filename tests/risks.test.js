@@ -14,7 +14,7 @@ function repository(result) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../backend/repositories/riskEditRepository.js'),'utf8'),context);
   return { ...context.module.exports,calls };
 }
-const payload = () => ({ UHE_ID:2,ANO_ABERTURA:2026,ID_RISCO:'RC-TEST',SOBRESSALENTE:false,CRITICIDADE:true });
+const payload = () => ({ UHE_ID:2,ANO_ABERTURA:2026,ID_RISCO:'RC-TEST',ESPECIALIDADE_ID:1,SOBRESSALENTE:false,CRITICIDADE:true });
 
 test('cadastro vincula texto como parâmetro, valida hierarquia e serializa o novo ID',async()=>{
   const repo = repository({ recordset:[{ id:500 }] });
@@ -24,6 +24,11 @@ test('cadastro vincula texto como parâmetro, valida hierarquia e serializa o no
   assert.equal(call.inputs.DESVIO,input.DESVIO);
   assert.equal(call.inputs.id,null);
   assert.equal(call.inputs.unknown,undefined);
+  assert.equal(call.inputs.ID_RISCO,undefined);
+  assert.equal(call.inputs.ANO_ABERTURA,repo.currentRiskYear());
+  assert.match(call.query,/UPDLOCK,HOLDLOCK/);
+  assert.match(call.query,/PERF_CONTROLE_RISCO_NUMERACAO/);
+  assert.match(call.query,/CONCAT\('RC-',@sigla,'-',@ANO_ABERTURA,'-',@abreviacao/);
   assert.match(call.query,/TABLOCKX,HOLDLOCK/);
   assert.match(call.query,/UHE_ID=@UHE_ID/);
   assert.match(call.query,/S.SISTEMA_ID=L.SISTEMA_ID/);
@@ -34,9 +39,21 @@ test('edição usa o ID da rota e rejeita valores inválidos antes da gravação
   await repo.saveRisk('293',payload());
   assert.equal(repo.calls[0].inputs.id,293);
   assert.match(repo.calls[0].query,/WHERE ID=@id/);
-  for (const change of [{UHE_ID:''},{ANO_ABERTURA:10000},{EQUIPAMENTO:'x'.repeat(201)},{CRITICIDADE:'false'},{RISCO_ID:'1;DROP TABLE'}]) {
+  assert.equal(repo.calls[0].inputs.ID_RISCO,undefined);
+  assert.equal(repo.calls[0].inputs.ANO_ABERTURA,undefined);
+  assert.doesNotMatch(repo.calls[0].query,/SET ID_RISCO=/);
+  assert.doesNotMatch(repo.calls[0].query,/ANO_ABERTURA=@ANO_ABERTURA/);
+  for (const change of [{UHE_ID:''},{EQUIPAMENTO:'x'.repeat(201)},{CRITICIDADE:'false'},{RISCO_ID:'1;DROP TABLE'}]) {
     await assert.rejects(repo.saveRisk(293,{...payload(),...change}),error=>error.statusCode===400);
   }
+});
+
+test('cadastro ignora código e ano enviados pelo cliente e exige especialidade',async()=>{
+  const repo=repository({recordset:[{id:500,code:'RC-JUP-2026-ELE-119'}]});
+  await repo.saveRisk(null,{...payload(),ID_RISCO:'FORJADO',ANO_ABERTURA:1999});
+  assert.equal(repo.calls[0].inputs.ID_RISCO,undefined);
+  assert.equal(repo.calls[0].inputs.ANO_ABERTURA,repo.currentRiskYear());
+  await assert.rejects(repo.saveRisk(null,{...payload(),ESPECIALIDADE_ID:''}),error=>error.statusCode===400);
 });
 test('formulário inexistente retorna 404',async()=>{
   const repo = repository({ recordsets:[[],[],...Array.from({length:10},()=>[])] });
@@ -92,16 +109,20 @@ test('novo risco recebe os quatro campos da árvore e mantém edição preenchid
   function node() { return {children:[],value:'',classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},addEventListener(){},reset(){},showModal(){this.open=true;}}; }
   const nodes={};
   const catalogs={UHE_ID:[{ID:1,NOME:'UHE'}],SISTEMA_ID:[{ID:2,NOME:''}],LOCALIZACAO_ID:[{ID:10,NOME:'Local',UHE_ID:1,SISTEMA_ID:2}],SUBSISTEMA_ID:[{ID:3,NOME:'',SISTEMA_ID:2}]};
-  const context={getJson:async()=>({item:null,catalogs}),Option:function(text,value){this.text=text;this.value=value;},document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
+  const context={getJson:async()=>({item:null,catalogs,currentYear:2026}),Option:function(text,value){this.text=text;this.value=value;},document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
   const source=fs.readFileSync(path.join(__dirname,'../public/js/risk-form.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export function initializeRiskForm','function initializeRiskForm');
   vm.runInNewContext(source,context);
-  const open=context.initializeRiskForm(()=>{},()=>({plant:'9',year:'2026'}));
+  const open=context.initializeRiskForm(()=>{},()=>({plant:'9',year:'2024'}));
   await open(null,{UHE_ID:1,SISTEMA_ID:2,LOCALIZACAO_ID:10,SUBSISTEMA_ID:3,systemName:'Ativo sistema',subsystemName:'Ativo subsistema'});
   const inputs=Object.fromEntries(nodes['#risk-form-fields'].children.map(label=>{const input=label.children[1];return [input.name,input];}));
   assert.equal(inputs.UHE_ID.value,'1');
   assert.equal(inputs.SISTEMA_ID.value,'2');
   assert.equal(inputs.LOCALIZACAO_ID.value,'10');
   assert.equal(inputs.SUBSISTEMA_ID.value,'3');
+  assert.equal(inputs.ID_RISCO.readOnly,true);
+  assert.equal(inputs.ANO_ABERTURA.readOnly,true);
+  assert.equal(inputs.ANO_ABERTURA.value,2026);
+  assert.equal(inputs.ESPECIALIDADE_ID.required,true);
   assert.equal(inputs.SISTEMA_ID.children[1].text,'Ativo sistema');
   assert.equal(inputs.SUBSISTEMA_ID.children[1].text,'Ativo subsistema');
   context.getJson=async()=>({item:{UHE_ID:1,LOCALIZACAO_ID:10,SUBSISTEMA_ID:3},catalogs});

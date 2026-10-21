@@ -129,7 +129,8 @@ function renderTree() {
         seen.add(subsystem.subsystemId);
         const child = element('li'); child.className = 'risk-subsystem-row';
         child.append(button(subsystem.subsystemName, { field:'subsystemId', id:subsystem.subsystemId, locationId:location.locationId, name:`${location.locationName} / ${subsystem.subsystemName}` }));
-        const add = element('button','+'); add.type = 'button'; add.className = 'risk-add-button';
+        const add = element('button'); add.type = 'button'; add.className = 'risk-add-button';
+        const addIcon = element('i'); addIcon.setAttribute('data-local-icon','plus'); add.append(addIcon);
         add.title = 'Novo risco';
         add.setAttribute('aria-label',`Novo risco em ${location.locationName} / ${subsystem.subsystemName}`);
         add.addEventListener('click', () => openRisk(null, {
@@ -143,6 +144,7 @@ function renderTree() {
     });
     details.append(list); tree.append(details);
   });
+  replaceLocalIcons(tree);
 }
 /** Atualiza filtros e dados; descarta respostas antigas em trocas rápidas de seleção. */
 async function load() {

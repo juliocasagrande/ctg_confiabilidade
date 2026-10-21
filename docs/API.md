@@ -258,12 +258,18 @@ O sistema é obtido por `PERF_CONTROLE_RISCO.LOCALIZACAO_ID → PERF_CONTROLE_RI
 
 ### Cadastro e edição de riscos
 
+**Código automático:** execute `npm run db:migrate:risks` antes de habilitar novas inclusões. A migração cria o contador anual `PERF_CONTROLE_RISCO_NUMERACAO`, inicializado com o maior sufixo numérico de cada ano já cadastrado, e garante unicidade dos códigos com índice filtrado. A coluna `ID_RISCO` passa a aceitar 100 caracteres.
+
+Na inclusão, `ID_RISCO` e `ANO_ABERTURA` enviados pelo cliente são ignorados. O servidor usa o ano atual no fuso `America/Sao_Paulo`, `ENG_UHES.SIGLA` e `PERF_CONTROLE_RISCO_ESPECIALIDADE.ABREV`, formando `RC-JUP-2026-ELE-119`, por exemplo. Especialidade, sigla da UHE e abreviação da especialidade são obrigatórias para gerar o código. O contador é compartilhado por todas as UHEs/especialidades do mesmo ano e começa em 001 quando ainda não há numeração. Após 999, mantém o número completo. Contador e risco são gravados na mesma transação: falhas não consomem números. Na edição, o código e o ano originais são preservados, inclusive quando UHE ou especialidade são alteradas.
+
+`GET /api/risks/form` inclui `currentYear`, obtido no servidor, para preencher o ano de novos riscos sem usar o filtro de ano da lista. POST/PUT retornam `{ "id": 123, "code": "RC-JUP-2026-ELE-119", "year": 2026 }`.
+
 A consulta `GET /api/risks` também aceita `status` (ID de `PERF_CONTROLE_RISCO_STATUS`). Ausente ou vazio, inclui todos os status; informado, combina `R.STATUS_ID = @status` com os demais filtros. A resposta inclui `statuses` (`id`, `name`) para preencher o seletor do cabeçalho.
 
 - `GET /api/risks/form`: catálogos completos para um novo risco. Com `?id=293`, retorna também o registro bruto (`item`) para edição; ID inexistente retorna 404.
-- `POST /api/risks`: insere um risco e retorna `{ "id": 123 }` com HTTP 201.
-- `PUT /api/risks/:id`: atualiza o registro do ID da rota e retorna `{ "id": 123 }` com HTTP 200.
+- `POST /api/risks`: insere um risco e retorna ID, código e ano com HTTP 201.
+- `PUT /api/risks/:id`: atualiza o registro do ID da rota e retorna ID, código e ano com HTTP 200.
 
-Todas as rotas exigem autenticação. O corpo JSON usa os nomes das colunas: `ID_RISCO`, `ANO_ABERTURA`, `UHE_ID`, `STATUS_ID`, `OBS_STATUS`, `LOCALIZACAO_ID`, `SUBSISTEMA_ID`, `EQUIPAMENTO`, `DESVIO`, `ESPECIALIDADE_ID`, `RECOMENDACAO`, `PROBABILIDADE_ID`, `CONSEQUENCIA_ID`, `RISCO_ID`, `ACAO_ID`, `RASTREAMENTO_ACAO`, `RESPONSAVEL_ID`, `PRAZO_EXECUCAO`, `EVIDENCIA_LINK`, `CRITICIDADE_SUBSISTEMA`, `COMENTARIOS`, `EXPECTATIVA`, `SOBRESSALENTE` e `CRITICIDADE`. UHE ativa e ano de abertura são obrigatórios; os dois campos booleanos aceitam booleanos JSON. Campos textuais respeitam os limites reais das colunas. Referências e compatibilidade entre UHE, localização e subsistema são verificadas antes da gravação. `SISTEMA_ID` é um filtro auxiliar do formulário e não é gravado na tabela principal.
+Todas as rotas exigem autenticação. O corpo JSON usa os nomes das colunas: `UHE_ID`, `STATUS_ID`, `OBS_STATUS`, `LOCALIZACAO_ID`, `SUBSISTEMA_ID`, `EQUIPAMENTO`, `DESVIO`, `ESPECIALIDADE_ID`, `RECOMENDACAO`, `PROBABILIDADE_ID`, `CONSEQUENCIA_ID`, `RISCO_ID`, `ACAO_ID`, `RASTREAMENTO_ACAO`, `RESPONSAVEL_ID`, `PRAZO_EXECUCAO`, `EVIDENCIA_LINK`, `CRITICIDADE_SUBSISTEMA`, `COMENTARIOS`, `EXPECTATIVA`, `SOBRESSALENTE` e `CRITICIDADE`. UHE ativa é obrigatória; novos riscos também exigem especialidade. Ano e código são controlados pelo servidor. Os dois campos booleanos aceitam booleanos JSON. Campos textuais respeitam os limites reais das colunas. Referências e compatibilidade entre UHE, localização e subsistema são verificadas antes da gravação. `SISTEMA_ID` é um filtro auxiliar do formulário e não é gravado na tabela principal.
 
 O ID da tabela não é identity: a inclusão reserva `MAX(ID)+1` sob bloqueio exclusivo dentro de uma transação. Falhas desfazem a transação; referências inválidas retornam 400, registros ausentes 404 e duplicidades 409. Não há exclusão de riscos nesta tela.
