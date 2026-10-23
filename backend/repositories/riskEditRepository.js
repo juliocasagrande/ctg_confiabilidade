@@ -24,7 +24,11 @@ async function getRiskForm(value) {
   const id = optionalInteger(value, 'Risco');
   const pool = await getPool();
   const result = await pool.request().input('id', sql.Int, id).query(`
-    SELECT * FROM dbo.PERF_CONTROLE_RISCO WHERE ID=@id;
+    SELECT R.*,C.NOME AS CRIADO_POR_NOME,A.NOME AS ALTERADO_POR_NOME
+    FROM dbo.PERF_CONTROLE_RISCO R
+    LEFT JOIN dbo.ENG_FUNCIONARIOS C ON C.FUNCIONARIO_COD=R.CRIADO_POR
+    LEFT JOIN dbo.ENG_FUNCIONARIOS A ON A.FUNCIONARIO_COD=R.ALTERADO_POR
+    WHERE R.ID=@id;
     SELECT UP_COD AS ID,NOME_CURTO AS NOME FROM dbo.ENG_UHES WHERE ATIVO=1 ORDER BY ORDEM,NOME_CURTO;
     ${Object.values(catalogs).map(table => `SELECT * FROM dbo.PERF_CONTROLE_RISCO_${table} ORDER BY NOME;`).join('\n')}
     SELECT * FROM dbo.PERF_CONTROLE_RISCO_SISTEMAS ORDER BY ORDEM,NOME;
@@ -62,10 +66,13 @@ function bindRisk(request, payload, creating = false) {
 }
 
 /** Insere ou atualiza com validação das referências e alocação serializada do ID não identity. */
-async function saveRisk(value, payload) {
+async function saveRisk(value, payload, user) {
+  let actor;
+  try { actor = optionalInteger(user?.id,'Usuário'); } catch { fail('Usuário autenticado inválido.',401); }
+  if (actor === null) fail('Usuário autenticado é obrigatório para salvar riscos.',401);
   const id = optionalInteger(value, 'Risco');
   const pool = await getPool();
-  const request = pool.request().input('id', sql.Int, id);
+  const request = pool.request().input('id', sql.Int, id).input('actor',sql.Int,actor);
   const fields = bindRisk(request, payload, id === null);
   try {
     const result = await request.query(`
@@ -98,10 +105,12 @@ async function saveRisk(value, payload) {
           SET @codigo=CONCAT('RC-',@sigla,'-',@ANO_ABERTURA,'-',@abreviacao,'-',
             CASE WHEN @numero<1000 THEN RIGHT('000'+CONVERT(varchar(10),@numero),3) ELSE CONVERT(varchar(10),@numero) END);
           IF LEN(@codigo)>100 THROW 50001,'Código gerado ultrapassa 100 caracteres.',1;
-          INSERT dbo.PERF_CONTROLE_RISCO (ID,ID_RISCO,${fields.join(',')}) VALUES (@id,@codigo,${fields.map(key => '@'+key).join(',')});
+          INSERT dbo.PERF_CONTROLE_RISCO (ID,ID_RISCO,CRIADO_POR,CRIADO_EM,${fields.join(',')})
+          VALUES (@id,@codigo,@actor,SYSUTCDATETIME(),${fields.map(key => '@'+key).join(',')});
           ` : ''}
         END ELSE BEGIN
-          UPDATE dbo.PERF_CONTROLE_RISCO SET ${fields.map(key => `${key}=@${key}`).join(',')} WHERE ID=@id;
+          UPDATE dbo.PERF_CONTROLE_RISCO SET ${fields.map(key => `${key}=@${key}`).join(',')},
+            ALTERADO_POR=@actor,ALTERADO_EM=SYSUTCDATETIME() WHERE ID=@id;
           IF @@ROWCOUNT=0 THROW 50004,'Risco não encontrado.',1;
         END;
         COMMIT;

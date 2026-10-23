@@ -20,6 +20,7 @@ export function initializeRiskForm(onSaved, context) {
   const grid = document.querySelector('#risk-form-fields');
   const feedback = document.querySelector('#risk-form-status');
   const save = document.querySelector('#risk-save');
+  const audit = document.querySelector('#risk-audit');
   let catalogs = {};
   let editingId = null;
   let opening = 0;
@@ -62,6 +63,7 @@ export function initializeRiskForm(onSaved, context) {
     const current = ++opening;
     editingId = id;
     form.reset(); feedback.textContent = 'Carregando formulário...';
+    audit.hidden = true; audit.replaceChildren();
     save.disabled = true; grid.hidden = true;
     document.querySelector('#risk-dialog-title').textContent = id ? 'Editar risco' : 'Novo risco';
     dialog.showModal();
@@ -87,6 +89,18 @@ export function initializeRiskForm(onSaved, context) {
       const subsystem = catalogs.SUBSISTEMA_ID.find(row => row.ID === item.SUBSISTEMA_ID);
       controls.SISTEMA_ID.value = String(item.SISTEMA_ID ?? location?.SISTEMA_ID ?? subsystem?.SISTEMA_ID ?? '');
       refreshDependents(item.LOCALIZACAO_ID, item.SUBSISTEMA_ID);
+      if (result.item) {
+        for (const [prefix,title] of [['CRIADO','Criado'],['ALTERADO','Alterado']]) {
+          const line = document.createElement('p');
+          const actor = item[`${prefix}_POR`];
+          const name = item[`${prefix}_POR_NOME`];
+          const date = item[`${prefix}_EM`];
+          const when = date ? new Date(date).toLocaleString('pt-BR',{ timeZone:'America/Sao_Paulo' }) : 'não registrado';
+          line.textContent = `${title} por: ${name ? `${name} (${actor})` : (actor ?? 'não registrado')} · Em: ${when}`;
+          audit.append(line);
+        }
+        audit.hidden = false;
+      }
       grid.hidden = false; save.disabled = false; feedback.textContent = '';
     } catch (error) { if (current === opening) feedback.textContent = error.message; }
   }

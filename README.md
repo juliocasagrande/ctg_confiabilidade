@@ -149,6 +149,8 @@ Em `forced-outages.html`, o botão **Paradas Forçadas** abre a listagem de even
 Na primeira abertura, o navegador precisa de internet para carregar as fontes e os tiles públicos do OpenStreetMap. A imagem principal, ECharts, Leaflet, os ícones Lucide e todo o código da aplicação são locais.
 # Controle de Riscos de equipamentos
 
+A auditoria registra automaticamente criado por/em e última alteração por/em a partir da sessão autenticada. Ela aparece no formulário de edição; registros anteriores à implantação não recebem autoria retroativa. Para preparar outro ambiente, execute `npm run db:migrate:risks-audit`.
+
 O código do risco é somente leitura e gerado ao salvar, no formato `RC-{SIGLA UHE}-{ANO ATUAL}-{ABREV ESPECIALIDADE}-{SEQUENCIAL ANUAL}` (ex.: `RC-JUP-2026-ELE-119`). Código e ano de abertura são preservados na edição. Para preparar outro ambiente, execute `npm run db:migrate:risks`: a migração cria o contador anual, aproveita a numeração existente e garante unicidade dos códigos.
 
 Use o botão **+** ao lado de um subsistema no terceiro nível da árvore para cadastrar um risco com UHE, sistema, localização e subsistema preenchidos. O botão de inclusão foi removido do cabeçalho. Use **Editar** ou clique no código da linha para alterar um registro. O formulário oferece os catálogos relacionados e mantém localização/subsistema compatíveis com a UHE e o sistema. A tabela tem rolagem horizontal, colunas na ordem do cadastro e cor de fundo na célula de classificação de risco conforme o catálogo. Evidências HTTP/HTTPS abrem em nova aba.

@@ -505,7 +505,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   const riskMatch = url.pathname.match(/^\/api\/risks(?:\/(\d+))?$/);
   if (riskMatch && request.method !== 'GET') {
     if ((request.method === 'POST' && !riskMatch[1]) || (request.method === 'PUT' && riskMatch[1])) {
-      sendJson(response,request.method === 'POST' ? 201 : 200,await saveRisk(riskMatch[1],await readJsonBody(request)));
+      sendJson(response,request.method === 'POST' ? 201 : 200,await saveRisk(riskMatch[1],await readJsonBody(request),request.auth));
     } else sendJson(response,405,{ error:'Método não permitido.' });
     return true;
   }

@@ -12,7 +12,8 @@ function repository(result) {
   } }) };
   const context = { module:{ exports:{} }, require:name=>name === '../config/database' ? database : require('../backend/repositories/riskRepository') };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../backend/repositories/riskEditRepository.js'),'utf8'),context);
-  return { ...context.module.exports,calls };
+  const exported = context.module.exports;
+  return { ...exported,saveRisk:(id,payload,user = {id:'7'})=>exported.saveRisk(id,payload,user),calls };
 }
 const payload = () => ({ UHE_ID:2,ANO_ABERTURA:2026,ID_RISCO:'RC-TEST',ESPECIALIDADE_ID:1,SOBRESSALENTE:false,CRITICIDADE:true });
 
@@ -58,6 +59,24 @@ test('cadastro ignora código e ano enviados pelo cliente e exige especialidade'
 test('formulário inexistente retorna 404',async()=>{
   const repo = repository({ recordsets:[[],[],...Array.from({length:10},()=>[])] });
   await assert.rejects(repo.getRiskForm(999999),error=>error.statusCode===404);
+});
+
+test('auditoria usa apenas o usuário autenticado, preserva criação e exige sessão',async()=>{
+  const repo=repository({recordset:[{id:500}]});
+  const forged={...payload(),CRIADO_POR:999,CRIADO_EM:'1900-01-01',ALTERADO_POR:999,ALTERADO_EM:'1900-01-01',actor:999};
+  await repo.saveRisk(null,forged,{id:'42'});
+  assert.equal(repo.calls[0].inputs.actor,42);
+  assert.equal(repo.calls[0].inputs.CRIADO_POR,undefined);
+  assert.equal(repo.calls[0].inputs.CRIADO_EM,undefined);
+  assert.match(repo.calls[0].query,/VALUES \(@id,@codigo,@actor,SYSUTCDATETIME\(\)/);
+  await repo.saveRisk(500,forged,{id:'43'});
+  assert.equal(repo.calls[1].inputs.actor,43);
+  assert.match(repo.calls[1].query,/ALTERADO_POR=@actor,ALTERADO_EM=SYSUTCDATETIME\(\)/);
+  const update=repo.calls[1].query.split('UPDATE dbo.PERF_CONTROLE_RISCO SET')[1];
+  assert.doesNotMatch(update,/CRIADO_POR=|CRIADO_EM=/);
+  const count=repo.calls.length;
+  for (const user of [null,{}, {id:'invalido'}]) await assert.rejects(repo.saveRisk(null,forged,user),error=>error.statusCode===401);
+  assert.equal(repo.calls.length,count);
 });
 test('lista respeita ordem, colore risco e não cria links para protocolos inseguros',()=>{
   function node() { return { children:[],style:{},classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},setAttribute(){},addEventListener(){} }; }
@@ -125,8 +144,13 @@ test('novo risco recebe os quatro campos da árvore e mantém edição preenchid
   assert.equal(inputs.ESPECIALIDADE_ID.required,true);
   assert.equal(inputs.SISTEMA_ID.children[1].text,'Ativo sistema');
   assert.equal(inputs.SUBSISTEMA_ID.children[1].text,'Ativo subsistema');
-  context.getJson=async()=>({item:{UHE_ID:1,LOCALIZACAO_ID:10,SUBSISTEMA_ID:3},catalogs});
+  context.getJson=async()=>({item:{UHE_ID:1,LOCALIZACAO_ID:10,SUBSISTEMA_ID:3,
+    CRIADO_POR:7,CRIADO_POR_NOME:'Pessoa criadora',CRIADO_EM:'2026-10-23T13:00:00.000Z'},catalogs});
   await open(123);
   assert.equal(inputs.LOCALIZACAO_ID.value,'10');
   assert.equal(nodes['#risk-dialog-title'].textContent,'Editar risco');
+  assert.equal(nodes['#risk-audit'].hidden,false);
+  assert.match(nodes['#risk-audit'].children[0].textContent,/Pessoa criadora \(7\)/);
+  assert.match(nodes['#risk-audit'].children[0].textContent,/10:00:00/);
+  assert.match(nodes['#risk-audit'].children[1].textContent,/não registrado/);
 });

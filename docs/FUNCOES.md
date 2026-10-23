@@ -433,6 +433,9 @@ retorna ao destino interno solicitado originalmente.
 As tabelas de disponibilidade usam exclusivamente as classes availability-data-table e availability-table-wrap, definidas em availability.css. planning.css permanece para a estrutura da página. As tabelas ocupam 100% da largura disponível com quebra de textos; em telas até 700px, a rolagem horizontal fica limitada ao contêiner da tabela para preservar a leitura.
 # Controle de Riscos
 
+- `backend/migrations/003_add_risk_audit.sql` / `backend/scripts/runRiskAuditMigration.js`: adicionam `CRIADO_POR` e `ALTERADO_POR` (`int`, ID do funcionário), `CRIADO_EM` e `ALTERADO_EM` (`datetime2(3)`, UTC), sem preencher dados históricos desconhecidos. Comando: `npm run db:migrate:risks-audit`.
+- `riskEditRepository.saveRisk(id, payload, user)`: exige o usuário autenticado passado pelo controller, ignora auditoria fornecida no corpo e registra criação/última edição na transação. `getRiskForm` retorna auditoria e nomes de funcionários. `public/js/risk-form.js` apresenta esses dados sem campos editáveis e converte a exibição de horário para São Paulo.
+
 - `backend/migrations/002_create_risk_numbering.sql` e `backend/scripts/runRiskNumberingMigration.js`: criam `PERF_CONTROLE_RISCO_NUMERACAO` (`ANO`, `ULTIMO_NUMERO`), inicializam cada ano pelo maior sufixo numérico dos códigos existentes, ampliam `ID_RISCO` para 100 caracteres e criam índice único para códigos não nulos. Execução idempotente: `npm run db:migrate:risks`.
 - `riskEditRepository.currentRiskYear` usa o ano civil de São Paulo no servidor. `saveRisk` ignora código/ano enviados pelo cliente: novos riscos recebem o ano atual e `RC-{SIGLA}-{ANO}-{ABREV}-{SEQUÊNCIA}`, com no mínimo três dígitos; edições preservam código e ano originais. A sequência é única por ano entre todas as UHEs/especialidades e avança na mesma transação da inclusão, sob bloqueio. O formulário exibe código/ano somente leitura e exige especialidade no cadastro.
 
