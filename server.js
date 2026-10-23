@@ -1,11 +1,12 @@
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
+require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const { handleApiRequest } = require('./backend/controllers/dashboardController');
 const { handleAuthRequest, authenticateRequest } = require('./backend/controllers/authController');
 const { getAuthConfig } = require('./backend/config/auth');
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
 const HOST = String(process.env.HOST || '0.0.0.0');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 

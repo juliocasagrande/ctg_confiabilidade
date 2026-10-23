@@ -161,6 +161,10 @@ span.local-icon {
   cursor: pointer;
   font: inherit;
 }
+.risk-tree > button {
+  width: calc(100% - 4px);
+  margin-right: 4px;
+}
 .risk-tree button:hover,
 .risk-tree button[aria-pressed="true"] {
   background: var(--color-surface-container-high);

@@ -5,6 +5,7 @@
   "description": "Dashboard operacional responsivo da UHE Jupiá",
   "main": "server.js",
   "scripts": {
+    "dist": "node scripts/build-dist.js",
     "start": "node server.js",
     "dev": "node --watch server.js",
     "db:migrate:access": "node backend/scripts/runAccessMigration.js",
