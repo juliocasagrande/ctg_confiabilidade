@@ -277,3 +277,36 @@ A consulta `GET /api/risks` também aceita `status` (ID de `PERF_CONTROLE_RISCO_
 Todas as rotas exigem autenticação. O corpo JSON usa os nomes das colunas: `UHE_ID`, `STATUS_ID`, `OBS_STATUS`, `LOCALIZACAO_ID`, `SUBSISTEMA_ID`, `EQUIPAMENTO`, `DESVIO`, `ESPECIALIDADE_ID`, `RECOMENDACAO`, `PROBABILIDADE_ID`, `CONSEQUENCIA_ID`, `RISCO_ID`, `ACAO_ID`, `RASTREAMENTO_ACAO`, `RESPONSAVEL_ID`, `PRAZO_EXECUCAO`, `EVIDENCIA_LINK`, `CRITICIDADE_SUBSISTEMA`, `COMENTARIOS`, `EXPECTATIVA`, `SOBRESSALENTE` e `CRITICIDADE`. UHE ativa é obrigatória; novos riscos também exigem especialidade. Ano e código são controlados pelo servidor. Os dois campos booleanos aceitam booleanos JSON. Campos textuais respeitam os limites reais das colunas. Referências e compatibilidade entre UHE, localização e subsistema são verificadas antes da gravação. `SISTEMA_ID` é um filtro auxiliar do formulário e não é gravado na tabela principal.
 
 O ID da tabela não é identity: a inclusão reserva `MAX(ID)+1` sob bloqueio exclusivo dentro de uma transação. Falhas desfazem a transação; referências inválidas retornam 400, registros ausentes 404 e duplicidades 409. Não há exclusão de riscos nesta tela.
+
+## Configuração da estrutura RBAC
+
+Todos os endpoints desta seção exigem sessão autenticada e ADMIN, inclusive GET.
+
+- `GET /api/settings/rbac`: retorna `applications`, `modules`, `permissions`, `roles` e `rolePermissions`, com campos de auditoria dos cadastros. Não retorna contas nem concessões de usuários.
+- `POST /api/settings/rbac/applications` e `PUT /api/settings/rbac/applications/:id`: `{code, name, description, active}`.
+- `POST /api/settings/rbac/modules` e `PUT /api/settings/rbac/modules/:id`: campos comuns e `applicationId`.
+- `POST /api/settings/rbac/permissions` e `PUT /api/settings/rbac/permissions/:id`: campos comuns, `applicationId` e `moduleId`.
+- `POST /api/settings/rbac/roles` e `PUT /api/settings/rbac/roles/:id`: campos comuns, `applicationId` e `permissionIds: []`.
+
+Códigos: até 50 caracteres em aplicações/módulos e 80 em permissões/perfis; letras,
+números, ponto, hífen ou sublinhado, normalizados em maiúsculas. Nome até 120;
+descrição opcional até 500; active booleano obrigatório. `permissionIds` substitui
+o conjunto do perfil, aceita até 1000 itens e vazio remove todas as associações.
+A aplicação de registros existentes não pode mudar; módulos e permissões devem
+pertencer à aplicação informada. Chaves são inteiros positivos do SQL Server.
+
+POST retorna 201 e PUT 200 com `{item: {id}}`. Erros: 400 validação/referência,
+401 sessão, 403 ausência de ADMIN, 404 cadastro inexistente, 405 método,
+409 código duplicado no escopo. A autoria vem da sessão, nunca do corpo.
+Requer a migração `db:migrate:access-audit` antes do uso.
+## Acessos do usuário
+
+- `GET /api/settings/user-access/:employeeId`: usuário selecionado (sem credenciais), aplicações, UHEs, perfis, concessões e vínculos. Funcionário sem conta retorna `user.hasAccount=false`.
+- `POST /api/settings/user-access/:employeeId/grants`: cria uma concessão.
+- `PUT /api/settings/user-access/:employeeId/grants/:id`: edita exclusivamente uma concessão desse usuário, preservando aplicação e UHE.
+
+ADMIN obrigatório inclusive no GET. Corpo: `{applicationId, uheId, active, blocked, validFrom, validUntil, roleIds: []}`.
+Datas opcionais UTC ISO com milissegundos; os estados são booleanos. Lista vazia revoga
+todos os perfis daquele escopo. POST retorna 201, PUT 200, ambos com `{item:{id}}`.
+Erros: 400 validação/conta ausente/perfil de outra aplicação, 403 sem ADMIN, 404 usuário
+ou concessão/escopo inexistente, 405 método, 409 duplicidade. IDs bigint trafegam como texto.

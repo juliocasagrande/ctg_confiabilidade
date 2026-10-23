@@ -64,3 +64,13 @@ estão incluídos localmente.
 Na cópia de desenvolvimento, execute `npm run dist`. A pasta `dist` deve estar
 ausente; renomeie um pacote anterior antes de gerar outro. O `.env` de
 desenvolvimento e arquivos de testes não são copiados.
+
+## Implantação dos cadastros RBAC
+
+Antes de usar **Settings → Perfis**, criar as tabelas de acesso com a migração existente
+se necessário (`npm run db:migrate:access`) e executar `npm run db:migrate:access-audit`.
+Essa migração requer permissão de ALTER TABLE e deve ser validada em homologação.
+O serviço precisa ler os catálogos RBAC/funcionários e inserir/editar os quatro
+cadastros estruturais, além de inserir/remover relações de perfil-permissão.
+Requer SQL Server com OPENJSON (compatibilidade >= 130). A tela não altera concessões
+de usuários nem os acessos legados. Consulte `CONTROLE_ACESSO.md` para o escopo da auditoria.

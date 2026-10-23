@@ -1017,6 +1017,7 @@ button:disabled {
     width: 100%;
     height: auto;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
@@ -1037,8 +1038,14 @@ button:disabled {
   }
 
   .settings-sidebar-footer {
-    width: 48px;
+    width: auto;
     margin: 0 0 0 auto;
+  }
+
+  .settings-sidebar > .configuration-nav {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
   }
 
   .settings-header {
@@ -1138,3 +1145,121 @@ button:disabled {
     width: 100%;
   }
 }
+.rbac-intro { color: var(--color-on-surface-variant); line-height: 1.6; }
+.rbac-flow { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; margin: 1.25rem 0; color: var(--color-primary); }
+.rbac-flow span:nth-child(odd) { padding: .5rem .8rem; border-radius: .4rem; background: var(--color-surface-container-high); font-size: .85rem; }
+.rbac-application { display: grid; gap: .5rem; max-width: 460px; font-size: .85rem; }
+.rbac-tabs { display: flex; flex-wrap: wrap; gap: .5rem; padding: 1.25rem 0; margin-top: 1rem; border-block: 1px solid var(--color-outline-variant); }
+.rbac-tabs .active { color: var(--color-on-primary); background: var(--color-primary); }
+.rbac-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1.5rem 0; }
+.rbac-toolbar > div { flex: 1; }
+.rbac-toolbar h3 { margin: 0 0 .5rem; }
+.rbac-toolbar label { display: grid; gap: .4rem; font-size: .85rem; }
+#rbac-settings input, #rbac-settings select, .rbac-dialog input:not([type=checkbox]), .rbac-dialog select, .rbac-dialog textarea { width: 100%; min-width: 0; padding: .7rem; border: 1px solid var(--color-outline-variant); border-radius: .5rem; background: var(--color-surface-container-lowest); color: var(--color-on-surface); font: inherit; }
+.rbac-table-wrap { overflow-x: auto; }
+.rbac-table { border-collapse: collapse; width: 100%; }
+.rbac-table th, .rbac-table td { padding: .9rem; text-align: left; border-bottom: 1px solid var(--color-outline-variant); vertical-align: top; }
+.rbac-table th { color: var(--color-on-surface-variant); font-size: .8rem; }
+.rbac-table td { font-size: .85rem; line-height: 1.6; }
+.rbac-table small, .rbac-toolbar small { color: var(--color-on-surface-variant); }
+.rbac-dialog { width: min(800px, 94vw); max-height: 90vh; overflow: auto; padding: 1.5rem; border: 1px solid var(--color-outline-variant); border-radius: 1rem; background: var(--color-surface-container); color: var(--color-on-surface); }
+.rbac-dialog::backdrop { background: #0009; }
+.rbac-dialog h2 { margin: .5rem 0 1rem; }
+.rbac-dialog form > label, .rbac-fields label { display: grid; gap: .5rem; margin: 1rem 0; }
+.rbac-fields { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; }
+.rbac-dialog .rbac-check { display: flex; align-items: start; gap: .7rem; margin: .8rem 0; }
+.rbac-check input { margin-top: .2rem; accent-color: var(--color-primary); }
+.rbac-check small { display: block; color: var(--color-on-surface-variant); margin-top: .2rem; }
+.rbac-matrix fieldset { padding: 1rem; border: 1px solid var(--color-outline-variant); border-radius: .5rem; margin: 1rem 0; }
+.rbac-module-actions, .rbac-dialog footer { display: flex; justify-content: end; flex-wrap: wrap; gap: .5rem; }
+.rbac-dialog footer { border-top: 1px solid var(--color-outline-variant); padding-top: 1rem; }
+#rbac-error { color: var(--color-error); }
+@media (max-width: 600px) { .rbac-fields { grid-template-columns: 1fr; gap: 0; } .rbac-toolbar > * { width: 100%; } }
+
+/* Painéis de aplicações e árvore da estrutura RBAC. */
+#rbac-settings { padding: 1.25rem; min-width: 0; }
+#rbac-settings .configuration-heading { display: block; padding: 0 0 1rem; }
+#rbac-settings .configuration-heading h2 { margin: 0; line-height: 1.4; overflow-wrap: normal; }
+.rbac-workspace { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(0, 2fr); gap: 1.25rem; margin-top: 1.5rem; align-items: start; }
+.rbac-app-panel, .rbac-structure-panel { min-width: 0; border: 1px solid var(--color-outline-variant); border-radius: .75rem; background: var(--color-surface-container-lowest); overflow: hidden; }
+.rbac-panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem; padding: 1.15rem; border-bottom: 1px solid var(--color-outline-variant); }
+.rbac-panel-heading h3 { margin: 0; line-height: 1.4; font-size: 1rem; }
+.rbac-panel-title { flex: 1 1 180px; min-width: 0; }
+.rbac-panel-title h3, .rbac-node-copy strong, .rbac-app-select strong { overflow-wrap: anywhere; word-break: normal; }
+.rbac-panel-title small { display: block; margin-top: .35rem; color: var(--color-on-surface-variant); overflow-wrap: anywhere; }
+.rbac-panel-heading .rbac-tabs { padding: 0; margin: 0; border: 0; gap: .5rem; }
+.rbac-workspace button { white-space: nowrap; flex-shrink: 0; line-height: 1.4; }
+.rbac-workspace .primary-button, .rbac-workspace .secondary-button { padding: .6rem .8rem; min-height: 38px; font-size: .8rem; }
+.rbac-app-list, .rbac-tree, .rbac-tree-children { list-style: none; margin: 0; padding: 0; }
+.rbac-app-list { padding: .6rem; }
+.rbac-app-row { display: flex; align-items: center; gap: .6rem; padding: .65rem; border: 1px solid transparent; border-radius: .5rem; margin-bottom: .4rem; }
+.rbac-app-row:last-child { margin-bottom: 0; }
+.rbac-app-row.selected { border-color: var(--color-primary); background: var(--color-surface-container-high); }
+.rbac-app-select { display: grid; gap: .35rem; flex: 1; min-width: 0; padding: .25rem 0; border: 0; background: transparent; color: var(--color-on-surface); cursor: pointer; text-align: left; font: inherit; }
+.rbac-workspace .rbac-app-select { white-space: normal; flex-shrink: 1; }
+.rbac-app-select strong { font-size: .9rem; line-height: 1.5; }
+.rbac-app-select small, .rbac-node-copy small { color: var(--color-on-surface-variant); font-size: .75rem; overflow-wrap: anywhere; line-height: 1.5; }
+.rbac-structure-panel .rbac-toolbar { padding: 1.15rem; margin: 0; align-items: end; border-bottom: 1px solid var(--color-outline-variant); }
+.rbac-structure-panel .rbac-toolbar label { flex: 1 1 180px; min-width: 0; }
+.rbac-tree { padding: .5rem 1.15rem 1.15rem; }
+.rbac-tree-node { border-bottom: 1px solid var(--color-outline-variant); padding: .4rem 0 .7rem; }
+.rbac-tree-node:last-child { border-bottom: 0; }
+.rbac-node-row, .rbac-permission-row { display: flex; align-items: center; gap: .7rem; padding: .75rem 0; min-width: 0; }
+.rbac-node-copy { flex: 1 1 140px; min-width: 0; }
+.rbac-node-copy strong, .rbac-node-copy small { display: block; }
+.rbac-node-copy strong { line-height: 1.5; font-size: .9rem; }
+.rbac-node-copy small { margin-top: .25rem; }
+.rbac-node-copy p { margin: .4rem 0 0; color: var(--color-on-surface-variant); font-size: .8rem; line-height: 1.6; overflow-wrap: anywhere; }
+.rbac-node-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: end; }
+.rbac-expand { display: grid; place-items: center; border: 0; border-radius: .35rem; background: var(--color-surface-container-high); color: var(--color-on-surface); width: 28px; height: 30px; cursor: pointer; }
+.rbac-tree-children { margin: .25rem 0 .25rem .85rem; padding-left: 1.1rem; border-left: 1px solid var(--color-outline-variant); }
+.rbac-tree-children[hidden], .rbac-dialog [hidden] { display: none !important; }
+.rbac-leaf { color: var(--color-on-surface-variant); }
+.rbac-empty { padding: 1rem .5rem; color: var(--color-on-surface-variant); font-size: .85rem; line-height: 1.6; }
+#rbac-status:empty { display: none; }
+#rbac-status:not(:empty) { margin: 1rem 1.15rem; line-height: 1.6; }
+.rbac-audit { font-size: .8rem; color: var(--color-on-surface-variant); line-height: 1.7; overflow-wrap: anywhere; }
+.rbac-dialog form { min-width: 0; }
+.rbac-dialog header h2, .rbac-dialog legend, .rbac-dialog .rbac-check span { overflow-wrap: anywhere; }
+.rbac-dialog .rbac-check span { min-width: 0; }
+.rbac-dialog .rbac-check input { flex: 0 0 18px; width: 18px; height: 18px; padding: 0; }
+@media (max-width: 1180px) {
+  .rbac-workspace { grid-template-columns: minmax(210px, .8fr) minmax(0, 1.5fr); gap: 1rem; }
+  .rbac-node-row { flex-wrap: wrap; }
+  .rbac-node-actions { flex-basis: 100%; padding-left: 2.45rem; }
+}
+@media (max-width: 900px) {
+  .rbac-workspace { grid-template-columns: minmax(0, 1fr); }
+  .rbac-app-list { max-height: 320px; overflow-y: auto; }
+}
+@media (max-width: 600px) {
+  #rbac-settings { padding: 1rem; }
+  .rbac-structure-panel .rbac-toolbar > * { width: auto; }
+  .rbac-panel-heading, .rbac-structure-panel .rbac-toolbar { padding: 1rem; }
+  .rbac-tree { padding: .5rem 1rem 1rem; }
+  .rbac-node-actions { padding-left: 0; justify-content: start; }
+  .rbac-tree-children { margin-left: .4rem; padding-left: .7rem; }
+  .rbac-permission-row { flex-wrap: wrap; }
+  .rbac-permission-row > .secondary-button { margin-left: 1.4rem; }
+}
+.user-access-dialog { width: min(1100px, 96vw); }
+.user-access-header, .user-access-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.user-access-header > div { min-width: 0; }
+.user-access-header h2 { margin-bottom: .25rem; }
+.user-access-layout { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); gap: 1.5rem; margin-top: 1.5rem; }
+.user-access-list, .user-access-form { min-width: 0; }
+.user-access-list-heading { flex-wrap: wrap; margin-bottom: 1rem; }
+.user-access-list h3, .user-access-form h3 { margin: 0 0 .75rem; }
+.user-access-item { display: grid; gap: .4rem; width: 100%; text-align: left; padding: 1rem; margin: 0 0 .6rem; border: 1px solid var(--color-outline-variant); border-radius: .5rem; background: var(--color-surface-container-lowest); color: var(--color-on-surface); cursor: pointer; overflow-wrap: anywhere; }
+.user-access-item.selected { border-color: var(--color-primary); background: var(--color-surface-container-high); }
+.user-access-item small { color: var(--color-on-surface-variant); line-height: 1.5; }
+.user-access-form > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.user-access-form input:not([type=checkbox]), .user-access-form select { height: auto; min-height: 42px; line-height: 1.5; }
+.user-access-form .rbac-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.user-access-flags { display: flex; flex-wrap: wrap; gap: 1rem; }
+.user-access-roles { padding: 1rem; margin: 1rem 0; border: 1px solid var(--color-outline-variant); border-radius: .5rem; }
+.user-access-roles > p { margin: 0; }
+.user-access-notice { padding: .8rem 1rem; border-left: 3px solid var(--color-primary); background: var(--color-surface-container-high); }
+.user-access-dialog p { line-height: 1.6; }
+[data-access-status] { color: var(--color-primary); }
+@media(max-width: 760px) { .user-access-layout { grid-template-columns: minmax(0, 1fr); } .user-access-form .rbac-fields { grid-template-columns: minmax(0, 1fr); gap: 0; } }

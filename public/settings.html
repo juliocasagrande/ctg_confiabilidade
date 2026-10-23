@@ -57,6 +57,11 @@
               <span><strong>Ativos</strong><small>Cadastro de Ativos</small></span>
               <i data-local-icon="chevron-right"></i>
             </button>
+            <button class="configuration-nav-button" type="button" data-configuration="perfis">
+              <i data-local-icon="person-lock"></i>
+              <span><strong>Perfis</strong><small>Estrutura de acesso</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
           </aside>
         <div class="settings-sidebar-footer">
           <button class="back-link" data-auth-logout type="button">
@@ -85,6 +90,9 @@
 
         <section class="settings-layout">
           <article class="configuration-panel">
+            <section class="settings-view" data-settings-view="perfis" hidden>
+              <div id="rbac-settings" aria-live="polite"></div>
+            </section>
             <section class="settings-view" data-settings-view="uhes">
               <div class="configuration-heading">
                 <i data-local-icon="building-2"></i>

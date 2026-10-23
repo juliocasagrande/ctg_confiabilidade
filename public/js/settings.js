@@ -1,4 +1,6 @@
 import { getJson } from './api.js';
+import { openUserAccess } from './settings-user-access.js';
+import { loadRbacSettings } from './settings-rbac.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 
@@ -453,6 +455,9 @@ function renderEmployeeTable() {
   replaceLocalIcons(body);
   body.querySelectorAll('[data-edit-employee]').forEach((button) => {
     button.addEventListener('click', () => openEmployeeEditDialog(button.dataset.editEmployee));
+  });
+  body.querySelectorAll('[data-edit-permissions]').forEach((button) => {
+    button.addEventListener('click', () => void openUserAccess(button.dataset.editPermissions));
   });
 }
 
@@ -1228,7 +1233,7 @@ async function saveAsset(event) {
 }
 
 async function selectConfiguration(configuration) {
-  if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos'].includes(configuration)) {
+  if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis'].includes(configuration)) {
     showToast('Este cadastro ainda não está disponível.');
     return;
   }
@@ -1245,6 +1250,7 @@ async function selectConfiguration(configuration) {
   if (configuration === 'uhes') currentUrl.searchParams.delete('view');
   else currentUrl.searchParams.set('view', configuration);
   window.history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}`);
+  if (configuration === 'perfis') await loadRbacSettings(state.isAdmin);
   if (configuration === 'funcionarios' && !state.employeesLoaded) {
     try {
       await loadEmployees();
@@ -1374,10 +1380,13 @@ async function init() {
   }
   replaceLocalIcons();
   bindInteractions();
+  const requestedView = new URLSearchParams(window.location.search).get('view');
+  if (requestedView === 'perfis') {
+    await selectConfiguration('perfis');
+  }
   try {
     await loadUhes();
-    const requestedView = new URLSearchParams(window.location.search).get('view');
-    if (requestedView && requestedView !== 'uhes') await selectConfiguration(requestedView);
+    if (requestedView && requestedView !== 'uhes' && requestedView !== 'perfis') await selectConfiguration(requestedView);
   } catch (error) {
     document.querySelector('#uhe-table-body').innerHTML =
       `<tr><td colspan="9" class="table-message">${escapeHtml(error.message)}</td></tr>`;

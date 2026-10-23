@@ -448,3 +448,19 @@ O filtro de status no cabeçalho usa o catálogo `PERF_CONTROLE_RISCO_STATUS`, i
 - `public/js/risk-form.js`: `initializeRiskForm` monta o diálogo de inclusão/edição, filtra localização/subsistema, preenche valores existentes e envia POST/PUT com tratamento de erros. A função retornada `open(id, defaults)` aceita o contexto da árvore para novos registros (UHE, sistema, localização, subsistema e nomes resolvidos por ativo); a edição usa os valores do registro carregado.
 - `public/js/risks.js`: `riskColor` converte RGB/ARGB numérico para CSS. `renderRows` aplica a cor à classificação de risco, cria links HTTP/HTTPS para evidências e adiciona a ação Editar por registro.
 - A página `/risks.html` exige autenticação e é aberta pelo botão **Controle de Riscos** do `index.html`.
+
+## Cadastros estruturais RBAC
+
+- `rbacSettingsRepository.listRbacStructure()`: consulta aplicações, módulos, permissões, perfis e matriz de permissões, resolvendo autoria via funcionários. Não consulta contas ou concessões.
+- `normalizeRbacEntity(kind, payload)`: valida código, nome, descrição, estado, chaves e lista de permissões, conforme o tipo de cadastro.
+- `saveRbacEntity(kind, key, payload, actorId)`: insere ou altera um cadastro da estrutura, valida escopo, atualiza auditoria e sincroniza a matriz do perfil em transação SERIALIZABLE. Identificadores SQL vêm de um catálogo fixo; valores usam parâmetros.
+- `handleSettingsRequest`: roteia `/api/settings/rbac`, exige ADMIN também para leitura e traduz erros de validação, unicidade e referências.
+- `settings-rbac.loadRbacSettings(isAdmin)`: carrega a estrutura e apresenta aplicações à esquerda e árvore de módulos/perfis à direita. `renderRows` filtra aplicação e busca nos pais/filhos, monta ramos recolhíveis e vincula ações; `openEditor(item, kind, defaults)` abre formulários, pré-seleciona o módulo de novas permissões e oferece modo `linkOnly` para editar a matriz do perfil preservando os demais dados.
+- `scripts/checkRbacLayout.js`: verifica no Chrome headless os painéis e modais em 1440, 1024, 768 e 390 pixels, usando servidor local com dados fictícios, capturas temporárias e gravação simulada de vínculo. Executar `node scripts/checkRbacLayout.js` no Windows com Chrome instalado; não acessa o banco.
+- `runAccessAuditMigration`: aplica o SQL aditivo e idempotente `004_add_access_audit.sql`; não preenche autoria histórica desconhecida.
+## Acessos individuais
+
+- `settings-user-access.openUserAccess(employeeId)`: modal acionado por `[data-edit-permissions]` na lista de funcionários; lista concessões e edita aplicação/UHE, perfis, bloqueio e validade, com conversão local/UTC.
+- `userAccessRepository.getUserAccess`: consulta funcionário/conta selecionada e seus vínculos; nunca retorna credenciais.
+- `normalizeGrant`: valida estados booleanos, datas UTC reais, intervalo e até 1000 perfis.
+- `saveUserGrant`: salva em transação SERIALIZABLE, fixa usuário/autor, valida escopo, preserva criação e sincroniza vínculos. Usuário ausente e referências inválidas não produzem gravação parcial.

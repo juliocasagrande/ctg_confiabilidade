@@ -1,3 +1,5 @@
+const { listRbacStructure, saveRbacEntity } = require('../repositories/rbacSettingsRepository');
+const { getUserAccess, saveUserGrant } = require('../repositories/userAccessRepository');
 const {
   listActiveUhes,
   listActiveComplexes,
@@ -100,6 +102,39 @@ function sendSettingsError(response, sendJson, error, entity = 'UHE') {
 
 /** Atende a listagem, inclusão e edição da configuração de UHEs. */
 async function handleSettingsRequest(request, response, url, sendJson) {
+  if (/^\/api\/settings\/user-access(?:\/|$)/.test(url.pathname)) {
+    if (!request.auth?.admin) { sendJson(response, 403, { error: 'Somente administradores podem configurar acessos.' }); return true; }
+    try {
+      const match = url.pathname.match(/^\/api\/settings\/user-access\/(\d+)(?:\/grants(?:\/(\d+))?)?$/);
+      if (!match) { sendJson(response, 404, { error: 'Rota inexistente.' }); return true; }
+      const isGrant = url.pathname.includes('/grants');
+      if (!isGrant && request.method === 'GET') sendJson(response, 200, await getUserAccess(match[1]));
+      else if (isGrant && request.method === (match[2] ? 'PUT' : 'POST')) {
+        sendJson(response, match[2] ? 200 : 201, { item: await saveUserGrant(match[1], match[2] || null, await readJsonBody(request), request.auth.id) });
+      } else sendJson(response, 405, { error: 'Método não permitido.' });
+    } catch (error) { sendSettingsError(response, sendJson, error, 'acesso do usuário'); }
+    return true;
+  }
+  if (/^\/api\/settings\/rbac(?:\/|$)/.test(url.pathname)) {
+    if (!request.auth?.admin) {
+      sendJson(response, 403, { error: 'Somente administradores podem configurar a estrutura de acesso.' });
+      return true;
+    }
+    try {
+      if (url.pathname === '/api/settings/rbac' && request.method === 'GET') {
+        sendJson(response, 200, await listRbacStructure());
+      } else {
+        const match = url.pathname.match(/^\/api\/settings\/rbac\/(applications|modules|permissions|roles)(?:\/(\d+))?$/);
+        if (!match) { sendJson(response, 404, { error: 'Cadastro não encontrado.' }); return true; }
+        if (request.method !== (match[2] ? 'PUT' : 'POST')) {
+          sendJson(response, 405, { error: 'Método não permitido.' }); return true;
+        }
+        const item = await saveRbacEntity(match[1], match[2] || null, await readJsonBody(request), request.auth.id);
+        sendJson(response, match[2] ? 200 : 201, { item });
+      }
+    } catch (error) { sendSettingsError(response, sendJson, error, 'estrutura RBAC'); }
+    return true;
+  }
   if (url.pathname === '/api/settings/ativos/catalogos') {
     try {
       if (request.method !== 'GET') {
