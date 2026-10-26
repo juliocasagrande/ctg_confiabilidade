@@ -88,14 +88,15 @@ function bindPeriodFields(request, values) {
 }
 
 /** Carrega UHEs/UGs, tipos de manutenção e estados usados nos formulários. */
-async function listPlanningCatalogs(pool) {
-  const result = await pool.request().query(`
+async function listPlanningCatalogs(pool, allowedPlantIds = null) {
+  const result = await pool.request().input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds)).query(`
     SELECT U.UP_COD AS plantId, U.ORDEM AS plantOrder, U.NOME_CURTO AS plantName,
       U.SIGLA AS plantAcronym, A.ATIVO_UHE_ID AS unitId, A.NOME AS unitName
     FROM dbo.ENG_UHES AS U
     INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.UHE_ID = U.UP_COD
     INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
     WHERE U.ATIVO = 1
+      AND (@allowedPlants IS NULL OR U.UP_COD IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
     ORDER BY U.ORDEM, U.NOME_CURTO, A.NOME;
 
     SELECT TIPO_ID AS id, LTRIM(RTRIM(TIPO)) AS code,
@@ -138,13 +139,14 @@ async function listPlannings(filters = {}) {
   const typeId = filters.typeId ? asInteger(filters.typeId, 'Tipo de manutenção') : null;
   const pool = await getPool();
   const request = pool.request()
+    .input('allowedPlants',sql.NVarChar(sql.MAX),filters.allowedPlantIds==null ? null : JSON.stringify(filters.allowedPlantIds))
     .input('yearStart', sql.DateTime, new Date(`${year}-01-01T00:00:00.000Z`))
     .input('yearEnd', sql.DateTime, new Date(`${year + 1}-01-01T00:00:00.000Z`))
     .input('plantId', sql.Int, plantId)
     .input('unitId', sql.Int, unitId)
     .input('typeId', sql.Int, typeId);
   const [catalogs, result] = await Promise.all([
-    listPlanningCatalogs(pool),
+    listPlanningCatalogs(pool,filters.allowedPlantIds),
     request.query(`
       SELECT P.PLAN_ID AS id, P.UHE_ID AS plantId, LTRIM(RTRIM(P.UHE)) AS plant,
         LTRIM(RTRIM(COALESCE(U.POLO_NOME, ''))) AS complexName,
@@ -164,6 +166,7 @@ async function listPlannings(filters = {}) {
         AND (@plantId IS NULL OR P.UHE_ID = @plantId)
         AND (@unitId IS NULL OR P.UG_ID = @unitId)
         AND (@typeId IS NULL OR P.TIPO_ID = @typeId)
+        AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
       ORDER BY P.UG, P.INICIO, P.PLAN_ID;
     `)
   ]);
@@ -180,6 +183,25 @@ async function listPlannings(filters = {}) {
       durationDays: Number(row.durationDays), stateIndex: Number(row.stateIndex)
     }))
   };
+}
+
+/** Revalida UHE de origem/destino sob os bloqueios da transação de gravação. */
+async function assertWriteScope(transaction, allowedPlantIds, planId, unitId) {
+  if (allowedPlantIds==null) return;
+  try {
+    await new sql.Request(transaction).input('allowedPlants',sql.NVarChar(sql.MAX),JSON.stringify(allowedPlantIds))
+      .input('scopePlan',sql.Int,planId).input('scopeUnit',sql.Int,unitId).query(`
+        IF @scopePlan IS NOT NULL AND EXISTS (
+          SELECT 1 FROM dbo.PLAN_MANUTENCAO p WITH (UPDLOCK,HOLDLOCK)
+          JOIN dbo.ENG_ATIVOS_UHE a WITH (HOLDLOCK) ON a.ATIVO_UHE_ID=p.ATIVO_UHE_ID
+          WHERE p.PLAN_ID=@scopePlan AND a.UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))
+        ) THROW 50003,'Sem permissão na UHE de origem.',1;
+        IF @scopeUnit IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM dbo.ENG_ATIVOS_UHE WITH (HOLDLOCK) WHERE ATIVO_UHE_ID=@scopeUnit
+          AND UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))
+        ) THROW 50003,'Sem permissão na UHE de destino.',1;
+      `);
+  } catch (error) { if(error.number===50003) error.statusCode=403; throw error; }
 }
 
 /** Confirma que a UG e o tipo informados existem antes de qualquer gravação. */
@@ -241,12 +263,13 @@ async function insertPeriod(transaction, planId, values) {
 }
 
 /** Cria o planejamento e seu primeiro período Planejado em uma única transação. */
-async function createPlanning(payload) {
+async function createPlanning(payload, allowedPlantIds = null) {
   const values = parsePayload(payload, { initial: true });
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
+    await assertWriteScope(transaction,allowedPlantIds,null,values.unitId);
     await assertReferences(transaction, values);
     const request = bindPlanFields(new sql.Request(transaction), values);
     const result = await request.query(`
@@ -275,13 +298,14 @@ async function createPlanning(payload) {
 }
 
 /** Atualiza os dados principais e registra o novo estado/período atomicamente. */
-async function updatePlanning(planIdValue, payload) {
+async function updatePlanning(planIdValue, payload, allowedPlantIds = null) {
   const planId = asInteger(planIdValue, 'Planejamento');
   const values = parsePayload(payload);
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
+    await assertWriteScope(transaction,allowedPlantIds,planId,values.unitId);
     await assertReferences(transaction, values);
     const request = bindPlanFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
     const result = await request.query(`
@@ -306,13 +330,14 @@ async function updatePlanning(planIdValue, payload) {
 }
 
 /** Registra somente uma mudança de estado para um planejamento existente. */
-async function changePlanningState(planIdValue, payload) {
+async function changePlanningState(planIdValue, payload, allowedPlantIds = null) {
   const planId = asInteger(planIdValue, 'Planejamento');
   const values = parsePayload(payload, { periodOnly: true });
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
   try {
+    await assertWriteScope(transaction,allowedPlantIds,planId,null);
     const exists = await new sql.Request(transaction).input('planId', sql.Int, planId)
       .query('SELECT PLAN_ID FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK) WHERE PLAN_ID = @planId AND ATIVO = 1;');
     if (!exists.recordset.length) {

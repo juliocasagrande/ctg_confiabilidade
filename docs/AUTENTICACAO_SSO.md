@@ -54,5 +54,5 @@ as chaves públicas do JWKS. Nunca reutilize `SESSION_SECRET` entre aplicações
 
 - `GET /api/auth/config`: configuração pública necessária ao MSAL.
 - `POST /api/auth/azure-login`: valida o ID token e cria a sessão local.
-- `GET /api/auth/session`: informa usuário e papel administrativo atuais.
+- `GET /api/auth/session`: informa usuário, papel administrativo e permissões efetivas por aplicação/módulo/UHE. ADMIN ignora RBAC; operações administrativas e operacionais revalidam a sessão e as permissões no servidor.
 - `POST /api/auth/logout`: remove somente a sessão do dashboard.

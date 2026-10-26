@@ -59,6 +59,25 @@ test('perfil sincroniza permissoes sem recriar associacoes mantidas', async () =
   assert.match(repo.calls.query, /p.APLICACAO_ID=@applicationId/);
   assert.match(repo.calls.query, /ALTERADO_EM=SYSUTCDATETIME\(\),ALTERADO_POR=@actor/);
 });
+test('perfil continua pertencendo a aplicacao e pode reunir permissoes de varios modulos', async () => {
+  const repo = repository();
+  await repo.saveRbacEntity('roles', 4, { ...payload, applicationId: 1, permissionIds: [20, 21] }, '7');
+  assert.equal(repo.calls.inputs.permissionIds, '[20,21]');
+  assert.equal(repo.calls.inputs.applicationId, 1);
+  assert.equal(repo.calls.inputs.moduleId, undefined);
+  assert.match(repo.calls.query, /p.APLICACAO_ID=@applicationId/);
+  assert.equal(repo.calls.commit, true);
+});
+test('catalogo inclui contagem de atribuicoes por modulo com compatibilidade anterior a migracao', async () => {
+  let query;
+  const recordsets = [[], [], [], [], [], [{ roleId: 4, moduleId: 10, grantCount: 2 }]];
+  const context = { module: { exports: {} }, require: () => ({ getPool: async () => ({ request: () => ({ query: async sql => { query = sql; return { recordsets }; } }) }) }) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/repositories/rbacSettingsRepository.js'), 'utf8'), context);
+  const result = await context.module.exports.listRbacStructure();
+  assert.equal(result.roleAssignments[0].grantCount, 2);
+  assert.match(query, /COL_LENGTH\('dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE','MODULO_ID'\)/);
+  assert.match(query, /CAST\(NULL AS int\) AS moduleId/);
+});
 
 test('falhas de escopo ou registro ausente revertem a transacao', async () => {
   for (const [number, status] of [[50001, 400], [50002, 404], [2627, undefined]]) {

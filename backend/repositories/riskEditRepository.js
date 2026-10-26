@@ -66,19 +66,24 @@ function bindRisk(request, payload, creating = false) {
 }
 
 /** Insere ou atualiza com validação das referências e alocação serializada do ID não identity. */
-async function saveRisk(value, payload, user) {
+async function saveRisk(value, payload, user, allowedPlantIds = null) {
   let actor;
   try { actor = optionalInteger(user?.id,'Usuário'); } catch { fail('Usuário autenticado inválido.',401); }
   if (actor === null) fail('Usuário autenticado é obrigatório para salvar riscos.',401);
   const id = optionalInteger(value, 'Risco');
   const pool = await getPool();
   const request = pool.request().input('id', sql.Int, id).input('actor',sql.Int,actor);
+  request.input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds));
   const fields = bindRisk(request, payload, id === null);
   try {
     const result = await request.query(`
       SET XACT_ABORT ON;
       BEGIN TRY
         BEGIN TRANSACTION;
+        IF @allowedPlants IS NOT NULL AND (
+          @UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)) OR EXISTS (
+            SELECT 1 FROM dbo.PERF_CONTROLE_RISCO WITH (UPDLOCK,HOLDLOCK) WHERE ID=@id AND UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))
+          )) THROW 50003,'Sem permissão de edição nesta UHE.',1;
         IF NOT EXISTS (SELECT 1 FROM dbo.ENG_UHES WHERE UP_COD=@UHE_ID AND ATIVO=1)
           THROW 50001,'UHE inválida.',1;
         ${Object.entries(catalogs).map(([field,table]) => `IF @${field} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.PERF_CONTROLE_RISCO_${table} WHERE ID=@${field}) THROW 50001,'Referência inválida: ${field}.',1;`).join('\n')}
@@ -122,6 +127,7 @@ async function saveRisk(value, payload, user) {
     `);
     return result.recordset[0];
   } catch (error) {
+    if (error.number===50003) fail(error.message,403);
     if (error.number === 50001 || error.number === 547) fail(error.number === 547 ? 'Referência inválida.' : error.message);
     if (error.number === 50004) fail('Risco não encontrado.',404);
     if ([2601,2627].includes(error.number)) fail('Já existe um risco com esse identificador.',409);

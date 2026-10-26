@@ -74,3 +74,20 @@ O serviço precisa ler os catálogos RBAC/funcionários e inserir/editar os quat
 cadastros estruturais, além de inserir/remover relações de perfil-permissão.
 Requer SQL Server com OPENJSON (compatibilidade >= 130). A tela não altera concessões
 de usuários nem os acessos legados. Consulte `CONTROLE_ACESSO.md` para o escopo da auditoria.
+
+Para a configuração individual pelo botão **Perfil** da lista de funcionários,
+executar também `npm run db:migrate:access-modules`. Essa migração adiciona o módulo
+ao escopo, preserva concessões globais anteriores e permite várias concessões para
+uma mesma aplicação/UHE em módulos diferentes. Atualizar consumidores RBAC para
+considerar esse escopo, conforme `CONTROLE_ACESSO.md`. O cadastro individual escreve
+nas concessões e nos vínculos de perfis; precisa das permissões correspondentes no banco.
+## Ativação da autorização operacional
+
+As consultas RBAC de usuários não administradores requerem as tabelas de acesso,
+auditoria e o escopo de módulo (`npm run db:migrate:access-modules`). ADMIN permanece
+com bypass. As aplicações devem usar os códigos PLANEJAMENTO, FORCED_OUTAGES, KPIS,
+ROTEWEB, PREDITIVA e CONTROLE_RISCOS e permissões VISUALIZAR/EDITAR; as telas locais
+usam GERAL. Usuários sem perfil continuam no index, sem menus operacionais.
+Não há criação automática de perfis ou concessões. Alterações exigem reiniciar o
+serviço para carregar o backend e atualizar os arquivos públicos. O usuário do SQL
+precisa ler as tabelas RBAC e de origem dos registros para autorização.

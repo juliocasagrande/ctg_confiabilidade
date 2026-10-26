@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 
 const complex = document.querySelector('#outages-complex');
@@ -16,6 +16,7 @@ const form = document.querySelector('#outage-form');
 
 /** Abre a edição com datas e NUMERO_ONS somente leitura e catálogos do banco. */
 async function openEdit(event) {
+  if (!canAccess('FORCED_OUTAGES','EDITAR',event.plantId)) return;
   const eventId = event.Id;
   const current = ++openingId;
   const feedback = document.querySelector('#outage-form-status');
@@ -158,7 +159,7 @@ function render(data) {
     edit.textContent = 'Editar';
     edit.setAttribute('aria-label', `Editar evento de ${item.unitName} em ${formatDate(item.started)}`);
     edit.addEventListener('click', () => void openEdit(item));
-    actions.append(edit);
+    if (canAccess('FORCED_OUTAGES','EDITAR',item.plantId)) actions.append(edit);
     row.append(actions);
     return row;
   });

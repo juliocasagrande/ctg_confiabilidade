@@ -53,8 +53,16 @@ async function listRbacStructure() {
   const result = await pool.request().query(queries.join('\n') + `
     SELECT PERFIL_ID AS roleId, PERMISSAO_ID AS permissionId, APLICACAO_ID AS applicationId,
       CRIADO_EM AS createdAt, CONVERT(varchar(20),CRIADO_POR) AS createdBy
-    FROM dbo.ENG_ACESSO_PERFIL_PERMISSOES;`);
-  return Object.fromEntries([...Object.keys(ENTITIES), 'rolePermissions'].map((key, index) => [key, result.recordsets[index]]));
+    FROM dbo.ENG_ACESSO_PERFIL_PERMISSOES;
+    IF COL_LENGTH('dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE','MODULO_ID') IS NOT NULL
+      EXEC(N'SELECT p.PERFIL_ID AS roleId,g.MODULO_ID AS moduleId,COUNT(*) AS grantCount
+        FROM dbo.ENG_ACESSO_USUARIO_PERFIS p
+        JOIN dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE g ON g.USUARIO_APLICACAO_UHE_ID=p.USUARIO_APLICACAO_UHE_ID AND g.APLICACAO_ID=p.APLICACAO_ID
+        GROUP BY p.PERFIL_ID,g.MODULO_ID;');
+    ELSE
+      SELECT PERFIL_ID AS roleId,CAST(NULL AS int) AS moduleId,COUNT(*) AS grantCount
+      FROM dbo.ENG_ACESSO_USUARIO_PERFIS GROUP BY PERFIL_ID;`);
+  return Object.fromEntries([...Object.keys(ENTITIES), 'rolePermissions', 'roleAssignments'].map((key, index) => [key, result.recordsets[index]]));
 }
 
 /** Insere/edita a estrutura e a matriz perfil-permissão em uma única transação. */

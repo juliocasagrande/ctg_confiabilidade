@@ -24,65 +24,130 @@ export async function openUserAccess(employeeId) {
   dialog.addEventListener('close', () => { dialog.remove(); if (currentDialog === dialog) currentDialog = null; });
   dialog.querySelector('[data-access-close]').onclick = () => dialog.close();
   dialog.showModal();
-  let data, selected = null, busy = false;
+  let data, selected = null, busy = false, applicationId = '', moduleId = '', inherited = null, accountDraft;
+  const collapsed = new Set();
+  function moduleGrants(appId, modId) {
+    const result = new Map();
+    data.grants.filter(grant => same(grant.applicationId, appId) && grant.moduleId == null).forEach(grant => result.set(String(grant.uheId), grant));
+    data.grants.filter(grant => same(grant.applicationId, appId) && same(grant.moduleId, modId)).forEach(grant => result.set(String(grant.uheId), grant));
+    return [...result.values()].filter(grant => data.uhes.some(uhe => uhe.active && same(uhe.id, grant.uheId)));
+  }
+  function chooseUhe(uheId) {
+    selected = data.grants.find(grant => same(grant.applicationId, applicationId) && same(grant.moduleId, moduleId) && same(grant.uheId, uheId)) || null;
+    inherited = selected ? null : data.grants.find(grant => same(grant.applicationId, applicationId) && grant.moduleId == null && same(grant.uheId, uheId)) || null;
+  }
+  function stateLabel(grant) {
+    return !grant.active ? 'Inativo' : grant.blocked ? 'Bloqueado' : (grant.validUntil && new Date(grant.validUntil) < new Date()) ? 'Expirado' : (grant.validFrom && new Date(grant.validFrom) > new Date()) ? 'Agendado' : 'Ativo';
+  }
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   async function load() {
     data = await getJson(`/api/settings/user-access/${encodeURIComponent(employeeId)}`);
+    accountDraft = { admin: Boolean(data.user.admin), ssoEnabled: Boolean(data.user.ssoEnabled) };
+    applicationId = data.applications[0]?.id || '';
+    moduleId = data.modules.find(module => same(module.applicationId, applicationId))?.id || '';
     if (dialog.isConnected) render();
   }
   function render() {
-    dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">ACESSOS DO USUÁRIO</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div><button type="button" class="secondary-button" data-access-close>Fechar</button></header>
+    dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">ACESSOS DO USUÁRIO</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div>
+      <div class="user-access-account"><label class="rbac-check"><input type="checkbox" name="userAdmin" data-access-admin ${accountDraft.admin ? 'checked' : ''} ${data.user.hasAccount ? '' : 'disabled'}>Administrador geral</label><label class="rbac-check"><input type="checkbox" name="userSso" data-access-sso ${accountDraft.ssoEnabled ? 'checked' : ''} ${data.user.hasAccount ? '' : 'disabled'}>SSO habilitado</label></div>
+      <button type="button" class="secondary-button" data-access-close>Fechar</button></header>
       ${!data.user.hasAccount ? '<p class="user-access-notice" role="alert">Este funcionário não possui conta em ENG_USUARIOS. Cadastre a conta antes de atribuir acessos.</p>' : !data.user.active || data.user.blocked ? '<p class="user-access-notice">O usuário está bloqueado globalmente ou o funcionário está inativo. As concessões não removem esse impedimento.</p>' : ''}
       ${data.user.admin ? '<p class="user-access-notice">Este usuário é administrador global. As concessões abaixo não restringem o acesso administrativo.</p>' : ''}
-      <p>Configure os perfis permitidos em cada aplicação e UHE. As datas usam o horário local.</p>
-      <div class="user-access-layout"><section class="user-access-list" aria-label="Concessões do usuário"><div class="user-access-list-heading"><h3>Acessos cadastrados</h3><button type="button" class="primary-button" data-access-new ${data.user.hasAccount ? '' : 'disabled'}>Novo acesso</button></div>
-      ${data.grants.map(grant => `<button type="button" class="user-access-item ${same(grant.id, selected?.id) ? 'selected' : ''}" data-access-grant="${escape(grant.id)}"><strong>${escape(name(data.applications, grant.applicationId))}</strong><span>${escape(name(data.uhes, grant.uheId))}</span><small>${!grant.active ? 'Inativo' : grant.blocked ? 'Bloqueado' : (grant.validUntil && new Date(grant.validUntil) < new Date()) ? 'Expirado' : (grant.validFrom && new Date(grant.validFrom) > new Date()) ? 'Agendado' : 'Ativo'}</small><small>${data.userRoles.filter(link => same(link.grantId, grant.id)).map(link => escape(name(data.roles, link.roleId))).join(', ') || 'Sem perfis'}</small></button>`).join('') || '<p>Nenhum acesso cadastrado.</p>'}</section>
-      <form class="user-access-form"><h3>${selected ? 'Editar acesso' : 'Novo acesso'}</h3><fieldset ${data.user.hasAccount ? '' : 'disabled'}>
-      <div class="rbac-fields"><label>Aplicação<select name="applicationId" required ${selected ? 'disabled' : ''}>${options(data.applications)}</select></label><label>UHE<select name="uheId" required ${selected ? 'disabled' : ''}>${options(data.uhes)}</select></label></div>
+      <p>Selecione uma aplicação e um módulo na árvore para configurar os perfis por UHE. As datas usam o horário local.</p>
+      <div class="user-access-layout"><section class="user-access-list" aria-label="Aplicações, módulos e UHEs"><div class="user-access-list-heading"><h3>Aplicações e módulos</h3></div>
+      <ul class="user-access-tree" aria-label="Estrutura de acessos">${data.applications.map(app => `<li><details data-access-branch="app-${app.id}" ${collapsed.has(`app-${app.id}`) ? '' : 'open'}><summary><button type="button" data-access-app="${app.id}" class="user-access-node ${same(app.id, applicationId) && !moduleId ? 'selected' : ''}"><strong>${escape(app.name)}</strong>${app.active ? '' : '<small>Aplicação inativa</small>'}</button></summary>
+        <ul>${data.modules.filter(module => same(module.applicationId, app.id)).map(module => `<li><details data-access-branch="module-${module.id}" ${collapsed.has(`module-${module.id}`) ? '' : 'open'}><summary><button type="button" data-access-module="${module.id}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? 'selected' : ''}">${escape(module.name)}${module.active ? '' : '<small>Módulo inativo</small>'}</button></summary>
+          <ul>${moduleGrants(app.id, module.id).map(grant => `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? 'selected' : ''}" data-access-grant="${escape(grant.id)}" data-access-module-id="${module.id}"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>${stateLabel(grant)}${grant.moduleId == null ? ' · Toda a aplicação' : ''}</small></button></li>`).join('') || '<li class="user-access-tree-empty">Nenhuma UHE configurada.</li>'}</ul>
+        </details></li>`).join('') || '<li class="user-access-tree-empty">Nenhum módulo cadastrado.</li>'}</ul>
+      </details></li>`).join('') || '<li class="user-access-tree-empty">Nenhuma aplicação cadastrada.</li>'}</ul></section>
+      <form class="user-access-form"><div class="user-access-list-heading"><h3>${selected ? 'Editar acesso' : 'Configurar acesso do módulo'}</h3></div>
+      ${selected ? '<p class="user-access-guide">Para configurar outra UHE, selecione o módulo na árvore.</p>' : ''}
+      ${!moduleId ? '<p class="user-access-notice">Selecione um módulo na árvore para configurar o acesso.</p>' : ''}
+      ${inherited ? '<p class="user-access-notice">Esta UHE possui acesso para toda a aplicação. Ao salvar, a configuração deste módulo/UHE passa a prevalecer sobre o acesso geral, inclusive bloqueio, atividade e validade. A concessão geral é preservada para os demais módulos.</p>' : ''}
+      <fieldset ${data.user.hasAccount && moduleId ? '' : 'disabled'}>
+      <div class="rbac-fields"><label>Aplicação<select name="applicationId" required disabled>${options(data.applications)}</select></label><label>Módulo<select name="moduleId" required disabled>${options(data.modules.filter(module => same(module.applicationId, applicationId)))}</select></label></div>
+      <label class="user-access-uhe-field">UHE<select name="uheId" required ${selected ? 'disabled' : ''}>${!selected ? `<option value="all" ${data.uhes.some(uhe => uhe.active) ? '' : 'disabled'}>Todas as UHEs</option>` : ''}${options(data.uhes.filter(uhe => uhe.active))}</select></label>
+      <p class="user-access-notice" data-access-all-hint role="status" hidden></p>
       <div class="user-access-flags"><label class="rbac-check"><input type="checkbox" name="active" ${selected?.active !== false ? 'checked' : ''}>Acesso ativo</label><label class="rbac-check"><input type="checkbox" name="blocked" ${selected?.blocked ? 'checked' : ''}>Bloqueado</label></div>
       <div class="rbac-fields"><label>Válido de<input type="datetime-local" name="validFrom" step="1" value="${localDate(selected?.validFrom)}"></label><label>Válido até<input type="datetime-local" name="validUntil" step="1" value="${localDate(selected?.validUntil)}"></label></div>
-      <section class="user-access-roles"><h3>Perfis da aplicação</h3><p data-access-roles></p></section>
+      <section class="user-access-roles"><h3>Perfis com permissões neste módulo</h3><p data-access-roles></p></section>
       <p class="rbac-audit">${selected ? `Criado: ${time(selected.createdAt)} · ${escape(selected.createdByName || 'Autoria não registrada')}. Alterado: ${time(selected.updatedAt)} · ${escape(selected.updatedByName || '—')}.` : 'Selecione uma aplicação e uma UHE para conceder acesso.'}</p>
       <p>Para revogar, bloqueie ou inative o acesso. Desmarcar todos os perfis remove as permissões atribuídas por esses perfis.</p>
       <p role="alert" data-access-status></p><footer><button type="submit" class="primary-button">Salvar acesso</button></footer></fieldset></form></div>`;
     const form = dialog.querySelector('form');
-    form.elements.applicationId.value = String(selected?.applicationId || '');
-    form.elements.uheId.value = String(selected?.uheId || '');
+    dialog.querySelector('[data-access-admin]').onchange = event => { accountDraft.admin = event.target.checked; };
+    dialog.querySelector('[data-access-sso]').onchange = event => { accountDraft.ssoEnabled = event.target.checked; };
+    form.elements.applicationId.value = String(applicationId);
+    form.elements.moduleId.value = String(moduleId);
+    form.elements.uheId.value = String(selected?.uheId || inherited?.uheId || '');
     function renderRoles() {
       const app = form.elements.applicationId.value;
-      const roles = data.roles.filter(role => same(role.applicationId, app));
-      const chosen = data.userRoles.filter(link => same(link.grantId, selected?.id)).map(link => link.roleId);
-      dialog.querySelector('[data-access-roles]').innerHTML = roles.map(role => `<label class="rbac-check"><input type="checkbox" name="roleIds" value="${role.id}" ${chosen.some(id => same(id, role.id)) ? 'checked' : ''}><span>${escape(role.name)}${role.active ? '' : ' (inativo)'}${role.description ? `<small>${escape(role.description)}</small>` : ''}</span></label>`).join('') || (app ? 'Nenhum perfil cadastrado nesta aplicação.' : 'Selecione uma aplicação.');
+      const assigned = data.userRoles.filter(link => same(link.grantId, selected?.id || inherited?.id)).map(link => link.roleId);
+      const roles = data.roles.filter(role => same(role.applicationId, app) && (data.roleModules.some(link => same(link.roleId, role.id) && same(link.moduleId, moduleId)) || (selected && assigned.some(id => same(id, role.id)))));
+      const chosen = assigned;
+      dialog.querySelector('[data-access-roles]').innerHTML = roles.map(role => `<label class="rbac-check"><input type="checkbox" name="roleIds" value="${role.id}" ${chosen.some(id => same(id, role.id)) ? 'checked' : ''}><span>${escape(role.name)}${role.active ? '' : ' (inativo)'}${!data.roleModules.some(link => same(link.roleId, role.id) && same(link.moduleId, moduleId)) ? '<small>Sem permissões neste módulo. O vínculo existente pode ser mantido para manutenção ou desmarcado para remoção.</small>' : ''}${role.description ? `<small>${escape(role.description)}</small>` : ''}</span></label>`).join('') || (moduleId ? 'Nenhum perfil possui permissões neste módulo.' : 'Selecione um módulo.');
     }
     renderRoles();
-    form.elements.applicationId.onchange = renderRoles;
+    function updateUheNotice() {
+      const hint = dialog.querySelector('[data-access-all-hint]');
+      hint.hidden = dialog.querySelector('[name="uheId"]').value !== 'all';
+      const missing = data.uhes.filter(uhe => uhe.active && !data.grants.some(grant => same(grant.applicationId, applicationId) && same(grant.uheId, uhe.id) && (grant.moduleId == null || same(grant.moduleId, moduleId))));
+      hint.textContent = `Serão configuradas apenas UHEs ativas sem acesso neste módulo (${missing.length} nesta consulta). Acessos existentes, inclusive bloqueados, inativos ou válidos para toda a aplicação, serão preservados.`;
+    }
+    form.elements.uheId.onchange = event => {
+      if (busy) return;
+      const value = event.target.value, previous = selected || inherited;
+      chooseUhe(value);
+      if (previous || selected || inherited) {
+        render();
+        const select = dialog.querySelector('[name="uheId"]'); select.value = value;
+      }
+      updateUheNotice();
+    };
     dialog.querySelector('[data-access-close]').onclick = () => { if (!busy) dialog.close(); };
-    dialog.querySelector('[data-access-new]').onclick = () => { if (!busy) { selected = null; render(); } };
-    dialog.querySelectorAll('[data-access-grant]').forEach(button => { button.onclick = () => { if (!busy) { selected = data.grants.find(grant => same(grant.id, button.dataset.accessGrant)); render(); } }; });
+    dialog.querySelectorAll('[data-access-branch]').forEach(branch => { branch.ontoggle = () => { if (branch.open) collapsed.delete(branch.dataset.accessBranch); else collapsed.add(branch.dataset.accessBranch); }; });
+    dialog.querySelectorAll('[data-access-app]').forEach(button => { button.onclick = () => { if (!busy) { applicationId = button.dataset.accessApp; moduleId = ''; selected = null; inherited = null; render(); } }; });
+    dialog.querySelectorAll('[data-access-module]').forEach(button => { button.onclick = () => { if (!busy) { moduleId = button.dataset.accessModule; applicationId = data.modules.find(module => same(module.id, moduleId)).applicationId; selected = null; inherited = null; render(); } }; });
+    dialog.querySelectorAll('[data-access-grant]').forEach(button => { button.onclick = () => { if (!busy) { const grant = data.grants.find(grant => same(grant.id, button.dataset.accessGrant)); applicationId = grant.applicationId; moduleId = button.dataset.accessModuleId; chooseUhe(grant.uheId); render(); } }; });
     form.onsubmit = async event => {
       event.preventDefault();
       if (busy || !form.reportValidity()) return;
       const status = dialog.querySelector('[data-access-status]');
       const payload = {
-        applicationId: form.elements.applicationId.value, uheId: form.elements.uheId.value,
+        applicationId: form.elements.applicationId.value, moduleId: form.elements.moduleId.value,
+        allUhes: form.elements.uheId.value === 'all', uheId: form.elements.uheId.value === 'all' ? null : form.elements.uheId.value,
         active: form.elements.active.checked, blocked: form.elements.blocked.checked,
         validFrom: form.elements.validFrom.value ? new Date(form.elements.validFrom.value).toISOString() : null,
         validUntil: form.elements.validUntil.value ? new Date(form.elements.validUntil.value).toISOString() : null,
         roleIds: [...form.querySelectorAll('[name="roleIds"]:checked')].map(input => input.value)
       };
+      payload.account = { ...accountDraft };
       if (payload.validFrom && payload.validUntil && payload.validUntil < payload.validFrom) { status.textContent = 'O fim da validade deve ser posterior ao início.'; return; }
       busy = true; status.textContent = 'Salvando...';
       const button = form.querySelector('[type="submit"]'); button.disabled = true;
+      dialog.querySelectorAll('[data-access-admin], [data-access-sso]').forEach(input => { input.disabled = true; });
       try {
         const response = await fetch(`/api/settings/user-access/${encodeURIComponent(employeeId)}/grants${selected ? `/${selected.id}` : ''}`, { method: selected ? 'PUT' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         const result = await response.json();
         if (response.status === 401) { window.location.assign('/login.html?returnTo=%2Fsettings.html%3Fview%3Dfuncionarios'); throw new Error('Sessão expirada.'); }
         if (!response.ok) throw new Error(result.error || 'Não foi possível salvar o acesso.');
+        if (result.item.reauthenticate) {
+          dialog.close();
+          window.location.assign(payload.account.ssoEnabled ? '/settings.html?view=funcionarios' : '/login.html');
+          return;
+        }
         data = await getJson(`/api/settings/user-access/${encodeURIComponent(employeeId)}`);
+        accountDraft = { admin: Boolean(data.user.admin), ssoEnabled: Boolean(data.user.ssoEnabled) };
         selected = data.grants.find(grant => same(grant.id, result.item.id)) || null;
-        render(); dialog.querySelector('[data-access-status]').textContent = 'Acesso salvo com sucesso.';
+        inherited = null;
+        render(); dialog.querySelector('[data-access-status]').textContent = payload.allUhes
+          ? `${result.item.createdCount} acesso(s) criado(s). ${result.item.skippedCount} UHE(s) ativa(s) com acesso já configurado foram preservadas.`
+          : 'Acesso salvo com sucesso.';
       } catch (error) { status.textContent = error.message; }
-      finally { busy = false; button.disabled = false; }
+      finally {
+        busy = false; button.disabled = false;
+        dialog.querySelectorAll('[data-access-admin], [data-access-sso]').forEach(input => { input.disabled = !data.user.hasAccount; });
+      }
     };
   }
   try { await load(); }

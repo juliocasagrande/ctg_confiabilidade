@@ -1,4 +1,5 @@
 import { getJson } from './api.js';
+import { canAccess } from './auth-session.js';
 
 const fields = [
   ['ID_RISCO','Código','text',100],['ANO_ABERTURA','Ano','number'],['UHE_ID','UHE','select'],
@@ -60,6 +61,7 @@ export function initializeRiskForm(onSaved, context) {
     }
   });
   async function open(id = null, defaults = {}) {
+    if (!canAccess('CONTROLE_RISCOS','EDITAR',id ? null : defaults.UHE_ID || context().plant || null)) return;
     const current = ++opening;
     editingId = id;
     form.reset(); feedback.textContent = 'Carregando formulário...';

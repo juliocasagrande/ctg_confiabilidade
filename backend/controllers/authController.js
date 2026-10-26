@@ -1,4 +1,5 @@
 const { getAuthConfig } = require('../config/auth');
+const { loadAuthorization } = require('../services/authorizationService');
 const {
   authenticateAzureUser,
   createSessionToken,
@@ -109,6 +110,7 @@ async function handleAuthRequest(request, response, url, sendJson) {
 
   if (url.pathname === '/api/auth/session' && request.method === 'GET') {
     const user = await authenticateRequest(request);
+    if (user) user.access = await loadAuthorization(user);
     sendJson(response, 200, { authenticated: Boolean(user), user });
     return true;
   }

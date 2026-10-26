@@ -1,5 +1,26 @@
 # API do dashboard
 
+## Autorização operacional
+
+ADMIN mantém acesso total. Para os demais, leitura exige VISUALIZAR e mutações exigem
+VISUALIZAR + EDITAR no módulo GERAL e na UHE do registro. As aplicações são:
+`/api/planning*` e `/api/availability*` → PLANEJAMENTO;
+`/api/forced-outages*` → FORCED_OUTAGES; `/api/forecast` → KPIS;
+`/api/risks*` → CONTROLE_RISCOS. GETs de formulários de edição também exigem EDITAR.
+Sem permissão, inclusive em acesso direto, retorna 403; sem sessão, 401.
+
+Listagens e catálogos são limitados às UHEs permitidas. Transferências exigem edição
+na origem e destino e a UHE de UG/evento é resolvida no servidor. Campos de UHE ou
+permissões no JSON não ampliam o acesso. `/api/settings/*` exige ADMIN inclusive GET.
+`/api/executive`, `/api/uhes`, `/api/dashboard` e `/api/ug-dashboard` continuam
+disponíveis aos usuários autenticados para a visão executiva/detalhes somente leitura.
+
+`GET /api/auth/session` inclui `user.access:{admin,permissions:[{application,module,
+moduleId,plantId,permission}]}`. O frontend usa a fotografia para menus/ações; o
+backend reconsulta RBAC em cada requisição operacional. Ver `CONTROLE_ACESSO.md`.
+No Forecast, `ctg` fica vazio para usuários cuja visualização não cobre todas as
+UHEs que compõem o consolidado no ano consultado.
+
 ## Forecast anual
 
 `GET /api/forecast?year=2026` exige sessão autenticada. `year` é opcional:
@@ -24,10 +45,8 @@ Todas as respostas usam JSON UTF-8 e `Cache-Control: no-store`.
 
 Com exceção de `/api/health` e dos endpoints de autenticação, todas as rotas
 exigem o cookie de sessão emitido pelo backend. Requisições sem sessão válida
-retornam HTTP 401. Os endpoints GET podem ser usados por qualquer usuário SSO
-habilitado; alterações de configuração exigem `ENG_USUARIOS.ADMIN = 1`.
-As gravações de planejamento exigem sessão válida, mas não o perfil administrativo
-reservado às rotas `/api/settings/*`.
+retornam HTTP 401. Leituras/gravações operacionais seguem a autorização por aplicação
+e UHE acima; configurações exigem `ENG_USUARIOS.ADMIN = 1` em qualquer método.
 
 ## Endpoints
 
@@ -288,6 +307,12 @@ Todos os endpoints desta seção exigem sessão autenticada e ADMIN, inclusive G
 - `POST /api/settings/rbac/permissions` e `PUT /api/settings/rbac/permissions/:id`: campos comuns, `applicationId` e `moduleId`.
 - `POST /api/settings/rbac/roles` e `PUT /api/settings/rbac/roles/:id`: campos comuns, `applicationId` e `permissionIds: []`.
 
+O GET também retorna `roleAssignments: [{roleId, moduleId, grantCount}]`, com contagens
+de concessões por perfil/módulo, incluindo bloqueadas/inativas; módulo nulo indica
+escopo global. A consulta mantém compatibilidade com bases anteriores à migração de
+módulos, retornando contagens globais nesse caso. Perfis continuam por aplicação e
+podem conter permissões de vários módulos; o filtro visual não limita o payload.
+
 Códigos: até 50 caracteres em aplicações/módulos e 80 em permissões/perfis; letras,
 números, ponto, hífen ou sublinhado, normalizados em maiúsculas. Nome até 120;
 descrição opcional até 500; active booleano obrigatório. `permissionIds` substitui
@@ -301,11 +326,41 @@ POST retorna 201 e PUT 200 com `{item: {id}}`. Erros: 400 validação/referênci
 Requer a migração `db:migrate:access-audit` antes do uso.
 ## Acessos do usuário
 
-- `GET /api/settings/user-access/:employeeId`: usuário selecionado (sem credenciais), aplicações, UHEs, perfis, concessões e vínculos. Funcionário sem conta retorna `user.hasAccount=false`.
+- `GET /api/settings/user-access/:employeeId`: usuário selecionado (sem credenciais), aplicações, UHEs, perfis, concessões e vínculos, mais `modules` (catálogo completo) e `roleModules` (módulos com permissões de cada perfil). Funcionário sem conta retorna `user.hasAccount=false`.
 - `POST /api/settings/user-access/:employeeId/grants`: cria uma concessão.
-- `PUT /api/settings/user-access/:employeeId/grants/:id`: edita exclusivamente uma concessão desse usuário, preservando aplicação e UHE.
+- `PUT /api/settings/user-access/:employeeId/grants/:id`: edita exclusivamente uma concessão desse usuário, preservando aplicação, módulo e UHE.
 
-ADMIN obrigatório inclusive no GET. Corpo: `{applicationId, uheId, active, blocked, validFrom, validUntil, roleIds: []}`.
+ADMIN obrigatório inclusive no GET. Corpo: `{applicationId, moduleId, uheId, active, blocked, validFrom, validUntil, roleIds: []}`.
+
+O GET inclui `user.admin` e `user.ssoEnabled`. Para alterar as flags junto da concessão,
+acrescentar `account:{admin:boolean,ssoEnabled:boolean}` ao POST/PUT (também no lote).
+Ambos os campos são obrigatórios quando `account` é enviado; ausência do objeto
+preserva as flags existentes. A operação atualiza somente ADMIN/SSO_HABILITADO e a
+auditoria da conta da URL, na mesma transação do acesso. No lote, as flags são salvas
+uma vez, mesmo se nenhuma UHE nova for criada. Resposta acrescenta `item.account` e
+`item.reauthenticate`, este último verdadeiro quando o administrador altera a própria
+conta e remove ADMIN ou desabilita SSO. O cliente deve atualizar a página/sessão após
+o sucesso, sem tentar recarregar os dados administrativos usando a sessão antiga.
+
+O catálogo `uhes` do GET contém apenas UHEs ativas. Novas concessões individuais para
+UHEs inativas são rejeitadas. Registros históricos existentes não são apagados.
+
+Para **Todas as UHEs**, enviar POST com `{applicationId, moduleId, allUhes:true,
+uheId:null, active, blocked, validFrom, validUntil, roleIds:[]}`. Módulo obrigatório;
+a seleção não pode ser combinada com um ID de UHE nem usada em PUT. O servidor cria
+somente para UHEs ativas sem concessão modular ou global da aplicação naquele usuário,
+preservando integralmente os demais acessos. Retorno 201:
+`{item:{id:null, createdCount, skippedCount, activeCount}}`. Zero criações é sucesso,
+inclusive se todas as UHEs ativas já tiverem concessão. O lote é transacional;
+perfis e auditoria são gravados somente nas concessões novas.
+
+`moduleId` identifica o módulo da aplicação; `null` mantém compatibilidade com concessões
+globais anteriores. A tela cria concessões com módulo definido. Perfis de uma concessão
+modular devem possuir permissões nesse módulo para novas atribuições. Um vínculo já
+existente na mesma concessão pode ser mantido após a remoção das permissões do perfil,
+permitindo continuar a manutenção de bloqueio/atividade sem criar novas permissões.
+Escopos distintos não são atualizados
+por um mesmo PUT. Requer `npm run db:migrate:access-modules` antes do uso.
 Datas opcionais UTC ISO com milissegundos; os estados são booleanos. Lista vazia revoga
 todos os perfis daquele escopo. POST retorna 201, PUT 200, ambos com `{item:{id}}`.
 Erros: 400 validação/conta ausente/perfil de outra aplicação, 403 sem ADMIN, 404 usuário

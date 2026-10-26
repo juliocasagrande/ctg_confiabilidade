@@ -11,6 +11,7 @@ test('tabela usa ocorrência, indicadores e ROP seguro antes das ações', () =>
   }
   const nodes = {};
   const context = {
+    canAccess: () => true,
     URL, window: { location: { href: 'https://dashboard.example/forced-outages.html' } },
     document: { querySelector: selector => nodes[selector] ||= element(), createElement: element }
   };
@@ -92,6 +93,7 @@ test('edição preenche dados da linha durante a consulta e carrega classificaç
   const nodes = { '#outage-form': form, '#outage-dialog': dialog };
   let resolve;
   const context = {
+    canAccess: () => true,
     document: { querySelector: selector => nodes[selector] ||= {} },
     Option: function (text, value) { this.text = text; this.value = value; },
     getJson: () => new Promise(done => { resolve = done; })

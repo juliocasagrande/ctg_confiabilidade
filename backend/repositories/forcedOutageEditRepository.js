@@ -22,7 +22,7 @@ const EVENT_SQL = `
     SG.DATA_INICIO_VERIFICADA AS started,
     COALESCE(PROX.DATA_INICIO_VERIFICADA,
       DATEADD(DAY, 1, CAST(EOMONTH(SG.DATA_INICIO_VERIFICADA) AS DATETIME))) AS finished,
-    A.NOME AS unitName, P.NOME_CURTO AS plantShortName
+    A.NOME AS unitName, P.UP_COD AS plantId, P.NOME_CURTO AS plantShortName
   FROM (
     SELECT S.*, LAG(SE.ESTADO) OVER (
       PARTITION BY S.UG_ID ORDER BY S.DATA_INICIO_VERIFICADA, S.ID
@@ -64,10 +64,11 @@ async function getForcedOutageForm(eventId) {
 }
 
 /** Salva ou cadastra o registro vinculado, impondo datas, ativo e SAGER_ID do evento. */
-async function saveForcedOutage(eventId, payload = {}) {
+async function saveForcedOutage(eventId, payload = {}, allowedPlantIds = null) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Dados do formulário inválidos.');
   const pool = await getPool();
   const request = pool.request().input('eventId', sql.Int, id(eventId, true, 1));
+  request.input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds));
   for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
     request.input(field, sql.Int, id(payload[field], ['CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID'].includes(field)));
   }
@@ -88,6 +89,7 @@ async function saveForcedOutage(eventId, payload = {}) {
       BEGIN TRY
         BEGIN TRANSACTION;
         SELECT * INTO #Event FROM (${EVENT_SQL}) EV;
+        IF @allowedPlants IS NOT NULL AND EXISTS (SELECT 1 FROM #Event WHERE plantId NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) THROW 50004,'Sem permissão de edição nesta UHE.',1;
         IF NOT EXISTS (SELECT 1 FROM #Event) THROW 50001, 'Evento não encontrado.', 1;
         DECLARE @count int;
         SELECT @count = COUNT(*) FROM dbo.PERF_DESLIG_FORCADO WITH (UPDLOCK, HOLDLOCK)
@@ -112,6 +114,7 @@ async function saveForcedOutage(eventId, payload = {}) {
     `);
     return result.recordset[0];
   } catch (error) {
+    if (error.number===50004) fail(error.message,403);
     if (error.number === 50001) fail('Evento não encontrado.', 404);
     if (error.number === 50003) fail('Há mais de um registro vinculado ao evento.', 409);
     if (error.number === 547) fail('Selecione opções válidas nos campos de classificação.');

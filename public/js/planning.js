@@ -1,6 +1,6 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage, redirectToLogin } from './auth-session.js';
+import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
 
 const state = {
   items: [], plants: [], types: [], states: [], year: new Date().getFullYear(),
@@ -153,6 +153,7 @@ function dayOffset(date, year) {
 
 /** Monta as ações de edição, execução e cancelamento permitidas para um item. */
 function actionButtons(item, compact = false) {
+  if (!canAccess('PLANEJAMENTO','EDITAR',item.plantId)) return '';
   const terminal = ['executado', 'cancelado'].includes(normalize(item.status));
   if (terminal) return '<span title="Planejamento encerrado">—</span>';
   const label = compact ? '' : '<span class="sr-only">Editar</span>';
@@ -244,7 +245,7 @@ function renderGantt() {
         const left = (startDay / daysInYear) * 100;
         const width = ((Math.max(endDay - startDay + 1, 1)) / daysInYear) * 100;
         const accessibleLabel = `${item.description} — ${formatDate(item.start)} a ${formatDate(item.end)} — ${item.status}`;
-        return `<button class="gantt-bar gantt-grouped-bar" type="button" data-edit="${item.id}" data-gantt-item="${item.id}" style="--start:${left}%;--width:${width}%;--status-color:${statusColor(item.status)};--type-pattern:${typePattern(item.typeId)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
+        return `<button class="gantt-bar gantt-grouped-bar" type="button" ${canAccess('PLANEJAMENTO','EDITAR',item.plantId) ? `data-edit="${item.id}"` : ''} data-gantt-item="${item.id}" style="--start:${left}%;--width:${width}%;--status-color:${statusColor(item.status)};--type-pattern:${typePattern(item.typeId)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
       }).join('');
       return `<div class="gantt-row gantt-grouped-row">
         <div class="gantt-label"><strong>${escapeHtml(group.unitName)}</strong><span>${escapeHtml(group.plant)} · ${group.items.length} manutenç${group.items.length === 1 ? 'ão' : 'ões'}</span></div>
@@ -480,13 +481,15 @@ async function loadPlanning() {
   renderUnitOptions();
   renderTypeOptions();
   renderAll();
+  const currentPlant = document.querySelector('#planning-plant-filter').value;
+  document.querySelector('#new-planning-button').hidden = currentPlant ? !canAccess('PLANEJAMENTO','EDITAR',currentPlant) : !state.plants.some(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id));
 }
 
 /** Preenche os catálogos do diálogo e limita os estados aceitos na edição. */
 function setFormOptions() {
   const form = document.querySelector('#planning-form');
   const plantSelect = form.elements.namedItem('plantId');
-  plantSelect.innerHTML = '<option value="">Selecione</option>' + state.plants.map((plant) => `<option value="${plant.id}">${escapeHtml(plant.acronym)} — ${escapeHtml(plant.name)}</option>`).join('');
+  plantSelect.innerHTML = '<option value="">Selecione</option>' + state.plants.filter(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id)).map((plant) => `<option value="${plant.id}">${escapeHtml(plant.acronym)} — ${escapeHtml(plant.name)}</option>`).join('');
   form.elements.namedItem('typeId').innerHTML = '<option value="">Selecione</option>' + state.types.map((type) => `<option value="${type.id}">${escapeHtml(type.code)} — ${escapeHtml(type.name)}</option>`).join('');
   form.elements.namedItem('stateId').innerHTML = state.states
     .filter((item) => ['programado', 'reprogramado', 'executado', 'cancelado'].includes(normalize(item.name)))
@@ -511,13 +514,15 @@ function setValue(form, name, value) {
 
 /** Inicializa e abre o diálogo centralizado para um novo planejamento. */
 function openNewDialog() {
+  const editablePlants = state.plants.filter(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id));
+  if (!editablePlants.length) return;
   const form = document.querySelector('#planning-form');
   state.editingId = null;
   form.reset();
   setFormOptions();
   const filterPlant = document.querySelector('#planning-plant-filter').value;
   const filterUnit = document.querySelector('#planning-unit-filter').value;
-  setValue(form, 'plantId', filterPlant || state.plants[0]?.id || '');
+  setValue(form, 'plantId', canAccess('PLANEJAMENTO','EDITAR',filterPlant || null) && editablePlants.some(plant=>String(plant.id)===filterPlant) ? filterPlant : editablePlants[0].id);
   renderDialogUnits(filterUnit);
   setValue(form, 'classification', 'GUM');
   setValue(form, 'start', `${state.year}-01-01`);
@@ -533,6 +538,7 @@ function openNewDialog() {
 /** Carrega um planejamento editável e sugere Reprogramado como novo estado. */
 function openEditDialog(id) {
   const item = state.items.find((entry) => entry.id === Number(id));
+  if (!item || !canAccess('PLANEJAMENTO','EDITAR',item.plantId)) return;
   if (!item || ['executado', 'cancelado'].includes(normalize(item.status))) return;
   const form = document.querySelector('#planning-form');
   state.editingId = item.id;
@@ -580,6 +586,7 @@ async function savePlanning(event) {
 /** Prepara o diálogo de transição rápida para Executado ou Cancelado. */
 function openStateDialog(id, stateName) {
   const item = state.items.find((entry) => entry.id === Number(id));
+  if (!item || !canAccess('PLANEJAMENTO','EDITAR',item.plantId)) return;
   const target = state.states.find((entry) => normalize(entry.name) === normalize(stateName));
   if (!item || !target) return;
   const form = document.querySelector('#state-form');

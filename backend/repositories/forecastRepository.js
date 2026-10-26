@@ -4,7 +4,7 @@ const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', '
 const goals = ['80%', '100%', '120%'];
 
 /** Consulta os três conjuntos anuais com o ano tipado, sem alterar a escala dos dados. */
-async function listForecast(value) {
+async function listForecast(value, allowedPlantIds = null) {
   const supplied = value !== null && value !== undefined && value !== '';
   if (supplied && (!/^\d{4}$/.test(String(value)) || Number(value) < 1000 || Number(value) > 9999)) {
     const error = new Error('Ano inválido. Informe um ano com quatro dígitos.');
@@ -17,17 +17,21 @@ async function listForecast(value) {
     ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
     ${goals.map((goal) => `[${kpi} GOAL ${goal}] AS [${goal}]`).join(', ')}
     FROM ${source} WHERE ANO = @selectedYear AND UHE_ID > 0
+      AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
     ORDER BY [ORDEM], [UHE_SIGLA], [UHE_ID];`;
   const ctgQuery = (kpi) => `SELECT '${kpi}' AS KPI,
     ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
     ${goals.map((goal) => `[${kpi} GOAL ${goal}] AS [${goal}]`).join(', ')}
-    FROM ${source} WHERE ANO = @selectedYear AND UHE_ID = 0`;
-  const result = await pool.request().input('year', sql.Int, supplied ? Number(value) : null).query(`
+    FROM ${source} WHERE ANO = @selectedYear AND UHE_ID = 0
+      AND (@allowedPlants IS NULL OR NOT EXISTS (SELECT 1 FROM ${source} other
+        WHERE other.ANO=@selectedYear AND other.UHE_ID>0 AND other.UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))))`;
+  const result = await pool.request().input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds)).input('year', sql.Int, supplied ? Number(value) : null).query(`
     DECLARE @selectedYear int = COALESCE(@year, YEAR(SYSDATETIME()));
     ${plantQuery('FID')}
     ${plantQuery('ID')}
     ${ctgQuery('FID')} UNION ${ctgQuery('ID')} ORDER BY KPI;
-    SELECT DISTINCT ANO FROM ${source} WHERE ANO BETWEEN 1000 AND 9999 ORDER BY ANO DESC;
+    SELECT DISTINCT ANO FROM ${source} WHERE ANO BETWEEN 1000 AND 9999
+      AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ANO DESC;
     SELECT @selectedYear AS year, YEAR(SYSDATETIME()) AS currentYear;
   `);
   return {

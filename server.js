@@ -5,6 +5,7 @@ require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const { handleApiRequest } = require('./backend/controllers/dashboardController');
 const { handleAuthRequest, authenticateRequest } = require('./backend/controllers/authController');
 const { getAuthConfig } = require('./backend/config/auth');
+const { authorizePage } = require('./backend/services/authorizationService');
 
 const PORT = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
 const HOST = String(process.env.HOST || '0.0.0.0');
@@ -41,6 +42,7 @@ function redirectToLogin(response, url) {
 
 /** Identifica somente os documentos HTML que exigem uma sessão autenticada. */
 function isProtectedPage(pathname) {
+  pathname = pathname.toLowerCase();
   if (pathname === '/risks.html') return true;
   return ['/', '/index.html', '/uhe.html', '/UG.html', '/ug.html', '/settings.html', '/planning.html', '/availability.html', '/forced-outages.html', '/forecast.html'].includes(pathname);
 }
@@ -50,7 +52,7 @@ function serveStatic(requestPath, response) {
   const normalizedPath = requestPath === '/' ? '/index.html' : requestPath;
   const filePath = path.resolve(PUBLIC_DIR, `.${normalizedPath}`);
 
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
     sendJson(response, 403, { error: 'Acesso negado.' });
     return;
   }
@@ -77,6 +79,15 @@ function serveStatic(requestPath, response) {
 /** Servidor HTTP principal: roteia API e arquivos estáticos. */
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+  try {
+    const decoded = decodeURIComponent(url.pathname);
+    // Evita aliases de caminhos do Windows que contornariam a proteção por nome do HTML.
+    if (/[\\:\0]/.test(decoded) || decoded.split('/').some(part => /[. ]$/.test(part))) {
+      sendJson(response,400,{error:'Caminho inválido.'}); return;
+    }
+    url.pathname = decoded.replace(/\/{2,}/g,'/');
+  }
+  catch { sendJson(response,400,{error:'Caminho inválido.'}); return; }
 
   if (url.pathname.startsWith('/api/')) {
     try {
@@ -94,7 +105,7 @@ const server = http.createServer(async (request, response) => {
         }
         request.auth = user;
 
-        if (url.pathname.startsWith('/api/settings/') && request.method !== 'GET' && !user.admin) {
+        if (url.pathname.startsWith('/api/settings/') && !user.admin) {
           sendJson(response, 403, { error: 'Somente administradores podem alterar cadastros.' });
           return;
         }
@@ -123,14 +134,20 @@ const server = http.createServer(async (request, response) => {
         redirectToLogin(response, url);
         return;
       }
+      await authorizePage(user, url.pathname);
     } catch (error) {
+      if (error.statusCode===403) {
+        response.writeHead(403,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+        response.end('<!doctype html><html lang="pt-BR"><meta charset="UTF-8"><title>Acesso negado</title><p>Você não possui permissão para acessar esta tela.</p><a href="/index.html">Voltar ao painel executivo</a></html>');
+        return;
+      }
       console.error('Falha ao validar a sessão:', error.message);
       redirectToLogin(response, url);
       return;
     }
   }
 
-  serveStatic(decodeURIComponent(url.pathname), response);
+  serveStatic(url.pathname, response);
 });
 
 getAuthConfig();

@@ -460,7 +460,37 @@ O filtro de status no cabeçalho usa o catálogo `PERF_CONTROLE_RISCO_STATUS`, i
 - `runAccessAuditMigration`: aplica o SQL aditivo e idempotente `004_add_access_audit.sql`; não preenche autoria histórica desconhecida.
 ## Acessos individuais
 
-- `settings-user-access.openUserAccess(employeeId)`: modal acionado por `[data-edit-permissions]` na lista de funcionários; lista concessões e edita aplicação/UHE, perfis, bloqueio e validade, com conversão local/UTC.
+- `settings-user-access.openUserAccess(employeeId)`: modal com árvore aplicação/módulo/UHE acionado por `[data-edit-permissions]` na lista de funcionários; mantém todos os catálogos e mostra apenas UHEs configuradas nos ramos. `moduleGrants` combina concessões globais e específicas sem duplicar UHEs; `chooseUhe` seleciona edição específica ou criação a partir da global. O formulário filtra perfis por módulo, preserva o escopo e converte datas local/UTC.
 - `userAccessRepository.getUserAccess`: consulta funcionário/conta selecionada e seus vínculos; nunca retorna credenciais.
 - `normalizeGrant`: valida estados booleanos, datas UTC reais, intervalo e até 1000 perfis.
-- `saveUserGrant`: salva em transação SERIALIZABLE, fixa usuário/autor, valida escopo, preserva criação e sincroniza vínculos. Usuário ausente e referências inválidas não produzem gravação parcial.
+- `saveUserGrant`: salva em transação SERIALIZABLE, fixa usuário/autor, valida aplicação/módulo/UHE e permissões dos perfis no módulo, preserva criação e sincroniza vínculos. Usuário ausente e referências inválidas não produzem gravação parcial.
+- `runUserAccessModuleMigration`: aplica `005_add_user_access_module.sql`, adicionando módulo opcional, FK composta e unicidade modular, preservando concessões globais com módulo nulo. Comando `npm run db:migrate:access-modules`.
+
+### ADMIN e SSO da conta
+
+- `getUserAccess`: inclui `user.ssoEnabled` além de `user.admin`.
+- `normalizeGrant`: valida o objeto opcional `account:{admin,ssoEnabled}` com booleanos estritos; omiti-lo preserva a conta.
+- `saveUserGrant`: atualiza ADMIN/SSO_HABILITADO com auditoria se houver mudança, na transação do salvamento individual ou em lote. Retorna as flags e `reauthenticate` para mudanças do próprio administrador que afetem sua sessão.
+- `settings-user-access.accountDraft`: preserva os checkboxes do cabeçalho ao navegar pelos ramos. O submit envia as flags junto do acesso; sucesso na própria conta recarrega a página ou encaminha ao login quando necessário. Sem **Novo acesso**, selecionar o módulo prepara a inclusão de outra UHE.
+
+### Seleção de UHEs ativas e criação em lote
+
+- `getUserAccess`: filtra `ENG_UHES.ATIVO=1` no catálogo; mantém concessões históricas na resposta, mas a árvore exibe somente UHEs ativas.
+- `normalizeGrant`: aceita `allUhes:true` somente com UHE vazia/nula e módulo definido; valida booleanos sem coerção.
+- `saveUserGrant`: permite todas as UHEs apenas em inclusão. O lote insere UHEs ativas sem concessão modular/global existente, usando `UPDLOCK/HOLDLOCK` em transação SERIALIZABLE; `OUTPUT INTO` captura os novos IDs para vincular perfis. Retorna contagens criadas/preservadas/ativas e faz rollback integral em falha. Novas concessões individuais também validam atividade da UHE.
+- `settings-user-access`: disponibiliza **Todas as UHEs** em novos acessos, preserva os campos ao mudar essa seleção, mostra a estimativa do lote e apresenta as contagens retornadas pelo servidor.
+
+## Impacto dos módulos no cadastro dos perfis
+
+- `listRbacStructure`: acrescenta `roleAssignments` com contagens por perfil/módulo para avisos informativos; usa consulta compatível com concessões globais quando a coluna de módulo ainda não existe.
+- `settings-rbac.openEditor/updateSelection`: mantém perfis por aplicação, filtra a matriz sem perder seleções ocultas, atualiza contadores e exibe impacto ao retirar o último vínculo de um módulo. `renderRows` identifica módulos no perfil e em cada permissão filha.
+- `saveUserGrant`: permite preservar uma atribuição anterior cujo perfil perdeu permissões, exclusivamente no mesmo usuário/escopo/concessão; novas atribuições exigem permissões no módulo. A tela identifica o vínculo para permitir manutenção ou remoção.
+## Autorização operacional por aplicação, módulo e UHE
+
+- `authorizationRepository.listUserPermissions`: consulta permissões efetivas, descartando bloqueios, expiração e cadastros inativos; concessão modular, mesmo negada, impede fallback global.
+- `getRecordPlant`: resolve a UHE real de risco, planejamento, UG ou evento SAGER com consultas fixas e parâmetros tipados.
+- `authorizationService.loadAuthorization/can/allowedPlants/assertPermission/assertRecord/authorizePage`: mantém bypass administrativo, exige visualização/edição no mesmo módulo e UHE e protege navegação direta. Reconsulta o banco por requisição operacional.
+- `auth-session.canAccess/applyAccessVisibility`: usa a sessão para ocultar menus/ações, com Preditiva em qualquer módulo. Não substitui validações da API.
+- `dashboardController.handleApiRequest`: autoriza operações e transmite UHEs permitidas aos repositórios; transferências validam origem/destino. Formulários de edição exigem EDITAR.
+- Repositórios de planejamento, paradas, riscos e forecast: restringem consultas/catálogos por parâmetro interno `allowedPlantIds`; gravações revalidam a UHE na transação. O consolidado CTG do Forecast só é retornado quando todas as UHEs da composição são permitidas.
+- `checkAuthorizationRead.js`: executa apenas consultas para validar SQL e o recorte vazio, sem modificar registros persistidos.

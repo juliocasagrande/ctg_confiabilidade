@@ -22,9 +22,11 @@ async function listRisks(filters = {}) {
     throw error;
   }
   const pool = await getPool();
-  const catalogs = await pool.request().query(`
-    SELECT UP_COD AS id, NOME_CURTO AS name FROM dbo.ENG_UHES WHERE ATIVO=1 ORDER BY ORDEM,NOME_CURTO;
-    SELECT DISTINCT ANO_ABERTURA AS year FROM dbo.PERF_CONTROLE_RISCO WHERE ANO_ABERTURA IS NOT NULL ORDER BY year DESC;
+  const catalogs = await pool.request().input('allowedPlants',sql.NVarChar(sql.MAX),filters.allowedPlantIds==null ? null : JSON.stringify(filters.allowedPlantIds)).query(`
+    SELECT UP_COD AS id, NOME_CURTO AS name FROM dbo.ENG_UHES WHERE ATIVO=1
+      AND (@allowedPlants IS NULL OR UP_COD IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ORDEM,NOME_CURTO;
+    SELECT DISTINCT ANO_ABERTURA AS year FROM dbo.PERF_CONTROLE_RISCO WHERE ANO_ABERTURA IS NOT NULL
+      AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY year DESC;
     SELECT ID AS id,NOME AS name FROM dbo.PERF_CONTROLE_RISCO_STATUS ORDER BY NOME;
   `);
   const plants = catalogs.recordsets[0];

@@ -1,5 +1,6 @@
 const { listRbacStructure, saveRbacEntity } = require('../repositories/rbacSettingsRepository');
 const { getUserAccess, saveUserGrant } = require('../repositories/userAccessRepository');
+const { loadAuthorization, assertPermission, assertRecord, allowedPlants } = require('../services/authorizationService');
 const {
   listActiveUhes,
   listActiveComplexes,
@@ -532,22 +533,56 @@ async function getExecutiveDashboard(complexName = '') {
  * Retorna true quando a rota foi reconhecida.
  */
 async function handleApiRequest(request, response, url, sendJson) {
+  const application = /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
+    : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
+      : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
+        : url.pathname==='/api/forecast' ? 'KPIS' : null;
+  let access = null;
+  if (application) {
+    access = await loadAuthorization(request.auth);
+    assertPermission(access,application);
+    if (url.searchParams.get('plant')) assertPermission(access,application,'VISUALIZAR',url.searchParams.get('plant'));
+  }
   if (url.pathname === '/api/risks/form') {
-    if (request.method === 'GET') sendJson(response, 200, await getRiskForm(url.searchParams.get('id')));
+    if (request.method === 'GET') {
+      const id = url.searchParams.get('id');
+      if (id) await assertRecord(access,application,'EDITAR','risk',id);
+      else assertPermission(access,application,'EDITAR');
+      const data = await getRiskForm(id);
+      if (data.item) assertPermission(access,application,'EDITAR',data.item.UHE_ID);
+      const editable = allowedPlants(access,application,'EDITAR');
+      if (editable) {
+        data.catalogs.UHE_ID = data.catalogs.UHE_ID.filter(row => editable.includes(Number(row.ID)));
+        data.catalogs.LOCALIZACAO_ID = data.catalogs.LOCALIZACAO_ID.filter(row => editable.includes(Number(row.UHE_ID)));
+        const systems = new Set(data.catalogs.LOCALIZACAO_ID.map(row => row.SISTEMA_ID));
+        data.catalogs.SISTEMA_ID = data.catalogs.SISTEMA_ID.filter(row=>systems.has(row.ID));
+        data.catalogs.SUBSISTEMA_ID = data.catalogs.SUBSISTEMA_ID.filter(row=>systems.has(row.SISTEMA_ID));
+      }
+      sendJson(response,200,data);
+    }
     else sendJson(response,405,{ error:'Método não permitido.' });
     return true;
   }
   const riskMatch = url.pathname.match(/^\/api\/risks(?:\/(\d+))?$/);
   if (riskMatch && request.method !== 'GET') {
     if ((request.method === 'POST' && !riskMatch[1]) || (request.method === 'PUT' && riskMatch[1])) {
-      sendJson(response,request.method === 'POST' ? 201 : 200,await saveRisk(riskMatch[1],await readJsonBody(request),request.auth));
+      if (riskMatch[1]) await assertRecord(access,application,'EDITAR','risk',riskMatch[1]);
+      const payload = await readJsonBody(request);
+      assertPermission(access,application,'EDITAR',payload.UHE_ID);
+      if (!payload.UHE_ID) throw Object.assign(new Error('Informe a UHE.'),{statusCode:400});
+      sendJson(response,request.method === 'POST' ? 201 : 200,await saveRisk(riskMatch[1],payload,request.auth,allowedPlants(access,application,'EDITAR')));
     } else sendJson(response,405,{ error:'Método não permitido.' });
     return true;
   }
   const outageEditMatch = url.pathname.match(/^\/api\/forced-outages\/(\d+)$/);
   if (outageEditMatch) {
-    if (request.method === 'GET') sendJson(response, 200, await getForcedOutageForm(outageEditMatch[1]));
-    else if (request.method === 'PUT') sendJson(response, 200, { item: await saveForcedOutage(outageEditMatch[1], await readJsonBody(request)) });
+    await assertRecord(access,application,'EDITAR','outage',outageEditMatch[1]);
+    if (request.method === 'GET') {
+      const data = await getForcedOutageForm(outageEditMatch[1]);
+      assertPermission(access,application,'EDITAR',data.item.plantId);
+      sendJson(response, 200, data);
+    }
+    else if (request.method === 'PUT') sendJson(response, 200, { item: await saveForcedOutage(outageEditMatch[1], await readJsonBody(request),allowedPlants(access,application,'EDITAR')) });
     else sendJson(response, 405, { error: 'A edição de paradas aceita GET e PUT.' });
     return true;
   }
@@ -562,13 +597,15 @@ async function handleApiRequest(request, response, url, sendJson) {
       sendJson(response, 405, { error: 'A alteração de estado aceita apenas POST.' });
       return true;
     }
-    const item = await changePlanningState(planningStateMatch[1], await readJsonBody(request));
+    await assertRecord(access,application,'EDITAR','planning',planningStateMatch[1]);
+    const item = await changePlanningState(planningStateMatch[1], await readJsonBody(request),allowedPlants(access,application,'EDITAR'));
     sendJson(response, 201, { item });
     return true;
   }
   if (planningMatch) {
     if (request.method === 'GET' && !planningMatch[1]) {
       const data = await listPlannings({
+        allowedPlantIds: allowedPlants(access,application),
         plantId: url.searchParams.get('plant'),
         unitId: url.searchParams.get('unit'),
         typeId: url.searchParams.get('type'),
@@ -578,12 +615,17 @@ async function handleApiRequest(request, response, url, sendJson) {
       return true;
     }
     if (request.method === 'POST' && !planningMatch[1]) {
-      const item = await createPlanning(await readJsonBody(request));
+      const payload = await readJsonBody(request);
+      await assertRecord(access,application,'EDITAR','unit',payload.unitId);
+      const item = await createPlanning(payload,allowedPlants(access,application,'EDITAR'));
       sendJson(response, 201, { item });
       return true;
     }
     if (request.method === 'PUT' && planningMatch[1]) {
-      const item = await updatePlanning(planningMatch[1], await readJsonBody(request));
+      await assertRecord(access,application,'EDITAR','planning',planningMatch[1]);
+      const payload = await readJsonBody(request);
+      await assertRecord(access,application,'EDITAR','unit',payload.unitId);
+      const item = await updatePlanning(planningMatch[1], payload,allowedPlants(access,application,'EDITAR'));
       sendJson(response, 200, { item });
       return true;
     }
@@ -597,11 +639,11 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
-    '/api/risks': () => listRisks({ plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status') }),
-    '/api/forecast': () => listForecast(url.searchParams.get('year')),
+    '/api/risks': () => listRisks({ allowedPlantIds:allowedPlants(access,application), plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status') }),
+    '/api/forecast': () => listForecast(url.searchParams.get('year'),allowedPlants(access,application)),
     '/api/availability/schedules': () => listAvailabilitySchedules({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
-    '/api/forced-outages': () => listForcedOutages({ complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
-    '/api/availability': () => listAvailability({ year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
+    '/api/forced-outages': () => listForcedOutages({ allowedPlantIds:allowedPlants(access,application), complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
+    '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': () => getExecutiveDashboard(url.searchParams.get('complex')),
     '/api/ug-dashboard': async () => {

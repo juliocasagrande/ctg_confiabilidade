@@ -81,7 +81,7 @@ test('auditoria usa apenas o usuário autenticado, preserva criação e exige se
 test('lista respeita ordem, colore risco e não cria links para protocolos inseguros',()=>{
   function node() { return { children:[],style:{},classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},setAttribute(){},addEventListener(){} }; }
   const nodes = {};
-  const context = { URL, initializeRiskForm:()=>()=>{}, replaceLocalIcons(){}, initializeAuthenticatedPage:()=>new Promise(()=>{}), document:{ querySelector:key=>nodes[key] ||= node(), createElement:node } };
+  const context = { canAccess:()=>true, URL, initializeRiskForm:()=>()=>{}, replaceLocalIcons(){}, initializeAuthenticatedPage:()=>new Promise(()=>{}), document:{ querySelector:key=>nodes[key] ||= node(), createElement:node } };
   const source = fs.readFileSync(path.join(__dirname,'../public/js/risks.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export function riskColor','function riskColor');
   vm.runInNewContext(source,context);
   vm.runInNewContext(`data.items=[{code:'RC',year:2026,status:'Aberto',statusNotes:'Nota',risk:'Alto',riskColor:4294950912,evidence:'javascript:alert(1)'}]; renderRows();`,context);
@@ -101,7 +101,7 @@ test('lista respeita ordem, colore risco e não cria links para protocolos inseg
 test('árvore agrupa três níveis, filtra pela localização e abre inclusão contextual',()=>{
   function node() { return {children:[],events:{},style:{},classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},setAttribute(){},addEventListener(name,fn){this.events[name]=fn;} }; }
   const nodes={}; let opened;
-  const context={URL,initializeRiskForm:()=> (...args)=>{opened=args;},replaceLocalIcons(){},initializeAuthenticatedPage:()=>new Promise(()=>{}),document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
+  const context={canAccess:()=>true,URL,initializeRiskForm:()=> (...args)=>{opened=args;},replaceLocalIcons(){},initializeAuthenticatedPage:()=>new Promise(()=>{}),document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
   const source=fs.readFileSync(path.join(__dirname,'../public/js/risks.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export function riskColor','function riskColor');
   vm.runInNewContext(source,context);
   vm.runInNewContext(`data.locations=[
@@ -128,7 +128,7 @@ test('novo risco recebe os quatro campos da árvore e mantém edição preenchid
   function node() { return {children:[],value:'',classList:{add(){}},append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},addEventListener(){},reset(){},showModal(){this.open=true;}}; }
   const nodes={};
   const catalogs={UHE_ID:[{ID:1,NOME:'UHE'}],SISTEMA_ID:[{ID:2,NOME:''}],LOCALIZACAO_ID:[{ID:10,NOME:'Local',UHE_ID:1,SISTEMA_ID:2}],SUBSISTEMA_ID:[{ID:3,NOME:'',SISTEMA_ID:2}]};
-  const context={getJson:async()=>({item:null,catalogs,currentYear:2026}),Option:function(text,value){this.text=text;this.value=value;},document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
+  const context={canAccess:()=>true,getJson:async()=>({item:null,catalogs,currentYear:2026}),Option:function(text,value){this.text=text;this.value=value;},document:{querySelector:key=>nodes[key] ||= node(),createElement:node}};
   const source=fs.readFileSync(path.join(__dirname,'../public/js/risk-form.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export function initializeRiskForm','function initializeRiskForm');
   vm.runInNewContext(source,context);
   const open=context.initializeRiskForm(()=>{},()=>({plant:'9',year:'2024'}));

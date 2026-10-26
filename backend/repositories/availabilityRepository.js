@@ -30,6 +30,7 @@ async function listAvailability(filters = {}) {
   const pool = await getPool();
   const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
   const result = await pool.request()
+    .input('allowedPlants',sql.NVarChar(sql.MAX),filters.allowedPlantIds==null ? null : JSON.stringify(filters.allowedPlantIds))
     .input('year', sql.Int, year)
     .input('plant', sql.Int, plant)
     .query(`
@@ -43,12 +44,15 @@ async function listAvailability(filters = {}) {
       FROM dbo.vPERF_DISPONIBILIDADE_UGS D
       WHERE (@year IS NULL OR D.ANO = @year)
         AND (@plant IS NULL OR D.UHE_ID = @plant)
+        AND (@allowedPlants IS NULL OR D.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
       GROUP BY D.UHE_ID, D.UHE, D.NR_UGS, D.ORDEM, D.ANO ${!byUnit ? '' : ', D.UG_ID, D.UG'}
       ORDER BY D.ORDEM, D.UHE, D.ANO DESC ${!byUnit ? '' : ', D.UG, D.UG_ID'};
 
-      SELECT DISTINCT ANO FROM dbo.vPERF_DISPONIBILIDADE_UGS ORDER BY ANO DESC;
+      SELECT DISTINCT ANO FROM dbo.vPERF_DISPONIBILIDADE_UGS
+      WHERE (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ANO DESC;
       SELECT DISTINCT UHE_ID AS id, UHE AS name, ORDEM
-      FROM dbo.vPERF_DISPONIBILIDADE_UGS ORDER BY ORDEM, UHE;
+      FROM dbo.vPERF_DISPONIBILIDADE_UGS
+      WHERE (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ORDEM, UHE;
     `);
   return {
     items: result.recordsets[0],

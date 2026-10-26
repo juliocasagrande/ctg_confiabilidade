@@ -1,0 +1,46 @@
+const { getPool, sql } = require('../config/database');
+
+/** Permissões efetivas: a concessão modular prevalece sobre a global, inclusive ao negar. */
+async function listUserPermissions(employeeId) {
+  const pool = await getPool();
+  const result = await pool.request().input('user', sql.BigInt, employeeId).query(`
+    SELECT DISTINCT a.CODIGO AS application,m.CODIGO AS module,m.MODULO_ID AS moduleId,
+      g.UP_COD AS plantId,p.CODIGO AS permission
+    FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE g
+    JOIN dbo.ENG_USUARIOS u ON u.FUNCIONARIO_COD=g.FUNCIONARIO_COD AND u.BLOQUEADO=0 AND u.SSO_HABILITADO=1
+    JOIN dbo.ENG_FUNCIONARIOS f ON f.FUNCIONARIO_COD=u.FUNCIONARIO_COD AND f.ATIVO=1
+    JOIN dbo.ENG_UHES h ON h.UP_COD=g.UP_COD AND h.ATIVO=1
+    JOIN dbo.ENG_ACESSO_APLICACOES a ON a.APLICACAO_ID=g.APLICACAO_ID AND a.ATIVO=1
+    JOIN dbo.ENG_ACESSO_USUARIO_PERFIS up ON up.USUARIO_APLICACAO_UHE_ID=g.USUARIO_APLICACAO_UHE_ID AND up.APLICACAO_ID=g.APLICACAO_ID
+    JOIN dbo.ENG_ACESSO_PERFIS r ON r.PERFIL_ID=up.PERFIL_ID AND r.APLICACAO_ID=g.APLICACAO_ID AND r.ATIVO=1
+    JOIN dbo.ENG_ACESSO_PERFIL_PERMISSOES rp ON rp.PERFIL_ID=r.PERFIL_ID AND rp.APLICACAO_ID=g.APLICACAO_ID
+    JOIN dbo.ENG_ACESSO_PERMISSOES p ON p.PERMISSAO_ID=rp.PERMISSAO_ID AND p.APLICACAO_ID=g.APLICACAO_ID AND p.ATIVO=1
+    JOIN dbo.ENG_ACESSO_MODULOS m ON m.MODULO_ID=p.MODULO_ID AND m.APLICACAO_ID=g.APLICACAO_ID AND m.ATIVO=1
+    WHERE g.FUNCIONARIO_COD=@user AND g.ATIVO=1 AND g.BLOQUEADO=0
+      AND (g.VALIDO_DE IS NULL OR g.VALIDO_DE<=SYSUTCDATETIME())
+      AND (g.VALIDO_ATE IS NULL OR g.VALIDO_ATE>=SYSUTCDATETIME())
+      AND (g.MODULO_ID=m.MODULO_ID OR (g.MODULO_ID IS NULL AND NOT EXISTS (
+        SELECT 1 FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE specific
+        WHERE specific.FUNCIONARIO_COD=g.FUNCIONARIO_COD AND specific.APLICACAO_ID=g.APLICACAO_ID
+          AND specific.UP_COD=g.UP_COD AND specific.MODULO_ID=m.MODULO_ID
+      )));
+  `);
+  return result.recordset;
+}
+
+// Toda consulta de propriedade é fixa; IDs de UHE informados pelo cliente não substituem a origem real.
+const OWNERS = {
+  risk: 'SELECT UHE_ID AS plantId FROM dbo.PERF_CONTROLE_RISCO WHERE ID=@id',
+  planning: 'SELECT a.UHE_ID AS plantId FROM dbo.PLAN_MANUTENCAO p JOIN dbo.ENG_ATIVOS_UHE a ON a.ATIVO_UHE_ID=p.ATIVO_UHE_ID WHERE p.PLAN_ID=@id',
+  unit: 'SELECT UHE_ID AS plantId FROM dbo.ENG_ATIVOS_UHE WHERE ATIVO_UHE_ID=@id',
+  outage: 'SELECT a.UHE_ID AS plantId FROM dbo.PERF_ONS_SAGER s JOIN dbo.ENG_ATIVOS_UHE a ON a.ATIVO_UHE_ID=s.UG_ID WHERE s.ID=@id'
+};
+async function getRecordPlant(kind, id) {
+  if (!OWNERS[kind]) throw new Error('Origem de autorização inválida.');
+  if (!/^[1-9]\d*$/.test(String(id)) || Number(id)>2147483647) throw Object.assign(new Error('Identificador inválido.'), { statusCode:400 });
+  const pool = await getPool();
+  const result = await pool.request().input('id', sql.Int, Number(id)).query(OWNERS[kind]);
+  if (!result.recordset[0]) throw Object.assign(new Error('Registro não encontrado.'), { statusCode:404 });
+  return result.recordset[0].plantId;
+}
+module.exports = { listUserPermissions, getRecordPlant };

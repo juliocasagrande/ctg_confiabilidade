@@ -36,6 +36,7 @@ async function listForcedOutages(filters = {}) {
   const year = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric' }).format(new Date()));
   const pool = await getPool();
   const result = await pool.request()
+    .input('allowedPlants',sql.NVarChar(sql.MAX),filters.allowedPlantIds==null ? null : JSON.stringify(filters.allowedPlantIds))
     .input('year', sql.Int, year)
     .input('complex', sql.NVarChar(255), complex)
     .input('plant', sql.Int, plant)
@@ -156,7 +157,8 @@ async function listForcedOutages(filters = {}) {
           ORDER BY SG2.DATA_INICIO_VERIFICADA, SG2.ID
       ) LIG
       WHERE SG.DATA_INICIO_VERIFICADA >= DATEFROMPARTS(@year, 1, 1)
-        AND SG.DATA_INICIO_VERIFICADA <  DATEFROMPARTS(@year + 1, 1,1);
+        AND SG.DATA_INICIO_VERIFICADA <  DATEFROMPARTS(@year + 1, 1,1)
+        AND (@allowedPlants IS NULL OR ATV.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)));
 
       SELECT O.*,
         (CASE WHEN O.finished IS NOT NULL THEN CAST((DATEDIFF(MINUTE, O.started, O.finished) / 60.0) AS numeric(15, 2)) ELSE NULL END) AS unavailabilit, 
