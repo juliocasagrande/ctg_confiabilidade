@@ -298,11 +298,17 @@ async function updateConfiguredUhe(code, payload) {
 }
 
 function normalizeArea(payload, codeOverride = null) {
+  if (payload.uheIds !== undefined && !Array.isArray(payload.uheIds)) {
+    throw validationError('As UHEs vinculadas devem ser uma lista.');
+  }
   return {
     code: codeOverride ?? numericValue(payload.code, 'Código', { integer: true, min: 1 }),
     acronym: requiredText(payload.acronym, 'Sigla', 15).toUpperCase(),
     name: requiredText(payload.name, 'Nome', 150),
-    active: Boolean(payload.active)
+    active: Boolean(payload.active),
+    uheIds: payload.uheIds === undefined ? undefined : [...new Set(payload.uheIds.map((id) =>
+      numericValue(id, 'UHE', { integer: true, min: 1, max: 2147483647 })
+    ))]
   };
 }
 
@@ -330,46 +336,85 @@ async function listConfiguredAreas() {
     SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
     FROM dbo.ENG_AREAS
     ORDER BY NOME, AREA_COD;
+
+    SELECT AREA_COD AS areaCode, UP_COD AS uheId FROM dbo.ENG_AREA_UHE;
+  `);
+  const links = new Map();
+  for (const row of result.recordsets[1]) {
+    if (!links.has(row.areaCode)) links.set(row.areaCode, new Set());
+    links.get(row.areaCode).add(row.uheId);
+  }
+  return result.recordsets[0].map((row) => ({ ...mapActive(row), uheIds: [...(links.get(row.code) || [])] }));
+}
+
+async function listAreaUhes() {
+  const pool = await getPool();
+  const result = await pool.request().query(`
+    SELECT UP_COD AS id, NOME AS name, SIGLA AS acronym, ATIVO AS active
+    FROM dbo.ENG_UHES ORDER BY ORDEM, NOME, UP_COD;
   `);
   return result.recordset.map(mapActive);
 }
 
-async function createConfiguredArea(payload) {
-  const area = normalizeArea(payload);
+async function saveConfiguredArea(area, editing) {
   const pool = await getPool();
-  const result = await pool.request()
-    .input('code', sql.Int, area.code)
-    .input('acronym', sql.NVarChar(15), area.acronym)
-    .input('name', sql.NVarChar(150), area.name)
-    .input('active', sql.Bit, area.active)
-    .query(`
-      INSERT INTO dbo.ENG_AREAS (AREA_COD, SIGLA, NOME, ATIVO)
-      VALUES (@code, @acronym, @name, @active);
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    const result = await new sql.Request(transaction)
+      .input('code', sql.Int, area.code)
+      .input('acronym', sql.NVarChar(15), area.acronym)
+      .input('name', sql.NVarChar(150), area.name)
+      .input('active', sql.Bit, area.active)
+      .input('uheIds', sql.NVarChar(sql.MAX), JSON.stringify(area.uheIds ?? []))
+      .input('syncUhes', sql.Bit, area.uheIds !== undefined)
+      .query(`
+        IF @syncUhes = 1 AND EXISTS (
+          SELECT 1 FROM OPENJSON(@uheIds) j
+          LEFT JOIN dbo.ENG_UHES u ON u.UP_COD = CONVERT(int, j.value)
+          WHERE u.UP_COD IS NULL
+        ) THROW 50001, 'Selecione UHEs válidas.', 1;
 
-      SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
-      FROM dbo.ENG_AREAS WHERE AREA_COD = @code;
-    `);
-  return mapActive(result.recordset[0]);
+        ${editing ? `
+          UPDATE dbo.ENG_AREAS SET SIGLA = @acronym, NOME = @name, ATIVO = @active
+          WHERE AREA_COD = @code;
+          IF @@ROWCOUNT = 0 THROW 50002, 'Área não encontrada.', 1;
+        ` : `
+          INSERT INTO dbo.ENG_AREAS (AREA_COD, SIGLA, NOME, ATIVO)
+          VALUES (@code, @acronym, @name, @active);
+        `}
+
+        IF @syncUhes = 1 BEGIN
+          DELETE FROM dbo.ENG_AREA_UHE
+          WHERE AREA_COD = @code AND UP_COD NOT IN (SELECT CONVERT(int, value) FROM OPENJSON(@uheIds));
+          INSERT INTO dbo.ENG_AREA_UHE (AREA_COD, UP_COD)
+          SELECT @code, CONVERT(int, j.value) FROM OPENJSON(@uheIds) j
+          WHERE NOT EXISTS (
+            SELECT 1 FROM dbo.ENG_AREA_UHE au
+            WHERE au.AREA_COD = @code AND au.UP_COD = CONVERT(int, j.value)
+          );
+        END;
+
+        SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
+        FROM dbo.ENG_AREAS WHERE AREA_COD = @code;
+        SELECT DISTINCT UP_COD AS uheId FROM dbo.ENG_AREA_UHE WHERE AREA_COD = @code;
+      `);
+    await transaction.commit();
+    return { ...mapActive(result.recordsets[0][0]), uheIds: result.recordsets[1].map((row) => row.uheId) };
+  } catch (error) {
+    await transaction.rollback().catch(() => {});
+    if (error.number === 50001) throw validationError(error.message);
+    if (error.number === 50002) throw validationError(error.message, 404);
+    throw error;
+  }
+}
+
+async function createConfiguredArea(payload) {
+  return saveConfiguredArea(normalizeArea(payload), false);
 }
 
 async function updateConfiguredArea(code, payload) {
-  const area = normalizeArea(payload, numericValue(code, 'Código', { integer: true, min: 1 }));
-  const pool = await getPool();
-  const result = await pool.request()
-    .input('code', sql.Int, area.code)
-    .input('acronym', sql.NVarChar(15), area.acronym)
-    .input('name', sql.NVarChar(150), area.name)
-    .input('active', sql.Bit, area.active)
-    .query(`
-      UPDATE dbo.ENG_AREAS
-      SET SIGLA = @acronym, NOME = @name, ATIVO = @active
-      WHERE AREA_COD = @code;
-
-      SELECT AREA_COD AS code, SIGLA AS acronym, NOME AS name, ATIVO AS active
-      FROM dbo.ENG_AREAS WHERE AREA_COD = @code;
-    `);
-  if (!result.recordset[0]) throw validationError('Área não encontrada.', 404);
-  return mapActive(result.recordset[0]);
+  return saveConfiguredArea(normalizeArea(payload, numericValue(code, 'Código', { integer: true, min: 1 })), true);
 }
 
 /** Lista todas as empresas, inclusive inativas, para manutenção cadastral. */
@@ -436,6 +481,7 @@ module.exports = {
   createConfiguredUhe,
   updateConfiguredUhe,
   listConfiguredAreas,
+  listAreaUhes,
   createConfiguredArea,
   updateConfiguredArea,
   listConfiguredCompanies,

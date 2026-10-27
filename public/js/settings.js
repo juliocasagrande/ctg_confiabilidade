@@ -14,6 +14,7 @@ const state = {
   employeeCities: [],
   employeeStates: [],
   areas: [],
+  areaUhes: [],
   areasLoaded: false,
   areaEditingCode: null,
   configuredCompanies: [],
@@ -781,6 +782,7 @@ async function loadAreas() {
   document.querySelector('#area-table-body').innerHTML = '<tr><td colspan="4" class="table-message">Carregando áreas...</td></tr>';
   const data = await getJson('/api/settings/areas');
   state.areas = Array.isArray(data.items) ? data.items : [];
+  state.areaUhes = Array.isArray(data.uhes) ? data.uhes : [];
   state.areasLoaded = true;
   renderAreaTable();
   button.disabled = false;
@@ -795,6 +797,14 @@ function openAreaDialog(code = null) {
   setCatalogFormValue(areaForm, 'acronym', area?.acronym);
   setCatalogFormValue(areaForm, 'name', area?.name);
   setCatalogFormValue(areaForm, 'active', area?.active ?? true);
+  const selectedUhes = new Set((area?.uheIds || []).map(String));
+  document.querySelector('#area-uhe-options').innerHTML = state.areaUhes.length
+    ? state.areaUhes.map((uhe) => `
+      <label class="area-uhe-option">
+        <input name="uheIds" type="checkbox" value="${escapeHtml(uhe.id)}"${selectedUhes.has(String(uhe.id)) ? ' checked' : ''} />
+        <span>${escapeHtml(uhe.acronym ? `${uhe.acronym} — ${uhe.name}` : uhe.name)}${uhe.active ? '' : ' (inativa)'}</span>
+      </label>`).join('')
+    : '<p>Nenhuma UHE cadastrada.</p>';
   areaForm.elements.namedItem('code').disabled = Boolean(area);
   document.querySelector('#area-dialog-mode').textContent = area ? 'EDIÇÃO DE CONFIGURAÇÃO' : 'NOVA CONFIGURAÇÃO';
   document.querySelector('#area-dialog-title').textContent = area ? `Editar ${area.name}` : 'Nova área';
@@ -812,7 +822,11 @@ async function saveArea(event) {
   status.textContent = 'Salvando...';
   try {
     const value = (name) => areaForm.elements.namedItem(name).value.trim();
-    const payload = { code: value('code'), acronym: value('acronym'), name: value('name'), active: areaForm.elements.namedItem('active').checked };
+    const payload = {
+      code: value('code'), acronym: value('acronym'), name: value('name'),
+      active: areaForm.elements.namedItem('active').checked,
+      uheIds: Array.from(areaForm.querySelectorAll('input[name="uheIds"]:checked'), (input) => Number(input.value))
+    };
     const editing = state.areaEditingCode !== null;
     await requestJson(editing ? `/api/settings/areas/${encodeURIComponent(state.areaEditingCode)}` : '/api/settings/areas', {
       method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload)

@@ -486,7 +486,13 @@
             <label class="span-2"><span>Nome *</span><input name="name" maxlength="150" required /></label>
             <label><span>Ativa</span><input class="checkbox-input" name="active" type="checkbox" /></label>
           </div>
-        </div></div>
+        </div>
+          <fieldset class="area-uhe-fieldset">
+            <legend>UHEs vinculadas</legend>
+            <p id="area-uhe-help">Selecione as UHEs às quais esta área pertence.</p>
+            <div id="area-uhe-options" class="area-uhe-options" aria-describedby="area-uhe-help"></div>
+          </fieldset>
+        </div>
         <footer class="dialog-footer">
           <span class="form-status" id="area-form-status" role="status" aria-live="polite"></span>
           <button class="secondary-button" id="area-dialog-cancel-button" type="button">Cancelar</button>

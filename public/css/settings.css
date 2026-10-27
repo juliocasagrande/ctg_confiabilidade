@@ -73,25 +73,11 @@ a {
   object-fit: contain;
 }
 
-/* .back-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 20px;
-  padding: 11px 10px;
-  border-radius: 6px;
-  color: var(--color-on-surface);
-  text-decoration: none;
-} */
 
 .back-link .rotate-icon {
   transform: rotate(180deg);
 }
 
-/* .back-link:hover {
-  color: var(--color-primary);
-  background: var(--color-surface-container);
-} */
 
 .settings-sidebar-footer {
   margin-top: auto;
@@ -138,15 +124,8 @@ a {
   color: var(--color-on-surface-variant);
 }
 
-/* .header-settings-icon {
-  width: 30px;
-  height: 30px;
-  color: var(--color-primary);
-} */
 
 .settings-layout {
-  /* display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px; */
   gap: 16px;
   align-items: start;
   padding: 18px;
@@ -496,6 +475,49 @@ button:disabled {
 
 .catalog-form-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.area-uhe-fieldset {
+  min-width: 0;
+  margin: 18px 0 0;
+  padding: 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+}
+
+.area-uhe-fieldset legend {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.area-uhe-fieldset p {
+  margin: 0 0 10px;
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
+}
+
+.area-uhe-options {
+  display: grid;
+  gap: 8px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.area-uhe-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  color: var(--color-on-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.area-uhe-option input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
 }
 
 .uhe-dialog::backdrop {

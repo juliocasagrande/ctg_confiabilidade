@@ -28,6 +28,7 @@ const {
   createConfiguredUhe,
   updateConfiguredUhe,
   listConfiguredAreas,
+  listAreaUhes,
   createConfiguredArea,
   updateConfiguredArea,
   listConfiguredCompanies,
@@ -221,8 +222,8 @@ async function handleSettingsRequest(request, response, url, sendJson) {
   if (areaMatch) {
     try {
       if (request.method === 'GET' && !areaMatch[1]) {
-        const items = await listConfiguredAreas();
-        sendJson(response, 200, { items, total: items.length });
+        const [items, uhes] = await Promise.all([listConfiguredAreas(), listAreaUhes()]);
+        sendJson(response, 200, { items, uhes, total: items.length });
         return true;
       }
       if (request.method === 'POST' && !areaMatch[1]) {
