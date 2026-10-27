@@ -73,7 +73,7 @@ a {
   object-fit: contain;
 }
 
-.back-link {
+/* .back-link {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -82,16 +82,16 @@ a {
   border-radius: 6px;
   color: var(--color-on-surface);
   text-decoration: none;
-}
+} */
 
 .back-link .rotate-icon {
   transform: rotate(180deg);
 }
 
-.back-link:hover {
+/* .back-link:hover {
   color: var(--color-primary);
   background: var(--color-surface-container);
-}
+} */
 
 .settings-sidebar-footer {
   margin-top: auto;
@@ -192,6 +192,47 @@ a {
   position: sticky;
   top: 18px;
   padding: 13px;
+}
+
+.nav-item,
+.back-link {
+  min-height: 45px;
+  display: flex;
+  align-items: center;
+  gap: 13px; 
+  width: 100%;
+  padding: 0 16px;
+  color: var(--color-on-surface);
+  text-decoration: none;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  box-shadow: 0 8px 28px var(--color-shadow);
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+
+.nav-item:hover,
+.back-link:hover {
+  color: var(--color-on-primary);
+  background: var(--color-primary);
+}
+
+
+.nav-item svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+  flex: none;
+
+}
+
+.nav-item span {
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .configuration-nav h2 {
@@ -537,6 +578,17 @@ button:disabled {
   object-fit: cover;
 }
 
+.employee-photo-frame {
+  aspect-ratio: 3 / 4;
+  position: relative;
+}
+
+.employee-photo-frame img {
+  position: absolute;
+  inset: 0;
+  object-fit: contain;
+}
+
 .uhe-photo-frame img[hidden],
 .uhe-photo-placeholder[hidden] {
   display: none !important;
@@ -609,6 +661,14 @@ button:disabled {
 
 .identification-section .form-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.employee-details {
+  min-width: 0;
+}
+
+.employee-assignment-section .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .form-section + .form-section {
@@ -1097,7 +1157,8 @@ button:disabled {
     width: min(260px, 100%);
   }
 
-  .identification-section .form-grid {
+  .identification-section .form-grid,
+  .employee-assignment-section .form-grid {
     grid-template-columns: 1fr;
   }
 

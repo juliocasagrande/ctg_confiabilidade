@@ -59,7 +59,7 @@
             </button>
           </aside>
         <div class="settings-sidebar-footer">
-          <button class="theme-toggle" data-auth-logout type="button">
+          <button class="nav-item" data-auth-logout title = "Fazer Logout">
             <i data-local-icon="logout"></i><span>Sair</span>
           </button>
           <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
@@ -406,26 +406,28 @@
               <small class="photo-hint" id="employee-photo-hint">PNG, JPG, GIF ou WebP — máximo 5 MB</small>
             </aside>
 
-            <div class="form-section identification-section">
-              <h3>Identificação</h3>
-              <div class="form-grid">
-                <label><span>Código *</span><input name="code" type="number" min="1" step="1" required /></label>
-                <label><span>Prontuário *</span><input name="registration" maxlength="20" required /></label>
-                <label><span>Sexo *</span><select name="gender" required><option value="">Selecione</option><option value="1">Masculino</option><option value="0">Feminino</option></select></label>
-                <label class="span-2"><span>Nome *</span><input name="name" maxlength="100" required /></label>
-                <label><span>Apelido</span><input name="nickname" maxlength="50" /></label>
-                <label><span>Ativo</span><input class="checkbox-input" name="active" type="checkbox" /></label>
+            <div class="employee-details">
+              <div class="form-section identification-section">
+                <h3>Identificação</h3>
+                <div class="form-grid">
+                  <label><span>Código *</span><input name="code" type="number" min="1" step="1" required /></label>
+                  <label><span>Prontuário *</span><input name="registration" maxlength="20" required /></label>
+                  <label><span>Sexo *</span><select name="gender" required><option value="">Selecione</option><option value="1">Masculino</option><option value="0">Feminino</option></select></label>
+                  <label class="span-2"><span>Nome *</span><input name="name" maxlength="100" required /></label>
+                  <label><span>Apelido</span><input name="nickname" maxlength="50" /></label>
+                  <label><span>Ativo</span><input class="checkbox-input" name="active" type="checkbox" /></label>
+                </div>
               </div>
-            </div>
-          </div>
 
-          <div class="form-section">
-            <h3>Lotação e vínculo</h3>
-            <div class="form-grid">
-              <label><span>UHE *</span><select name="uheId" id="employee-uhe-select" required><option value="">Selecione</option></select></label>
-              <label><span>Empresa *</span><select name="companyId" id="employee-company-select" required><option value="">Selecione</option></select></label>
-              <label><span>Área *</span><select name="areaId" id="employee-area-select" required disabled><option value="">Selecione uma UHE</option></select></label>
-              <label><span>Função</span><input name="jobTitle" maxlength="50" /></label>
+              <div class="form-section employee-assignment-section">
+                <h3>Lotação e vínculo</h3>
+                <div class="form-grid">
+                  <label><span>UHE *</span><select name="uheId" id="employee-uhe-select" required><option value="">Selecione</option></select></label>
+                  <label><span>Empresa *</span><select name="companyId" id="employee-company-select" required><option value="">Selecione</option></select></label>
+                  <label><span>Área *</span><select name="areaId" id="employee-area-select" required disabled><option value="">Selecione uma UHE</option></select></label>
+                  <label><span>Função</span><input name="jobTitle" maxlength="50" /></label>
+                </div>
+              </div>
             </div>
           </div>
 

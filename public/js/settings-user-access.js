@@ -151,7 +151,7 @@ export async function openUserAccess(employeeId) {
             moduleGrants(app.id, module.id)
               .map(
                 (grant) =>
-                  `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? "selected" : ""}" data-access-grant="${escape(grant.id)}" data-access-module-id="${module.id}"><i class="user-access-tree-icon" data-local-icon="building-gear"></i><span class="user-access-node-text"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>${stateLabel(grant)}${grant.moduleId == null ? " · Toda a aplicação" : ""}</small></span></button>
+                  `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? "selected" : ""}" data-access-grant="${escape(grant.id)}" data-access-module-id="${module.id}"><i class="user-access-tree-icon" data-local-icon="building-gear"></i><span class="user-access-node-text"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>Acesso ${stateLabel(grant)}${grant.moduleId == null ? " · Toda a aplicação" : ""}</small></span></button>
                     <ul class="user-access-permissions" aria-label="Permissões vinculadas nesta UHE">${grantPermissions(grant, module.id).map((permission) => `<li class="user-access-permission"><i class="user-access-tree-icon" data-local-icon="user-round-check"></i><span class="user-access-node-text">${escape(permission.name)}${permission.active ? "" : " (inativa)"}</span></li>`).join("") || '<li class="user-access-tree-empty">Sem permissões vinculadas neste módulo.</li>'}</ul></li>`,
               )
               .join("") ||
