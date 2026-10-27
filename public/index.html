@@ -73,13 +73,25 @@
           <a class="nav-item" href="#"
             ><i data-local-icon="bell"></i><span>Alertas</span></a
           >
-
+          <a
+              class="nav-item"
+              id="system-settings-button"
+              href="/settings.html"
+              hidden
+              title="Abrir configurações do sistema"
+            >
+              <i data-local-icon="settings"></i>
+              <span>Configurações</span>
+            </a>
           <a class="nav-item nav-separated" href="#">
             <img id="userimg" class="avatar" src="assets/avatar-default.svg" />
             <span id="username">Usuário</span>
-            <i id="logout-button" title="Sair" aria-label="Sair">
+          </a>
+          <a class="nav-item" href="#" title="Fazer logout" >
+            <i id="logout-button">
               <i data-local-icon="logout"></i>
             </i>
+            <span>Sair</span>
           </a>
         </nav>
 
@@ -112,16 +124,6 @@
                 <option value="">Todos</option>
               </select></label
             >
-            <button
-              class="system-settings-button"
-              id="system-settings-button"
-              hidden
-              type="button"
-              aria-label="Abrir configurações do sistema"
-            >
-              <i data-local-icon="settings"></i>
-              <span>Configurações</span>
-            </button>
           </div>
 
         </header>

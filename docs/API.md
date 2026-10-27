@@ -1,5 +1,9 @@
 # API do dashboard
 
+O catálogo administrativo `GET /api/settings/user-access/:employeeId` inclui também
+`permissions` e `rolePermissions`, usados para identificar as permissões vinculadas
+nos ramos aplicação/módulo/UHE. A autorização desse endpoint continua exclusiva de ADMIN.
+
 ## Autorização operacional
 
 ADMIN mantém acesso total. Para os demais, leitura exige VISUALIZAR e mutações exigem

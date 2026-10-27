@@ -26,6 +26,31 @@ export function redirectToLogin() {
   window.location.replace(`/login.html?returnTo=${encodeURIComponent(returnTo)}`);
 }
 
+/** Carrega a foto cadastrada sem bloquear a inicialização da página. */
+async function updateUserPhoto(user) {
+  const image = document.querySelector('#userimg');
+  if (!image) return;
+  const fallback = '/assets/avatar-default.svg';
+  image.alt = user.name || 'Usuário';
+  image.onerror = () => {
+    image.onerror = null;
+    image.src = fallback;
+  };
+  image.src = fallback;
+  if (!user.photoUrl) return;
+  try {
+    const response = await fetch(user.photoUrl, {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin'
+    });
+    if (!response.ok) return;
+    const photo = await response.json();
+    if (photo.dataUrl) image.src = photo.dataUrl;
+  } catch {
+    // A foto é opcional; preserva o avatar padrão se a consulta falhar.
+  }
+}
+
 /** Consulta a sessão HttpOnly e atualiza os elementos de usuário presentes na tela. */
 export async function initializeAuthenticatedPage() {
   NAV_APPLICATIONS.forEach(([selector])=>document.querySelectorAll(selector).forEach(element=>{element.hidden=true;}));
@@ -40,6 +65,7 @@ export async function initializeAuthenticatedPage() {
     throw new Error('Sessão ausente ou expirada.');
   }
   currentUser = session.user;
+  void updateUserPhoto(session.user);
   applyAccessVisibility();
 
   document.querySelectorAll('#username, [data-auth-user-name]').forEach((element) => {

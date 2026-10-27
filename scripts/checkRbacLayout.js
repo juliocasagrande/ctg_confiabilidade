@@ -26,6 +26,8 @@ userData.uhes.push({ id: 2, name: 'Segunda usina ativa sem acesso', active: true
 userData.modules = [...fixtures.modules, { id: 11, applicationId: 1, name: 'Módulo sem acesso configurado', active: true }, { id: 12, applicationId: 2, name: 'Módulo de outra aplicação sem acesso', active: true }];
 userData.roleModules = [{ roleId: 30, moduleId: 10 }];
 userData.grants[0].moduleId = 10;
+userData.permissions = fixtures.permissions;
+userData.rolePermissions = fixtures.rolePermissions;
 // O mesmo perfil reúne regras de dois módulos; o cadastro individual mantém seu escopo.
 fixtures.modules.push({ ...common, id: 13, applicationId: 1, code: 'MEDICOES', name: 'Medições e registros' });
 fixtures.permissions.push({ ...common, id: 21, applicationId: 1, moduleId: 13, code: 'REGISTRAR_MEDICOES', name: 'Registrar medições operacionais' });
@@ -161,11 +163,31 @@ async function run() {
       assert.equal(await evaluate(`document.querySelector('.user-access-dialog [name="uheId"]').value`), '');
       assert.equal(await evaluate(`document.querySelector('.user-access-dialog [name="roleIds"]') === null`), true);
       await evaluate(`document.querySelector('[data-access-grant="5"]').click()`);
+      for (const icon of ['app-window','combine','building-gear','user-round-check']) {
+        assert.equal(await evaluate(`Boolean([...document.querySelectorAll('.user-access-tree .local-icon')].find(icon=>icon.style.getPropertyValue('--icon').includes('/${icon}.svg')))`),true,icon);
+      }
       assert.equal(await evaluate(`document.querySelector('[data-access-admin]').checked`), true);
       assert.equal(await evaluate(`document.querySelector('.user-access-dialog [name="applicationId"]').disabled`), true);
       assert.equal(await evaluate(`document.querySelector('.user-access-dialog [name="roleIds"]').checked`), true);
       assert.equal(await evaluate(`Boolean(document.querySelector('.user-access-dialog [name="uheId"] option[value="3"]'))`), false);
       assert.equal(await evaluate(`document.querySelector('.user-access-dialog').scrollWidth > document.querySelector('.user-access-dialog').clientWidth+2`), false);
+      for (const height of [1000,600]) {
+        await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+        await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+        const scrolling = await evaluate(`(()=>{
+          const dialog=document.querySelector('.user-access-dialog'),left=dialog.querySelector('.user-access-list'),right=dialog.querySelector('.user-access-form'),header=dialog.querySelector('.user-access-header');
+          const fillers=[left,right].map(panel=>{const node=document.createElement('div');node.style.height='1600px';node.setAttribute('aria-hidden','true');panel.append(node);return node;});
+          const top=header.getBoundingClientRect().top;
+          left.scrollTop=240;right.scrollTop=0;dialog.scrollTop=100;
+          const leftMoved=left.scrollTop>0,rightUnchanged=right.scrollTop===0,outerFixed=dialog.scrollTop===0;
+          const leftTop=left.scrollTop;right.scrollTop=250;
+          const result={leftMoved,rightUnchanged,outerFixed,rightMoved:right.scrollTop>0,leftUnchanged:left.scrollTop===leftTop,headerFixed:Math.abs(top-header.getBoundingClientRect().top)<1,panelsVisible:left.clientHeight>40&&right.clientHeight>40,closeVisible:header.getBoundingClientRect().bottom<=innerHeight};
+          fillers.forEach(node=>node.remove());left.scrollTop=0;right.scrollTop=0;return result;
+        })()`);
+        assert.ok(Object.values(scrolling).every(Boolean),`Rolagens independentes e cabeçalho fixo em ${width}x${height}: ${JSON.stringify(scrolling)}`);
+      }
+      await command('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
+      await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       const screenshot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
       fs.writeFileSync(path.join(output, `user-access-${width}.png`), Buffer.from(screenshot.data, 'base64'));
       if (width === 390) {

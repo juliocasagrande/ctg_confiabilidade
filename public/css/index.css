@@ -450,6 +450,9 @@ td.availability {
   );
 }
 .executive-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   height: 68px;
   display: grid;
   grid-template-columns: minmax(260px, 1fr) auto;
@@ -530,11 +533,16 @@ td.availability {
 .filter-select.complex-select {
   width: 172px;
 }
+#system-settings-button {
+  cursor: pointer;
+}
+
 .system-settings-button {
   min-width: 130px;
   padding: 0 11px;
   gap: 7px;
   font: 500 12px/1 Inter, sans-serif;
+  cursor: pointer;
 }
 .system-settings-button:hover {
   border-color: var(--color-primary);

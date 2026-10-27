@@ -62,6 +62,7 @@ function toSessionUser(user) {
     id: String(user.employeeId),
     name: user.name,
     email: user.azureUpn || user.email || '',
+    photoUrl: Number(user.photoBytes) > 0 ? '/api/auth/photo' : null,
     admin: Boolean(user.isAdmin)
   };
 }

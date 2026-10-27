@@ -1,5 +1,15 @@
 # Controle de acesso
 
+A árvore de configuração individual identifica aplicações com `app-window.svg`, módulos
+com `combine.svg`, UHEs com `building-gear.svg` e permissões vinculadas abaixo da UHE
+com `user-round-check.svg`. As permissões são deduplicadas entre os perfis atribuídos e
+limitadas ao módulo do ramo. Essa listagem representa a configuração dos perfis;
+atividade, bloqueio e validade continuam determinando a autorização efetiva.
+
+O cabeçalho do modal permanece visível. A árvore e o painel de configuração têm
+rolagem vertical independente; em telas estreitas, os painéis ficam empilhados,
+compartilhando a altura disponível e mantendo cada um sua própria rolagem.
+
 ## Autorização aplicada nas telas e APIs
 
 `ENG_USUARIOS.ADMIN=1` mantém acesso total, sem exigir concessões RBAC. Qualquer usuário

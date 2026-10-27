@@ -51,9 +51,11 @@ async function getUserAccess(employeeId) {
     FROM dbo.ENG_ACESSO_USUARIO_PERFIS p JOIN dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE g ON g.USUARIO_APLICACAO_UHE_ID=p.USUARIO_APLICACAO_UHE_ID WHERE g.FUNCIONARIO_COD=@user;
     SELECT MODULO_ID AS id,APLICACAO_ID AS applicationId,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_MODULOS ORDER BY NOME;
     SELECT DISTINCT p.PERFIL_ID AS roleId, r.MODULO_ID AS moduleId FROM dbo.ENG_ACESSO_PERFIL_PERMISSOES p JOIN dbo.ENG_ACESSO_PERMISSOES r ON r.PERMISSAO_ID=p.PERMISSAO_ID AND r.APLICACAO_ID=p.APLICACAO_ID;
+    SELECT PERMISSAO_ID AS id,APLICACAO_ID AS applicationId,MODULO_ID AS moduleId,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_PERMISSOES ORDER BY NOME;
+    SELECT PERFIL_ID AS roleId,PERMISSAO_ID AS permissionId FROM dbo.ENG_ACESSO_PERFIL_PERMISSOES;
   `);
   if (!result.recordsets[0][0]) throw fail('Funcionário não encontrado.', 404);
-  return { user: result.recordsets[0][0], applications: result.recordsets[1], uhes: result.recordsets[2], roles: result.recordsets[3], grants: result.recordsets[4], userRoles: result.recordsets[5], modules: result.recordsets[6], roleModules: result.recordsets[7] };
+  return { user: result.recordsets[0][0], applications: result.recordsets[1], uhes: result.recordsets[2], roles: result.recordsets[3], grants: result.recordsets[4], userRoles: result.recordsets[5], modules: result.recordsets[6], roleModules: result.recordsets[7], permissions:result.recordsets[8] || [], rolePermissions:result.recordsets[9] || [] };
 }
 /** Salva a concessão e o conjunto de perfis atomicamente, sempre no usuário da URL. */
 async function saveUserGrant(employeeId, key, payload, actorId) {

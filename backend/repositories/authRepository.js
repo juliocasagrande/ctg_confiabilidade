@@ -11,6 +11,7 @@ const USER_SELECT = `
     u.SSO_HABILITADO AS ssoEnabled,
     f.NOME AS name,
     f.EMAIL AS email,
+    DATALENGTH(f.FOTO) AS photoBytes,
     f.ATIVO AS employeeActive
   FROM dbo.ENG_USUARIOS u
   INNER JOIN dbo.ENG_FUNCIONARIOS f ON f.FUNCIONARIO_COD = u.FUNCIONARIO_COD

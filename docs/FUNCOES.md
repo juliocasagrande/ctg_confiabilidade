@@ -494,3 +494,7 @@ O filtro de status no cabeçalho usa o catálogo `PERF_CONTROLE_RISCO_STATUS`, i
 - `dashboardController.handleApiRequest`: autoriza operações e transmite UHEs permitidas aos repositórios; transferências validam origem/destino. Formulários de edição exigem EDITAR.
 - Repositórios de planejamento, paradas, riscos e forecast: restringem consultas/catálogos por parâmetro interno `allowedPlantIds`; gravações revalidam a UHE na transação. O consolidado CTG do Forecast só é retornado quando todas as UHEs da composição são permitidas.
 - `checkAuthorizationRead.js`: executa apenas consultas para validar SQL e o recorte vazio, sem modificar registros persistidos.
+Os ramos da configuração individual usam os SVGs locais de aplicações, módulos, UHEs
+e permissões via `replaceLocalIcons`. `settings-user-access.grantPermissions` resolve
+as permissões dos perfis vinculados à concessão, filtrando por aplicação/módulo e
+sem repetir permissões compartilhadas por mais de um perfil.

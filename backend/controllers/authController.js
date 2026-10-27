@@ -1,4 +1,5 @@
 const { getAuthConfig } = require('../config/auth');
+const { getConfiguredEmployeePhoto } = require('../repositories/employeeSettingsRepository');
 const { loadAuthorization } = require('../services/authorizationService');
 const {
   authenticateAzureUser,
@@ -96,6 +97,16 @@ async function authenticateRequest(request) {
 
 /** Atende configuração pública, login Azure, consulta de sessão e logout local. */
 async function handleAuthRequest(request, response, url, sendJson) {
+  if (url.pathname === '/api/auth/photo' && request.method === 'GET') {
+    const user = await authenticateRequest(request);
+    if (!user) {
+      sendJson(response, 401, { error: 'Sessão ausente ou expirada.' });
+      return true;
+    }
+    sendJson(response, 200, await getConfiguredEmployeePhoto(user.id));
+    return true;
+  }
+
   if (url.pathname === '/api/auth/config' && request.method === 'GET') {
     const config = getAuthConfig();
     sendJson(response, 200, {
