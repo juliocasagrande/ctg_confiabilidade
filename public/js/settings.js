@@ -752,6 +752,7 @@ function setCatalogFormValue(catalogForm, name, value) {
   else field.value = value ?? '';
 }
 
+/** Filtra áreas por código, nome ou sigla e associa os botões de edição ao cadastro. */
 function renderAreaTable() {
   const term = normalizeSearch(document.querySelector('#area-search').value.trim());
   const items = term
@@ -776,6 +777,7 @@ function renderAreaTable() {
   });
 }
 
+/** Carrega áreas com seus vínculos e o catálogo de UHEs; habilita Nova área após renderizar a lista. */
 async function loadAreas() {
   const button = document.querySelector('#new-area-button');
   button.disabled = true;
@@ -788,6 +790,11 @@ async function loadAreas() {
   button.disabled = false;
 }
 
+/**
+ * Abre Nova área sem vínculos ou a edição com os uheIds existentes marcados.
+ * Inclui UHEs inativas identificadas no rótulo e bloqueia a alteração do código na edição.
+ * @param {number|string|null} code Código da área; null inicia um novo cadastro.
+ */
 function openAreaDialog(code = null) {
   const area = code === null ? null : state.areas.find((item) => String(item.code) === String(code));
   if (code !== null && !area) return;
@@ -813,6 +820,11 @@ function openAreaDialog(code = null) {
   areaDialog.showModal();
 }
 
+/**
+ * Envia POST/PUT com os dados da área e todos os uheIds marcados, inclusive [].
+ * Após salvar, atualiza a lista e invalida os catálogos de funcionários para recarga.
+ * @param {SubmitEvent} event Envio do formulário de área.
+ */
 async function saveArea(event) {
   event.preventDefault();
   if (!areaForm.reportValidity()) return;

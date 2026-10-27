@@ -242,14 +242,58 @@ Verificação simples de disponibilidade do servidor:
 - `GET /api/settings/uhes/:code/photo`: carrega sob demanda a foto cadastrada como uma URL Base64.
 - `POST /api/settings/uhes`: insere um cadastro em `dbo.ENG_UHES`.
 - `PUT /api/settings/uhes/:code`: atualiza o cadastro, mantendo `UP_COD` imutável.
-- `GET /api/settings/areas`: lista áreas ativas e inativas de `dbo.ENG_AREAS`.
-- `POST /api/settings/areas`: insere uma área em `dbo.ENG_AREAS`.
-- `PUT /api/settings/areas/:code`: atualiza uma área, mantendo `AREA_COD` imutável.
 - `GET /api/settings/empresas`: lista empresas ativas e inativas de `dbo.ENG_EMPRESAS`.
 - `POST /api/settings/empresas`: insere uma empresa em `dbo.ENG_EMPRESAS`.
 - `PUT /api/settings/empresas/:code`: atualiza uma empresa, mantendo `EMPRESA_COD` imutável.
 
 As gravações aceitam JSON e validam obrigatoriedade, limites de texto, inteiros, coordenadas e foto Base64 de até 5 MB. O código da UHE é obrigatório também na inclusão porque `UP_COD` não é uma coluna `IDENTITY`.
+
+### Configuração de áreas e vínculos com UHEs
+
+Todos os endpoints exigem sessão autenticada com ADMIN, inclusive consultas.
+
+- `GET /api/settings/areas`: retorna `{ items, uhes, total }`. Cada área em `items`
+  contém `{ code, acronym, name, active, uheIds }`; `uheIds` é uma lista de códigos
+  `UP_COD` distintos, vazia quando não há vínculos. `uhes` contém
+  `{ id, name, acronym, active }`, incluindo UHEs inativas, ordenadas por `ORDEM`,
+  nome e código. As áreas incluem inativas e seguem nome e código.
+- `POST /api/settings/areas`: cria uma área em `dbo.ENG_AREAS` e seus vínculos
+  em `dbo.ENG_AREA_UHE`; retorna HTTP 201 com `{ item }`.
+- `PUT /api/settings/areas/:code`: atualiza a área identificada pela rota,
+  preservando `AREA_COD`, e sincroniza os vínculos; retorna HTTP 200 com `{ item }`.
+
+Exemplo de corpo para criação ou edição (os códigos devem existir no ambiente):
+
+```json
+{
+  "code": 4,
+  "acronym": "ENG",
+  "name": "Engenharia",
+  "active": true,
+  "uheIds": [2, 3]
+}
+```
+
+`code` é obrigatório na criação, inteiro positivo; na edição prevalece o código da
+rota. `acronym` é obrigatória, limitada a 15 caracteres e convertida para maiúsculas;
+`name` é obrigatório, limitado a 150 caracteres. Ambos têm espaços externos removidos.
+Envie `active` como booleano.
+
+Quando enviado, `uheIds` deve ser um array de inteiros positivos até `2147483647`;
+valores numéricos em texto são normalizados e duplicatas são removidas. Todas as
+UHEs precisam existir em `dbo.ENG_UHES`; UHEs inativas também são aceitas.
+`uheIds: []` remove todos os vínculos. Omitir `uheIds` preserva os vínculos na edição
+e cria a área sem vínculos na inclusão, mantendo compatibilidade com clientes anteriores.
+O formulário sempre envia o array com a seleção atual.
+
+Área e vínculos são gravados em uma transação `SERIALIZABLE`. A sincronização remove
+somente vínculos desmarcados e insere os novos, preservando os mantidos. Qualquer falha
+reverte a operação. UHE inexistente ou lista inválida retorna HTTP 400; área ausente
+na edição retorna HTTP 404. O `item` de sucesso inclui os `uheIds` persistidos.
+
+No cadastro de funcionários, somente áreas ativas vinculadas à UHE ativa selecionada
+ficam disponíveis. Salvar uma área invalida o catálogo de funcionários no navegador,
+que será recarregado ao acessar essa configuração.
 
 ### Configuração de funcionários
 

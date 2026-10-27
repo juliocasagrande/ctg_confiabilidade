@@ -297,6 +297,13 @@ async function updateConfiguredUhe(code, payload) {
   return mapConfiguredUhe(result.recordset[0]);
 }
 
+/**
+ * Valida os dados da área e normaliza uheIds como inteiros positivos sem duplicatas.
+ * A ausência de uheIds preserva vínculos existentes; uma lista vazia os remove.
+ * @param {object} payload Dados recebidos no cadastro ou na edição.
+ * @param {number|null} codeOverride Código da rota, com precedência sobre o JSON.
+ * @returns {object} Área normalizada para persistência.
+ */
 function normalizeArea(payload, codeOverride = null) {
   if (payload.uheIds !== undefined && !Array.isArray(payload.uheIds)) {
     throw validationError('As UHEs vinculadas devem ser uma lista.');
@@ -329,7 +336,11 @@ function mapActive(row) {
   return { ...row, active: Boolean(row.active) };
 }
 
-/** Lista todas as áreas, inclusive inativas, para manutenção cadastral. */
+/**
+ * Lista áreas ativas e inativas com uheIds distintos de dbo.ENG_AREA_UHE.
+ * Áreas sem vínculos retornam uheIds: [].
+ * @returns {Promise<object[]>} Cadastros ordenados por nome e código.
+ */
 async function listConfiguredAreas() {
   const pool = await getPool();
   const result = await pool.request().query(`
@@ -347,6 +358,10 @@ async function listConfiguredAreas() {
   return result.recordsets[0].map((row) => ({ ...mapActive(row), uheIds: [...(links.get(row.code) || [])] }));
 }
 
+/**
+ * Lista UHEs ativas e inativas para seleção no cadastro de áreas.
+ * @returns {Promise<object[]>} Campos id, name, acronym e active, em ordem cadastral.
+ */
 async function listAreaUhes() {
   const pool = await getPool();
   const result = await pool.request().query(`
@@ -356,6 +371,15 @@ async function listAreaUhes() {
   return result.recordset.map(mapActive);
 }
 
+/**
+ * Grava a área e sincroniza seus vínculos em uma transação SERIALIZABLE.
+ * Valida a existência das UHEs, mantém vínculos selecionados e insere/remove diferenças.
+ * uheIds ausente preserva vínculos; [] remove todos. Qualquer falha reverte a transação.
+ * @param {object} area Dados previamente validados por normalizeArea.
+ * @param {boolean} editing true para atualização; false para inclusão.
+ * @returns {Promise<object>} Área salva com os uheIds persistidos.
+ * @throws {Error} HTTP 400 para UHE inexistente ou 404 para área não encontrada na edição.
+ */
 async function saveConfiguredArea(area, editing) {
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
@@ -409,10 +433,12 @@ async function saveConfiguredArea(area, editing) {
   }
 }
 
+/** Valida e cria uma área, incluindo os vínculos opcionais informados em uheIds. */
 async function createConfiguredArea(payload) {
   return saveConfiguredArea(normalizeArea(payload), false);
 }
 
+/** Atualiza a área identificada pela rota, preservando seu código e sincronizando uheIds quando enviado. */
 async function updateConfiguredArea(code, payload) {
   return saveConfiguredArea(normalizeArea(payload, numericValue(code, 'Código', { integer: true, min: 1 })), true);
 }

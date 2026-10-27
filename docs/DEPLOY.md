@@ -65,6 +65,19 @@ Na cópia de desenvolvimento, execute `npm run dist`. A pasta `dist` deve estar
 ausente; renomeie um pacote anterior antes de gerar outro. O `.env` de
 desenvolvimento e arquivos de testes não são copiados.
 
+## Cadastro de áreas e vínculos com UHEs
+
+O cadastro em **Settings → Áreas** utiliza as tabelas existentes `dbo.ENG_AREAS`,
+`dbo.ENG_UHES` e `dbo.ENG_AREA_UHE`. A relação usa as colunas inteiras obrigatórias
+`AREA_COD` e `UP_COD`; esta funcionalidade não introduz uma migração de esquema.
+A conta SQL da aplicação precisa consultar as três tabelas, inserir/atualizar
+`ENG_AREAS` e inserir/remover relações em `ENG_AREA_UHE`.
+
+A sincronização usa `OPENJSON`, exigindo SQL Server com compatibilidade >= 130.
+Área e vínculos são gravados na mesma transação `SERIALIZABLE`. A tela e suas APIs
+exigem ADMIN. Atualize backend e frontend juntos para disponibilizar o catálogo
+de UHEs e a seleção múltipla nos formulários. Consulte [API.md](API.md#configuração-de-áreas-e-vínculos-com-uhes).
+
 ## Implantação dos cadastros RBAC
 
 Antes de usar **Settings → Perfis**, criar as tabelas de acesso com a migração existente

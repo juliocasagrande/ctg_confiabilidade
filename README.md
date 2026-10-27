@@ -63,7 +63,7 @@ Dashboard/
 │   ├── repositories/plantDashboardRepository.js # detalhe dinâmico por UHE
 │   ├── repositories/planningRepository.js   # planejamento e histórico de estados
 │   ├── repositories/availabilityRepository.js # disponibilidade consolidada e por UG
-│   ├── repositories/settingsRepository.js   # configuração e gravação de UHEs
+│   ├── repositories/settingsRepository.js   # UHEs, empresas, áreas e vínculos área/UHE
 │   ├── data/UGData.js                       # valores de apoio sem regra de negócio definida
 │   ├── scripts/inspectUhesSchema.js          # diagnóstico do esquema
 │   └── data/
@@ -88,7 +88,7 @@ Dashboard/
 │   ├── js/app.js                            # renderização e interações
 │   ├── js/charts.js                         # configurações ECharts
 │   ├── js/index.js                          # painel consolidado e seus gráficos
-│   ├── js/settings.js                       # listagem e formulário de UHEs
+│   ├── js/settings.js                       # cadastros administrativos e vínculos área/UHE
 │   ├── js/planning.js                       # filtros, Gantt, edição e exportação XLSX
 │   ├── js/availability.js                   # filtros, checkbox e tabela de disponibilidade
 │   ├── js/UG.js                             # renderização e gráficos das UGs
@@ -117,6 +117,14 @@ Em `availability.html`, os filtros de ano e UHE consultam `GET /api/availability
 O total de horas do ano considera `horas do ano × NR_UGS` na visão por UHE e somente as horas do ano na visão por UG, incluindo o ajuste de anos bissextos.
 
 ## Recursos implementados
+
+Em **Settings → Áreas**, os formulários **Nova área** e **Editar** permitem selecionar
+múltiplas UHEs. A edição apresenta os vínculos existentes marcados; desmarcar uma UHE
+remove o vínculo ao salvar. UHEs inativas também aparecem, identificadas no rótulo.
+Os dados da área em `dbo.ENG_AREAS` e as relações em `dbo.ENG_AREA_UHE`
+(`AREA_COD`, `UP_COD`) são salvos na mesma transação. A tela exige ADMIN.
+Consulte [o contrato da API](docs/API.md#configuração-de-áreas-e-vínculos-com-uhes)
+e [as funções do cadastro](docs/FUNCOES.md#cadastro-de-áreas-e-vínculos-com-uhes).
 
 A lista de Paradas Forçadas oferece filtros independentes **Validado** e **Contabilizado CTG**, com opções Todos, Sim e Não. Eles podem ser combinados entre si e com complexo, UHE e UG, e permanecem selecionados após editar um evento.
 

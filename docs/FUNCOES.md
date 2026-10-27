@@ -315,6 +315,61 @@ Consulta as UHEs ativas em `ENG_UHES` e agrupa as unidades encontradas por meio 
 
 Consulta SAGER, paradas forçadas, cadastro de sistemas e causas, planejamento de manutenção e KPI de disponibilidade. Retorna os indicadores, tendências e agregados compatíveis com o período, UHE, UG e sistema selecionados.
 
+## Cadastro de áreas e vínculos com UHEs
+
+### Repositório — `backend/repositories/settingsRepository.js`
+
+- `normalizeArea(payload, codeOverride = null)`: valida código, sigla e nome,
+  converte a sigla para maiúsculas e normaliza `uheIds` como inteiros positivos
+  compatíveis com SQL `int`, sem duplicatas. Distingue campo omitido de lista vazia.
+- `listConfiguredAreas()`: consulta `ENG_AREAS` e `ENG_AREA_UHE`, retornando áreas
+  ativas e inativas ordenadas por nome/código, com `active` booleano e `uheIds`
+  distintos. Áreas sem vínculos recebem `uheIds: []`.
+- `listAreaUhes()`: retorna `{ id, name, acronym, active }` para todas as UHEs,
+  inclusive inativas, ordenadas por `ORDEM`, nome e código.
+- `saveConfiguredArea(area, editing)`: função interna que grava a área e sincroniza
+  `ENG_AREA_UHE (AREA_COD, UP_COD)` na mesma transação `SERIALIZABLE`. Confere a
+  existência das UHEs, remove vínculos desmarcados e insere novos sem recriar os
+  mantidos. `uheIds` omitido preserva vínculos; `[]` remove todos. Usa parâmetros
+  SQL e `OPENJSON`; retorna o cadastro com os vínculos persistidos. Falhas revertem
+  a transação; UHE inexistente gera erro 400 e área ausente na edição gera 404.
+- `createConfiguredArea(payload)`: normaliza e cria a área com vínculos opcionais.
+- `updateConfiguredArea(code, payload)`: normaliza e atualiza a área usando o código
+  da rota, que prevalece sobre o corpo da requisição.
+
+### Rotas — `backend/controllers/dashboardController.js`
+
+`handleSettingsRequest` exige ADMIN e atende `GET/POST /api/settings/areas` e
+`PUT /api/settings/areas/:code`. O GET carrega áreas e catálogo de UHEs em paralelo
+e retorna `{ items, uhes, total }`. POST e PUT retornam `{ item }` com HTTP 201 e
+200, respectivamente. Consulte os campos e erros em [API.md](API.md#configuração-de-áreas-e-vínculos-com-uhes).
+
+### Interface — `public/js/settings.js`
+
+- `renderAreaTable()`: filtra código, nome e sigla, exibe a situação e associa a
+  ação Editar ao cadastro selecionado.
+- `loadAreas()`: carrega `/api/settings/areas`, atualiza `state.areas` e
+  `state.areaUhes`, renderiza a tabela e habilita o botão Nova área.
+- `openAreaDialog(code = null)`: abre inclusão com seleção vazia ou edição com
+  `uheIds` existentes marcados. Renderiza checkboxes com nome/sigla e indicador
+  de UHE inativa; mantém o código bloqueado na edição.
+- `saveArea(event)`: valida o formulário e envia POST ou PUT com os dados da área
+  e `uheIds` marcados, incluindo array vazio. Após sucesso, fecha o modal,
+  recarrega a lista e define `state.employeesLoaded = false` para atualizar os
+  catálogos de funcionários na próxima abertura. Exibe falhas no formulário.
+
+`public/settings.html` contém o grupo **UHEs vinculadas** (`#area-uhe-options`)
+nos formulários de inclusão e edição. `public/css/settings.css` define o campo,
+os checkboxes e a lista com rolagem.
+
+### Verificação — `tests/area-settings.test.js`
+
+Execute `node --test tests/area-settings.test.js`. Os testes usam mocks para
+verificar listagem com e sem vínculos, normalização, sincronização transacional,
+remoção de todos os vínculos, compatibilidade com campo omitido, validação de IDs,
+rollback e seleção/envio no formulário. Não gravam no banco real. A checagem de
+sintaxe dos arquivos de produção está incluída em `npm run check`.
+
 ## Planejamento de manutenções
 
 ### `listPlanningCatalogs(pool)` e `listPlannings(filters)` — `backend/repositories/planningRepository.js`
