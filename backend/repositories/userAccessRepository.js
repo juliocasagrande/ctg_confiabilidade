@@ -36,6 +36,7 @@ async function getUserAccess(employeeId) {
   const result = await pool.request().input('user', sql.BigInt, bigintId(employeeId)).query(`
     SELECT CONVERT(varchar(20),f.FUNCIONARIO_COD) AS id, f.NOME AS name, f.ATIVO AS active,
       CASE WHEN u.FUNCIONARIO_COD IS NULL THEN CAST(0 AS bit) ELSE CAST(1 AS bit) END AS hasAccount,
+      f.EMAIL AS email, u.LOGIN AS login,
       u.BLOQUEADO AS blocked, u.ADMIN AS admin, u.SSO_HABILITADO AS ssoEnabled
     FROM dbo.ENG_FUNCIONARIOS f LEFT JOIN dbo.ENG_USUARIOS u ON u.FUNCIONARIO_COD=f.FUNCIONARIO_COD WHERE f.FUNCIONARIO_COD=@user;
     SELECT APLICACAO_ID AS id,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_APLICACOES ORDER BY NOME;
@@ -132,4 +133,52 @@ async function saveUserGrant(employeeId, key, payload, actorId) {
     throw error;
   }
 }
-module.exports = { getUserAccess, saveUserGrant, normalizeGrant };
+/** Cria/atualiza a conta independentemente de concessões. Nunca altera senha ou identidade Azure. */
+async function saveUserAccount(employeeId, payload, actorId, create = false) {
+  const user = bigintId(employeeId), actor = bigintId(actorId);
+  if (!payload || ['admin', 'ssoEnabled', 'blocked'].some(key => typeof payload[key] !== 'boolean')) {
+    throw fail('Informe administrador geral, SSO habilitado e bloqueio como booleanos.');
+  }
+  const login = typeof payload.login === 'string' ? payload.login.trim() : '';
+  if (create && (!login || login.length > 50)) throw fail('Informe um login com até 50 caracteres.');
+  const pool = await getPool();
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    await new sql.Request(transaction)
+      .input('user', sql.BigInt, user).input('actor', sql.BigInt, actor)
+      .input('create', sql.Bit, create).input('login', sql.NVarChar(50), login)
+      .input('admin', sql.Bit, payload.admin).input('ssoEnabled', sql.Bit, payload.ssoEnabled)
+      .input('blocked', sql.Bit, payload.blocked).query(`
+        IF NOT EXISTS (SELECT 1 FROM dbo.ENG_FUNCIONARIOS WITH (UPDLOCK,HOLDLOCK) WHERE FUNCIONARIO_COD=@user)
+          THROW 50002, 'Funcionário não encontrado.', 1;
+        IF @create=1 AND EXISTS (SELECT 1 FROM dbo.ENG_USUARIOS WITH (UPDLOCK,HOLDLOCK) WHERE FUNCIONARIO_COD=@user)
+          THROW 50003, 'Este funcionário já possui uma conta de usuário.', 1;
+        IF @create=0 AND NOT EXISTS (SELECT 1 FROM dbo.ENG_USUARIOS WITH (UPDLOCK,HOLDLOCK) WHERE FUNCIONARIO_COD=@user)
+          THROW 50002, 'Conta de usuário não encontrada.', 1;
+        IF @create=1 AND EXISTS (SELECT 1 FROM dbo.ENG_USUARIOS WITH (UPDLOCK,HOLDLOCK) WHERE LOWER(LTRIM(RTRIM(LOGIN)))=LOWER(@login))
+          THROW 50003, 'Este login já está em uso.', 1;
+        IF @ssoEnabled=1 AND NOT EXISTS (
+          SELECT 1 FROM dbo.ENG_FUNCIONARIOS f LEFT JOIN dbo.ENG_USUARIOS u ON u.FUNCIONARIO_COD=f.FUNCIONARIO_COD
+          WHERE f.FUNCIONARIO_COD=@user AND (u.AZURE_OID IS NOT NULL AND u.AZURE_TENANT_ID IS NOT NULL
+            OR COALESCE(NULLIF(LTRIM(RTRIM(u.AZURE_UPN)),''),NULLIF(LTRIM(RTRIM(f.EMAIL)),'')) LIKE '%_@_%._%'))
+          THROW 50001, 'Cadastre um e-mail válido no funcionário antes de habilitar o SSO.', 1;
+        IF @create=1
+          INSERT dbo.ENG_USUARIOS (FUNCIONARIO_COD,LOGIN,BLOQUEADO,ADMIN,SSO_HABILITADO,DESENVOLVEDOR,CRIADO_EM,CRIADO_POR)
+          VALUES (@user,@login,@blocked,@admin,@ssoEnabled,0,SYSUTCDATETIME(),@actor);
+        ELSE
+          UPDATE dbo.ENG_USUARIOS SET ADMIN=@admin,SSO_HABILITADO=@ssoEnabled,BLOQUEADO=@blocked,
+            ALTERADO_EM=SYSUTCDATETIME(),ALTERADO_POR=@actor
+          WHERE FUNCIONARIO_COD=@user AND (ADMIN<>@admin OR SSO_HABILITADO<>@ssoEnabled OR BLOQUEADO<>@blocked);
+      `);
+    await transaction.commit();
+    return { id: user, reauthenticate: user === actor && (!payload.admin || !payload.ssoEnabled || payload.blocked) };
+  } catch (error) {
+    await transaction.rollback().catch(() => {});
+    if (error.number === 50001) throw fail(error.message);
+    if (error.number === 50002) throw fail(error.message, 404);
+    if ([50003, 2601, 2627].includes(error.number)) throw fail(error.number === 50003 ? error.message : 'Já existe uma conta com esse login ou funcionário.', 409);
+    throw error;
+  }
+}
+module.exports = { getUserAccess, saveUserGrant, normalizeGrant, saveUserAccount };

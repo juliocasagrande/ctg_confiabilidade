@@ -333,10 +333,22 @@ Requer a migração `db:migrate:access-audit` antes do uso.
 - `GET /api/settings/user-access/:employeeId`: usuário selecionado (sem credenciais), aplicações, UHEs, perfis, concessões e vínculos, mais `modules` (catálogo completo) e `roleModules` (módulos com permissões de cada perfil). Funcionário sem conta retorna `user.hasAccount=false`.
 - `POST /api/settings/user-access/:employeeId/grants`: cria uma concessão.
 - `PUT /api/settings/user-access/:employeeId/grants/:id`: edita exclusivamente uma concessão desse usuário, preservando aplicação, módulo e UHE.
+- `POST /api/settings/user-access/:employeeId/account`: cria a conta em `ENG_USUARIOS` (201).
+- `PUT /api/settings/user-access/:employeeId/account`: salva as flags da conta existente (200), sem exigir concessão.
+
+Os endpoints de conta exigem ADMIN e recebem `{admin:boolean,ssoEnabled:boolean,blocked:boolean}`.
+Na criação, enviar também `login` obrigatório, com até 50 caracteres (espaços externos são removidos).
+O login é fixo após a criação. O GET também inclui `user.login`, `user.email` e `user.blocked`.
+Funcionário inexistente ou conta ausente no PUT retorna 404; conta/login duplicado no POST retorna 409;
+campos inválidos ou SSO sem e-mail/identidade válida retorna 400. Nenhuma concessão é criada por esses endpoints.
+Senha e identidade Azure enviadas pelo cliente são ignoradas. Criação registra CRIADO_EM/CRIADO_POR;
+mudanças nas flags registram ALTERADO_EM/ALTERADO_POR. Autoria vem da sessão e usuário vem da URL.
+Retorno `{item:{id,reauthenticate}}`: reauthenticate indica perda do próprio ADMIN, SSO ou bloqueio da própria conta.
+A interface usa esses endpoints separadamente de **Salvar acesso**.
 
 ADMIN obrigatório inclusive no GET. Corpo: `{applicationId, moduleId, uheId, active, blocked, validFrom, validUntil, roleIds: []}`.
 
-O GET inclui `user.admin` e `user.ssoEnabled`. Para alterar as flags junto da concessão,
+O GET inclui `user.admin` e `user.ssoEnabled`. Por compatibilidade, para alterar as flags junto da concessão,
 acrescentar `account:{admin:boolean,ssoEnabled:boolean}` ao POST/PUT (também no lote).
 Ambos os campos são obrigatórios quando `account` é enviado; ausência do objeto
 preserva as flags existentes. A operação atualiza somente ADMIN/SSO_HABILITADO e a

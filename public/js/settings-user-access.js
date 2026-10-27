@@ -118,6 +118,8 @@ export async function openUserAccess(employeeId) {
     accountDraft = {
       admin: Boolean(data.user.admin),
       ssoEnabled: Boolean(data.user.ssoEnabled),
+      blocked: Boolean(data.user.blocked),
+      login: data.user.login || (data.user.email?.length <= 50 ? data.user.email : '') || '',
     };
     applicationId = data.applications[0]?.id || "";
     moduleId =
@@ -127,11 +129,22 @@ export async function openUserAccess(employeeId) {
   }
   function render() {
     const previousTreeScroll = dialog.querySelector(".user-access-list")?.scrollTop || 0;
-    dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">ACESSOS DO USUÁRIO</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div>
-      <div class="user-access-account"><label class="rbac-check"><input type="checkbox" name="userAdmin" data-access-admin ${accountDraft.admin ? "checked" : ""} ${data.user.hasAccount ? "" : "disabled"}>Administrador geral</label><label class="rbac-check"><input type="checkbox" name="userSso" data-access-sso ${accountDraft.ssoEnabled ? "checked" : ""} ${data.user.hasAccount ? "" : "disabled"}>SSO habilitado</label></div>
+    dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">USUÁRIO E ACESSOS</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div>
       <button type="button" class="secondary-button" data-access-close>Fechar</button></header>
-      ${!data.user.hasAccount ? '<p class="user-access-notice" role="alert">Este funcionário não possui conta em ENG_USUARIOS. Cadastre a conta antes de atribuir acessos.</p>' : !data.user.active || data.user.blocked ? '<p class="user-access-notice">O usuário está bloqueado globalmente ou o funcionário está inativo. As concessões não removem esse impedimento.</p>' : ""}
-      ${data.user.admin ? '<p class="user-access-notice">Este usuário é administrador global. As concessões abaixo não restringem o acesso administrativo.</p>' : ""}
+      <form class="user-account-form" aria-label="Conta de usuário">
+        <h3>Conta de usuário · ${data.user.hasAccount ? 'Cadastrada' : 'Não habilitada'}</h3>
+        <div class="user-access-account">
+          <label class="user-account-login">Login<input name="login" maxlength="50" required value="${escape(accountDraft.login)}" ${data.user.hasAccount ? 'readonly' : ''}></label>
+          <label class="rbac-check"><input type="checkbox" data-access-admin ${accountDraft.admin ? 'checked' : ''}>Administrador geral</label>
+          <label class="rbac-check"><input type="checkbox" data-access-sso ${accountDraft.ssoEnabled ? 'checked' : ''}>SSO habilitado</label>
+          <label class="rbac-check"><input type="checkbox" data-access-blocked ${accountDraft.blocked ? 'checked' : ''}>Conta bloqueada</label>
+          <button type="submit" class="primary-button">${data.user.hasAccount ? 'Salvar conta' : 'Habilitar como usuário'}</button>
+        </div>
+        <p class="user-account-help">E-mail do funcionário: ${escape(data.user.email || 'Não informado')}. O SSO usa a conta Microsoft vinculada ou o e-mail do cadastro. Habilitar a conta permite atribuir perfis abaixo.</p>
+        <p role="status" data-account-status></p>
+      </form>
+      <p class="user-access-notice" data-account-notice ${data.user.hasAccount && data.user.active && !data.user.blocked ? 'hidden' : ''}>${!data.user.hasAccount ? 'Habilite a conta de usuário antes de atribuir acessos.' : 'O usuário está bloqueado globalmente ou o funcionário está inativo. As concessões não removem esse impedimento.'}</p>
+      <p class="user-access-notice" data-admin-notice ${data.user.admin ? '' : 'hidden'}>Este usuário é administrador global. As concessões abaixo não restringem o acesso administrativo.</p>
       <p>Selecione uma aplicação e um módulo na árvore para configurar os perfis por UHE. As datas usam o horário local.</p>
       <div class="user-access-layout"><section class="user-access-list" aria-label="Aplicações, módulos e UHEs"><div class="user-access-list-heading"><h3>Aplicações e módulos</h3></div>
       <ul class="user-access-tree" aria-label="Estrutura de acessos">${
@@ -181,7 +194,57 @@ export async function openUserAccess(employeeId) {
       <p class="rbac-audit">${selected ? `Criado: ${time(selected.createdAt)} · ${escape(selected.createdByName || "Autoria não registrada")}. Alterado: ${time(selected.updatedAt)} · ${escape(selected.updatedByName || "—")}.` : "Selecione uma aplicação e uma UHE para conceder acesso."}</p>
       <p>Para revogar, bloqueie ou inative o acesso. Desmarcar todos os perfis remove as permissões atribuídas por esses perfis.</p>
       <p role="alert" data-access-status></p><footer><button type="submit" class="primary-button">Salvar acesso</button></footer></fieldset></form></div>`;
-    const form = dialog.querySelector("form");
+    const form = dialog.querySelector(".user-access-form");
+    const accountForm = dialog.querySelector('.user-account-form');
+    accountForm.elements.login.oninput = event => { accountDraft.login = event.target.value; };
+    dialog.querySelector('[data-access-blocked]').onchange = event => { accountDraft.blocked = event.target.checked; };
+    accountForm.onsubmit = async event => {
+      event.preventDefault();
+      if (busy || !accountForm.reportValidity()) return;
+      busy = true;
+      const status = dialog.querySelector('[data-account-status]');
+      const creating = !data.user.hasAccount;
+      const payload = { ...accountDraft };
+      payload.login = payload.login.trim();
+      const controls = [...dialog.querySelectorAll('input, select, button, fieldset')];
+      const disabled = controls.map(control => control.disabled);
+      controls.forEach(control => { control.disabled = true; });
+      status.textContent = 'Salvando conta...';
+      try {
+        const response = await fetch(`/api/settings/user-access/${encodeURIComponent(employeeId)}/account`, {
+          method: creating ? 'POST' : 'PUT', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (response.status === 401) window.location.assign('/login.html');
+        if (!response.ok) throw new Error(result.error || 'Não foi possível salvar a conta.');
+        if (result.item.reauthenticate) {
+          dialog.close();
+          window.location.assign(payload.ssoEnabled && !payload.blocked ? '/settings.html?view=funcionarios' : '/login.html');
+          return;
+        }
+        // Atualiza somente a conta, preservando o formulário de perfis em edição.
+        Object.assign(data.user, payload, { hasAccount: true });
+        Object.assign(accountDraft, payload);
+        accountForm.elements.login.value = payload.login;
+        accountForm.elements.login.readOnly = true;
+        accountForm.querySelector('h3').textContent = 'Conta de usuário · Cadastrada';
+        accountForm.querySelector('[type="submit"]').textContent = 'Salvar conta';
+        status.textContent = creating ? 'Conta criada. Configure os perfis e permissões abaixo.' : 'Conta salva com sucesso.';
+        // Após criar a conta, redesenha para liberar a configuração de perfis.
+        if (creating) {
+          render();
+          dialog.querySelector('[data-account-status]').textContent = 'Conta criada. Configure os perfis e permissões abaixo.';
+        } else {
+          dialog.querySelector('[data-account-notice]').hidden = !payload.blocked && data.user.active;
+          dialog.querySelector('[data-admin-notice]').hidden = !payload.admin;
+        }
+      } catch (error) { status.textContent = error.message; }
+      finally {
+        busy = false;
+        controls.forEach((control, index) => { control.disabled = disabled[index]; });
+      }
+    };
     dialog.querySelector("[data-access-admin]").onchange = (event) => {
       accountDraft.admin = event.target.checked;
     };
@@ -319,7 +382,6 @@ export async function openUserAccess(employeeId) {
           (input) => input.value,
         ),
       };
-      payload.account = { ...accountDraft };
       if (
         payload.validFrom &&
         payload.validUntil &&
@@ -332,11 +394,8 @@ export async function openUserAccess(employeeId) {
       status.textContent = "Salvando...";
       const button = form.querySelector('[type="submit"]');
       button.disabled = true;
-      dialog
-        .querySelectorAll("[data-access-admin], [data-access-sso]")
-        .forEach((input) => {
-          input.disabled = true;
-        });
+      const accountControls = [...accountForm.querySelectorAll('input, button')];
+      accountControls.forEach(input => { input.disabled = true; });
       try {
         const response = await fetch(
           `/api/settings/user-access/${encodeURIComponent(employeeId)}/grants${selected ? `/${selected.id}` : ""}`,
@@ -356,22 +415,9 @@ export async function openUserAccess(employeeId) {
         }
         if (!response.ok)
           throw new Error(result.error || "Não foi possível salvar o acesso.");
-        if (result.item.reauthenticate) {
-          dialog.close();
-          window.location.assign(
-            payload.account.ssoEnabled
-              ? "/settings.html?view=funcionarios"
-              : "/login.html",
-          );
-          return;
-        }
         data = await getJson(
           `/api/settings/user-access/${encodeURIComponent(employeeId)}`,
         );
-        accountDraft = {
-          admin: Boolean(data.user.admin),
-          ssoEnabled: Boolean(data.user.ssoEnabled),
-        };
         selected =
           data.grants.find((grant) => same(grant.id, result.item.id)) || null;
         inherited = null;
@@ -385,11 +431,7 @@ export async function openUserAccess(employeeId) {
       } finally {
         busy = false;
         button.disabled = false;
-        dialog
-          .querySelectorAll("[data-access-admin], [data-access-sso]")
-          .forEach((input) => {
-            input.disabled = !data.user.hasAccount;
-          });
+        accountControls.forEach(input => { input.disabled = false; });
       }
     };
   }

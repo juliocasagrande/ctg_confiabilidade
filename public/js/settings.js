@@ -442,7 +442,7 @@ function renderEmployeeTable() {
         </td>
         <td class="actions-column">${state.isAdmin ? `
           <button class="edit-uhe-button" type="button" data-edit-permissions="${escapeHtml(employee.code)}">
-            <i data-local-icon="person-lock"></i><span>Perfil</span>
+            <i data-local-icon="person-lock"></i><span>Usuário e acessos</span>
           </button>` : '<span aria-label="Somente leitura">—</span>'}
         </td>
       </tr>`).join('')

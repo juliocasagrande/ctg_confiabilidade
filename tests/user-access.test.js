@@ -16,6 +16,42 @@ function repo(failure, row = { id: '12' }) {
   return { ...context.module.exports, calls };
 }
 const payload = { applicationId: 1, uheId: 2, active: true, blocked: false, roleIds: [3, '3'], validFrom: null, validUntil: null };
+const accountPayload = { login: 'funcionario', admin: false, ssoEnabled: true, blocked: false };
+test('conta exige login na criacao e booleanos sem coercoes', async () => {
+  const repository = repo();
+  for (const fields of [{login:''}, {login:'x'.repeat(51)}, {admin:'false'}, {ssoEnabled:1}, {blocked:null}]) {
+    await assert.rejects(repository.saveUserAccount('1', {...accountPayload,...fields}, '7', true), error => error.statusCode === 400);
+  }
+  assert.equal(repository.calls.query, undefined);
+});
+test('cria conta auditada sem concessao, senha ou identidade Azure informada pelo cliente', async () => {
+  const repository = repo();
+  await repository.saveUserAccount('9007199254740993', {...accountPayload, login:' funcionario ', actorId:'999', employeeId:'999', senha:'segredo'}, '7', true);
+  assert.equal(repository.calls.inputs.user, '9007199254740993');
+  assert.equal(repository.calls.inputs.actor, '7');
+  assert.equal(repository.calls.inputs.login, 'funcionario');
+  assert.equal(repository.calls.inputs.admin, false);
+  assert.match(repository.calls.query, /INSERT dbo.ENG_USUARIOS/);
+  assert.match(repository.calls.query, /CRIADO_EM,CRIADO_POR/);
+  assert.match(repository.calls.query, /WITH \(UPDLOCK,HOLDLOCK\)/);
+  assert.doesNotMatch(repository.calls.query, /ENG_ACESSO_|SENHA|AZURE_OID\s*=/);
+  assert.equal(repository.calls.commit, true);
+});
+test('salva conta sem login ou escopo e sinaliza revogacao da propria sessao', async () => {
+  const repository = repo();
+  const result = await repository.saveUserAccount('7', {admin:true,ssoEnabled:true,blocked:true}, '7');
+  assert.equal(result.reauthenticate, true);
+  assert.equal(repository.calls.inputs.create, false);
+  assert.match(repository.calls.query, /ALTERADO_EM=SYSUTCDATETIME\(\),ALTERADO_POR=@actor/);
+});
+test('conta duplicada, funcionario ausente e email invalido revertem a transacao', async () => {
+  for (const [number, status] of [[50003,409],[2627,409],[50002,404],[50001,400]]) {
+    const repository = repo(Object.assign(new Error('Cadastro inválido'), {number}));
+    await assert.rejects(repository.saveUserAccount('1',accountPayload,'7',true), error => error.statusCode === status);
+    assert.equal(repository.calls.rollback,true);
+    assert.equal(repository.calls.commit,undefined);
+  }
+});
 test('valida perfis, booleanos, datas reais e intervalo', () => {
   const repository = repo();
   assert.equal(JSON.stringify(repository.normalizeGrant(payload).roleIds), '[3]');
@@ -131,7 +167,7 @@ test('perfil de outra aplicacao, conta ausente e concessao de outro usuario reve
 });
 test('rotas exigem ADMIN inclusive para consulta e transmitem identidade da URL/sessao', async () => {
   let saved;
-  const access = { getUserAccess: async id => ({ user: { id } }), saveUserGrant: async (...args) => { saved = args; return { id: '12' }; } };
+  const access = { getUserAccess: async id => ({ user: { id } }), saveUserGrant: async (...args) => { saved = args; return { id: '12' }; }, saveUserAccount: async (...args) => { saved = args; return {id:args[0]}; } };
   const context = { module: { exports: {} }, Buffer, require: name => name.includes('userAccessRepository') ? access : {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
   async function request(method, route, admin) {
@@ -144,4 +180,10 @@ test('rotas exigem ADMIN inclusive para consulta e transmitem identidade da URL/
   assert.equal((await request('PUT', '/api/settings/user-access/1/grants/12', true)).status, 200);
   assert.equal(saved[0], '1'); assert.equal(saved[1], '12'); assert.equal(saved[3], '7');
   assert.equal((await request('DELETE', '/api/settings/user-access/1/grants/12', true)).status, 405);
+  for (const method of ['GET','POST','PUT','DELETE']) assert.equal((await request(method,'/api/settings/user-access/1/account',false)).status,403);
+  assert.equal((await request('POST','/api/settings/user-access/1/account',true)).status,201);
+  assert.equal(saved[0],'1'); assert.equal(saved[2],'7'); assert.equal(saved[3],true);
+  assert.equal((await request('PUT','/api/settings/user-access/1/account',true)).status,200);
+  assert.equal(saved[3],false);
+  assert.equal((await request('GET','/api/settings/user-access/1/account',true)).status,405);
 });

@@ -1,5 +1,5 @@
 const { listRbacStructure, saveRbacEntity } = require('../repositories/rbacSettingsRepository');
-const { getUserAccess, saveUserGrant } = require('../repositories/userAccessRepository');
+const { getUserAccess, saveUserGrant, saveUserAccount } = require('../repositories/userAccessRepository');
 const { loadAuthorization, assertPermission, assertRecord, allowedPlants } = require('../services/authorizationService');
 const {
   listActiveUhes,
@@ -106,6 +106,14 @@ async function handleSettingsRequest(request, response, url, sendJson) {
   if (/^\/api\/settings\/user-access(?:\/|$)/.test(url.pathname)) {
     if (!request.auth?.admin) { sendJson(response, 403, { error: 'Somente administradores podem configurar acessos.' }); return true; }
     try {
+      const accountMatch = url.pathname.match(/^\/api\/settings\/user-access\/(\d+)\/account$/);
+      if (accountMatch) {
+        if (!['POST', 'PUT'].includes(request.method)) sendJson(response, 405, { error: 'Método não permitido.' });
+        else sendJson(response, request.method === 'POST' ? 201 : 200, {
+          item: await saveUserAccount(accountMatch[1], await readJsonBody(request), request.auth.id, request.method === 'POST')
+        });
+        return true;
+      }
       const match = url.pathname.match(/^\/api\/settings\/user-access\/(\d+)(?:\/grants(?:\/(\d+))?)?$/);
       if (!match) { sendJson(response, 404, { error: 'Rota inexistente.' }); return true; }
       const isGrant = url.pathname.includes('/grants');

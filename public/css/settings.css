@@ -1313,6 +1313,16 @@ button:disabled {
 .user-access-header { flex-wrap: wrap; }
 .user-access-header > div:first-child { flex: 1 1 250px; }
 .user-access-account { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-left: auto; }
+.user-account-form { flex: 0 0 auto; border-bottom: 1px solid var(--color-outline-variant); padding: .6rem 0; }
+.user-account-form h3 { margin: 0 0 .5rem; font-size: .95rem; }
+.user-account-form .user-access-account { margin: 0; }
+.user-account-login { display: grid; gap: .25rem; min-width: 0; flex: 1 1 180px; font-size: .85rem; }
+.user-account-login input { width: 100%; min-width: 0; }
+.user-account-form .user-account-help, .user-account-form [role="status"] { font-size: .8rem; margin: .4rem 0 0; }
+.user-account-form [role="status"]:empty { display: none; }
+@media (max-height: 700px), (max-width: 600px) {
+  .user-account-form { max-height: 30vh; overflow-y: auto; }
+}
 .rbac-dialog .user-access-account .rbac-check { margin: .35rem 0; font-size: .85rem; line-height: 1.5; }
 .user-access-header > button { flex-shrink: 0; white-space: nowrap; }
 .user-access-guide { color: var(--color-on-surface-variant); font-size: .85rem; }

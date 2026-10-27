@@ -63,7 +63,7 @@ alterar dados persistidos. Requer estrutura RBAC e migração de módulos 005.
 
 ## Configuração de acesso por usuário
 
-Na lista de Funcionários em Settings, **Perfil** abre os acessos daquele funcionário.
+Na lista de Funcionários em Settings, **Usuário e acessos** abre a conta e os acessos daquele funcionário.
 O modal apresenta à esquerda a árvore **Aplicação → Módulo → UHE**. Todas as aplicações
 e todos os módulos são listados, mesmo sem acesso configurado; apenas UHEs com concessão
 aparecem no terceiro nível. Concessões bloqueadas, inativas, agendadas ou expiradas
@@ -80,19 +80,23 @@ Selecionar um acesso existente permite editar seus estados, datas e perfis; apli
 e módulo/UHE ficam fixos. Para configurar outra UHE, selecione novamente o módulo
 na árvore e escolha a UHE no formulário. Escopo duplicado retorna 409.
 Sem conta em `ENG_USUARIOS`, a tela informa a ausência e desabilita a concessão.
-Contas não são criadas automaticamente; o bloqueio global não é alterado.
-No cabeçalho, ao lado do nome e próximo de **Fechar**, os checkboxes **Administrador
-geral** e **SSO habilitado** editam `ENG_USUARIOS.ADMIN` e `SSO_HABILITADO`. As marcações
-pendentes são preservadas ao navegar pela árvore e gravadas ao **Salvar acesso**,
-na mesma transação da concessão/perfis. Falhas revertem ambas as alterações.
-É necessário selecionar um escopo/UHE válido para esse salvamento conjunto.
-As flags não criam conta nem alteram identidade Azure ou senha. Exigem ADMIN no
-servidor; a auditoria da conta registra autor/data somente quando as flags mudam.
+Na seção **Conta de usuário**, **Habilitar como usuário** cria explicitamente uma conta
+em `ENG_USUARIOS`, vinculada ao funcionário. Login obrigatório com até 50 caracteres,
+inicialmente sugerido pelo e-mail quando couber; após a criação, fica somente para leitura.
+Administrador geral, SSO e bloqueio começam desmarcados. Para habilitar o SSO, é necessário
+um e-mail válido no funcionário ou uma identidade Microsoft já vinculada à conta.
+A criação registra autor/data e rejeita conta ou login duplicados, sem criar concessões.
+Senha e identidade Azure não são cadastradas nem alteradas por esse formulário.
+
+**Salvar conta** altera **Administrador geral**, **SSO habilitado** e **Conta bloqueada**,
+com auditoria, independentemente de aplicação, módulo ou UHE. Essas marcações pendentes
+são preservadas ao navegar pela árvore. **Salvar acesso** grava somente a concessão/perfis
+e preserva as alterações pendentes da conta. Cada operação é transacional e exige ADMIN.
 O botão **Novo acesso** foi removido porque selecionar o módulo já limpa a concessão
 selecionada e disponibiliza a configuração de outra UHE.
 
 Ao remover o próprio ADMIN, a tela recarrega a lista como usuário sem privilégios.
-Ao desabilitar o próprio SSO, redireciona para o login após o salvamento confirmado.
+Ao desabilitar o próprio SSO ou bloquear a própria conta, redireciona para o login após o salvamento confirmado.
 A validação existente da sessão consulta esses campos nas próximas requisições.
 Perfis inativos são identificados e podem ser mantidos no cadastro.
 

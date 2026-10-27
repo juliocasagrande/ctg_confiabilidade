@@ -18,6 +18,8 @@ const fixtures = {
 const saved = [];
 const userData = { user: { id: '7', name: 'Usuário de teste com nome completo', active: true, hasAccount: true, blocked: false, admin: false }, applications: fixtures.applications, uhes: [{ id: 1, name: 'Usina de teste', active: true }], roles: fixtures.roles, grants: [{ id: '5', applicationId: 1, uheId: 1, active: true, blocked: false, validFrom: null, validUntil: null }], userRoles: [{ grantId: '5', roleId: 30 }] };
 const userSaved = [];
+const accountSaved = [];
+Object.assign(userData.user, {login:'teste',email:'teste@example.com'});
 userData.user.ssoEnabled = true;
 const bulkSaved = [];
 let sessionUser = { id:'99',name:'Usuário de teste',admin:false,access:{admin:false,permissions:[]} };
@@ -50,6 +52,12 @@ const server = http.createServer(async (req, res) => {
     const payload = JSON.parse(Buffer.concat(chunks).toString()); bulkSaved.push(payload);
     if (payload.account) Object.assign(userData.user, payload.account);
     res.setHeader('Content-Type', 'application/json'); res.writeHead(201); res.end(JSON.stringify({ item: { id: null, createdCount: 1, skippedCount: 1, activeCount: 2 } })); return;
+  }
+  if (req.url === '/api/settings/user-access/7/account' && ['POST','PUT'].includes(req.method)) {
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const payload = JSON.parse(Buffer.concat(chunks).toString()); accountSaved.push(payload);
+    Object.assign(userData.user,payload,{hasAccount:true});
+    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({item:{id:'7'}}));return;
   }
   if (req.url === '/api/settings/user-access/7') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(userData)); return; }
   if (req.url === '/api/settings/user-access/7/grants/5' && req.method === 'PUT') {
@@ -191,10 +199,14 @@ async function run() {
       const screenshot = await command('Page.captureScreenshot', { captureBeyondViewport: true });
       fs.writeFileSync(path.join(output, `user-access-${width}.png`), Buffer.from(screenshot.data, 'base64'));
       if (width === 390) {
-        await evaluate(`document.querySelector('[data-access-sso]').checked=false;document.querySelector('[data-access-sso]').dispatchEvent(new Event('change'));document.querySelector('[data-access-module="11"]').click();document.querySelector('[data-access-grant="5"]').click();document.querySelector('.user-access-dialog [name="blocked"]').checked=true;document.querySelector('.user-access-dialog form').requestSubmit()`);
+        await evaluate(`document.querySelector('[data-access-sso]').checked=false;document.querySelector('[data-access-sso]').dispatchEvent(new Event('change'));document.querySelector('[data-access-module="11"]').click();document.querySelector('[data-access-grant="5"]').click();document.querySelector('.user-access-dialog [name="blocked"]').checked=true;document.querySelector('.user-access-form').requestSubmit()`);
         for (let attempt=0;attempt<100 && !userSaved.length;attempt++) await new Promise(resolve=>setTimeout(resolve,50));
         assert.equal(userSaved[0].blocked, true); assert.deepEqual(userSaved[0].roleIds, ['30']); assert.equal(userSaved[0].moduleId, '10');
-        assert.equal(userSaved[0].account.admin, true); assert.equal(userSaved[0].account.ssoEnabled, false);
+        assert.equal(userSaved[0].account, undefined);
+        await evaluate(`new Promise(resolve=>setTimeout(resolve,100))`);
+        await evaluate(`document.querySelector('.user-account-form').requestSubmit()`);
+        for (let attempt=0;attempt<100 && !accountSaved.length;attempt++) await new Promise(resolve=>setTimeout(resolve,50));
+        assert.equal(accountSaved[0].admin,true);assert.equal(accountSaved[0].ssoEnabled,false);
         await evaluate(`new Promise(resolve=>setTimeout(resolve,100))`);
       }
       await evaluate(`document.querySelector('.user-access-dialog [data-access-close]').click();new Promise(resolve=>setTimeout(resolve,50))`);
@@ -204,7 +216,7 @@ async function run() {
     await evaluate(`document.querySelector('[data-access-module="10"]').click(); document.querySelector('.user-access-dialog [name="roleIds"]').checked=true;document.querySelector('.user-access-dialog [name="blocked"]').checked=true;const select=document.querySelector('.user-access-dialog [name="uheId"]');select.value='all';select.dispatchEvent(new Event('change'))`);
     assert.equal(await evaluate(`document.querySelector('.user-access-dialog [data-access-all-hint]').hidden`), false);
     assert.equal(await evaluate(`document.querySelector('.user-access-dialog [name="roleIds"]').checked`), true);
-    await evaluate(`document.querySelector('.user-access-dialog form').requestSubmit()`);
+    await evaluate(`document.querySelector('.user-access-form').requestSubmit()`);
     for (let attempt=0;attempt<100 && !bulkSaved.length;attempt++) await new Promise(resolve=>setTimeout(resolve,50));
     assert.equal(bulkSaved[0].allUhes, true); assert.equal(bulkSaved[0].uheId, null);
     assert.equal(bulkSaved[0].moduleId, '10'); assert.deepEqual(bulkSaved[0].roleIds, ['30']); assert.equal(bulkSaved[0].blocked, true);
@@ -227,6 +239,22 @@ async function run() {
     assert.equal(await evaluate(`document.querySelectorAll('[data-access-module]').length`), 3);
     assert.equal(await evaluate(`document.querySelectorAll('[data-access-grant]').length`), 0);
     console.log('Concessões globais preservadas e árvore sem acessos configurados: OK');
+    await evaluate(`document.querySelector('[data-access-close]').click();new Promise(resolve=>setTimeout(resolve,50))`);
+    Object.assign(userData.user,{hasAccount:false,login:null,admin:false,ssoEnabled:false,blocked:false});
+    await evaluate(`import('/js/settings-user-access.js').then(module=>module.openUserAccess('7'))`);
+    assert.equal(await evaluate(`document.querySelector('.user-access-form fieldset').disabled`),true);
+    assert.equal(await evaluate(`document.querySelector('[data-access-admin]').checked`),false);
+    await evaluate(`document.querySelector('.user-account-form').requestSubmit()`);
+    for (let attempt=0;attempt<100;attempt++) {
+      if (await evaluate(`document.querySelector('[data-account-status]').textContent.includes('Conta criada')`)) break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.equal(accountSaved.length,2);
+    assert.equal(accountSaved[1].login,'teste@example.com');
+    assert.equal(accountSaved[1].admin,false);
+    assert.equal(await evaluate(`document.querySelector('.user-access-form fieldset').disabled`),false);
+    assert.equal(await evaluate(`document.querySelector('[data-account-status]').textContent.includes('Conta criada')`),true);
+    console.log('Criação explícita da conta libera perfis e mantém administrador desmarcado: OK');
     async function navigate(url,ready) {
       await command('Page.navigate',{url:`http://127.0.0.1:${server.address().port}${url}`});
       for(let attempt=0;attempt<100;attempt++) { if(await evaluate(ready)) return; await new Promise(resolve=>setTimeout(resolve,50)); }
@@ -248,6 +276,31 @@ async function run() {
     assert.equal(await evaluate(`document.querySelectorAll('[data-edit="2"]').length`),0);
     assert.equal(await evaluate(`document.querySelectorAll('[data-state][data-id="2"]').length`),0);
     assert.equal(await evaluate(`document.querySelector('#new-planning-button').hidden`),false);
+    await evaluate(`document.querySelector('[data-gantt-item="2"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#planning-dialog').open`),false,'Barra de UHE sem EDITAR deve bloquear abertura');
+    await evaluate(`document.querySelector('[data-gantt-item="1"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#planning-dialog').open`),true,'Barra de UHE com EDITAR deve abrir edicao');
+    assert.equal(await evaluate(`document.querySelector('#planning-form').elements.namedItem('plantId').value`),'1');
+    await evaluate(`document.querySelector('#planning-dialog').close();document.querySelector('[data-gantt-item="1"]').dataset.edit='2';document.querySelector('[data-gantt-item="1"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#planning-dialog').open`),false,'Alterar data-edit nao deve contornar a permissao da UHE');
+    for (const width of [1440,390]) {
+      await command('Emulation.setDeviceMetricsOverride',{width,height:600,deviceScaleFactor:1,mobile:false});
+      const sticky = JSON.parse(await evaluate(`(async()=>{
+        const main=document.querySelector('.planning-main');
+        main.style.minHeight='2000px';
+        window.scrollTo({top:500,behavior:'instant'});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const header=document.querySelector('.planning-header');
+        const result={scrolled:window.scrollY>0,top:header.getBoundingClientRect().top,aboveGantt:Number(getComputedStyle(header).zIndex)>5};
+        window.scrollTo({top:0,behavior:'instant'});
+        main.style.minHeight='';
+        return JSON.stringify(result);
+      })()`));
+      assert.equal(sticky.scrolled,true);
+      assert.equal(sticky.top,0,`Cabecalho fixo em ${width}px`);
+      assert.equal(sticky.aboveGantt,true);
+    }
+    console.log('Cabecalho fixo no desktop e celular; cliques no Gantt respeitam EDITAR por UHE: OK');
     await evaluate(`document.querySelector('#planning-plant-filter').value='2';document.querySelector('#planning-plant-filter').dispatchEvent(new Event('change'))`);
     for(let attempt=0;attempt<100;attempt++) { if(await evaluate(`document.querySelector('#new-planning-button').hidden`))break;await new Promise(resolve=>setTimeout(resolve,50)); }
     assert.equal(await evaluate(`document.querySelector('#new-planning-button').hidden`),true);
@@ -256,6 +309,8 @@ async function run() {
     assert.ok(Object.values(JSON.parse(await menuState())).every(Boolean));
     await navigate('/planning.html',`document.querySelectorAll('[data-gantt-item]').length===2`);
     assert.ok(await evaluate(`document.querySelectorAll('[data-edit="2"]').length>0`));
+    await evaluate(`document.querySelector('[data-gantt-item="2"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#planning-dialog').open`),true,'ADMIN pode editar pela barra do Gantt');
     console.log('Navegação por aplicação, usuário sem perfil, edição por UHE e ADMIN: OK');
     console.log(`Capturas: ${output}`);
   } finally {
