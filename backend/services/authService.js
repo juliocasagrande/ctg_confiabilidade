@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { getAuthConfig } = require('../config/auth');
 const {
   findUserByAzureIdentity,
-  findUniqueUserByEmail,
+  findUniqueUserByIdentifiers,
   recordSuccessfulSsoLogin,
   findCurrentSessionUser
 } = require('../repositories/authRepository');
@@ -23,10 +23,16 @@ function httpError(statusCode, message) {
   return error;
 }
 
-/** Normaliza a primeira claim de e-mail utilizável emitida pelo Azure. */
+/** Normaliza todos os identificadores do token validado, sem descartar e-mails alternativos. */
+function extractAzureIdentifiers(payload) {
+  return [...new Set([payload.preferred_username, payload.email, payload.unique_name, payload.upn]
+    .filter(value => typeof value === 'string')
+    .map(value => value.trim().toLowerCase()).filter(Boolean))];
+}
+
+/** Primeiro identificador disponível, usado para registrar o UPN no primeiro vínculo. */
 function extractAzureEmail(payload) {
-  const candidate = payload.preferred_username || payload.email || payload.unique_name || payload.upn;
-  return String(candidate || '').trim().toLowerCase();
+  return extractAzureIdentifiers(payload)[0] || '';
 }
 
 /** Valida assinatura, emissor, audiência, algoritmo, tenant e validade do ID token. */
@@ -79,10 +85,11 @@ async function authenticateAzureUser(idToken) {
   const payload = await verifyAzureIdToken(idToken);
   const tenantId = String(payload.tid);
   const objectId = String(payload.oid);
-  const email = extractAzureEmail(payload);
+  const identifiers = extractAzureIdentifiers(payload);
+  const email = identifiers[0] || '';
 
   let user = await findUserByAzureIdentity(tenantId, objectId);
-  if (!user && email) user = await findUniqueUserByEmail(email);
+  if (!user && identifiers.length) user = await findUniqueUserByIdentifiers(identifiers);
   assertUserCanSignIn(user);
 
   await recordSuccessfulSsoLogin(user.employeeId, tenantId, objectId, email);
@@ -128,6 +135,7 @@ module.exports = {
   authenticateAzureUser,
   createSessionToken,
   verifySessionToken,
-  extractAzureEmail
+  extractAzureEmail,
+  extractAzureIdentifiers
 };
 

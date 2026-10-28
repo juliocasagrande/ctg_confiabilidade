@@ -88,6 +88,9 @@ a {
 }
 
 .settings-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   min-height: 92px;
   display: flex;
   align-items: center;
@@ -1261,7 +1264,7 @@ button:disabled {
 
 /* Painéis de aplicações e árvore da estrutura RBAC. */
 #rbac-settings { padding: 1.25rem; min-width: 0; }
-#rbac-settings .configuration-heading { display: block; padding: 0 0 1rem; }
+#rbac-settings .configuration-heading { display: grid; grid-template-columns: 32px minmax(0, 1fr); padding: 0 0 1rem; }
 #rbac-settings .configuration-heading h2 { margin: 0; line-height: 1.4; overflow-wrap: normal; }
 .rbac-workspace { display: grid; grid-template-columns: minmax(240px, .8fr) minmax(0, 2fr); gap: 1.25rem; margin-top: 1.5rem; align-items: start; }
 .rbac-app-panel, .rbac-structure-panel { min-width: 0; border: 1px solid var(--color-outline-variant); border-radius: .75rem; background: var(--color-surface-container-lowest); overflow: hidden; }

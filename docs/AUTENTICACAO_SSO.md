@@ -11,10 +11,15 @@ A página `/availability.html` exige sessão SSO e redireciona ao login quando n
 5. O backend valida assinatura RS256 pelo JWKS do tenant, emissor, audiência,
    tenant e expiração.
 6. A conta é localizada primeiro por `AZURE_TENANT_ID + AZURE_OID`. Para contas
-   ainda não vinculadas, há fallback único por `AZURE_UPN` ou
-   `ENG_FUNCIONARIOS.EMAIL`.
+   ainda não vinculadas (OID e tenant nulos), todos os identificadores textuais do
+   token validado (`preferred_username`, `email`, `unique_name`, `upn`) são comparados
+   com `AZURE_UPN`, `LOGIN_REDE` e `ENG_FUNCIONARIOS.EMAIL`. A busca exige uma única
+   conta no conjunto dos identificadores; correspondências com funcionários distintos
+   impedem o login. UPN diferente do e-mail não descarta a claim `email`.
 7. Nenhuma conta é criada. O acesso exige funcionário ativo, usuário não
    bloqueado e `SSO_HABILITADO = 1`.
+   Após essas verificações, o primeiro login preenche OID e tenant e registra o UPN
+   e o último login SSO. Campos Azure nulos antes desse login são esperados.
 8. O backend emite um JWT próprio em cookie `HttpOnly`, `SameSite=Lax` e, em
    HTTPS, `Secure`.
 

@@ -30,22 +30,34 @@ async function findUserByAzureIdentity(tenantId, objectId) {
 }
 
 /**
- * Localiza uma única conta previamente cadastrada pelo UPN Azure ou e-mail funcional.
+ * Localiza uma única conta previamente cadastrada por qualquer identificador validado.
  * Mais de uma correspondência é considerada ambígua e não autentica ninguém.
  */
-async function findUniqueUserByEmail(email) {
+async function findUniqueUserByIdentifiers(identifiers) {
+  const values = [...new Set(identifiers.filter(value => typeof value === 'string')
+    .map(value => value.trim().toLowerCase()).filter(Boolean))];
+  if (!values.length) return null;
   const pool = await getPool();
   const result = await pool.request()
-    .input('email', sql.NVarChar(255), email)
+    .input('identifiers', sql.NVarChar(sql.MAX), JSON.stringify(values))
     .query(`SELECT TOP (2) * FROM (${USER_SELECT}
       WHERE u.AZURE_OID IS NULL
         AND u.AZURE_TENANT_ID IS NULL
         AND (
-          LOWER(LTRIM(RTRIM(COALESCE(u.AZURE_UPN, '')))) = LOWER(@email)
-          OR LOWER(LTRIM(RTRIM(COALESCE(f.EMAIL, '')))) = LOWER(@email)
+          EXISTS (
+            SELECT 1 FROM OPENJSON(@identifiers) i
+            WHERE i.value = LOWER(LTRIM(RTRIM(COALESCE(u.AZURE_UPN, ''))))
+              OR i.value = LOWER(LTRIM(RTRIM(COALESCE(u.LOGIN_REDE, ''))))
+              OR i.value = LOWER(LTRIM(RTRIM(COALESCE(f.EMAIL, ''))))
+          )
         )
     ) matches;`);
   return result.recordset.length === 1 ? result.recordset[0] : null;
+}
+
+/** Compatibilidade com consultas que fornecem somente um e-mail. */
+async function findUniqueUserByEmail(email) {
+  return findUniqueUserByIdentifiers([email]);
 }
 
 /** Atualiza o último login e fixa a identidade Azure quando a conta ainda não tinha OID. */
@@ -79,6 +91,7 @@ async function findCurrentSessionUser(employeeId) {
 module.exports = {
   findUserByAzureIdentity,
   findUniqueUserByEmail,
+  findUniqueUserByIdentifiers,
   recordSuccessfulSsoLogin,
   findCurrentSessionUser
 };

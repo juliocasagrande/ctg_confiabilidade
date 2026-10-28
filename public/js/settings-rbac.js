@@ -1,4 +1,5 @@
 import { getJson } from './api.js';
+import { replaceLocalIcons } from './icons.js';
 
 const labels = {
   applications: { title: 'Aplicações', singular: 'aplicação', create: 'Nova aplicação', max: 50 },
@@ -35,7 +36,7 @@ function options(items) {
 function render() {
   const selected = data.applications.find(item => same(item.id, applicationId));
   root().innerHTML = `
-    <div class="configuration-heading"><h2>Estrutura de controle de acesso</h2></div>
+    <div class="configuration-heading"><i data-local-icon="person-lock"></i><h2>Estrutura de controle de acesso</h2></div>
     <p class="rbac-intro">Cadastre aplicações, organize seus módulos e regras e componha os conjuntos de permissões dos perfis.</p>
     <div class="rbac-workspace">
     <section class="rbac-app-panel" aria-labelledby="rbac-app-title">
@@ -54,6 +55,7 @@ function render() {
     <p id="rbac-status" role="status"></p>
     <ul class="rbac-tree" id="rbac-rows" aria-label="${kind === 'modules' ? 'Módulos e permissões' : 'Perfis e permissões vinculadas'}"></ul>
     </section></div>`;
+  replaceLocalIcons(root());
   root().querySelector('#rbac-new-application').onclick = () => openEditor(null, 'applications');
   root().querySelectorAll('[data-rbac-app]').forEach(button => {
     button.onclick = () => { applicationId = button.dataset.rbacApp; search = ''; render(); };
