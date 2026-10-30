@@ -6,6 +6,46 @@
     12px/1.6 Inter,
     sans-serif;
 }
+#availability-status:empty {
+  display: none;
+}
+.availability-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.availability-charts .availability-chart-panel {
+  min-width: 0;
+  height: auto;
+  overflow: hidden;
+}
+.availability-chart-panel .planning-panel-header {
+  min-height: 64px;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.availability-chart-panel .planning-panel-header h2 {
+  font-size: 18px;
+}
+.availability-chart {
+  width: 100%;
+  height: 260px;
+}
+.availability-charts-total {
+  flex-shrink: 0;
+  color: var(--color-primary);
+  font: 600 16px/1.3 Inter, sans-serif;
+  white-space: nowrap;
+}
+#availability-overview > .planning-panel {
+  height: max(260px, calc(100vh - 490px));
+}
+.availability-data-table.availability-table th,
+.availability-data-table.availability-table td {
+  padding: 6px 5px;
+  line-height: 1.35;
+}
 .availability-table {
   table-layout: fixed;
 }
@@ -167,6 +207,9 @@
   }
 }
 @media (max-width: 900px) {
+  .availability-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
   #availability-filters select {
     width: 100%;
   }

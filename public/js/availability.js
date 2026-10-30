@@ -1,6 +1,7 @@
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
+import { buildAvailabilityChartData, createAvailabilityCharts } from './availability-charts.js';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const yearSelect = document.querySelector('#availability-year');
@@ -10,6 +11,7 @@ const byUnitCheckbox = document.querySelector('#availability-by-unit');
 const status = document.querySelector('#availability-status');
 let requestId = 0;
 let scheduleRequestId = 0;
+let charts;
 const schedulesPage = document.querySelector('#availability-schedules-page');
 let overviewPosition = { x: 0, y: 0, focus: null };
 const scheduleColumns = [
@@ -26,6 +28,7 @@ function returnToAvailability() {
   schedulesPage.hidden = true;
   document.querySelector('#availability-header').hidden = false;
   document.querySelector('#availability-overview').hidden = false;
+  charts?.resize();
   overviewPosition.focus?.focus({ preventScroll: true });
   window.scrollTo(overviewPosition.x, overviewPosition.y);
 }
@@ -151,6 +154,7 @@ async function loadAvailability() {
   if (!schedulesPage.hidden) returnToAvailability();
   ++scheduleRequestId;
   const current = ++requestId;
+  charts.showLoading();
   status.textContent = 'Carregando dados...';
   document.querySelector('#availability-body').replaceChildren();
   document.querySelector('#availability-count').textContent = '';
@@ -158,21 +162,39 @@ async function loadAvailability() {
   if (yearSelect.value) query.set('year', yearSelect.value);
   if (plantSelect.value) query.set('plant', plantSelect.value);
   if (plantSelect.value && byUnitCheckbox.checked) query.set('byUnit', 'true');
+  const selection = {
+    year: yearSelect.value, plant: plantSelect.value,
+    plantName: plantSelect.selectedOptions[0].textContent
+  };
+  const unitQuery = new URLSearchParams(query);
+  unitQuery.set('byUnit', 'true');
   try {
-    const data = await getJson(`/api/availability?${query}`);
+    const tableRequest = getJson(`/api/availability?${query}`);
+    // Os gráficos por UG independem do modo de exibição escolhido para a tabela.
+    const chartRequest = selection.year && selection.plant && !byUnitCheckbox.checked
+      ? getJson(`/api/availability?${unitQuery}`) : tableRequest;
+    const [tableResult, chartResult] = await Promise.allSettled([tableRequest, chartRequest]);
     if (current !== requestId) return;
+    if (tableResult.status === 'rejected') throw tableResult.reason;
+    const data = tableResult.value;
     const years = [...new Set([currentYear, ...data.years.map(Number)])].sort((a, b) => b - a);
     setOptions(yearSelect, years.map((year) => ({ id: year, name: year })), 'Todos');
     setOptions(plantSelect, data.plants, 'Todas');
     updateUnitToggle();
     render(data);
+    if (chartResult.status === 'fulfilled') charts.render(buildAvailabilityChartData(chartResult.value.items, selection));
+    else charts.showError();
   } catch (error) {
-    if (current === requestId) status.textContent = error.message || 'Não foi possível carregar as paradas programadas.';
+    if (current === requestId) {
+      charts.showError();
+      status.textContent = error.message || 'Não foi possível carregar as paradas programadas.';
+    }
   }
 }
 
 /** Seleciona o ano atual, associa filtros e navegação e valida a sessão antes da carga. */
 async function init() {
+  charts = createAvailabilityCharts();
   yearSelect.add(new Option(currentYear, currentYear));
   yearSelect.value = String(currentYear);
   replaceLocalIcons();
@@ -190,6 +212,7 @@ async function init() {
     await initializeAuthenticatedPage();
     await loadAvailability();
   } catch (error) {
+    charts.showError();
     status.textContent = error.message;
   }
 }

@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/css/planning.css" />
     <link rel="stylesheet" href="/css/availability.css" />
     <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <script defer src="/vendor/echarts/echarts.min.js"></script>
     <script type="module" src="/js/availability.js"></script>
   </head>
   <body class="planning-body">
@@ -21,7 +22,7 @@
       <aside class="sidebar executive-sidebar" id="sidebar">
         <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
         <nav class="side-nav" aria-label="Navegação principal">
-          <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão Geral</span></a>
+          <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
           <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
           <a class="nav-item active" aria-current="page" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
           <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
@@ -54,6 +55,16 @@
           </form>
         </header>
         <section class="planning-page" id="availability-overview">
+          <section class="availability-charts" aria-label="Gráficos de horas de paradas programadas" aria-busy="true">
+            <article class="planning-panel availability-chart-panel" aria-labelledby="availability-bars-title">
+              <div class="planning-panel-header"><div><span>HORAS DE PARADAS PROGRAMADAS</span><h2 id="availability-bars-title">Horas por UHE e mês</h2></div></div>
+              <div id="availability-bars" class="availability-chart" role="img" aria-label="Carregando gráfico de barras"></div>
+            </article>
+            <article class="planning-panel availability-chart-panel" aria-labelledby="availability-waterfall-title">
+              <div class="planning-panel-header"><div><span>COMPOSIÇÃO DO TOTAL · CASCATA</span><h2 id="availability-waterfall-title">Composição mensal do ano</h2></div><strong id="availability-charts-total" class="availability-charts-total"></strong></div>
+              <div id="availability-waterfall" class="availability-chart" role="img" aria-label="Carregando gráfico de cascata"></div>
+            </article>
+          </section>
           <section class="planning-panel" aria-labelledby="availability-title">
             <div class="planning-panel-header"><div><span>DISPONIBILIDADE ANUAL</span><h2 id="availability-title">Consolidado por UHE</h2></div><span id="availability-count" aria-live="polite"></span></div>
             <p class="availability-note">Selecione uma UHE e marque Listar por UG para consultar suas unidades. Valores mensais e indisponibilidade em horas; disponibilidade em %.</p>

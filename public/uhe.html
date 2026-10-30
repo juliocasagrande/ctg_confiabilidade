@@ -23,7 +23,7 @@
       </div>
 
       <nav class="side-nav" aria-label="Navegação principal">
-        <a class="nav-item active" href="/." title="Home"><i data-local-icon="house"></i><span>Visão Geral</span></a>
+        <a class="nav-item active" href="/." title="Home"><i data-local-icon="house"></i><span>Visão CTG</span></a>
         <a class="nav-item" href="#availability"><i data-local-icon="clock-3"></i><span>Disponibilidade</span></a>
         <a class="nav-item" href="/forced-outages.html"><i data-local-icon="triangle-alert"></i><span>Paradas Forçadas</span></a>
         <a class="nav-item" href="#generators"><i data-local-icon="calendar-clock"></i><span>Paradas Programadas</span></a>
@@ -36,7 +36,9 @@
         <a class="nav-item" href="#"><i data-local-icon="folder-kanban"></i><span>Documentos</span></a>
         <a class="nav-item" href="#"><i data-local-icon="bell"></i><span>Alertas</span><b class="alert-badge">8</b></a>
         <a hidden data-admin-only class="nav-item" href="/settings.html"><i data-local-icon="settings-2"></i><span>Configurações</span></a>
-        <a class="nav-item nav-separated" href="#"><img id="userimg" class="avatar" src="assets/avatar-default.svg" /><span id="username">Usuário</span><i id="logout-button" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></i></a>
+        <a class="nav-item nav-separated" href="#"><img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" /><span id="username">Usuário</span></a>
+        <a class="nav-item" href="#" id="logout-button" title="Fazer logout" ><i data-local-icon="logout"></i></i>Sair</a>
+        <!-- <a class="nav-item nav-separated" href="#"><img id="userimg" class="avatar" src="assets/avatar-default.svg" /><span id="username">Usuário</span><i id="logout-button" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></i></a> -->
       </nav>
 
       <div class="sidebar-theme-footer">
@@ -68,32 +70,35 @@
           </div>
           <i data-local-icon="chevron-right"></i><strong id="selected-plant-breadcrumb">Usina</strong>
         </div>
-      </header>
-
-      <section class="page" id="overview">
-        <div class="page-heading">
-          <div>
-            <div class="title-row"><h1 id="plant-name">CARREGANDO</h1><span class="status-pill" id="plant-status">—</span></div>
-            <p class="plant-meta"><span id="river">—</span><i></i><span id="city">—</span><i></i><span id="ons-code">—</span></p>
-          </div>
-          <div class="toolbar">
-            <div class="period-selector">
-              <button class="control date-control" id="period-selector-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-selector-menu">
-                <span id="reference-period">—</span><i data-local-icon="calendar-days"></i>
-              </button>
-              <div class="period-selector-menu" id="period-selector-menu" role="dialog" aria-label="Alterar período do dashboard" hidden>
-                <label for="reference-date-input">Data final do período</label>
-                <input id="reference-date-input" type="date">
-                <small>O início será 1º de janeiro. A comparação usa o mesmo período do ano anterior.</small>
-                <div class="period-selector-actions">
-                  <button id="period-current-button" type="button">Período atual</button>
-                  <button id="period-apply-button" type="button">Aplicar</button>
+        <div class="plant-info">
+          <div class="page-heading">
+            <div>
+              <div class="title-row"><h1 id="plant-name">CARREGANDO</h1><span class="status-pill" id="plant-status">—</span></div>
+              <p class="plant-meta"><span id="river">—</span><i></i><span id="city">—</span><i></i><span id="ons-code">—</span></p>
+            </div>
+            <div class="toolbar">
+              <div class="period-selector">
+                <button class="control date-control" id="period-selector-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-selector-menu">
+                  <span id="reference-period">—</span><i data-local-icon="calendar-days"></i>
+                </button>
+                <div class="period-selector-menu" id="period-selector-menu" role="dialog" aria-label="Alterar período do dashboard" hidden>
+                  <label for="reference-date-input">Data final do período</label>
+                  <input id="reference-date-input" type="date">
+                  <small>O início será 1º de janeiro. A comparação usa o mesmo período do ano anterior.</small>
+                  <div class="period-selector-actions">
+                    <button id="period-current-button" type="button">Período atual</button>
+                    <button id="period-apply-button" type="button">Aplicar</button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
+      </header>
+        
+        <section class="page" id="overview">
+          
         <div class="overview-grid">
           <article class="plant-photo-card panel" id="plant-photo-card" aria-label="Fotografia da usina selecionada">
             <img id="plant-photo" alt="Fotografia da usina selecionada" hidden>

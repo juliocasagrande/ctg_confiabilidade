@@ -30,8 +30,16 @@
         <nav class="side-nav" aria-label="Navegação principal">
           <a class="nav-item active" href="#overview"
             ><i data-local-icon="panels-top-left"></i
-            ><span>Visão Geral</span></a
+            ><span>Visão CTG</span></a
           >
+          <div class="plants-nav-group">
+            <button class="nav-item plants-menu-toggle" id="plants-menu-toggle" type="button" aria-expanded="false" aria-controls="plants-submenu">
+              <i data-local-icon="power"></i><span>Visão por Usina</span><i class="plants-menu-chevron" data-local-icon="chevron-down"></i>
+            </button>
+            <div class="plants-submenu" id="plants-submenu" hidden>
+              <span class="plants-submenu-status">Carregando usinas...</span>
+            </div>
+          </div>
           <a hidden id="planning-link" class="nav-item" href="/planning.html" title="Cronograma de manutenção"
             ><i data-local-icon="calendar-clock"></i
             ><span>Planejamento</span></a
@@ -47,14 +55,6 @@
             ><i data-local-icon="orbit"></i
             ><span>Desempenho - Forecast</span></a
           >
-          <div class="plants-nav-group">
-            <button class="nav-item plants-menu-toggle" id="plants-menu-toggle" type="button" aria-expanded="false" aria-controls="plants-submenu">
-              <i data-local-icon="power"></i><span>Usinas</span><i class="plants-menu-chevron" data-local-icon="chevron-down"></i>
-            </button>
-            <div class="plants-submenu" id="plants-submenu" hidden>
-              <span class="plants-submenu-status">Carregando usinas...</span>
-            </div>
-          </div>
           <a hidden class="nav-item" href="https://engenharia.ctgbr.com.br:9293/" target="_blank" rel="noopener noreferrer" title="Rotas MDM"
             ><i data-local-icon="clock-arrow-up"></i
             ><span>Rotas Off-line</span></a
