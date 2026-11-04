@@ -15,6 +15,7 @@ const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
@@ -65,7 +66,7 @@ function serveStatic(requestPath, response) {
 
     const extension = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[extension] || 'application/octet-stream';
-    const cacheControl = ['.html', '.css', '.js'].includes(extension)
+    const cacheControl = ['.html', '.css', '.js', '.mjs'].includes(extension)
       ? 'no-cache'
       : 'public, max-age=3600';
     response.writeHead(200, {

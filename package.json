@@ -6,6 +6,7 @@
   "main": "server.js",
   "scripts": {
     "dist": "node scripts/build-dist.js",
+    "check:risks": "node --check backend/repositories/riskEditRepository.js && node --check public/js/risk-form.js && node --check public/js/risk-classification.mjs && node --test tests/risks.test.js",
     "start": "node server.js",
     "dev": "node --watch server.js",
     "db:migrate:access": "node backend/scripts/runAccessMigration.js",

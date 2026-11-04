@@ -1,16 +1,18 @@
 import { getJson } from './api.js';
 import { canAccess } from './auth-session.js';
+import { classifyRisk } from './risk-classification.mjs';
 
 const fields = [
   ['ID_RISCO','Código','text',100],['ANO_ABERTURA','Ano','number'],['UHE_ID','UHE','select'],
   ['STATUS_ID','Status','select'],['OBS_STATUS','Observação do status','textarea',300],
   ['SISTEMA_ID','Sistema','select'],['LOCALIZACAO_ID','Localização','select'],['SUBSISTEMA_ID','Subsistema','select'],
-  ['EQUIPAMENTO','Equipamento','text',200],['DESVIO','Desvio','textarea'],['ESPECIALIDADE_ID','Especialidade','select'],
+  ['CRITICIDADE_SUBSISTEMA','Criticidade do subsistema','text',10],
+  ['EQUIPAMENTO','Equipamento','text',200],['ESPECIALIDADE_ID','Especialidade','select'],['DESVIO','Desvio','textarea'],
   ['RECOMENDACAO','Recomendação','textarea'],['PROBABILIDADE_ID','Probabilidade','select'],
-  ['CONSEQUENCIA_ID','Consequência','select'],['RISCO_ID','Risco','select'],['ACAO_ID','Ação','select'],
+  ['CONSEQUENCIA_ID','Consequência','select'],['RISCO_ID','Risco','text'],['ACAO_ID','Ação','select'],
   ['RASTREAMENTO_ACAO','Rastreamento da ação','textarea',300],['RESPONSAVEL_ID','Responsável','select'],
   ['PRAZO_EXECUCAO','Prazo','text',50],['EVIDENCIA_LINK','Evidência','textarea'],
-  ['CRITICIDADE_SUBSISTEMA','Criticidade do subsistema','text',10],['COMENTARIOS','Comentários','textarea'],
+  ['COMENTARIOS','Comentários','textarea'],
   ['EXPECTATIVA','Expectativa','number'],['SOBRESSALENTE','Sobressalente','checkbox'],['CRITICIDADE','Para o Relatório','checkbox']
 ];
 
@@ -27,6 +29,10 @@ export function initializeRiskForm(onSaved, context) {
   let opening = 0;
   let saving = false;
   const controls = {};
+  const riskIndicator = document.createElement('span');
+  riskIndicator.className = 'risk-form-indicator';
+  riskIndicator.setAttribute('aria-hidden', 'true');
+  riskIndicator.hidden = true;
   fields.forEach(([key,title,type,max]) => {
     const label = document.createElement('label');
     const caption = document.createElement('span'); caption.textContent = title; label.append(caption);
@@ -34,23 +40,41 @@ export function initializeRiskForm(onSaved, context) {
     input.name = key;
     if (type !== 'select' && type !== 'textarea') input.type = type;
     if (max) input.maxLength = max;
-    if (['ID_RISCO','ANO_ABERTURA'].includes(key)) input.readOnly = true;
+    if (['ID_RISCO','ANO_ABERTURA','CRITICIDADE_SUBSISTEMA','RISCO_ID'].includes(key)) input.readOnly = true;
+    if (['CRITICIDADE_SUBSISTEMA','RISCO_ID'].includes(key)) input.placeholder = 'Automático';
     if (key === 'ID_RISCO') input.placeholder = 'Gerado automaticamente ao salvar';
     if (type === 'textarea') { input.rows = 3; label.classList.add('span-2'); }
     if (type === 'number') { input.min = '1'; input.max = key === 'ANO_ABERTURA' ? '9999' : '2147483647'; input.step = '1'; }
     if (['UHE_ID','ANO_ABERTURA'].includes(key)) input.required = true;
     if (type === 'checkbox') label.classList.add('risk-form-check');
-    label.append(input); grid.append(label); controls[key] = input;
+    label.append(input);
+    if (key === 'RISCO_ID') { label.classList.add('risk-classification-field'); label.append(riskIndicator); }
+    grid.append(label); controls[key] = input;
   });
   function options(key, items, value = controls[key].value) {
     controls[key].replaceChildren(new Option('Selecione', ''), ...items.map(item => new Option(item.NOME, item.ID)));
     controls[key].value = value == null ? '' : String(value);
   }
+  function refreshClassification() {
+    const result = classifyRisk(catalogs, Object.fromEntries(Object.entries(controls).map(([key,input]) => [key,input.value])));
+    controls.CRITICIDADE_SUBSISTEMA.value = result.criticality;
+    controls.RISCO_ID.value = result.riskName;
+    const risk = (catalogs.RISCO_ID || []).find(row => row.ID === result.riskId);
+    const color = Number(risk?.COR);
+    const hasColor = risk?.COR != null && String(risk.COR).trim() !== '' && Number.isSafeInteger(color);
+    riskIndicator.style.backgroundColor = hasColor ? `#${(color >>> 0 & 0xffffff).toString(16).padStart(6, '0')}` : '';
+    riskIndicator.hidden = !hasColor;
+    feedback.textContent = result.error;
+    save.disabled = Boolean(result.error);
+    return result;
+  }
   function refreshDependents(location = '', subsystem = '') {
     const system = controls.SISTEMA_ID.value;
     options('LOCALIZACAO_ID', catalogs.LOCALIZACAO_ID.filter(item => String(item.UHE_ID) === controls.UHE_ID.value && (!system || String(item.SISTEMA_ID) === system)), location);
     options('SUBSISTEMA_ID', catalogs.SUBSISTEMA_ID.filter(item => !system || String(item.SISTEMA_ID) === system), subsystem);
+    refreshClassification();
   }
+  ['SUBSISTEMA_ID','PROBABILIDADE_ID','CONSEQUENCIA_ID'].forEach(key => controls[key].addEventListener('change', refreshClassification));
   controls.UHE_ID.addEventListener('change', () => { controls.SISTEMA_ID.value = ''; refreshDependents(); });
   controls.SISTEMA_ID.addEventListener('change', () => refreshDependents());
   controls.LOCALIZACAO_ID.addEventListener('change', () => {
@@ -82,7 +106,7 @@ export function initializeRiskForm(onSaved, context) {
           if (defaults[label]) catalogs[key] = catalogs[key].map(row => row.ID === defaults[key] ? { ...row, NOME:defaults[label] } : row);
         }
       }
-      Object.keys(catalogs).forEach(key => options(key, catalogs[key], item[key]));
+      fields.filter(([, ,type]) => type === 'select').forEach(([key]) => options(key, catalogs[key] || [], item[key] ?? ''));
       fields.forEach(([key,,type]) => {
         if (type === 'checkbox') controls[key].checked = Boolean(item[key]);
         else if (type !== 'select') controls[key].value = item[key] ?? '';
@@ -103,7 +127,7 @@ export function initializeRiskForm(onSaved, context) {
         }
         audit.hidden = false;
       }
-      grid.hidden = false; save.disabled = false; feedback.textContent = '';
+      grid.hidden = false; refreshClassification();
     } catch (error) { if (current === opening) feedback.textContent = error.message; }
   }
   function close() { if (!saving) { opening++; dialog.close(); } }
@@ -112,8 +136,9 @@ export function initializeRiskForm(onSaved, context) {
   dialog.addEventListener('cancel',event => { if (saving) event.preventDefault(); else opening++; });
   form.addEventListener('submit',async event => {
     event.preventDefault(); if (saving || save.disabled) return;
+    if (refreshClassification().error) return;
     const payload = {};
-    fields.forEach(([key,,type]) => { if (!['SISTEMA_ID','ID_RISCO','ANO_ABERTURA'].includes(key)) payload[key] = type === 'checkbox' ? controls[key].checked : controls[key].value; });
+    fields.forEach(([key,,type]) => { if (!['SISTEMA_ID','ID_RISCO','ANO_ABERTURA','RISCO_ID','CRITICIDADE_SUBSISTEMA'].includes(key)) payload[key] = type === 'checkbox' ? controls[key].checked : controls[key].value; });
     saving = true; save.disabled = true; feedback.textContent = 'Salvando...';
     grid.inert = true;
     try {

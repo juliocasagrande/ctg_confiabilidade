@@ -32,16 +32,18 @@ async function getRiskForm(value) {
     SELECT UP_COD AS ID,NOME_CURTO AS NOME FROM dbo.ENG_UHES WHERE ATIVO=1 ORDER BY ORDEM,NOME_CURTO;
     ${Object.values(catalogs).map(table => `SELECT * FROM dbo.PERF_CONTROLE_RISCO_${table} ORDER BY NOME;`).join('\n')}
     SELECT * FROM dbo.PERF_CONTROLE_RISCO_SISTEMAS ORDER BY ORDEM,NOME;
+    SELECT CRITICIDADE,PESO FROM dbo.PERF_CONTROLE_RISCO_CRITICIDADE ORDER BY CRITICIDADE;
   `);
   if (id && !result.recordsets[0].length) fail('Risco não encontrado.', 404);
   const lists = { UHE_ID:result.recordsets[1] };
   Object.keys(catalogs).forEach((key,index) => { lists[key] = result.recordsets[index+2]; });
   lists.SISTEMA_ID = result.recordsets[Object.keys(catalogs).length+2];
+  lists.CRITICIDADE_SUBSISTEMA = result.recordsets[Object.keys(catalogs).length+3];
   return { item:result.recordsets[0][0] || null, catalogs:lists, currentYear:currentRiskYear() };
 }
 
 /** Valida e vincula somente campos conhecidos; preserva campos fora do formulário. */
-function bindRisk(request, payload, creating = false) {
+function bindRisk(request, payload, creating = false, classification = {}) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Formulário inválido.');
   const fields = [];
   if (creating) {
@@ -49,12 +51,12 @@ function bindRisk(request, payload, creating = false) {
     if (catalogId(payload.ESPECIALIDADE_ID,'Especialidade') === null) fail('Informe a especialidade para gerar o código.');
   }
   for (const key of ['UHE_ID','EXPECTATIVA',...Object.keys(catalogs)]) {
-    const value = Object.hasOwn(catalogs,key) ? catalogId(payload[key], key) : optionalInteger(payload[key], key);
+    const value = key === 'RISCO_ID' ? classification.riskId ?? null : Object.hasOwn(catalogs,key) ? catalogId(payload[key], key) : optionalInteger(payload[key], key);
     if (key === 'UHE_ID' && value === null) fail('Informe a UHE.');
     request.input(key, sql.Int, value); fields.push(key);
   }
   for (const [key,max] of Object.entries(texts)) {
-    const value = String(payload[key] ?? '').trim();
+    const value = String((key === 'CRITICIDADE_SUBSISTEMA' ? classification.criticality : payload[key]) ?? '').trim();
     if (max !== sql.MAX && value.length > max) fail(`${key}: máximo de ${max} caracteres.`);
     request.input(key, sql.NVarChar(max), value || null); fields.push(key);
   }
@@ -71,10 +73,26 @@ async function saveRisk(value, payload, user, allowedPlantIds = null) {
   try { actor = optionalInteger(user?.id,'Usuário'); } catch { fail('Usuário autenticado inválido.',401); }
   if (actor === null) fail('Usuário autenticado é obrigatório para salvar riscos.',401);
   const id = optionalInteger(value, 'Risco');
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Formulário inválido.');
   const pool = await getPool();
+  // Recalcula usando os catálogos do banco, sem confiar nos campos derivados do cliente.
+  const { classifyRisk } = await import('../../public/js/risk-classification.mjs');
+  const classificationData = await pool.request().query(`
+    SELECT ID,CRITICIDADE FROM dbo.PERF_CONTROLE_RISCO_SUBSISTEMAS;
+    SELECT ID,PONTUACAO FROM dbo.PERF_CONTROLE_RISCO_PROBABILIDADE;
+    SELECT ID,PONTUACAO FROM dbo.PERF_CONTROLE_RISCO_CONSEQUENCIA;
+    SELECT CRITICIDADE,PESO FROM dbo.PERF_CONTROLE_RISCO_CRITICIDADE;
+    SELECT ID,NOME,[MIN],[MAX] FROM dbo.PERF_CONTROLE_RISCO_RISCOS;
+  `);
+  const classificationCatalogs = {};
+  ['SUBSISTEMA_ID','PROBABILIDADE_ID','CONSEQUENCIA_ID','CRITICIDADE_SUBSISTEMA','RISCO_ID'].forEach((key,index) => {
+    classificationCatalogs[key] = classificationData.recordsets[index];
+  });
+  const classification = classifyRisk(classificationCatalogs, payload);
+  if (classification.error) fail(classification.error);
   const request = pool.request().input('id', sql.Int, id).input('actor',sql.Int,actor);
   request.input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds));
-  const fields = bindRisk(request, payload, id === null);
+  const fields = bindRisk(request, payload, id === null, classification);
   try {
     const result = await request.query(`
       SET XACT_ABORT ON;
