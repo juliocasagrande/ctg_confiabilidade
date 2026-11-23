@@ -16,6 +16,7 @@ async function listRisks(filters = {}) {
   const plant = optionalInteger(filters.plant, 'UHE');
   const year = optionalInteger(filters.year, 'Ano');
   const status = optionalInteger(filters.status, 'Status');
+  const specialty = optionalInteger(filters.specialty, 'Especialidade');
   if (filters.report != null && !['true', 'false', ''].includes(filters.report)) {
     const error = new Error('Filtro de relatório inválido.');
     error.statusCode = 400;
@@ -28,6 +29,7 @@ async function listRisks(filters = {}) {
     SELECT DISTINCT ANO_ABERTURA AS year FROM dbo.PERF_CONTROLE_RISCO WHERE ANO_ABERTURA IS NOT NULL
       AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY year DESC;
     SELECT ID AS id,NOME AS name FROM dbo.PERF_CONTROLE_RISCO_STATUS ORDER BY NOME;
+    SELECT ID AS id,NOME AS name FROM dbo.PERF_CONTROLE_RISCO_ESPECIALIDADE ORDER BY NOME;
   `);
   const plants = catalogs.recordsets[0];
   const selectedPlant = plant ?? plants[0]?.id ?? null;
@@ -36,6 +38,7 @@ async function listRisks(filters = {}) {
   }
   const result = await pool.request().input('plant', sql.Int, selectedPlant).input('year', sql.Int, year)
     .input('status', sql.Int, status)
+    .input('specialty', sql.Int, specialty)
     .input('report', sql.Bit, filters.report === 'true').query(`
     SELECT L.UHE_ID AS plantId,L.SISTEMA_ID AS systemId,
       CASE WHEN S.NOME IS NOT NULL AND S.NOME != '' THEN S.NOME ELSE AT1.NOME END AS systemName,
@@ -69,9 +72,11 @@ async function listRisks(filters = {}) {
     WHERE R.UHE_ID=@plant AND (@year IS NULL OR R.ANO_ABERTURA=@year)
       AND (@report=0 OR R.CRITICIDADE=1)
       AND (@status IS NULL OR R.STATUS_ID=@status)
+      AND (@specialty IS NULL OR R.ESPECIALIDADE_ID=@specialty)
     ORDER BY R.ANO_ABERTURA DESC,R.ID_RISCO,R.ID;
   `);
   return { plants, years: catalogs.recordsets[1].map(item => item.year), selectedPlant,
-    statuses: catalogs.recordsets[2], locations: result.recordsets[0], items: result.recordsets[1] };
+    statuses: catalogs.recordsets[2], specialties: catalogs.recordsets[3],
+    locations: result.recordsets[0], items: result.recordsets[1] };
 }
 module.exports = { listRisks, optionalInteger };

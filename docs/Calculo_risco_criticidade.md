@@ -60,5 +60,5 @@ Tabela: ```PERF_CONTROLE_RISCO_CRITICIDADE```
     
 > $3 \times 9 \times 5 = 135$
     
-    135 equivale <= 135 que classifica o erro em **Médio**
+ 135 equivale <= 135 que classifica o erro em **Médio**
 

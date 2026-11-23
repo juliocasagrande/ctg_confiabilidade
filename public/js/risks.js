@@ -7,6 +7,7 @@ const plant = document.querySelector('#risk-plant');
 const year = document.querySelector('#risk-year');
 const report = document.querySelector('#risk-report');
 const statusFilter = document.querySelector('#risk-status-filter');
+const specialtyFilter = document.querySelector('#risk-specialty-filter');
 const status = document.querySelector('#risk-status');
 const body = document.querySelector('#risk-body');
 const tree = document.querySelector('#risk-tree');
@@ -155,15 +156,18 @@ async function load() {
   status.textContent = 'Carregando riscos...'; body.replaceChildren(); tree.replaceChildren();
   document.querySelector('#risk-count').textContent = '';
   document.querySelector('#risk-results').setAttribute('aria-busy', 'true');
-  const query = new URLSearchParams({ plant:plant.value, year:year.value, report:String(report.checked), status:statusFilter.value });
+  const query = new URLSearchParams({ plant:plant.value, year:year.value, report:String(report.checked), status:statusFilter.value, specialty:specialtyFilter.value });
   try {
     const result = await getJson(`/api/risks?${query}`);
     if (id !== requestId) return;
     data = result; selected = null;
     const previousYear = year.value;
     const previousStatus = statusFilter.value;
+    const previousSpecialty = specialtyFilter.value;
     statusFilter.replaceChildren(new Option('Todos', ''), ...data.statuses.map(item => new Option(item.name, item.id)));
     statusFilter.value = previousStatus;
+    specialtyFilter.replaceChildren(new Option('Todas', ''), ...data.specialties.map(item => new Option(item.name, item.id)));
+    specialtyFilter.value = previousSpecialty;
     plant.replaceChildren(...data.plants.map(item => new Option(item.name, item.id)));
     plant.value = String(data.selectedPlant ?? '');
     year.replaceChildren(new Option('Todos', ''), ...data.years.map(value => new Option(value, value)));
@@ -181,7 +185,7 @@ async function load() {
 
 const header = element('tr'); columns.forEach(([key, label]) => { const cell = element('th', label); cell.scope = 'col'; if (longColumns.has(key)) cell.classList.add('risk-long'); if (key === 'edit') cell.classList.add('risk-edit'); header.append(cell); });
 document.querySelector('#risk-head').append(header);
-[plant,year,report,statusFilter].forEach(input => input.addEventListener('change', load));
+[plant,year,report,statusFilter,specialtyFilter].forEach(input => input.addEventListener('change', load));
 document.querySelector('#risk-refresh').addEventListener('click', load);
 replaceLocalIcons();
 initializeAuthenticatedPage().then(load).catch(error => { status.textContent = error.message; });
