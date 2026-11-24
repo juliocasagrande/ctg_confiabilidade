@@ -1,3 +1,5 @@
+import { fetchWithRetry } from './http.js';
+
 let currentUser = null;
 /** Consulta a fotografia da sessão; o servidor revalida permissões a cada operação. */
 export function canAccess(application, permission='VISUALIZAR', plantId=null, module='GERAL') {
@@ -55,7 +57,7 @@ async function updateUserPhoto(user) {
 export async function initializeAuthenticatedPage() {
   NAV_APPLICATIONS.forEach(([selector])=>document.querySelectorAll(selector).forEach(element=>{element.hidden=true;}));
   document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element=>{element.hidden=true;});
-  const response = await fetch('/api/auth/session', {
+  const response = await fetchWithRetry('/api/auth/session', {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin'
   });

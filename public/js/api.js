@@ -1,3 +1,5 @@
+import { fetchWithRetry } from './http.js';
+
 /**
  * Cliente HTTP do dashboard.
  * Mantém toda comunicação com o back-end isolada da camada de interface.
@@ -5,7 +7,7 @@
 
 /** Busca um recurso JSON e converte falhas HTTP em erros legíveis. */
 export async function getJson(endpoint) {
-  const response = await fetch(endpoint, {
+  const response = await fetchWithRetry(endpoint, {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin'
   });

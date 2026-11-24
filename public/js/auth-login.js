@@ -1,5 +1,9 @@
+import { fetchWithRetry } from './http.js';
+
 const statusElement = document.querySelector('#login-status');
 const loginButton = document.querySelector('#azure-login-button');
+const loginButtonLabel = loginButton.querySelector('span:last-child');
+let pendingIdToken = null;
 
 /** Aceita somente caminhos locais como destino depois do login. */
 function getReturnTo() {
@@ -26,23 +30,30 @@ async function waitForMsal() {
 
 /** Troca o ID token validado no backend por um cookie de sessão HttpOnly. */
 async function createApplicationSession(idToken) {
-  const response = await fetch('/api/auth/azure-login', {
+  const response = await fetchWithRetry('/api/auth/azure-login', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ idToken })
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Não foi possível iniciar a sessão do dashboard.');
+  if (!response.ok) {
+    if ([400, 401, 403].includes(response.status)) pendingIdToken = null;
+    throw new Error(data.error || 'Não foi possível iniciar a sessão do dashboard.');
+  }
   return data;
 }
 
 /** Inicializa MSAL, processa o retorno do Azure e habilita a entrada interativa. */
 async function initLogin() {
+  loginButton.disabled = true;
+  loginButton.onclick = null;
+  showStatus('Preparando autenticação segura...');
+  let stage = 'consulta da configuração e da sessão local';
   try {
     const [configResponse, sessionResponse] = await Promise.all([
-      fetch('/api/auth/config', { headers: { Accept: 'application/json' } }),
-      fetch('/api/auth/session', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      fetchWithRetry('/api/auth/config', { headers: { Accept: 'application/json' } }),
+      fetchWithRetry('/api/auth/session', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
     ]);
     if (!configResponse.ok) throw new Error('A configuração do SSO não está disponível.');
     const [config, session] = await Promise.all([
@@ -51,10 +62,23 @@ async function initLogin() {
     ]);
 
     if (session.authenticated) {
+      pendingIdToken = null;
       window.location.replace(getReturnTo());
       return;
     }
 
+    // O retorno MSAL é consumido uma única vez; preserva o token em memória
+    // para uma nova tentativa manual se a criação da sessão perder a conexão.
+    if (pendingIdToken) {
+      stage = 'criação da sessão local';
+      showStatus('Validando seu acesso no sistema...');
+      await createApplicationSession(pendingIdToken);
+      pendingIdToken = null;
+      window.location.replace(getReturnTo());
+      return;
+    }
+
+    stage = 'carregamento da biblioteca Microsoft';
     await waitForMsal();
     const msalInstance = new window.msal.PublicClientApplication({
       auth: {
@@ -65,32 +89,40 @@ async function initLogin() {
       },
       cache: { cacheLocation: 'sessionStorage' }
     });
+    stage = 'inicialização da autenticação Microsoft';
     await msalInstance.initialize();
+    stage = 'processamento do retorno Microsoft';
     const result = await msalInstance.handleRedirectPromise();
 
     if (result?.idToken) {
+      stage = 'criação da sessão local';
       showStatus('Validando seu acesso no sistema...');
-      await createApplicationSession(result.idToken);
+      pendingIdToken = result.idToken;
+      await createApplicationSession(pendingIdToken);
+      pendingIdToken = null;
       window.location.replace(getReturnTo());
       return;
     }
 
     loginButton.disabled = false;
+    loginButtonLabel.textContent = 'Entrar com a Microsoft';
     showStatus('Use sua conta corporativa para continuar.');
-    loginButton.addEventListener('click', async () => {
+    loginButton.onclick = async () => {
       loginButton.disabled = true;
       showStatus('Redirecionando para a Microsoft...');
       try {
         await msalInstance.loginRedirect({ scopes: config.scopes });
       } catch (error) {
-        console.error(error);
+        console.error('Falha ao redirecionar para a autenticação Microsoft.', error);
         loginButton.disabled = false;
         showStatus('Não foi possível abrir a autenticação Microsoft.', true);
       }
-    });
+    };
   } catch (error) {
-    console.error(error);
-    loginButton.disabled = true;
+    console.error(`Falha no login durante ${stage}.`, error);
+    loginButton.disabled = false;
+    loginButtonLabel.textContent = 'Tentar novamente';
+    loginButton.onclick = initLogin;
     showStatus(error.message || 'Não foi possível iniciar o login.', true);
   }
 }

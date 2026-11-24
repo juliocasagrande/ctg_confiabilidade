@@ -37,7 +37,8 @@ test('avatar usa a foto disponível e preserva o padrão quando ausente ou indis
   const image = {};
   let response = { ok: true, json: async () => ({ dataUrl: 'data:image/png;base64,test' }) };
   let requests = 0;
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/auth-session.js'), 'utf8').replace(/export /g, '');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/auth-session.js'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '').replace(/export /g, '');
   const context = {
     document: { querySelector: () => image },
     fetch: async () => { requests++; return response; }
