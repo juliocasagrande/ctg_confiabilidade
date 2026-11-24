@@ -532,6 +532,7 @@ async function getExecutiveDashboard(complexName = '') {
       activeComplex: selectedComplex
     },
     availabilityHistory: annualAvailability.history,
+    fidHistory: annualAvailability.fidHistory,
     outageHistory,
     summary
   };

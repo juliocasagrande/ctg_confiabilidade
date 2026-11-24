@@ -595,13 +595,16 @@ function renderFleet(plants) {
     : '<tr><td colspan="11">Nenhum dado de desempenho encontrado.</td></tr>';
 }
 
-/** Cria a evolução mensal do complexo sem remover a referência consolidada da CTG. */
-function renderAvailabilityChart(data) {
+/** Cria as evoluções anuais com a mesma apresentação e referência CTG. */
+function renderAnnualKpiChart(data, { id, title, isFid = false }) {
   const theme = getChartTheme();
-  const container = document.querySelector("#global-availability-chart");
+  const container = document.querySelector(`#global-${id}-chart`);
   const hasComplexFilter = data.label && data.label !== "CTG";
-  document.querySelector("#global-availability-title").textContent =
-    `EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%) — ${hasComplexFilter ? `${data.label} + CTG` : "CTG"}/${data.year}`;
+  document.querySelector(`#global-${id}-title`).textContent =
+    `${title} — ${hasComplexFilter ? `${data.label} + CTG` : "CTG"}/${data.year}`;
+  const formatValue = (value) => Number.isFinite(value)
+    ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: isFid ? 4 : 1, maximumFractionDigits: isFid ? 4 : 1 })}${isFid ? "" : "%"}`
+    : "—";
   const chart = window.echarts.init(container, null, {
     renderer: "canvas",
     devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
@@ -616,8 +619,15 @@ function renderAvailabilityChart(data) {
     ...(hasComplexFilter ? data.ctgValues || [] : []),
     ...goalValues,
   ].filter(Number.isFinite);
-  const scaleMin = Math.max(0, Math.floor(Math.min(...plottedValues)) - 1);
-  const scaleMax = Math.min(100, Math.ceil(Math.max(...plottedValues)) + 1);
+  const minimum = plottedValues.length ? Math.min(...plottedValues) : (isFid ? 1 : 0);
+  const maximum = plottedValues.length ? Math.max(...plottedValues) : (isFid ? 1 : 100);
+  const fidPadding = Math.max((maximum - minimum) * 0.15, 0.0001);
+  const scaleMin = isFid
+    ? minimum - fidPadding
+    : Math.max(0, Math.floor(minimum) - 1);
+  const scaleMax = isFid
+    ? maximum + fidPadding
+    : Math.min(100, Math.ceil(maximum) + 1);
   const goalLine = (name, value, color, type = "dashed") => ({
     name,
     type: "line",
@@ -634,6 +644,7 @@ function renderAvailabilityChart(data) {
       backgroundColor: theme.tooltip,
       borderColor: theme.tooltipBorder,
       textStyle: { color: theme.tooltipText },
+      valueFormatter: formatValue,
     },
     legend: {
       top: 8,
@@ -654,23 +665,29 @@ function renderAvailabilityChart(data) {
         "Goal 120",
       ],
     },
-    grid: { top: 66, left: 52, right: 22, bottom: 42 },
+    grid: { top: 66, left: isFid ? 64 : 52, right: 22, bottom: 42 },
     xAxis: {
       type: "category",
       boundaryGap: false,
       data: data.months,
       axisTick: { show: false },
       axisLine: { lineStyle: { color: theme.axis } },
-      axisLabel: { color: theme.muted, fontSize: 11, interval: 0, margin: 14 },
+      axisLabel: {
+        color: theme.muted,
+        fontSize: 11,
+        interval: isFid ? "auto" : 0,
+        ...(isFid ? { showMinLabel: true, showMaxLabel: true } : {}),
+        margin: 14,
+      },
     },
     yAxis: {
       type: "value",
       min: scaleMin,
       max: scaleMax,
-      interval: 1,
+      ...(isFid ? { splitNumber: 5 } : { interval: 1 }),
       axisLabel: {
         color: theme.text,
-        formatter: "{value}%",
+        formatter: isFid ? formatValue : "{value}%",
         fontSize: 11,
         margin: 12,
       },
@@ -694,11 +711,9 @@ function renderAvailabilityChart(data) {
           color: theme.label,
           fontSize: 10,
           fontWeight: 600,
-          formatter: ({ value }) =>
-            Number.isFinite(value)
-              ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
-              : "",
+          formatter: ({ value }) => Number.isFinite(value) ? formatValue(value) : "",
         },
+        ...(isFid ? { labelLayout: { hideOverlap: true } } : {}),
         z: 4,
       },
       ...(hasComplexFilter
@@ -1065,112 +1080,6 @@ function renderOutageChart(outageHistory, activeComplex = null) {
   }
 }
 
-/** Cria a capacidade do complexo e, no anel externo, mantém o total CTG. */
-function renderCapacity(capacity, ctgCapacity = capacity, activeComplex = null) {
-  const theme = getChartTheme();
-  const total = capacity.reduce((sum, item) => sum + item.value, 0);
-  const ctgTotal = ctgCapacity.reduce((sum, item) => sum + item.value, 0);
-  const hasComplexFilter = Boolean(activeComplex);
-  const chartData = capacity.map((item) => ({
-    name: item.name,
-    value: item.value,
-    itemStyle: { color: getPrefixColor(item.name) },
-  }));
-  const ctgChartData = ctgCapacity.map((item) => ({
-    name: item.name,
-    value: item.value,
-    itemStyle: { color: getPrefixColor(item.name), opacity: 0.32 },
-  }));
-  const chart = window.echarts.init(document.querySelector("#capacity-chart"));
-  chart.setOption({
-    tooltip: {
-      trigger: "item",
-      formatter: (params) =>
-        `${escapeHtml(params.seriesName)}<br>${escapeHtml(params.name)}: ${Number(params.value).toLocaleString("pt-BR")} MW (${params.percent}%)`,
-      backgroundColor: theme.tooltip,
-      borderColor: theme.tooltipBorder,
-      textStyle: { color: theme.tooltipText },
-    },
-    graphic: [
-      {
-        type: "text",
-        left: "42%",
-        top: "43%",
-        style: {
-          text: total.toLocaleString("pt-BR"),
-          fill: theme.label,
-          font: "600 18px Barlow Condensed",
-          textAlign: "center",
-        },
-      },
-      {
-        type: "text",
-        left: "46%",
-        top: "58%",
-        style: {
-          text: "MW",
-          fill: theme.muted,
-          font: "11px Barlow Condensed",
-          textAlign: "center",
-        },
-      },
-    ],
-    series: [
-      {
-        name: activeComplex || "CTG Brasil",
-        type: "pie",
-        radius: hasComplexFilter ? ["43%", "64%"] : ["57%", "82%"],
-        center: ["50%", "55%"],
-        startAngle: 90,
-        label: { show: false },
-        data: chartData,
-        itemStyle: { borderColor: theme.panel, borderWidth: 1 },
-      },
-      ...(hasComplexFilter
-        ? [{
-          name: "CTG Brasil",
-          type: "pie",
-          radius: ["70%", "86%"],
-          center: ["50%", "55%"],
-          startAngle: 90,
-          label: { show: false },
-          data: ctgChartData,
-          itemStyle: { borderColor: theme.panel, borderWidth: 1 },
-        }]
-        : []),
-    ],
-  });
-  charts.push(chart);
-  document.querySelector("#capacity-legend").innerHTML = `${hasComplexFilter
-    ? `<div class="capacity-context"><strong>${escapeHtml(activeComplex)}</strong><span>CTG Brasil: ${ctgTotal.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} MW</span></div>`
-    : ""}${capacity.map((item) => {
-      const percentage =
-        total > 0
-          ? ((item.value / total) * 100).toFixed(1).replace(".", ",")
-          : "0,0";
-      const power = item.value.toLocaleString("pt-BR", {
-        maximumFractionDigits: 3,
-      });
-      return `<div class="capacity-legend-row"><i style="background:${getPrefixColor(item.name)}"></i><strong>${escapeHtml(item.name)}</strong><span>${power} MW (${percentage}%)</span></div>`;
-    })
-    .join("")}`;
-
-  const counts = document.querySelector("#capacity-counts");
-  counts.style.setProperty("--capacity-groups", Math.max(capacity.length, 1));
-  counts.innerHTML = capacity
-    .map((item) => {
-      const prefix = normalizePrefix(item.name);
-      const icon =
-        prefix === "UHE"
-          ? "landmark"
-          : prefix === "PCH"
-            ? "warehouse"
-            : "building-2";
-      return `<div><i data-local-icon="${icon}"></i><strong>${item.quantity.toLocaleString("pt-BR")}</strong><span>${escapeHtml(prefix)}</span></div>`;
-    })
-    .join("");
-}
-
 /** Renderiza todos os componentes que dependem do payload executivo. */
 function renderDashboard(data) {
   disposeCharts();
@@ -1179,9 +1088,9 @@ function renderDashboard(data) {
   renderAvailabilityProjection(data.availabilityProjection);
   renderSummary(data.summary);
   renderFleet(data.plants);
-  renderAvailabilityChart(data.availabilityHistory);
+  renderAnnualKpiChart(data.availabilityHistory, { id: "availability", title: "EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)" });
+  renderAnnualKpiChart(data.fidHistory, { id: "fid", title: "EVOLUÇÃO DO FID GLOBAL", isFid: true });
   renderOutageChart(data.outageHistory, data.activeComplex);
-  renderCapacity(data.capacity, data.ctgCapacity, data.activeComplex);
   replaceLocalIcons();
 }
 

@@ -435,7 +435,7 @@ async function listExecutiveKpis(complexName = null) {
 }
 
 /**
- * Retorna a projeção de dezembro por UHE e o histórico mensal consolidado da CTG.
+ * Retorna a projeção de dezembro e os históricos anuais de disponibilidade e FID.
  * A view contém uma linha adicional (UHE_ID = 0) consolidando toda a empresa.
  */
 async function listCurrentYearAvailabilityProjection(complexName = null) {
@@ -462,20 +462,35 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
       D.[ID GOAL 80%] AS goal80,
       D.[ID GOAL 100%] AS goal100,
       D.[ID GOAL 120%] AS goal120,
+      D.FID_JAN AS januaryFid,
+      D.FID_FEV AS februaryFid,
+      D.FID_MAR AS marchFid,
+      D.FID_ABR AS aprilFid,
+      D.FID_MAI AS mayFid,
+      D.FID_JUN AS juneFid,
+      D.FID_JUL AS julyFid,
+      D.FID_AGO AS augustFid,
+      D.FID_SET AS septemberFid,
+      D.FID_OUT AS octoberFid,
+      D.FID_NOV AS novemberFid,
+      D.FID_DEZ AS decemberFid,
+      D.[FID GOAL 80%] AS fidGoal80,
+      D.[FID GOAL 100%] AS fidGoal100,
+      D.[FID GOAL 120%] AS fidGoal120,
       LTRIM(RTRIM(U.POLO_NOME)) AS complexName,
       COALESCE(U.POTENCIA_ONS, U.POTENCIA, 0) AS weight
     FROM dbo.vPERF_KPI_PARAMETROS_ANUAL AS D
     LEFT JOIN dbo.ENG_UHES AS U
       ON U.UP_COD = D.UHE_ID
     WHERE D.ANO = YEAR(GETDATE())
-      AND D.ID_DEZ IS NOT NULL
     ORDER BY
       CASE WHEN D.UHE_ID = 0 OR UPPER(LTRIM(RTRIM(D.UHE_SIGLA))) = 'CTG' THEN 1 ELSE 0 END,
       D.ORDEM,
       D.UHE
   `);
 
-  const allItems = result.recordset.map((row) => ({
+  const availabilityRows = result.recordset.filter((row) => nullableNumber(row.decemberIndex) !== null);
+  const allItems = availabilityRows.map((row) => ({
     order: Number(row.sortOrder) || 0,
     id: Number(row.id),
     name: row.name,
@@ -495,50 +510,54 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
     : allItems;
 
   const year = result.recordset[0]?.year || new Date().getFullYear();
-  const ctgRow = result.recordset.find((row) => Number(row.id) === 0
-    || String(row.acronym || '').trim().toUpperCase() === 'CTG');
   const monthFields = [
     ['jan', 'januaryIndex'], ['fev', 'februaryIndex'], ['mar', 'marchIndex'],
     ['abr', 'aprilIndex'], ['mai', 'mayIndex'], ['jun', 'juneIndex'],
     ['jul', 'julyIndex'], ['ago', 'augustIndex'], ['set', 'septemberIndex'],
     ['out', 'octoberIndex'], ['nov', 'novemberIndex'], ['dez', 'decemberIndex']
   ];
-  const selectedRows = complexName
-    ? result.recordset.filter((row) => row.complexName === complexName)
-    : [];
-  const weightedPercentage = (rows, field) => {
-    const usableRows = rows.filter((row) => nullableNumber(row[field]) !== null && nullableNumber(row.weight) > 0);
-    const totalWeight = usableRows.reduce((sum, row) => sum + Number(row.weight), 0);
-    if (!totalWeight) return null;
-    const weightedValue = usableRows.reduce((sum, row) => sum + Number(row[field]) * Number(row.weight), 0) / totalWeight;
-    return toPercentage(weightedValue);
+  const buildHistory = (rows, fields, goalFields, normalize) => {
+    const ctgRow = rows.find((row) => Number(row.id) === 0
+      || String(row.acronym || '').trim().toUpperCase() === 'CTG');
+    const selectedRows = complexName
+      ? rows.filter((row) => Number(row.id) !== 0
+        && String(row.acronym || '').trim().toUpperCase() !== 'CTG'
+        && row.complexName === complexName)
+      : [];
+    const weightedValue = (field) => {
+      const usableRows = selectedRows.filter((row) => nullableNumber(row[field]) !== null && nullableNumber(row.weight) > 0);
+      const totalWeight = usableRows.reduce((sum, row) => sum + Number(row.weight), 0);
+      if (!totalWeight) return null;
+      return normalize(usableRows.reduce((sum, row) => sum + Number(row[field]) * Number(row.weight), 0) / totalWeight);
+    };
+    const ctgGoals = Object.fromEntries(goalFields.map(([key, field]) => [key, normalize(ctgRow?.[field])]));
+    const ctgValues = fields.map(([, field]) => normalize(ctgRow?.[field]));
+    return {
+      year,
+      label: complexName || 'CTG',
+      months: fields.map(([month]) => `${month}/${String(year).slice(-2)}`),
+      values: complexName
+        ? fields.map(([, field]) => weightedValue(field))
+        : ctgValues,
+      goals: complexName
+        ? Object.fromEntries(goalFields.map(([key, field]) => [key, weightedValue(field)]))
+        : ctgGoals,
+      ctgValues,
+      ctgGoals
+    };
   };
-  const ctgGoals = {
-    goal80: toPercentage(ctgRow?.goal80),
-    goal100: toPercentage(ctgRow?.goal100),
-    goal120: toPercentage(ctgRow?.goal120)
-  };
-  const selectedGoals = complexName ? {
-    goal80: weightedPercentage(selectedRows, 'goal80'),
-    goal100: weightedPercentage(selectedRows, 'goal100'),
-    goal120: weightedPercentage(selectedRows, 'goal120')
-  } : ctgGoals;
-  const ctgValues = monthFields.map(([, field]) => toPercentage(ctgRow?.[field]));
+  const goalFields = ['goal80', 'goal100', 'goal120'].map((field) => [field, field]);
 
   return {
     year,
     items,
-    history: {
-      year,
-      label: complexName || 'CTG',
-      months: monthFields.map(([month]) => `${month}/${String(year).slice(-2)}`),
-      values: complexName
-        ? monthFields.map(([, field]) => weightedPercentage(selectedRows, field))
-        : ctgValues,
-      goals: selectedGoals,
-      ctgValues,
-      ctgGoals
-    }
+    history: buildHistory(availabilityRows, monthFields, goalFields, toPercentage),
+    fidHistory: buildHistory(
+      result.recordset,
+      monthFields.map(([month, field]) => [month, field.replace('Index', 'Fid')]),
+      goalFields.map(([key]) => [key, `fid${key[0].toUpperCase()}${key.slice(1)}`]),
+      nullableNumber
+    )
   };
 }
 
