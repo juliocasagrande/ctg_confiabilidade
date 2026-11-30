@@ -44,54 +44,57 @@ async function listForcedOutages(filters = {}) {
     .input('validated', sql.Int, validated)
     .input('countedCTG', sql.Bit, countedCTG)
     .query(`
-      WITH Eventos AS
+      ;WITH PlantPower AS
+      (
+          SELECT ATV2.UHE_ID, SUM(CAST(ISNULL(U2.POTENCIA, 0) AS float)) AS plantPower
+          FROM dbo.ENG_ATIVOS_UHE ATV2
+          INNER JOIN dbo.ENG_UGS U2 ON U2.UG_COD = ATV2.ATIVO_UHE_ID
+          GROUP BY ATV2.UHE_ID
+      ),
+      InicioEvento AS
       (
           SELECT
-              SG.*,
-              ISNULL(F.OCORRENCIA,'') AS OCORRENCIA,
-              ISNULL(F.ROP_NUMERO,'') AS ROP_NUMERO,
-              ISNULL(F.ROP_LINK,'') AS ROP_LINK,
-              ISNULL(C.CAUSA_RAIZ_TIPO_PT,'') AS CAUSA_RAIZ,
-              ISNULL(EQ.EQUIPAMENTO_PT,'') AS EQUIPAMENTO,
+              SG.ID,
+              SG.NUMERO_ONS,
+              SG.UG_ID,
+              SG.DATA_INICIO_VERIFICADA,
+              SG.ORIGEM_ID,
+              SG.CONDICAO_ID,
+              SG.COMENTARIOS,
               ATV.UHE_ID,
-              E.ESTADO,
-              LAG(E.ESTADO) OVER
-              (
-                  PARTITION BY ATV.UHE_ID, SG.UG_ID
-                  ORDER BY SG.DATA_INICIO_VERIFICADA, SG.ID
-              ) AS estadoAnterior
+              ATV.NOME AS unitName,
+              E.ESTADO
           FROM dbo.PERF_ONS_SAGER SG
           INNER JOIN dbo.ENG_ATIVOS_UHE ATV
               ON SG.UG_ID = ATV.ATIVO_UHE_ID
           INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E
               ON E.ESTADO_ID = SG.ESTADO_ID
-          LEFT JOIN dbo.PERF_DESLIG_FORCADO F
-              ON F.SAGER_ID =  SG.ID
-          LEFT JOIN dbo.PERF_DESLIG_FORCADO_CAUSA_RAIZ C
-              ON C.CAUSA_RAIZ_TIPO_ID = F.CAUSA_RAIZ_TIPO_ID
-          LEFT JOIN dbo.PERF_DESLIG_FORCADO_EQUIPAMENTOS EQ
-              ON EQ.ID = F.EQUIPAMENTO_ID
-      ),
-      InicioEvento AS
-      (
-          SELECT *
-          FROM Eventos
-          WHERE ESTADO IN ('DAU', 'DEM', 'DUR')
-            AND
-            (
-                estadoAnterior IS NULL
-                OR estadoAnterior NOT IN ('DAU', 'DEM', 'DUR')
-            )
+          OUTER APPLY
+          (
+              SELECT TOP (1) SE2.ESTADO AS estadoAnterior
+              FROM dbo.PERF_ONS_SAGER S2
+              INNER JOIN dbo.PERF_ONS_SAGER_ESTADO SE2
+                  ON SE2.ESTADO_ID = S2.ESTADO_ID
+              WHERE S2.UG_ID = SG.UG_ID
+                AND (S2.DATA_INICIO_VERIFICADA < SG.DATA_INICIO_VERIFICADA
+                  OR (S2.DATA_INICIO_VERIFICADA = SG.DATA_INICIO_VERIFICADA AND S2.ID < SG.ID))
+              ORDER BY S2.DATA_INICIO_VERIFICADA DESC, S2.ID DESC
+          ) PREV
+          WHERE SG.DATA_INICIO_VERIFICADA >= DATEFROMPARTS(@year, 1, 1)
+            AND SG.DATA_INICIO_VERIFICADA < DATEFROMPARTS(@year + 1, 1, 1)
+            AND E.ESTADO IN ('DAU', 'DEM', 'DUR')
+            AND (PREV.estadoAnterior IS NULL OR PREV.estadoAnterior NOT IN ('DAU', 'DEM', 'DUR'))
+            AND (@allowedPlants IS NULL OR ATV.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
       )
       SELECT
           SG.ID AS Id,
           SG.NUMERO_ONS AS sagerNumber,
           P.POLO_NOME AS complexName,
-          ATV.UHE_ID AS plantId,
+          SG.UHE_ID AS plantId,
           P.NOME_CURTO AS plantShortName,
           P.NR_UGS_ONS AS unitNumbers,
           SG.UG_ID AS unitId,
-          ATV.NOME AS unitName,
+          SG.unitName,
           SG.DATA_INICIO_VERIFICADA AS started,
           COALESCE
           (
@@ -105,64 +108,76 @@ async function listForcedOutages(filters = {}) {
           ) AS finished,
           ORG.ORIGEM AS origin,
           C.CONDICAO AS condition,
-          SG.ESTADO  AS state,
+          SG.ESTADO AS state,
           ISNULL(F.CONTABILIZADO_CTG, 0) AS countedCTG,
-          CASE WHEN 
-            ISNULL(F.SAGER_ID,0) = 0 
+          CASE WHEN
+            ISNULL(F.SAGER_ID,0) = 0
             OR ISNULL(F.CAUSA_RAIZ_TIPO_ID,0) = 0
             OR ISNULL(F.SISTEMA_ID,0) = 0
             OR ISNULL(F.EQUIPAMENTO_ID,0) = 0
             OR ISNULL(F.MODO_FALHA_ID,0) = 0
-          THEN 
-            0 
-          ELSE 
-            1 
+          THEN
+            0
+          ELSE
+            1
           END AS validated,
           SG.COMENTARIOS AS comments,
-          SG.OCORRENCIA AS occurrence,
-          SG.ROP_NUMERO AS ropNumber,
-          sg.ROP_LINK AS ropLink,
-          sg.CAUSA_RAIZ as rootCause,
-          sg.EQUIPAMENTO as equipment
+          ISNULL(F.OCORRENCIA,'') AS occurrence,
+          ISNULL(F.ROP_NUMERO,'') AS ropNumber,
+          ISNULL(F.ROP_LINK,'') AS ropLink,
+          ISNULL(CR.CAUSA_RAIZ_TIPO_PT,'') AS rootCause,
+          ISNULL(EQ.EQUIPAMENTO_PT,'') AS equipment,
+          CAST(ISNULL(U.POTENCIA, 0) AS float) AS unitPower,
+          ISNULL(PP.plantPower, 0) AS plantPower
       INTO #Outages
       FROM InicioEvento SG
       LEFT JOIN dbo.PERF_DESLIG_FORCADO F
           ON F.SAGER_ID = SG.ID
+      LEFT JOIN dbo.PERF_DESLIG_FORCADO_CAUSA_RAIZ CR
+          ON CR.CAUSA_RAIZ_TIPO_ID = F.CAUSA_RAIZ_TIPO_ID
+      LEFT JOIN dbo.PERF_DESLIG_FORCADO_EQUIPAMENTOS EQ
+          ON EQ.ID = F.EQUIPAMENTO_ID
       INNER JOIN dbo.PERF_ONS_SAGER_ORIGEM ORG
           ON ORG.ORIGEM_ID = SG.ORIGEM_ID
       INNER JOIN dbo.PERF_ONS_SAGER_CONDICAO C
           ON C.CONDICAO_ID = SG.CONDICAO_ID
-      INNER JOIN dbo.ENG_ATIVOS_UHE ATV
-          ON SG.UG_ID = ATV.ATIVO_UHE_ID
-        AND SG.UHE_ID = ATV.UHE_ID
       INNER JOIN dbo.ENG_UHES P
-          ON ATV.UHE_ID = P.UP_COD
+          ON SG.UHE_ID = P.UP_COD
       INNER JOIN dbo.ENG_UG_ONS_NAME O
-          ON ATV.ATIVO_UHE_ID = O.ATIVO_UHE_ID
+          ON SG.UG_ID = O.ATIVO_UHE_ID
       INNER JOIN dbo.ENG_UGS U
-          ON ATV.ATIVO_UHE_ID = U.UG_COD
+          ON SG.UG_ID = U.UG_COD
+      LEFT JOIN PlantPower PP
+          ON PP.UHE_ID = SG.UHE_ID
       OUTER APPLY
       (
           SELECT TOP (1)
               SG2.DATA_INICIO_VERIFICADA
           FROM dbo.PERF_ONS_SAGER SG2
-          INNER JOIN dbo.ENG_ATIVOS_UHE ATV2
-              ON SG2.UG_ID = ATV2.ATIVO_UHE_ID
-            AND ATV2.UHE_ID = SG.UHE_ID
           INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E2
               ON E2.ESTADO_ID = SG2.ESTADO_ID
           WHERE SG2.UG_ID = SG.UG_ID
             AND E2.ESTADO IN ('LIG', 'DCO')
             AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
           ORDER BY SG2.DATA_INICIO_VERIFICADA, SG2.ID
-      ) LIG
-      WHERE SG.DATA_INICIO_VERIFICADA >= DATEFROMPARTS(@year, 1, 1)
-        AND SG.DATA_INICIO_VERIFICADA <  DATEFROMPARTS(@year + 1, 1,1)
-        AND (@allowedPlants IS NULL OR ATV.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)));
+      ) LIG;
 
       SELECT O.*,
         (CASE WHEN O.finished IS NOT NULL THEN CAST((DATEDIFF(MINUTE, O.started, O.finished) / 60.0) AS numeric(15, 2)) ELSE NULL END) AS unavailabilit, 
-        (CASE WHEN O.finished IS NOT NULL THEN CAST((((DATEDIFF(MINUTE, O.started, O.finished) / 60.0) / (438 * o.unitNumbers))) AS numeric(15, 8)) ELSE NULL END) AS impactToAvailability
+        (CASE WHEN O.finished IS NOT NULL THEN
+          CAST((
+            100.0 * (DATEDIFF(MINUTE, O.started, O.finished) / 60.0) *
+            CASE WHEN O.plantPower > 0 AND O.unitPower > 0 THEN O.unitPower ELSE 1.0 END /
+            NULLIF(
+              DATEDIFF(
+                HOUR,
+                DATEADD(MONTH, -60, DATEFROMPARTS(YEAR(O.started), MONTH(O.started), 1)),
+                DATEFROMPARTS(YEAR(O.started), MONTH(O.started), 1)
+              ) * CASE WHEN O.plantPower > 0 AND O.unitPower > 0 THEN O.plantPower ELSE CAST(O.unitNumbers AS float) END,
+              0
+            )
+          ) AS numeric(15, 8))
+        ELSE NULL END) AS impactToAvailability
       FROM #Outages O
       WHERE (@complex IS NULL OR complexName = @complex)
         AND (@plant IS NULL OR plantId = @plant)

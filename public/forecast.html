@@ -3,8 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#04111d" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
     <title>Desempenho - Forecast — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,7 +19,9 @@
     <link rel="stylesheet" href="/css/index.css" />
     <link rel="stylesheet" href="/css/planning.css" />
     <link rel="stylesheet" href="/css/forecast.css" />
-    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
     <script type="module" src="/js/forecast.js"></script>
   </head>
   <body class="planning-body">
@@ -21,23 +29,40 @@
       <aside class="sidebar executive-sidebar" id="sidebar">
         <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
         <nav class="side-nav" aria-label="Navegação principal">
-          <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
-          <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
-          <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
-          <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
-          <a class="nav-item active" aria-current="page" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-          <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
-          <a class="nav-item nav-separated" href="/settings.html"><i data-local-icon="settings"></i><span>Configurações</span></a>
-          <a class="nav-item nav-separated" href="#"><img class="avatar" src="/assets/avatar-default.svg" alt="" /><span id="username">Usuário</span><i id="logout-button" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></i></a>
+          <div class="nav-section">
+            <span class="nav-section-title">Visão Geral</span>
+            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
+            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Disponibilidade &amp; FID</span>
+            <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
+            <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
+            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
+            <a class="nav-item active" aria-current="page" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
+            <a class="nav-item" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+            <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
+          </div>
         </nav>
         <div class="sidebar-theme-footer">
-          <p>Última atualização</p>
-          <div><strong id="forecast-update">—</strong><button class="icon-button" id="forecast-refresh" type="button" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
-          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-            <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
-            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
-            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-          </button>
+          <div class="sidebar-meta-row" title="Última atualização">
+            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="forecast-update">—</strong></span>
+            <button class="sidebar-icon-btn" id="forecast-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
+          </div>
+          <div class="sidebar-user-row">
+            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
+            <span id="username" class="sidebar-user-name">Usuário</span>
+          </div>
+          <div class="sidebar-utility-bar">
+            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
+              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="sidebar-utility-actions">
+              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
+              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
+            </div>
+          </div>
         </div>
       </aside>
       <main class="planning-main">

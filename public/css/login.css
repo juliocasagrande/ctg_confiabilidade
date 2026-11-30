@@ -1,98 +1,749 @@
-:root {
-  color-scheme: dark;
-  font-family: Inter, "Segoe UI", Arial, sans-serif;
+:root,
+[data-theme="dark"] {
+  --login-page-bg: #04101b;
+  --login-grid-line: rgba(62, 180, 228, 0.055);
+  --login-stage-bg: rgba(9, 25, 40, 0.88);
+  --login-stage-border: rgba(82, 146, 196, 0.24);
+  --login-stage-shadow:
+    0 32px 84px rgba(0, 0, 0, 0.58),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+
+  --login-panel-bg: linear-gradient(180deg, #0b1b2b 0%, #081523 100%);
+  --login-text-primary: #f1f7fc;
+  --login-text-secondary: #9bb3c8;
+  --login-text-muted: #7691a9;
+  --login-divider: rgba(126, 174, 214, 0.14);
+
+  --login-badge-bg: rgba(62, 180, 228, 0.08);
+  --login-badge-border: rgba(62, 180, 228, 0.22);
+  --login-badge-kicker: #5cc4ef;
+  --login-badge-name: #e6f2fb;
+  --login-badge-icon-bg: rgba(240, 248, 255, 0.94);
+
+  --login-status-bg: rgba(15, 39, 61, 0.65);
+  --login-status-border: rgba(94, 152, 198, 0.18);
+  --login-status-text: #a9c1d5;
+  --login-status-dot: #3eb4e4;
+
+  --login-error-bg: rgba(186, 26, 26, 0.16);
+  --login-error-border: rgba(255, 117, 109, 0.36);
+  --login-error-text: #ff9c96;
+  --login-error-dot: #ff6b63;
 }
 
-* { box-sizing: border-box; }
+[data-theme="light"] {
+  --login-page-bg: #edf3f8;
+  --login-grid-line: rgba(18, 70, 128, 0.055);
+  --login-stage-bg: #ffffff;
+  --login-stage-border: rgba(18, 70, 128, 0.14);
+  --login-stage-shadow:
+    0 28px 72px rgba(10, 42, 74, 0.14),
+    0 4px 18px rgba(10, 42, 74, 0.06);
+
+  --login-panel-bg: linear-gradient(180deg, #ffffff 0%, #f8fbfe 100%);
+  --login-text-primary: #0f253a;
+  --login-text-secondary: #4a6278;
+  --login-text-muted: #6b8196;
+  --login-divider: rgba(18, 70, 128, 0.11);
+
+  --login-badge-bg: #f1f7fd;
+  --login-badge-border: rgba(0, 91, 172, 0.16);
+  --login-badge-kicker: #005bac;
+  --login-badge-name: #113252;
+  --login-badge-icon-bg: #ffffff;
+
+  --login-status-bg: #f2f7fc;
+  --login-status-border: rgba(0, 91, 172, 0.12);
+  --login-status-text: #456078;
+  --login-status-dot: #005bac;
+
+  --login-error-bg: #fff1f0;
+  --login-error-border: rgba(186, 26, 26, 0.26);
+  --login-error-text: #b42318;
+  --login-error-dot: #d92d20;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
 
 .login-body {
+  position: relative;
   min-height: 100vh;
-  margin: 0;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
-  color: #edf6fb;
+  padding: clamp(16px, 3vw, 36px);
+  color: var(--login-text-primary);
+  background: var(--login-page-bg);
+  overflow-x: hidden;
+  transition: background 220ms ease, color 220ms ease;
+}
+
+/* Fundo atmosférico com grade técnica e halos sutis */
+.login-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.login-backdrop-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--login-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--login-grid-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, #000 35%, transparent 100%);
+}
+
+.login-backdrop-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+}
+
+.login-backdrop-orb-primary {
+  width: min(46vw, 560px);
+  height: min(46vw, 560px);
+  top: -14%;
+  left: -8%;
+  background: radial-gradient(circle, rgba(0, 145, 210, 0.24) 0%, transparent 70%);
+}
+
+.login-backdrop-orb-accent {
+  width: min(40vw, 480px);
+  height: min(40vw, 480px);
+  right: -8%;
+  bottom: -16%;
+  background: radial-gradient(circle, rgba(110, 190, 68, 0.16) 0%, transparent 70%);
+}
+
+[data-theme="light"] .login-backdrop-orb-primary {
+  background: radial-gradient(circle, rgba(62, 180, 228, 0.24) 0%, transparent 70%);
+}
+
+[data-theme="light"] .login-backdrop-orb-accent {
+  background: radial-gradient(circle, rgba(110, 190, 68, 0.16) 0%, transparent 70%);
+}
+
+/* Palco principal dividido */
+.login-shell {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 1040px);
+  animation: stageEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  min-height: 610px;
+  border-radius: 22px;
+  border: 1px solid var(--login-stage-border);
+  background: var(--login-stage-bg);
+  box-shadow: var(--login-stage-shadow);
+  overflow: hidden;
+  backdrop-filter: blur(16px);
+}
+
+/* ===== PAINEL ESQUERDO: VITRINE HIDRELÉTRICA ===== */
+.login-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 34px 36px 30px;
+  color: #edf6fc;
+  background: linear-gradient(155deg, #041525 0%, #092742 52%, #061c31 100%);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.login-hero-photo {
+  position: absolute;
+  inset: 0;
+  background: url("/assets/uhe-jupia.png") center 38% / cover no-repeat;
+  opacity: 0.24;
+  transform: scale(1.06);
+  filter: saturate(1.15) contrast(1.05);
+  z-index: -3;
+}
+
+.login-hero-scrim {
+  position: absolute;
+  inset: 0;
   background:
-    radial-gradient(circle at 20% 20%, rgba(0, 145, 210, 0.22), transparent 32rem),
-    radial-gradient(circle at 90% 90%, rgba(110, 190, 68, 0.13), transparent 28rem),
-    #04111d;
+    radial-gradient(circle at 50% 48%, rgba(62, 180, 228, 0.2) 0%, transparent 56%),
+    radial-gradient(circle at 86% 92%, rgba(110, 190, 68, 0.14) 0%, transparent 44%),
+    linear-gradient(180deg, rgba(4, 19, 34, 0.86) 0%, rgba(6, 26, 46, 0.68) 48%, rgba(3, 16, 29, 0.94) 100%);
+  z-index: -2;
 }
 
-.login-shell { width: min(92vw, 500px); }
+.login-hero-blueprint {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(130, 208, 245, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(130, 208, 245, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 30%, rgba(0, 0, 0, 0.65) 75%, transparent 100%);
+  z-index: -1;
+}
 
-.login-card {
-  padding: 42px;
-  border: 1px solid #234258;
+.login-hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.login-hero-brand {
+  width: 158px;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
+}
+
+.login-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(126, 206, 244, 0.26);
+  background: rgba(5, 25, 43, 0.62);
+  color: #bfe6fa;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+
+.login-hero-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6ebe44;
+  box-shadow: 0 0 0 4px rgba(110, 190, 68, 0.22);
+}
+
+/* Vitrine das turbinas Francis e Kaplan */
+.login-turbines-showcase {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: end;
+  padding: 22px 6px 14px;
+  margin: 12px 0;
+}
+
+.login-turbines-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.turbine-unit {
+  position: relative;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  z-index: 1;
+}
+
+.turbine-visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 8px 10px 14px;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.login-eng-turbine {
+  position: relative;
+  z-index: 2;
+  width: clamp(128px, 14vw, 162px);
+  height: auto;
+  display: block;
+  filter:
+    drop-shadow(0 18px 22px rgba(0, 0, 0, 0.55))
+    drop-shadow(0 0 18px rgba(62, 180, 228, 0.16));
+  transition: filter 320ms ease;
+  animation: turbineFloat 6.4s ease-in-out infinite;
+}
+
+.turbine-unit-kaplan .login-eng-turbine {
+  animation-delay: -3.2s;
+}
+
+.turbine-unit:hover .turbine-visual {
+  transform: translateY(-6px) scale(1.03);
+}
+
+.turbine-unit:hover .login-eng-turbine {
+  filter:
+    drop-shadow(0 24px 28px rgba(0, 0, 0, 0.62))
+    drop-shadow(0 0 26px rgba(62, 180, 228, 0.34));
+}
+
+.turbine-pedestal {
+  position: absolute;
+  bottom: 4px;
+  width: 118px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(62, 180, 228, 0.42) 0%, rgba(62, 180, 228, 0.12) 48%, transparent 74%);
+  filter: blur(2px);
+  z-index: 1;
+}
+
+/* Rodapé da vitrine */
+.login-hero-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(145, 209, 244, 0.16);
+}
+
+.login-hero-summary {
+  margin: 0;
+  color: rgba(214, 234, 248, 0.84);
+  font-size: 0.86rem;
+  line-height: 1.55;
+  max-width: 44ch;
+}
+
+/* ===== PAINEL DIREITO: AUTENTICAÇÃO ===== */
+.login-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px 40px 26px;
+  background: var(--login-panel-bg);
+  transition: background 220ms ease;
+}
+
+.login-panel-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.login-portal-chip {
+  color: var(--login-text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* Controle de tema compacto no login */
+.login-theme-toggle.theme-toggle.theme-toggle-compact {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 8px 4px 8px;
+  gap: 7px;
+  border-radius: 999px;
+  border: 1px solid var(--login-divider);
+  background: var(--login-status-bg);
+  color: var(--login-text-secondary);
+}
+
+.login-theme-toggle:hover {
+  border-color: var(--color-primary);
+  color: var(--login-text-primary);
+}
+
+.login-theme-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.login-theme-toggle .theme-toggle-track {
+  display: flex !important;
+}
+
+/* Corpo central do formulário */
+.login-panel-content {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  margin: auto 0;
+  padding: 24px 0;
+}
+
+.login-dept-badge {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 10px 14px 10px 10px;
   border-radius: 14px;
-  background: rgba(8, 29, 45, 0.94);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+  border: 1px solid var(--login-badge-border);
+  background: var(--login-badge-bg);
 }
 
-.login-logo { width: 174px; height: auto; }
-.login-eng-logo { width: 32px; height: auto; }
-.login-logo-light { display: none; }
-.login-eng-container { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; height: 32px; }
-.login-copy { margin: 42px 0 30px; }
-.login-copy span { color: #3eb4e4; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-.login-copy h1 { margin: 8px 0 9px; font-size: 1.75rem; }
-.login-copy p, .login-status { margin: 0; color: #aebdca; line-height: 1.5; }
+.login-dept-icon-wrap {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--login-badge-icon-bg);
+  box-shadow: 0 4px 12px rgba(0, 52, 102, 0.12);
+}
+
+.login-eng-logo {
+  width: 28px;
+  height: 28px;
+  display: block;
+  object-fit: contain;
+}
+
+.login-dept-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-dept-kicker {
+  color: var(--login-badge-kicker);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.login-dept-name {
+  color: var(--login-badge-name);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.login-copy h1 {
+  margin: 0;
+  color: var(--login-text-primary);
+  font-family: "Barlow Condensed", Inter, sans-serif;
+  font-size: clamp(2rem, 2.8vw, 2.35rem);
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.01em;
+}
+
+/* Botão Microsoft Entra ID */
+.login-action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 
 .azure-login-button {
+  position: relative;
   width: 100%;
-  min-height: 52px;
+  min-height: 54px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 13px;
-  border: 1px solid #2a6e9f;
-  border-radius: 7px;
-  color: white;
-  background: #005bac;
-  font: inherit;
-  font-weight: 700;
+  border: 1px solid rgba(62, 180, 228, 0.42);
+  border-radius: 12px;
+  color: #ffffff;
+  background: linear-gradient(180deg, #0b6bc2 0%, #005bac 55%, #004c91 100%);
+  box-shadow:
+    0 12px 26px rgba(0, 91, 172, 0.34),
+    0 1px 0 rgba(255, 255, 255, 0.22) inset;
+  font-family: inherit;
+  font-size: 0.96rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
-}
-h4 { 
-  margin: 0; 
-  font-size: 1.1rem; 
-  font-weight: 700; 
-  font-style: italic;  
-  text-shadow: 0 0 4px black;
-  color:white; 
+  transition:
+    transform 160ms ease,
+    box-shadow 180ms ease,
+    background 180ms ease,
+    border-color 180ms ease,
+    opacity 180ms ease;
 }
 
-.login-eng-turbine {
-  width: 130px;
-  height: auto;
+.azure-login-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(114, 206, 245, 0.68);
+  background: linear-gradient(180deg, #1379d4 0%, #0567be 55%, #00549f 100%);
+  box-shadow:
+    0 16px 32px rgba(0, 91, 172, 0.42),
+    0 1px 0 rgba(255, 255, 255, 0.28) inset;
 }
 
-.login-eng-turbines-container {
+.azure-login-button:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 6px 14px rgba(0, 91, 172, 0.32);
+}
+
+.azure-login-button:focus-visible {
+  outline: 2px solid #3eb4e4;
+  outline-offset: 3px;
+}
+
+.azure-login-button:disabled {
+  cursor: wait;
+  opacity: 0.64;
+  box-shadow: none;
+}
+
+.microsoft-mark {
+  width: 19px;
+  height: 19px;
+  display: grid;
+  grid-template-columns: repeat(2, 8.5px);
+  gap: 2px;
+  flex: none;
+}
+
+.microsoft-mark i {
+  width: 8.5px;
+  height: 8.5px;
+  border-radius: 1px;
+  background: #f25022;
+}
+
+.microsoft-mark i:nth-child(2) {
+  background: #7fba00;
+}
+
+.microsoft-mark i:nth-child(3) {
+  background: #00a4ef;
+}
+
+.microsoft-mark i:nth-child(4) {
+  background: #ffb900;
+}
+
+/* Status dinâmico (compatível com auth-login.js) */
+.login-status {
+  margin: 0;
+  min-height: 44px;
+  padding: 11px 14px;
   display: flex;
-  position: relative;
-  top: -45px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 10px;
+  border: 1px solid var(--login-status-border);
+  background: var(--login-status-bg);
+  color: var(--login-status-text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  text-align: center;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
-.azure-login-button:hover:not(:disabled) { background: #0874c5; }
-.azure-login-button:disabled { cursor: wait; opacity: 0.62; }
+.login-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--login-status-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--login-status-dot) 22%, transparent);
+}
 
-.microsoft-mark { width: 18px; display: grid; grid-template-columns: repeat(2, 8px); gap: 2px; }
-.microsoft-mark i { width: 8px; height: 8px; background: #f25022; }
-.microsoft-mark i:nth-child(2) { background: #7fba00; }
-.microsoft-mark i:nth-child(3) { background: #00a4ef; }
-.microsoft-mark i:nth-child(4) { background: #ffb900; }
+.login-status.error {
+  border-color: var(--login-error-border);
+  background: var(--login-error-bg);
+  color: var(--login-error-text);
+}
 
-.login-status { min-height: 42px; margin-top: 18px; text-align: center; font-size: 0.83rem; }
-.login-status.error { color: #ff756d; }
+.login-status.error::before {
+  background: var(--login-error-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--login-error-dot) 22%, transparent);
+}
 
-@media (prefers-color-scheme: light) {
-  :root { color-scheme: light; }
-  .login-body { color: #18364f; background: radial-gradient(circle at 20% 20%, rgba(62, 180, 228, 0.2), transparent 32rem), #f4f8fb; }
-  .login-card { border-color: #ccdce7; background: rgba(255, 255, 255, 0.96); box-shadow: 0 24px 70px rgba(18, 59, 87, 0.15); }
-  .login-logo-dark { display: none; }
-  .login-logo-light { display: block; }
-  .login-copy p, .login-status { color: #617786; }
+/* Rodapé do painel direito */
+.login-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--login-divider);
+  color: var(--login-text-muted);
+  font-size: 0.74rem;
+}
+
+.login-security-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.login-security-note svg {
+  width: 14px;
+  height: 14px;
+  color: var(--color-primary);
+  flex: none;
+}
+
+.login-brand-copy {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@keyframes stageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes turbineFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+/* ===== RESPONSIVIDADE ===== */
+@media (max-width: 900px) {
+  .login-stage {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    max-width: 540px;
+    margin: 0 auto;
+  }
+
+  .login-hero {
+    padding: 24px 24px 20px;
+    gap: 12px;
+  }
+
+  .login-hero-brand {
+    width: 134px;
+  }
+
+  .login-turbines-showcase {
+    padding: 10px 0 6px;
+    margin: 4px 0;
+    gap: 14px;
+  }
+
+  .login-eng-turbine {
+    width: 108px;
+  }
+
+  .turbine-pedestal {
+    width: 86px;
+    height: 16px;
+  }
+
+  .login-hero-footer {
+    display: none;
+  }
+
+  .login-panel {
+    padding: 22px 26px 24px;
+  }
+
+  .login-panel-content {
+    padding: 16px 0 20px;
+    gap: 22px;
+  }
 }
 
 @media (max-width: 520px) {
-  .login-card { padding: 30px 24px; }
+  .login-body {
+    padding: 12px;
+  }
+
+  .login-stage {
+    border-radius: 18px;
+  }
+
+  .login-hero {
+    padding: 18px 18px 16px;
+  }
+
+  .login-hero-pill {
+    display: none;
+  }
+
+  .login-eng-turbine {
+    width: 92px;
+  }
+
+  .login-panel {
+    padding: 18px 20px 20px;
+  }
+
+  .login-hero-header {
+    justify-content: center;
+  }
+
+  .login-dept-badge {
+    padding: 9px 11px 9px 9px;
+    gap: 10px;
+  }
+
+  .login-dept-icon-wrap {
+    width: 38px;
+    height: 38px;
+  }
+
+  .login-eng-logo {
+    width: 24px;
+    height: 24px;
+  }
+
+  .login-panel-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .login-shell,
+  .login-eng-turbine {
+    animation: none;
+  }
+
+  .azure-login-button,
+  .login-eng-turbine,
+  .login-status,
+  .login-body,
+  .login-panel {
+    transition: none;
+  }
+}

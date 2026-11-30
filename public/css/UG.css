@@ -183,8 +183,7 @@ button, select { font: inherit; color: inherit; }
   gap: 15px;
   padding: 0 17px;
   border-bottom: 1px solid var(--ug-line-soft);
-  background: color-mix(in srgb, var(--ug-bg-deep) 94%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--ug-bg-deep) 97%, transparent);
 }
 
 .ug-menu-button { display: none; }
@@ -279,7 +278,7 @@ button, select { font: inherit; color: inherit; }
 .ug-grid-bottom { height: 234px; grid-template-columns: .75fr .82fr 1.42fr; }
 .ug-chart { width: 100%; height: calc(100% - 33px); }
 
-.ug-table-wrap { height: calc(100% - 33px); padding: 0 7px 7px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--ug-line) transparent; }
+.ug-table-wrap { height: calc(100% - 33px); padding: 0 12px 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--ug-line) transparent; }
 .ug-panel table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
 .ug-panel th,
 .ug-panel td { height: 25px; padding: 2px 6px; border-bottom: 1px solid var(--ug-line-soft); line-height: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

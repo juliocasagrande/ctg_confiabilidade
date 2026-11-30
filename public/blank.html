@@ -7,12 +7,8 @@
   </head>
   <body>
     <p>Concluindo autenticação...</p>
-    <script src="/vendor/msal/msal-redirect-bridge.min.js"></script>
-    <script>
-      window.msalRedirectBridge.broadcastResponseToMainFrame().catch(function () {
-        window.location.replace('/login.html?error=redirect');
-      });
-    </script>
+    <script src="/vendor/msal/msal-redirect-bridge.min.js" defer></script>
+    <script src="/js/msal-bridge.js" defer></script>
   </body>
 </html>
 

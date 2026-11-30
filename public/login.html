@@ -3,40 +3,187 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#04111d" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
     <title>Entrar — Dashboard CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/login.css" />
-    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
     <script src="/vendor/msal/msal-browser.min.js" defer></script>
     <script type="module" src="/js/auth-login.js"></script>
   </head>
   <body class="login-body">
+    <div class="login-backdrop" aria-hidden="true">
+      <div class="login-backdrop-grid"></div>
+      <div class="login-backdrop-orb login-backdrop-orb-primary"></div>
+      <div class="login-backdrop-orb login-backdrop-orb-accent"></div>
+    </div>
+
     <main class="login-shell">
-      <section class="login-card" aria-labelledby="login-title">
-        <div class="login-eng-container">
-          <img class="login-logo login-logo-dark" src="/assets/ctg-dark.png" alt="CTG Brasil" />
-          <img class="login-logo login-logo-light" src="/assets/ctg-light.png" alt="CTG Brasil" />
-          <div class="login-eng-turbines-container">
-            <image class="login-eng-turbine" src="/assets/turbinaFrancis.png" alt="Turbina de Francis" />
-            <image class="login-eng-turbine" src="/assets/turbinaKaplan.png" alt="Turbina de kaplan" />
+      <section class="login-stage" aria-labelledby="login-title">
+        <!-- Painel esquerdo: vitrine técnica hidrelétrica -->
+        <aside class="login-hero" aria-label="Identidade CTG Brasil e unidades geradoras">
+          <div class="login-hero-photo" aria-hidden="true"></div>
+          <div class="login-hero-scrim" aria-hidden="true"></div>
+          <div class="login-hero-blueprint" aria-hidden="true"></div>
+
+          <header class="login-hero-header">
+            <img
+              class="login-hero-brand"
+              src="/assets/ctg-dark.png"
+              alt="CTG Brasil"
+              width="214"
+              height="80"
+              decoding="async"
+            />
+            <span class="login-hero-pill">
+              <i class="login-hero-pulse" aria-hidden="true"></i>
+              Geração Hidrelétrica
+            </span>
+          </header>
+
+          <div class="login-turbines-showcase">
+            <svg
+              class="login-turbines-rings"
+              viewBox="0 0 420 260"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <circle cx="115" cy="128" r="88" stroke="url(#ringGrad)" stroke-opacity="0.32" stroke-dasharray="4 6" />
+              <circle cx="115" cy="128" r="62" stroke="url(#ringGrad)" stroke-opacity="0.2" />
+              <circle cx="305" cy="128" r="88" stroke="url(#ringGrad)" stroke-opacity="0.32" stroke-dasharray="4 6" />
+              <circle cx="305" cy="128" r="62" stroke="url(#ringGrad)" stroke-opacity="0.2" />
+              <defs>
+                <linearGradient id="ringGrad" x1="0" y1="0" x2="420" y2="260" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#3eb4e4" />
+                  <stop offset="1" stop-color="#6ebe44" />
+                </linearGradient>
+              </defs>
+            </svg>
+
+            <figure class="turbine-unit turbine-unit-francis">
+              <div class="turbine-visual">
+                <img
+                  class="login-eng-turbine"
+                  src="/assets/turbinaFrancis.png"
+                  alt="Conjunto Gerador com Turbina Francis"
+                  width="156"
+                  height="174"
+                  decoding="async"
+                />
+                <span class="turbine-pedestal" aria-hidden="true"></span>
+              </div>
+            </figure>
+
+            <figure class="turbine-unit turbine-unit-kaplan">
+              <div class="turbine-visual">
+                <img
+                  class="login-eng-turbine"
+                  src="/assets/turbinaKaplan.png"
+                  alt="Conjunto Gerador com Turbina Kaplan"
+                  width="156"
+                  height="175"
+                  decoding="async"
+                />
+                <span class="turbine-pedestal" aria-hidden="true"></span>
+              </div>
+            </figure>
           </div>
-        </div>
-        <div class="login-copy">
-          <div class="login-eng-container">
-            <image class="login-eng-logo" src="/assets/Confiabilidade.png" alt="Engenharia de Confiabilidade e Performance" />
-            <h4>Engenharia de Confiabilidade e Performance</h4>
+
+          <footer class="login-hero-footer">
+            <p class="login-hero-summary">
+              Monitoramento integrado de disponibilidade, confiabilidade operacional e planejamento de ativos.
+            </p>
+          </footer>
+        </aside>
+
+        <!-- Painel direito: autenticação corporativa -->
+        <div class="login-panel">
+          <div class="login-panel-topbar">
+            <span class="login-portal-chip">Portal Corporativo</span>
+
+            <button
+              class="theme-toggle theme-toggle-compact login-theme-toggle"
+              type="button"
+              aria-pressed="false"
+              aria-label="Alternar tema"
+              title="Alternar tema"
+            >
+              <span class="theme-toggle-icons" aria-hidden="true">
+                <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+                <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              </span>
+              <span class="login-theme-label" data-theme-label>Escuro</span>
+              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+            </button>
           </div>
-          <h1 id="login-title">Atividades da Engenharia</h1>
-          <p>Acesso restrito a usuários cadastrados e habilitados.</p>
+
+          <div class="login-panel-content">
+            <div class="login-dept-badge">
+              <span class="login-dept-icon-wrap">
+                <img
+                  class="login-eng-logo"
+                  src="/assets/Confiabilidade.png"
+                  alt="Engenharia de Confiabilidade e Performance"
+                  width="32"
+                  height="32"
+                  decoding="async"
+                />
+              </span>
+              <div class="login-dept-text">
+                <span class="login-dept-kicker">Diretoria de Engenharia</span>
+                <strong class="login-dept-name">Engenharia de Confiabilidade e Performance</strong>
+              </div>
+            </div>
+
+            <div class="login-copy">
+              <h1 id="login-title">Atividades da Engenharia</h1>
+            </div>
+
+            <div class="login-action-group">
+              <button class="azure-login-button" id="azure-login-button" type="button" disabled>
+                <span class="microsoft-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <span>Entrar com a Microsoft</span>
+              </button>
+
+              <p class="login-status" id="login-status" role="status" aria-live="polite">
+                Preparando autenticação segura...
+              </p>
+            </div>
+          </div>
+
+          <footer class="login-panel-footer">
+            <div class="login-security-note">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <span>Autenticação corporativa via Microsoft Entra ID</span>
+            </div>
+            <span class="login-brand-copy">CTG Brasil</span>
+          </footer>
         </div>
-        <button class="azure-login-button" id="azure-login-button" type="button" disabled>
-          <span class="microsoft-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span>Entrar com a Microsoft</span>
-        </button>
-        <p class="login-status" id="login-status" role="status" aria-live="polite">Preparando autenticação segura...</p>
       </section>
     </main>
   </body>
 </html>
-

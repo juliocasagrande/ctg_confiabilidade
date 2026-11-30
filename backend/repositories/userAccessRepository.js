@@ -169,7 +169,7 @@ async function saveUserAccount(employeeId, payload, actorId, create = false) {
         ELSE
           UPDATE dbo.ENG_USUARIOS SET ADMIN=@admin,SSO_HABILITADO=@ssoEnabled,BLOQUEADO=@blocked,
             ALTERADO_EM=SYSUTCDATETIME(),ALTERADO_POR=@actor
-          WHERE FUNCIONARIO_COD=@user AND (ADMIN<>@admin OR SSO_HABILITADO<>@ssoEnabled OR BLOQUEADO<>@blocked);
+          WHERE FUNCIONARIO_COD=@user AND (ISNULL(ADMIN,0)<>@admin OR ISNULL(SSO_HABILITADO,0)<>@ssoEnabled OR ISNULL(BLOQUEADO,0)<>@blocked);
       `);
     await transaction.commit();
     return { id: user, reauthenticate: user === actor && (!payload.admin || !payload.ssoEnabled || payload.blocked) };

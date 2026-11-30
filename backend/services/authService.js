@@ -9,6 +9,51 @@ const {
 
 let josePromise = null;
 let azureJwks = null;
+let cachedSecretValue = null;
+let cachedSecretKey = null;
+const revokedSessionJtis = new Map();
+const MAX_REVOKED_JTIS = 10000;
+
+/** Retorna a chave simétrica codificada em cache para evitar realocação por requisição. */
+function getSessionKey(config) {
+  if (config.sessionSecretKey) return config.sessionSecretKey;
+  if (cachedSecretValue !== config.sessionSecret || !cachedSecretKey) {
+    cachedSecretValue = config.sessionSecret;
+    cachedSecretKey = new TextEncoder().encode(config.sessionSecret);
+  }
+  return cachedSecretKey;
+}
+
+/** Remove entradas expiradas da lista de revogação de sessões em memória. */
+function pruneRevokedSessions(nowMs = Date.now()) {
+  for (const [jti, expiresAt] of revokedSessionJtis) {
+    if (expiresAt <= nowMs) revokedSessionJtis.delete(jti);
+  }
+}
+
+/** Revoga um token de sessão no servidor até a sua expiração natural (logout imediato). */
+async function revokeSessionToken(token) {
+  if (!token || typeof token !== 'string') return;
+  const config = getAuthConfig();
+  const { jwtVerify } = await getJose();
+  try {
+    const { payload } = await jwtVerify(token, getSessionKey(config), {
+      algorithms: ['HS256'],
+      issuer: 'ctg-dashboard',
+      audience: 'ctg-dashboard-session'
+    });
+    if (!payload.jti) return;
+    const nowMs = Date.now();
+    pruneRevokedSessions(nowMs);
+    if (revokedSessionJtis.size >= MAX_REVOKED_JTIS) {
+      revokedSessionJtis.delete(revokedSessionJtis.keys().next().value);
+    }
+    const expiresAt = Number(payload.exp) ? Number(payload.exp) * 1000 : nowMs + config.sessionDurationHours * 3600 * 1000;
+    revokedSessionJtis.set(String(payload.jti), expiresAt);
+  } catch {
+    // Token já inválido ou expirado: nenhuma revogação necessária.
+  }
+}
 
 /** Carrega o módulo ESM de criptografia JWT uma única vez no projeto CommonJS. */
 function getJose() {
@@ -108,7 +153,7 @@ async function createSessionToken(user) {
     .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime(`${config.sessionDurationHours}h`)
-    .sign(new TextEncoder().encode(config.sessionSecret));
+    .sign(getSessionKey(config));
 }
 
 /** Verifica o JWT local e consulta o banco para aplicar bloqueios e ADMIN imediatamente. */
@@ -117,11 +162,15 @@ async function verifySessionToken(token) {
   const config = getAuthConfig();
   const { jwtVerify } = await getJose();
   try {
-    const { payload } = await jwtVerify(token, new TextEncoder().encode(config.sessionSecret), {
+    const { payload } = await jwtVerify(token, getSessionKey(config), {
       algorithms: ['HS256'],
       issuer: 'ctg-dashboard',
       audience: 'ctg-dashboard-session'
     });
+    if (payload.jti) {
+      const revokedUntil = revokedSessionJtis.get(String(payload.jti));
+      if (revokedUntil && revokedUntil > Date.now()) return null;
+    }
     if (!/^\d+$/.test(String(payload.sub || ''))) return null;
     const user = await findCurrentSessionUser(payload.sub);
     assertUserCanSignIn(user);
@@ -135,6 +184,7 @@ module.exports = {
   authenticateAzureUser,
   createSessionToken,
   verifySessionToken,
+  revokeSessionToken,
   extractAzureEmail,
   extractAzureIdentifiers
 };

@@ -4,10 +4,12 @@ const { loadAuthorization } = require('../services/authorizationService');
 const {
   authenticateAzureUser,
   createSessionToken,
-  verifySessionToken
+  verifySessionToken,
+  revokeSessionToken
 } = require('../services/authService');
 
 const MAX_AUTH_BODY_BYTES = 24 * 1024;
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** Lê cookies sem depender de middleware externo. */
 function parseCookies(request) {
@@ -18,7 +20,7 @@ function parseCookies(request) {
     const value = part.slice(separator + 1).trim();
     try { cookies[name] = decodeURIComponent(value); } catch { cookies[name] = ''; }
     return cookies;
-  }, {});
+  }, Object.create(null));
 }
 
 /** Serializa o cookie de sessão com flags seguras para navegador. */
@@ -53,7 +55,11 @@ async function readAuthBody(request) {
     }
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Objeto JSON obrigatório.');
+    return body;
+  }
   catch {
     const error = new Error('JSON de autenticação inválido.');
     error.statusCode = 400;
@@ -61,17 +67,30 @@ async function readAuthBody(request) {
   }
 }
 
-/** Rejeita POSTs originados por outro site antes de processar credenciais ou logout. */
+/** Rejeita POSTs originados por outro site ou outra origem same-site antes de processar mutações. */
 function assertSameOrigin(request) {
-  if (request.headers['sec-fetch-site'] === 'cross-site') {
+  const fetchSite = String(request.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (fetchSite && fetchSite !== 'same-origin') {
     const error = new Error('Origem da requisição não autorizada.');
     error.statusCode = 403;
     throw error;
   }
   const origin = request.headers.origin;
-  if (!origin) return;
-  const expectedOrigin = new URL(getAuthConfig().redirectUri).origin;
-  if (origin !== expectedOrigin) {
+  const referer = request.headers.referer;
+  if (!origin && !referer) return;
+  const config = getAuthConfig();
+  const expectedOrigin = config.expectedOrigin || new URL(config.redirectUri).origin;
+  if (origin) {
+    if (origin !== expectedOrigin) {
+      const error = new Error('Origem da requisição não autorizada.');
+      error.statusCode = 403;
+      throw error;
+    }
+    return;
+  }
+  let refererOrigin = '';
+  try { refererOrigin = new URL(referer).origin; } catch { refererOrigin = ''; }
+  if (refererOrigin !== expectedOrigin) {
     const error = new Error('Origem da requisição não autorizada.');
     error.statusCode = 403;
     throw error;
@@ -84,12 +103,15 @@ async function authenticateRequest(request) {
     process.env.NODE_ENV === 'development'
     && process.env.DEV_AUTH_BYPASS === 'true'
   ) {
-    return {
-      id: '1',
-      name: 'Desenvolvedor local',
-      email: 'dev@localhost',
-      admin: true
-    };
+    const remoteAddress = String(request.socket?.remoteAddress || '127.0.0.1');
+    if (LOOPBACK_ADDRESSES.has(remoteAddress)) {
+      return {
+        id: '1',
+        name: 'Desenvolvedor local',
+        email: 'dev@localhost',
+        admin: true
+      };
+    }
   }
   const config = getAuthConfig();
   return verifySessionToken(parseCookies(request)[config.sessionCookieName]);
@@ -103,7 +125,26 @@ async function handleAuthRequest(request, response, url, sendJson) {
       sendJson(response, 401, { error: 'Sessão ausente ou expirada.' });
       return true;
     }
-    sendJson(response, 200, await getConfiguredEmployeePhoto(user.id));
+    const photo = await getConfiguredEmployeePhoto(user.id);
+    if (typeof response.setHeader === 'function' && typeof response.writeHead === 'function') {
+      const tagSource = `${user.id}:${photo?.dataUrl ? photo.dataUrl.length : 0}:${photo?.dataUrl ? photo.dataUrl.slice(-16) : ''}`;
+      const etag = `W/"photo-${tagSource}"`;
+      response.setHeader('ETag', etag);
+      const validators = String(request.headers['if-none-match'] || '').split(',').map(v => v.trim());
+      if (validators.includes(etag)) {
+        response.writeHead(304, { 'Cache-Control': 'private, max-age=300' });
+        response.end();
+        return true;
+      }
+      const payload = JSON.stringify(photo);
+      response.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'private, max-age=300'
+      });
+      response.end(payload);
+      return true;
+    }
+    sendJson(response, 200, photo);
     return true;
   }
 
@@ -139,6 +180,16 @@ async function handleAuthRequest(request, response, url, sendJson) {
 
   if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
     assertSameOrigin(request);
+    const contentType = String(request.headers['content-type'] || '').trim();
+    if (contentType && !/^application\/json(?:\s*;|$)/i.test(contentType)) {
+      sendJson(response, 415, { error: 'Envie o logout como application/json.' });
+      return true;
+    }
+    const config = getAuthConfig();
+    const token = parseCookies(request)[config.sessionCookieName];
+    if (token && typeof revokeSessionToken === 'function') {
+      await revokeSessionToken(token);
+    }
     response.setHeader('Set-Cookie', sessionCookie('', 0));
     sendJson(response, 200, { authenticated: false });
     return true;
@@ -147,5 +198,5 @@ async function handleAuthRequest(request, response, url, sendJson) {
   return false;
 }
 
-module.exports = { handleAuthRequest, authenticateRequest };
+module.exports = { handleAuthRequest, authenticateRequest, assertSameOrigin };
 

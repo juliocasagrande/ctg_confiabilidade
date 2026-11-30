@@ -499,6 +499,14 @@
   vertical-align: middle;
   overflow-wrap: anywhere;
 }
+.planning-table th:first-child,
+.planning-table td:first-child {
+  padding-left: 18px;
+}
+.planning-table th:last-child,
+.planning-table td:last-child {
+  padding-right: 18px;
+}
 .planning-table th:nth-child(1) {
   width: 15%;
 }
@@ -738,7 +746,7 @@
   opacity: 1;
   transform: translateY(0);
 }
-.planning-body .sidebar-theme-footer > div {
+.planning-body .sidebar-theme-footer > div:not(.sidebar-meta-row):not(.sidebar-user-row):not(.sidebar-utility-bar) {
   margin-bottom: 10px;
 }
 

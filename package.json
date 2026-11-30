@@ -12,9 +12,22 @@
     "db:migrate:access": "node backend/scripts/runAccessMigration.js",
     "db:migrate:risks": "node backend/scripts/runRiskNumberingMigration.js",
     "db:migrate:risks-audit": "node backend/scripts/runRiskAuditMigration.js",
-    "check": "node --check server.js && node --check backend/config/database.js && node --check backend/config/auth.js && node --check backend/data/UGData.js && node --check backend/repositories/authRepository.js && node --check backend/repositories/UGRepository.js && node --check backend/repositories/uheRepository.js && node --check backend/repositories/plantDashboardRepository.js && node --check backend/repositories/performanceRepository.js && node --check backend/repositories/settingsRepository.js && node --check backend/repositories/assetSettingsRepository.js && node --check backend/repositories/employeeSettingsRepository.js && node --check backend/repositories/planningRepository.js && node --check backend/services/authService.js && node --check backend/controllers/authController.js && node --check backend/controllers/dashboardController.js && node --check backend/scripts/runAccessMigration.js && node --check backend/scripts/inspectAssetsSchema.js && node --check public/js/auth-login.js && node --check public/js/auth-session.js && node --check public/js/api.js && node --check public/js/settings.js && node --check public/js/app.js && node --check public/js/charts.js && node --check public/js/index.js && node --check public/js/UG.js && node --check public/js/planning.js && node --check backend/repositories/availabilityRepository.js && node --check public/js/availability.js && node --check backend/repositories/forcedOutagesRepository.js && node --check public/js/forced-outages.js && node --check backend/repositories/forcedOutageEditRepository.js && node --check backend/repositories/riskRepository.js && node --check public/js/risks.js && node --check backend/scripts/inspectRiskSchema.js && node --check backend/repositories/riskEditRepository.js && node --check public/js/risk-form.js && node --check backend/repositories/rbacSettingsRepository.js && node --check backend/scripts/runAccessAuditMigration.js && node --check public/js/settings-rbac.js && node --check backend/repositories/userAccessRepository.js && node --check public/js/settings-user-access.js && node --check backend/scripts/runUserAccessModuleMigration.js && node --check backend/repositories/authorizationRepository.js && node --check backend/services/authorizationService.js && node --check scripts/checkAuthorizationRead.js",
+    "db:migrate:fid-scenarios": "node backend/scripts/runFidScenariosMigration.js",
+    "db:migrate:mpp": "node backend/scripts/runMppParametersMigration.js",
+    "db:migrate:ons-views": "node backend/scripts/runOnsViewsMigration.js",
+    "db:migrate:performance": "node backend/scripts/runPerformanceIndexesMigration.js",
+    "db:sync:ons": "node backend/scripts/runOnsSqlSync.js",
+    "db:migrate:prod:check": "node backend/scripts/runProductionMigration.js --dry-run",
+    "db:migrate:prod": "node backend/scripts/runProductionMigration.js",
+    "git:setup-remotes": "node scripts/setup-git-remotes.js",
+    "deploy:prod:dry-run": "node scripts/deploy-production.js --dry-run",
+    "deploy:prod": "node scripts/deploy-production.js",
+    "db:inspect:ons": "node backend/scripts/inspectOnsIntegrationSchema.js",
+    "check": "node --check server.js && node --check backend/config/database.js && node --check backend/config/auth.js && node --check backend/data/UGData.js && node --check backend/repositories/authRepository.js && node --check backend/repositories/UGRepository.js && node --check backend/repositories/uheRepository.js && node --check backend/repositories/plantDashboardRepository.js && node --check backend/repositories/performanceRepository.js && node --check backend/repositories/settingsRepository.js && node --check backend/repositories/assetSettingsRepository.js && node --check backend/repositories/employeeSettingsRepository.js && node --check backend/repositories/planningRepository.js && node --check backend/services/authService.js && node --check backend/controllers/authController.js && node --check backend/controllers/dashboardController.js && node --check backend/scripts/runAccessMigration.js && node --check backend/scripts/inspectAssetsSchema.js && node --check public/js/auth-login.js && node --check public/js/auth-session.js && node --check public/js/api.js && node --check public/js/settings.js && node --check public/js/app.js && node --check public/js/charts.js && node --check public/js/index.js && node --check public/js/UG.js && node --check public/js/planning.js && node --check backend/repositories/availabilityRepository.js && node --check public/js/availability.js && node --check public/js/availability-charts.js && node --check backend/repositories/forcedOutagesRepository.js && node --check public/js/forced-outages.js && node --check backend/repositories/forcedOutageEditRepository.js && node --check backend/repositories/riskRepository.js && node --check public/js/risks.js && node --check backend/scripts/inspectRiskSchema.js && node --check backend/repositories/riskEditRepository.js && node --check public/js/risk-form.js && node --check backend/repositories/rbacSettingsRepository.js && node --check backend/scripts/runAccessAuditMigration.js && node --check public/js/settings-rbac.js && node --check public/js/settings-ons-sync.js && node --check backend/repositories/userAccessRepository.js && node --check public/js/settings-user-access.js && node --check backend/scripts/runUserAccessModuleMigration.js && node --check backend/scripts/runPlanningPermissionsMigration.js && node --check backend/scripts/runPerformanceIndexesMigration.js && node --check backend/scripts/runOnsSqlSync.js && node --check backend/scripts/runProductionMigration.js && node --check backend/repositories/authorizationRepository.js && node --check backend/services/authorizationService.js && node --check scripts/checkAuthorizationRead.js && node --check scripts/setup-git-remotes.js && node --check scripts/deploy-production.js && node --check backend/services/onsCatalog.js && node --check backend/services/onsMaintenanceEngine.js && node --check backend/services/onsSyncService.js && node --check backend/repositories/onsSyncRepository.js && node --check backend/repositories/fidSimulatorRepository.js && node --check backend/repositories/idRefProjectionRepository.js && node --check backend/scripts/runFidScenariosMigration.js && node --check backend/scripts/inspectOnsIntegrationSchema.js && node --check public/js/fid-engine.mjs && node --check public/js/fid-simulator.js && node --check public/js/id-ref-projection.js && node --check backend/services/mppSchedulerEngine.js && node --check backend/repositories/mppSchedulerRepository.js && node --check backend/scripts/runMppParametersMigration.js && node --check public/js/settings-mpp.js && node --check public/js/mpp-scheduler-modal.js && node --check public/sw.js && node --check public/js/pwa.js && node --check public/js/offline.js && node --check public/js/msal-bridge.js",
     "db:migrate:access-audit": "node backend/scripts/runAccessAuditMigration.js",
-    "db:migrate:access-modules": "node backend/scripts/runUserAccessModuleMigration.js"
+    "db:migrate:access-modules": "node backend/scripts/runUserAccessModuleMigration.js",
+    "db:migrate:planning-permissions": "node backend/scripts/runPlanningPermissionsMigration.js",
+    "test": "node --test tests/*.test.js"
   },
   "engines": {
     "node": ">=18"
@@ -23,8 +36,13 @@
   "dependencies": {
     "@azure/msal-browser": "^5.21.0",
     "dotenv": "^17.4.2",
+    "exceljs": "^4.4.0",
+    "hyparquet": "^1.33.2",
+    "hyparquet-compressors": "^1.1.3",
     "jose": "^6.2.12",
     "leaflet": "^1.9.4",
-    "mssql": "^12.7.0"
+    "mssql": "^12.7.0",
+    "jszip": "^3.10.1",
+    "saxes": "^5.0.1"
   }
 }

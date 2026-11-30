@@ -3,15 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#04111d" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
     <title>Configurações do Sistema — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/settings.css" />
-    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
     <script type="module" src="/js/settings.js"></script>
   </head>
   <body>
@@ -57,6 +65,16 @@
               <span><strong>Perfis</strong><small>Estrutura de acesso</small></span>
               <i data-local-icon="chevron-right"></i>
             </button>
+            <button class="configuration-nav-button" type="button" data-configuration="ons-sync">
+              <i data-local-icon="refresh-cw"></i>
+              <span><strong>Dados ONS</strong><small>Sincronização automática</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
+            <button class="configuration-nav-button" type="button" data-configuration="mpp-config">
+              <i data-local-icon="wrench"></i>
+              <span><strong>Parâmetros MPP</strong><small>Fator de utilização e intervalos</small></span>
+              <i data-local-icon="chevron-right"></i>
+            </button>
           </aside>
         <div class="settings-sidebar-footer">
           <button class="nav-item" data-auth-logout title = "Fazer Logout">
@@ -87,6 +105,12 @@
           <article class="configuration-panel">
             <section class="settings-view" data-settings-view="perfis" hidden>
               <div id="rbac-settings" aria-live="polite"></div>
+            </section>
+            <section class="settings-view" data-settings-view="ons-sync" hidden>
+              <div id="ons-sync-settings" aria-live="polite"></div>
+            </section>
+            <section class="settings-view" data-settings-view="mpp-config" hidden>
+              <div id="mpp-config-settings" aria-live="polite"></div>
             </section>
             <section class="settings-view" data-settings-view="uhes">
               <div class="configuration-heading">

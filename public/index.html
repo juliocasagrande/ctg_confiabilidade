@@ -3,8 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#04111d" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
     <title>Painel Executivo — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,12 +18,12 @@
       href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/index.css" />
-    <link rel="icon" type="image/x-icon" href="assets/Confiabilidade.png" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script src="/vendor/leaflet/leaflet.js" defer></script>
     <script type="module" src="/js/index.js"></script>
   </head>
   <body class="executive-body">
@@ -28,84 +34,98 @@
         </a>
 
         <nav class="side-nav" aria-label="Navegação principal">
-          <a class="nav-item active" href="#overview"
-            ><i data-local-icon="panels-top-left"></i
-            ><span>Visão CTG</span></a
-          >
-          <div class="plants-nav-group">
-            <button class="nav-item plants-menu-toggle" id="plants-menu-toggle" type="button" aria-expanded="false" aria-controls="plants-submenu">
-              <i data-local-icon="power"></i><span>Visão por Usina</span><i class="plants-menu-chevron" data-local-icon="chevron-down"></i>
-            </button>
-            <div class="plants-submenu" id="plants-submenu" hidden>
-              <span class="plants-submenu-status">Carregando usinas...</span>
+          <div class="nav-section">
+            <span class="nav-section-title">Visão Geral</span>
+            <a class="nav-item active" href="#overview"
+              ><i data-local-icon="panels-top-left"></i
+              ><span>Visão CTG</span></a
+            >
+            <div class="plants-nav-group">
+              <button class="nav-item plants-menu-toggle" id="plants-menu-toggle" type="button" aria-expanded="false" aria-controls="plants-submenu">
+                <i data-local-icon="power"></i><span>Visão por Usina</span><i class="plants-menu-chevron" data-local-icon="chevron-down"></i>
+              </button>
+              <div class="plants-submenu" id="plants-submenu" hidden>
+                <span class="plants-submenu-status">Carregando usinas...</span>
+              </div>
             </div>
           </div>
-          <a hidden id="planning-link" class="nav-item" href="/planning.html" title="Cronograma de manutenção"
-            ><i data-local-icon="calendar-clock"></i
-            ><span>Planejamento</span></a
-          >
-          <a hidden class="nav-item" href="/availability.html" title="Paradas programadas"
-            ><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a
-          >
-          <a hidden class="nav-item" href="/forced-outages.html" title="Paradas foraçadas"
-            ><i data-local-icon="clock-alert"></i
-            ><span>Paradas Forçadas</span></a
-          >
-          <a hidden class="nav-item" href="/forecast.html" title="Indices de disponibilidade"
-            ><i data-local-icon="orbit"></i
-            ><span>Desempenho - Forecast</span></a
-          >
-          <a hidden class="nav-item" href="https://engenharia.ctgbr.com.br:9293/" target="_blank" rel="noopener noreferrer" title="Rotas MDM"
-            ><i data-local-icon="clock-arrow-up"></i
-            ><span>Rotas Off-line</span></a
-          >
-          <a hidden class="nav-item" href="/risks.html" title="Controle de Riscos"
-            ><i data-local-icon="server-crash"></i
-            ><span>Controle de Riscos</span></a
-          >
-          <a hidden class="nav-item" href="" title="Atividades da Preditiva"
-            ><i data-local-icon="cpu-ai"></i
-            ><span>Preditiva</span></a
-          >
-          <a class="nav-item nav-separated" href="#"
-            ><i data-local-icon="clipboard-list"></i><span>Relatórios</span></a
-          >
-          <a class="nav-item" href="#"
-            ><i data-local-icon="bell"></i><span>Alertas</span></a
-          >
-          <a
-              class="nav-item"
-              id="system-settings-button"
-              href="/settings.html"
-              hidden
-              title="Abrir configurações do sistema"
+
+          <div class="nav-section">
+            <span class="nav-section-title">Disponibilidade &amp; FID</span>
+            <a hidden id="planning-link" class="nav-item" href="/planning.html" title="Cronograma de manutenção"
+              ><i data-local-icon="calendar-clock"></i
+              ><span>Planejamento</span></a
             >
-              <i data-local-icon="settings"></i>
-              <span>Configurações</span>
-            </a>
-          <a class="nav-item nav-separated" href="#">
-            <img id="userimg" class="avatar" src="assets/avatar-default.svg" />
-            <span id="username">Usuário</span>
-          </a>
-          <a class="nav-item" id="logout-button" href="#" title="Fazer logout" >
-            <i>
-              <i data-local-icon="logout"></i>
-            </i>
-            <span>Sair</span>
-          </a>
+            <a hidden class="nav-item" href="/availability.html" title="Paradas programadas"
+              ><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a
+            >
+            <a hidden class="nav-item" href="/forced-outages.html" title="Paradas forçadas"
+              ><i data-local-icon="clock-alert"></i
+              ><span>Paradas Forçadas</span></a
+            >
+            <a hidden class="nav-item" href="/forecast.html" title="Índices de disponibilidade"
+              ><i data-local-icon="orbit"></i
+              ><span>Desempenho - Forecast</span></a
+            >
+            <a hidden class="nav-item" href="/fid-simulator.html" title="Simulador de FID em 60 meses"
+              ><i data-local-icon="trending-up"></i
+              ><span>Simulador FID</span></a
+            >
+            <a hidden class="nav-item" href="/id-ref-projection.html" title="Projeção ID Referência 2028"
+              ><i data-local-icon="chart-no-axes-combined"></i
+              ><span>Projeção ID Ref</span></a
+            >
+          </div>
+
+          <div class="nav-section">
+            <span class="nav-section-title">Engenharia</span>
+            <a hidden class="nav-item" href="https://engenharia.ctgbr.com.br:9293/" target="_blank" rel="noopener noreferrer" title="Rotas MDM"
+              ><i data-local-icon="clock-arrow-up"></i
+              ><span>Rotas Off-line</span></a
+            >
+            <a hidden class="nav-item" href="/risks.html" title="Controle de Riscos"
+              ><i data-local-icon="server-crash"></i
+              ><span>Controle de Riscos</span></a
+            >
+            <a hidden class="nav-item" href="" title="Atividades da Preditiva"
+              ><i data-local-icon="cpu-ai"></i
+              ><span>Preditiva</span></a
+            >
+          </div>
+
+          <div class="nav-section">
+            <span class="nav-section-title">Gestão</span>
+            <a class="nav-item" href="#"
+              ><i data-local-icon="clipboard-list"></i><span>Relatórios</span></a
+            >
+            <a class="nav-item" href="#"
+              ><i data-local-icon="bell"></i><span>Alertas</span></a
+            >
+          </div>
         </nav>
 
         <div class="sidebar-theme-footer">
-          <p>Última atualização</p>
-          <div style="margin-bottom: 10px"><strong id="executive-update">—</strong><button class="icon-button" id="executive-refresh" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
-          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-            <span class="theme-toggle-icons" aria-hidden="true">
-              <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
-              <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
-            </span>
-            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
-            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-          </button>
+          <div class="sidebar-meta-row" title="Última atualização">
+            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="executive-update">—</strong></span>
+            <button class="sidebar-icon-btn" id="executive-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
+          </div>
+          <div class="sidebar-user-row">
+            <img id="userimg" class="avatar" src="assets/avatar-default.svg" alt="" />
+            <span id="username" class="sidebar-user-name">Usuário</span>
+          </div>
+          <div class="sidebar-utility-bar">
+            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+              <span class="theme-toggle-icons" aria-hidden="true">
+                <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
+                <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
+              </span>
+              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="sidebar-utility-actions">
+              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
+              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -131,20 +151,7 @@
         <section class="executive-page">
           <div class="executive-kpis" id="executive-kpis"></div>
 
-          <div class="executive-overview-row">
-            <article class="panel map-panel" id="plants">
-              <h2>MAPA DAS USINAS</h2>
-              <div class="map-panel-body">
-                <div
-                  class="plant-map"
-                  id="plant-map"
-                  aria-label="Mapa das usinas CTG"
-                ></div>
-                <div class="map-loading" id="map-loading">Carregando usinas...</div>
-                <div class="map-list" id="map-list"></div>
-              </div>
-            </article>
-
+          <div class="executive-charts-grid">
             <article class="panel executive-chart-panel outage-chart-panel" id="outages">
               <h2>PARADAS FORÇADAS - HISTÓRICO</h2>
               <div
@@ -155,9 +162,11 @@
               ></div>
             </article>
 
-          </div>
+            <article class="panel ranking-panel">
+              <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
+              <div class="ranking-list" id="ranking-list"></div>
+            </article>
 
-          <div class="executive-history-row">
             <article class="panel executive-chart-panel" id="availability">
               <h2 id="global-availability-title">EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)</h2>
               <div
@@ -167,27 +176,37 @@
                 aria-label="Evolução da disponibilidade global"
               ></div>
             </article>
-            <div class="executive-detail-panels">
-              <article class="panel ranking-panel">
-                <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
-                <div class="ranking-list" id="ranking-list"></div>
-              </article>
 
-              <article class="panel executive-chart-panel" id="fid">
-                <h2 id="global-fid-title">EVOLUÇÃO DO FID GLOBAL</h2>
-                <div
-                  class="chart"
-                  id="global-fid-chart"
-                  role="img"
-                  aria-label="Evolução do FID global"
-                ></div>
-              </article>
-            </div>
+            <article class="panel executive-chart-panel" id="fid">
+              <h2 id="global-fid-title">EVOLUÇÃO DO FID GLOBAL</h2>
+              <div
+                class="chart"
+                id="global-fid-chart"
+                role="img"
+                aria-label="Evolução do FID global"
+              ></div>
+            </article>
           </div>
 
           <div class="executive-bottom-row" id="performance">
             <article class="panel fleet-panel">
-              <h2>DESEMPENHO POR USINA</h2>
+              <h2 class="panel-header-with-action">
+                <span>DESEMPENHO POR USINA</span>
+                <button
+                  type="button"
+                  class="panel-expand-btn"
+                  data-expand-table="fleet"
+                  title="Expandir tabela"
+                  aria-label="Expandir tabela Desempenho por Usina"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                  </svg>
+                </button>
+              </h2>
               <div class="executive-table-wrap">
                 <table class="executive-table">
                   <thead>
@@ -215,8 +234,22 @@
             </article>
 
             <article class="panel summary-panel">
-              <h2 id="summary-title">
-                RESUMO DO PERÍODO <small id="summary-period"></small>
+              <h2 id="summary-title" class="panel-header-with-action">
+                <span>RESUMO DO PERÍODO <small id="summary-period"></small></span>
+                <button
+                  type="button"
+                  class="panel-expand-btn"
+                  data-expand-table="summary"
+                  title="Expandir tabela"
+                  aria-label="Expandir tabela Resumo do Período"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                  </svg>
+                </button>
               </h2>
               <div class="summary-table" id="summary-table"></div>
             </article>
@@ -224,6 +257,20 @@
         </section>
       </main>
     </div>
+    <dialog class="table-modal" id="table-expand-modal" aria-labelledby="table-modal-title">
+      <div class="table-modal-shell">
+        <header class="table-modal-header">
+          <h2 id="table-modal-title">Tabela</h2>
+          <button type="button" class="table-modal-close" id="table-modal-close" title="Fechar" aria-label="Fechar janela">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </header>
+        <div class="table-modal-body" id="table-modal-body"></div>
+      </div>
+    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

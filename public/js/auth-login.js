@@ -8,9 +8,14 @@ let pendingIdToken = null;
 /** Aceita somente caminhos locais como destino depois do login. */
 function getReturnTo() {
   const value = new URLSearchParams(window.location.search).get('returnTo') || '/index.html';
-  return value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/login') && !value.startsWith('/blank')
-    ? value
-    : '/index.html';
+  if (!value.startsWith('/') || value.startsWith('//') || /[\\\x00-\x20\x7f]/.test(value)) return '/index.html';
+  try {
+    const target = new URL(value, window.location.origin);
+    const pathname = decodeURIComponent(target.pathname).toLowerCase();
+    if (target.origin !== window.location.origin || /[\\\x00-\x20\x7f]/.test(pathname)
+      || pathname.startsWith('//') || pathname.startsWith('/login') || pathname.startsWith('/blank')) return '/index.html';
+    return target.pathname + target.search + target.hash;
+  } catch { return '/index.html'; }
 }
 
 /** Mostra o andamento do fluxo sem expor detalhes de tokens ou claims. */
@@ -28,6 +33,21 @@ async function waitForMsal() {
   if (!window.msal?.PublicClientApplication) throw new Error('A biblioteca de autenticação não foi carregada.');
 }
 
+/** Remove tokens e contas temporárias do MSAL do sessionStorage após emitir o cookie HttpOnly. */
+function clearMsalSessionStorage() {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const key = sessionStorage.key(i);
+      if (key && /msal|login\.windows|login\.microsoftonline/i.test(key)) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignora restrições de storage.
+  }
+}
+
 /** Troca o ID token validado no backend por um cookie de sessão HttpOnly. */
 async function createApplicationSession(idToken) {
   const response = await fetchWithRetry('/api/auth/azure-login', {
@@ -41,6 +61,7 @@ async function createApplicationSession(idToken) {
     if ([400, 401, 403].includes(response.status)) pendingIdToken = null;
     throw new Error(data.error || 'Não foi possível iniciar a sessão do dashboard.');
   }
+  clearMsalSessionStorage();
   return data;
 }
 

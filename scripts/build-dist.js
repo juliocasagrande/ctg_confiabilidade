@@ -3,7 +3,21 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const target = path.join(root, 'dist');
-const entries = ['server.js', 'package.json', 'package-lock.json', '.env.example', 'backend', 'public', 'docs', 'scripts', 'node_modules'];
+const entries = [
+  'server.js',
+  'package.json',
+  'package-lock.json',
+  '.env.example',
+  '.env.production.example',
+  'Dockerfile',
+  'docker-compose.yml',
+  '.dockerignore',
+  'backend',
+  'public',
+  'docs',
+  'scripts',
+  'node_modules'
+];
 
 for (const entry of entries) {
   if (!fs.existsSync(path.join(root, entry))) {
@@ -15,6 +29,9 @@ if (fs.existsSync(target)) throw new Error('A pasta dist já existe. Renomeie-a 
 fs.mkdirSync(target);
 for (const entry of entries) {
   fs.cpSync(path.join(root, entry), path.join(target, entry), { recursive: true });
+}
+if (fs.existsSync(path.join(root, 'data'))) {
+  fs.cpSync(path.join(root, 'data'), path.join(target, 'data'), { recursive: true });
 }
 fs.copyFileSync(path.join(root, 'docs', 'DEPLOY.md'), path.join(target, 'LEIA-ME-DEPLOY.md'));
 console.log('dist criada com aplicação, dependências e guia LEIA-ME-DEPLOY.md. Configure o .env no servidor.');

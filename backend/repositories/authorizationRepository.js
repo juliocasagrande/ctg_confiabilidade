@@ -33,10 +33,11 @@ const OWNERS = {
   risk: 'SELECT UHE_ID AS plantId FROM dbo.PERF_CONTROLE_RISCO WHERE ID=@id',
   planning: 'SELECT a.UHE_ID AS plantId FROM dbo.PLAN_MANUTENCAO p JOIN dbo.ENG_ATIVOS_UHE a ON a.ATIVO_UHE_ID=p.ATIVO_UHE_ID WHERE p.PLAN_ID=@id',
   unit: 'SELECT UHE_ID AS plantId FROM dbo.ENG_ATIVOS_UHE WHERE ATIVO_UHE_ID=@id',
-  outage: 'SELECT a.UHE_ID AS plantId FROM dbo.PERF_ONS_SAGER s JOIN dbo.ENG_ATIVOS_UHE a ON a.ATIVO_UHE_ID=s.UG_ID WHERE s.ID=@id'
+  outage: 'SELECT a.UHE_ID AS plantId FROM dbo.PERF_ONS_SAGER s JOIN dbo.ENG_ATIVOS_UHE a ON a.ATIVO_UHE_ID=s.UG_ID WHERE s.ID=@id',
+  scenario: 'SELECT UHE_ID AS plantId FROM dbo.PERF_SIMULACAO_CENARIO WHERE CENARIO_ID=@id AND ATIVO=1'
 };
 async function getRecordPlant(kind, id) {
-  if (!OWNERS[kind]) throw new Error('Origem de autorização inválida.');
+  if (!Object.hasOwn(OWNERS, kind)) throw new Error('Origem de autorização inválida.');
   if (!/^[1-9]\d*$/.test(String(id)) || Number(id)>2147483647) throw Object.assign(new Error('Identificador inválido.'), { statusCode:400 });
   const pool = await getPool();
   const result = await pool.request().input('id', sql.Int, Number(id)).query(OWNERS[kind]);

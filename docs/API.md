@@ -8,8 +8,8 @@ nos ramos aplicação/módulo/UHE. A autorização desse endpoint continua exclu
 
 ADMIN mantém acesso total. Para os demais, leitura exige VISUALIZAR e mutações exigem
 VISUALIZAR + EDITAR no módulo GERAL e na UHE do registro. As aplicações são:
-`/api/planning*` e `/api/availability*` → PLANEJAMENTO;
-`/api/forced-outages*` → FORCED_OUTAGES; `/api/forecast` → KPIS;
+`/api/planning*`, `/api/availability*` e `/api/fid-simulator*` → PLANEJAMENTO;
+`/api/forced-outages*` → FORCED_OUTAGES; `/api/forecast` e `/api/id-ref-projection` → KPIS;
 `/api/risks*` → CONTROLE_RISCOS. GETs de formulários de edição também exigem EDITAR.
 Sem permissão, inclusive em acesso direto, retorna 403; sem sessão, 401.
 
@@ -91,6 +91,27 @@ Na tabela, Causa Raiz apresenta `rootCause` e Equipamento apresenta `equipment`,
 A página seleciona inicialmente o ano atual do navegador. A API mantém a consulta a todos os anos quando `year` está ausente.
 
 Consulta `dbo.vPERF_DISPONIBILIDADE_UGS` para listar a disponibilidade anual por UHE ou UG. Exige sessão válida.
+
+#### `GET /api/availability/analytics`
+
+Retorna a análise regulatória ONS (RO-AO.BR.04 Rev. 47) das paradas programadas em `dbo.vPLAN_MANUTENCAO_UGS`: KPIs consolidados (`totalEventos`, `horasBrutas`, `horasExpurgoOns`, `horasLiquidasHdp`, `taxaExpurgoPct`), série mensal por tipo (`MOD`, `MPP`, `Outras`, `Expurgadas ONS`), série por usina (`HDP Líquido` vs `Expurgo ONS`) e auditoria de franquias `GIM` (8.760 h/UG) e `GMT` (360 h × UGs). Exige `PLANEJAMENTO/VISUALIZAR`.
+
+### Simulador FID (`/api/fid-simulator/*`)
+
+Exigem `PLANEJAMENTO/VISUALIZAR` para leitura e `PLANEJAMENTO/EDITAR` (na UHE) para gravação:
+
+- `GET /api/fid-simulator/data`: retorna base regulatória ONS 60 meses, conciliação ONS, planejamento mensal `vPLAN_MANUTENCAO_UGS`, auditoria de franquias e catálogos.
+- `GET /api/fid-simulator/scenarios`: lista cenários salvos em `dbo.PERF_SIMULACAO_CENARIO` / `dbo.PERF_SIMULACAO_CENARIO_EVENTO`.
+- `POST /api/fid-simulator/scenarios`, `PUT /api/fid-simulator/scenarios/:id`, `DELETE /api/fid-simulator/scenarios/:id`: CRUD transacional de cenários simulados (requer migração manual `npm run db:migrate:fid-scenarios`).
+- `POST /api/fid-simulator/commit-planning`: grava eventos simulados selecionados em `dbo.PLAN_MANUTENCAO` + `dbo.PLAN_MANUTENCAO_PERIODO` em transação `SERIALIZABLE` com checagem RBAC de UHE.
+
+### Projeção ID Ref (`/api/id-ref-projection`)
+
+Exige `KPIS/VISUALIZAR`. Retorna a projeção quinquenal 2028 do SIN (5 faixas de potência unitária), histórico mensal de taxas SIN, reconstituição do Anexo I 2022 e UHEs CTG autorizadas.
+
+### Sincronização ONS (`GET/POST /api/settings/ons-sync`)
+
+Exclusivo `ADMIN`. `GET` consulta status do agendador, logs e conciliação ONS; `POST` dispara job assíncrono (`action`: `atualizar_ons`, `recalcular`, `somente_baixar`). A gravação em `PERF_KPI_PARAMETROS` só ocorre quando `ONS_SYNC_WRITE_SQL=true` (padrão `false`).
 
 #### `GET /api/availability/schedules`
 

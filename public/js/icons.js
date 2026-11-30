@@ -4,7 +4,8 @@
  */
 export function replaceLocalIcons(root = document) {
   root.querySelectorAll('[data-local-icon]').forEach((placeholder) => {
-    const iconName = placeholder.dataset.localIcon;
+    const iconName = String(placeholder.dataset.localIcon || '').trim();
+    if (!/^[a-z0-9-]+$/i.test(iconName)) return;
     const icon = document.createElement('span');
 
     icon.className = `${placeholder.className || ''} local-icon`.trim();

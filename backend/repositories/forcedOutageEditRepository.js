@@ -17,31 +17,35 @@ function id(value, required = false, minimum = 0) {
 }
 
 // Datas e vínculo são sempre obtidos do evento no banco, inclusive durante a gravação.
+// Usa OUTER APPLY TOP(1) direcionado pelo @eventId em vez de LAG() sobre toda a tabela SAGER.
 const EVENT_SQL = `
-  SELECT SG.ID AS sagerId, SG.NUMERO_ONS AS sagerNumber, SG.UG_ID AS unitId,
-    SG.DATA_INICIO_VERIFICADA AS started,
+  SELECT S.ID AS sagerId, S.NUMERO_ONS AS sagerNumber, S.UG_ID AS unitId,
+    S.DATA_INICIO_VERIFICADA AS started,
     COALESCE(PROX.DATA_INICIO_VERIFICADA,
-      DATEADD(DAY, 1, CAST(EOMONTH(SG.DATA_INICIO_VERIFICADA) AS DATETIME))) AS finished,
+      DATEADD(DAY, 1, CAST(EOMONTH(S.DATA_INICIO_VERIFICADA) AS DATETIME))) AS finished,
     A.NOME AS unitName, P.UP_COD AS plantId, P.NOME_CURTO AS plantShortName
-  FROM (
-    SELECT S.*, LAG(SE.ESTADO) OVER (
-      PARTITION BY S.UG_ID ORDER BY S.DATA_INICIO_VERIFICADA, S.ID
-    ) AS estadoAnterior
-    FROM dbo.PERF_ONS_SAGER S
-    INNER JOIN dbo.PERF_ONS_SAGER_ESTADO SE ON SE.ESTADO_ID = S.ESTADO_ID
-  ) SG
-  INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E ON E.ESTADO_ID = SG.ESTADO_ID
-  INNER JOIN dbo.ENG_ATIVOS_UHE A ON A.ATIVO_UHE_ID = SG.UG_ID
+  FROM dbo.PERF_ONS_SAGER S
+  INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E ON E.ESTADO_ID = S.ESTADO_ID
+  INNER JOIN dbo.ENG_ATIVOS_UHE A ON A.ATIVO_UHE_ID = S.UG_ID
   INNER JOIN dbo.ENG_UHES P ON P.UP_COD = A.UHE_ID
+  OUTER APPLY (
+    SELECT TOP (1) SE2.ESTADO AS estadoAnterior
+    FROM dbo.PERF_ONS_SAGER S2
+    INNER JOIN dbo.PERF_ONS_SAGER_ESTADO SE2 ON SE2.ESTADO_ID = S2.ESTADO_ID
+    WHERE S2.UG_ID = S.UG_ID
+      AND (S2.DATA_INICIO_VERIFICADA < S.DATA_INICIO_VERIFICADA
+        OR (S2.DATA_INICIO_VERIFICADA = S.DATA_INICIO_VERIFICADA AND S2.ID < S.ID))
+    ORDER BY S2.DATA_INICIO_VERIFICADA DESC, S2.ID DESC
+  ) PREV
   OUTER APPLY (
     SELECT TOP (1) SG2.DATA_INICIO_VERIFICADA
     FROM dbo.PERF_ONS_SAGER SG2
     INNER JOIN dbo.PERF_ONS_SAGER_ESTADO E2 ON E2.ESTADO_ID = SG2.ESTADO_ID
-    WHERE SG2.UG_ID = SG.UG_ID AND E2.ESTADO IN ('LIG', 'DCO') AND SG2.DATA_INICIO_VERIFICADA > SG.DATA_INICIO_VERIFICADA
+    WHERE SG2.UG_ID = S.UG_ID AND E2.ESTADO IN ('LIG', 'DCO') AND SG2.DATA_INICIO_VERIFICADA > S.DATA_INICIO_VERIFICADA
     ORDER BY SG2.DATA_INICIO_VERIFICADA, SG2.ID
   ) PROX
-  WHERE SG.ID = @eventId AND E.ESTADO IN ('DEM', 'DAU', 'DUR')
-    AND (SG.estadoAnterior IS NULL OR SG.estadoAnterior NOT IN ('DEM', 'DAU', 'DUR'))
+  WHERE S.ID = @eventId AND E.ESTADO IN ('DEM', 'DAU', 'DUR')
+    AND (PREV.estadoAnterior IS NULL OR PREV.estadoAnterior NOT IN ('DEM', 'DAU', 'DUR'))
 `;
 
 /** Carrega evento, registro associado e catálogos de edição sem alterar o banco. */
@@ -80,6 +84,11 @@ async function saveForcedOutage(eventId, payload = {}, allowedPlantIds = null) {
   for (const [field, max] of [['OCORRENCIA', 20000], ['CAUSA_RAIZ', 20000], ['FATOR_CONTRIBUINTE', 20000], ['ROP_NUMERO', 50], ['ROP_LINK', 500]]) {
     const value = payload[field] === undefined || payload[field] === null ? '' : String(payload[field]).trim();
     if (value.length > max) fail(`${field} ultrapassa o limite de ${max} caracteres.`);
+    if (field === 'ROP_LINK' && value) {
+      let parsedUrl;
+      try { parsedUrl = new URL(value); } catch { fail('ROP_LINK deve ser uma URL HTTP ou HTTPS válida.'); }
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) fail('ROP_LINK deve usar protocolo HTTP ou HTTPS.');
+    }
     request.input(field, sql.NVarChar(max > 500 ? sql.MAX : max), value || null);
   }
   const fields = ['ESTADO_ID', 'CONTABILIZADO_CTG', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];

@@ -221,10 +221,10 @@ async function listExecutiveKpis(complexName = null) {
         END AS ID_PERCENTUAL
       FROM dbo.vPERF_KPI_PARAMETROS_MENSAL AS M
       LEFT JOIN dbo.ENG_UHES AS U
-        ON U.SIGLA = M.UHE_SIGLA
+        ON U.UP_COD = M.UHE_ID
        AND U.ATIVO = 1
-      WHERE DATEFROMPARTS(M.ANO, M.MES, 1)
-        BETWEEN DATEFROMPARTS(YEAR(@Hoje) - 1, MONTH(@Hoje), 1) AND @MesAtual
+      WHERE (M.ANO = YEAR(@Hoje) - 1 AND M.MES >= MONTH(@Hoje))
+         OR (M.ANO = YEAR(@Hoje) AND M.MES <= MONTH(@Hoje))
       GROUP BY M.ANO, M.MES
     ),
     SparkDisponibilidade AS
@@ -362,7 +362,7 @@ async function listExecutiveKpis(complexName = null) {
         COUNT(*) AS TOTAL_DESVIOS,
         SUM(CASE WHEN ESPECIALIDADE_ID = 2 THEN 1 ELSE 0 END) AS TOTAL_MECANICA,
         SUM(CASE WHEN ESPECIALIDADE_ID = 1 THEN 1 ELSE 0 END) AS TOTAL_ELETROELETRONICA
-      FROM Engenharia.dbo.vPERF_CONTROLE_RISCOS AS R
+      FROM dbo.vPERF_CONTROLE_RISCOS AS R
       INNER JOIN dbo.ENG_UHES AS U
         ON UPPER(LTRIM(RTRIM(U.SIGLA))) = UPPER(LTRIM(RTRIM(R.UHE)))
       WHERE R.STATUS = 'em aberto'
@@ -374,7 +374,7 @@ async function listExecutiveKpis(complexName = null) {
       SELECT
         UHE,
         CONVERT(decimal(10, 2), 100.0 * SUM(CASE WHEN STATUS_ID = 1 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)) AS PERCENTUAL
-      FROM Engenharia.dbo.vPERF_CONTROLE_RISCOS AS R
+      FROM dbo.vPERF_CONTROLE_RISCOS AS R
       INNER JOIN dbo.ENG_UHES AS U
         ON UPPER(LTRIM(RTRIM(U.SIGLA))) = UPPER(LTRIM(RTRIM(R.UHE)))
       WHERE R.CRITICIDADE = 1
@@ -769,8 +769,8 @@ async function listPeriodSummary(complexName = null) {
           100.0 *
           SUM(CASE WHEN P.ANO = @AnoAnterior THEN P.IDV * U.POTENCIA_ONS END) /
           NULLIF(SUM(CASE WHEN P.ANO = @AnoAnterior THEN U.POTENCIA_ONS END), 0)
-      FROM Engenharia.dbo.PERF_KPI_PARAMETROS AS P
-      INNER JOIN Engenharia.dbo.ENG_UHES AS U
+      FROM dbo.PERF_KPI_PARAMETROS AS P
+      INNER JOIN dbo.ENG_UHES AS U
         ON U.UP_COD = P.UHE_ID
       WHERE P.MES = @MesAtual
         AND P.ANO BETWEEN @AnoAnterior AND @AnoAtual
@@ -824,10 +824,10 @@ async function listPeriodSummary(complexName = null) {
              AND SG.ESTADO = 'LIG'
             THEN DATEDIFF_BIG(SECOND, SG.INICIO, SG.TERMINO) / 3600.0 ELSE 0
           END)
-      FROM Engenharia.dbo.vPERF_ONS_SAGER_PARAMETROS AS SG
-      INNER JOIN Engenharia.dbo.ENG_ATIVOS_UHE AS ATV
+      FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS SG
+      INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
         ON ATV.ATIVO_UHE_ID = SG.UG_ID
-      INNER JOIN Engenharia.dbo.ENG_UHES AS U
+      INNER JOIN dbo.ENG_UHES AS U
         ON U.UP_COD = ATV.UHE_ID
       WHERE
         (
@@ -843,8 +843,8 @@ async function listPeriodSummary(complexName = null) {
         PM.INICIO,
         PM.TERMINO,
         STATUS_NORMALIZADO = UPPER(LTRIM(RTRIM(PM.STATUS)))
-      FROM Engenharia.dbo.vPLAN_MANUTENCAO_UGS AS PM
-      INNER JOIN Engenharia.dbo.ENG_UHES AS U
+      FROM dbo.vPLAN_MANUTENCAO_UGS AS PM
+      INNER JOIN dbo.ENG_UHES AS U
         ON U.UP_COD = PM.UHE_ID
       WHERE PM.PLANO = 'sim'
         AND PM.TIPO_ID IN (2, 3, 4, 5, 6, 7)
@@ -943,6 +943,7 @@ async function listPlantPerformance(complexName = null) {
       FROM dbo.ENG_UGS AS UGS
       INNER JOIN dbo.ENG_ATIVOS_UHE AS ATV
         ON ATV.ATIVO_UHE_ID = UGS.UG_COD
+      INNER JOIN UHES AS H ON H.UHE_ID = ATV.UHE_ID
     ),
     ULTIMA_MODERNIZACAO AS (
       SELECT
@@ -994,7 +995,8 @@ async function listPlantPerformance(complexName = null) {
         ) AS TEMPO_OPERACAO,
         SUM(SG.HDF) AS TEMPO_FALHA,
         SUM(CASE WHEN SG.HDF > 0 THEN 1 ELSE 0 END) AS NUMERO_FALHAS
-      FROM Engenharia.dbo.vPERF_ONS_SAGER_PARAMETROS AS SG
+      FROM dbo.vPERF_ONS_SAGER_PARAMETROS AS SG
+      WHERE EXISTS (SELECT 1 FROM UGS AS Selected WHERE Selected.UG_ID = SG.UG_ID)
       GROUP BY SG.UG_ID
     ),
     FORCED_OUTAGES AS (

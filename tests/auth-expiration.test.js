@@ -83,8 +83,8 @@ test('sessão vencida produz JSON nas APIs e redirecionamento apenas na navegaç
       if (name === 'node:http') return { createServer: fn => { handler = fn; return { listen() {} }; } };
       if (name === 'node:path') return path;
       if (name === 'node:fs') return {
-        stat: (_, callback) => callback(null, { isFile: () => true }),
-        createReadStream: () => ({ pipe: res => res.end('page') })
+        stat: (_, callback) => callback(null, { isFile: () => true, size: 4, mtimeMs: 1 }),
+        createReadStream: () => ({ on() { return this; }, pipe: res => res.end('page') })
       };
       if (name === 'dotenv') return { config() {} };
       if (name.includes('authController')) return authContext.module.exports;
@@ -94,7 +94,7 @@ test('sessão vencida produz JSON nas APIs e redirecionamento apenas na navegaç
   });
   async function get(url) {
     const response = {
-      headers: {}, writeHead(status, headers) { this.status = status; this.headers = headers; },
+      headers: {}, setHeader(name, value) { this.headers[name] = value; }, writeHead(status, headers) { this.status = status; this.headers = headers; },
       end(body) { this.body = body; }
     };
     await handler({ url, method: 'GET', headers: { host: 'localhost:3300', cookie: `${config.sessionCookieName}=${expired}` } }, response);

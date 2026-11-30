@@ -80,8 +80,7 @@ async function init() {
   yearSelect.addEventListener('change', loadForecast);
   document.querySelector('#forecast-refresh').addEventListener('click', loadForecast);
   try {
-    await initializeAuthenticatedPage();
-    await loadForecast();
+    await Promise.all([initializeAuthenticatedPage(), loadForecast()]);
   } catch (error) {
     ['fid', 'id', 'ctg'].forEach((key) => { document.querySelector(`#forecast-${key}-status`).textContent = error.message; });
   }

@@ -114,9 +114,10 @@ async function renderPlantPhoto(meta) {
   image.hidden = true;
   image.removeAttribute('src');
   placeholder.hidden = false;
-  if (!meta.photoUrl) return;
+  if (!meta.photoUrl || !/^\/api\//.test(String(meta.photoUrl))) return;
   try {
     const photo = await getJson(meta.photoUrl);
+    if (typeof photo?.dataUrl !== 'string' || !/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(photo.dataUrl)) return;
     image.src = photo.dataUrl;
     image.alt = `Fotografia de ${meta.plant}`;
     image.hidden = false;
@@ -292,7 +293,11 @@ function bindInteractions(reload) {
     catch (error) { showToast(error.message || 'Não foi possível carregar a usina selecionada.'); }
   });
   window.addEventListener('themechange', renderCharts);
-  window.addEventListener('resize', resizeCharts, { passive: true });
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resizeCharts, 120);
+  }, { passive: true });
 }
 
 /** Consulta a API, atualiza toda a interface e cria os gráficos. */
@@ -302,7 +307,7 @@ async function loadDashboard() {
   try {
     dashboardData = await fetchDashboard();
     renderMetadata(dashboardData.meta);
-    await renderPlantPhoto(dashboardData.meta);
+    void renderPlantPhoto(dashboardData.meta);
     renderProfile(dashboardData.profile);
     renderKpis(dashboardData.kpis);
     renderOperational(dashboardData.operational);
@@ -317,9 +322,12 @@ async function loadDashboard() {
 /** Ponto de entrada da aplicação no navegador. */
 async function init() {
   try {
-    await initializeAuthenticatedPage();
-    await waitForLibraries();
-    await Promise.all([loadDashboard(), loadPlantSelector()]);
+    await Promise.all([
+      initializeAuthenticatedPage(),
+      waitForLibraries(),
+      loadDashboard(),
+      loadPlantSelector()
+    ]);
     renderCharts();
     bindInteractions(async () => {
       await loadDashboard();

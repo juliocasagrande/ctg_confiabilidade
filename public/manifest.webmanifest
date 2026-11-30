@@ -1,0 +1,86 @@
+{
+  "id": "/",
+  "name": "Dashboard de Confiabilidade — CTG Brasil",
+  "short_name": "CTG Confiabilidade",
+  "description": "Painel operacional de Engenharia de Confiabilidade, Disponibilidade e Performance da CTG Brasil.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/index.html?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#06131f",
+  "theme_color": "#06131f",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/assets/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/pwa/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/pwa/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Painel Executivo",
+      "short_name": "Executivo",
+      "description": "Abrir visão geral da operação CTG Brasil",
+      "url": "/index.html",
+      "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Planejamento",
+      "short_name": "Planejamento",
+      "description": "Abrir cronograma de manutenção e paradas",
+      "url": "/planning.html",
+      "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Paradas Programadas",
+      "short_name": "Programadas",
+      "description": "Consultar paradas programadas e disponibilidade",
+      "url": "/availability.html",
+      "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Paradas Forçadas",
+      "short_name": "Forçadas",
+      "description": "Consultar ocorrências de paradas forçadas",
+      "url": "/forced-outages.html",
+      "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Simulador FID",
+      "short_name": "FID",
+      "description": "Abrir simulador de FID em 60 meses",
+      "url": "/fid-simulator.html",
+      "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Controle de Riscos",
+      "short_name": "Riscos",
+      "description": "Abrir controle de riscos de engenharia",
+      "url": "/risks.html",
+      "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

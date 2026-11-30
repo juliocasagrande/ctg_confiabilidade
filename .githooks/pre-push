@@ -1,0 +1,32 @@
+#!/bin/sh
+# Hook permanente do repositório Reliability Dashboard:
+# 1. Impede envio acidental de .env ou pastas temporárias de revisão.
+# 2. Garante que `origin` mantém os 2 endereços de push simultâneo (Gitea + GitHub).
+
+set -e
+
+if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+  echo "ERRO: O arquivo .env está rastreado no Git! Remova com 'git rm --cached .env' antes de fazer push." >&2
+  exit 1
+fi
+
+REMOTE_NAME="$1"
+if [ "$REMOTE_NAME" = "origin" ]; then
+  PUSH_URLS="$(git remote get-url --push --all origin 2>/dev/null || true)"
+  case "$PUSH_URLS" in
+    *"http://jupfpeamon:3000/masilva/Reliability_Dashboard"*) ;;
+    *)
+      echo "ERRO: origin não possui pushurl do Gitea interno. Execute: node scripts/setup-git-remotes.js" >&2
+      exit 1
+      ;;
+  esac
+  case "$PUSH_URLS" in
+    *"https://github.com/juliocasagrande/reliability_dashboard"*) ;;
+    *)
+      echo "ERRO: origin não possui pushurl do GitHub. Execute: node scripts/setup-git-remotes.js" >&2
+      exit 1
+      ;;
+  esac
+fi
+
+exit 0

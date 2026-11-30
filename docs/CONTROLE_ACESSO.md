@@ -19,9 +19,9 @@ e acesso direto ao HTML.
 
 | Navegação / tela | Aplicação | Permissão para visualizar |
 | --- | --- | --- |
-| Planejamento e Paradas Programadas | PLANEJAMENTO | VISUALIZAR |
+| Planejamento, Paradas Programadas e Simulador FID | PLANEJAMENTO | VISUALIZAR (`EDITAR` altera planejamento/MPP; `SALVAR_CENARIO` salva cenários FID; `GRAVAR_PRODUCAO` grava eventos simulados em produção) |
 | Paradas Forçadas | FORCED_OUTAGES | VISUALIZAR |
-| Desempenho - Forecast | KPIS | VISUALIZAR |
+| Desempenho - Forecast e Projeção ID Ref | KPIS | VISUALIZAR |
 | Rotas Off-line | ROTEWEB | VISUALIZAR |
 | Preditiva | PREDITIVA | VISUALIZAR em ao menos um módulo |
 | Controle de Riscos | CONTROLE_RISCOS | VISUALIZAR |
@@ -29,8 +29,20 @@ e acesso direto ao HTML.
 Os códigos são os das permissões, não os nomes dos perfis. A navegação exige ao menos
 uma UHE com visualização efetiva na aplicação. As telas locais usam o módulo GERAL;
 a navegação de Preditiva considera qualquer módulo. ADMIN ignora essas restrições.
-Criação, edição, reprogramação, execução e cancelamento exigem VISUALIZAR e EDITAR
-no mesmo módulo e UHE; EDITAR sozinho não concede visualização.
+Qualquer ação operacional (`EDITAR`, `SALVAR_CENARIO`, `GRAVAR_PRODUCAO`) exige
+`VISUALIZAR` no mesmo módulo e UHE; nenhuma permissão de escrita concede visualização sozinha.
+## Módulo Simulador FID (PLANEJAMENTO/SIMULADOR_FID)
+
+O **Simulador FID** é um módulo próprio da aplicação PLANEJAMENTO e aparece na árvore
+**Aplicação → Módulo → UHE** de *Usuário e acessos* (Settings → Funcionários), tornando
+explícito quem pode efetivar simulações no planejamento real. Permissões do módulo:
+`VISUALIZAR` (pré-requisito), `SALVAR_CENARIO` (salvar/editar/excluir cenários) e
+`GRAVAR_PRODUCAO` (efetivar eventos simulados no planejamento real). Perfis prontos:
+`SIMULADOR` (visualizar + salvar cenário) e `PUBLICADOR_FID` (+ efetivar no planejamento).
+A consulta e o uso do simulador continuam liberados por `PLANEJAMENTO/GERAL` + `VISUALIZAR`;
+somente salvar e efetivar exigem concessão no módulo `SIMULADOR_FID` da UHE.
+A migração `009` cria o módulo e move para ele as permissões criadas em versões anteriores
+(`npm run db:migrate:planning-permissions`).
 
 `authorizationRepository.listUserPermissions` considera funcionário, conta, UHE,
 aplicação, módulo, perfil e permissão ativos, ausência de bloqueio e validade UTC.

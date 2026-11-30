@@ -17,10 +17,13 @@ function getAuthConfig() {
   if (cachedConfig) return cachedConfig;
 
   const tenantId = requireSetting('ENG_AZURE_TENANT_ID');
+  if (!/^[a-z0-9-]+$/i.test(tenantId)) {
+    throw new Error('ENG_AZURE_TENANT_ID contém caracteres inválidos.');
+  }
   const clientId = requireSetting('ENG_AZURE_CLIENT_ID');
   const sessionSecret = requireSetting('ENG_SESSION_SECRET');
-  if (sessionSecret.length < 32) {
-    throw new Error('ENG_SESSION_SECRET deve possuir pelo menos 32 caracteres aleatórios.');
+  if (Buffer.byteLength(sessionSecret, 'utf8') < 32 || new Set(sessionSecret).size < 8) {
+    throw new Error('ENG_SESSION_SECRET deve possuir pelo menos 32 bytes e entropia adequada.');
   }
 
   const duration = Number(process.env.ENG_SESSION_DURATION_HOURS || 8);
@@ -29,7 +32,14 @@ function getAuthConfig() {
     : 8;
   const localPort = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
   const redirectUri = String(process.env.AZURE_REDIRECT_URI || `http://localhost:${localPort}/blank.html`).trim();
+  const expectedOrigin = new URL(redirectUri).origin;
   const cookieSecureSetting = String(process.env.ENG_SESSION_COOKIE_SECURE || '').toLowerCase();
+  const secureCookie = cookieSecureSetting
+    ? cookieSecureSetting === 'true'
+    : redirectUri.toLowerCase().startsWith('https://');
+  if (process.env.NODE_ENV === 'production' && redirectUri.toLowerCase().startsWith('https://') && !secureCookie) {
+    console.warn('Aviso de segurança: ENG_SESSION_COOKIE_SECURE=false em produção com HTTPS.');
+  }
 
   cachedConfig = Object.freeze({
     tenantId,
@@ -38,12 +48,12 @@ function getAuthConfig() {
     issuer: `https://login.microsoftonline.com/${tenantId}/v2.0`,
     jwksUri: `https://login.microsoftonline.com/${tenantId}/discovery/v2.0/keys`,
     redirectUri,
+    expectedOrigin,
     sessionSecret,
+    sessionSecretKey: new TextEncoder().encode(sessionSecret),
     sessionCookieName: String(process.env.ENG_SESSION_COOKIE_NAME || 'dashboard_session').trim(),
     sessionDurationHours,
-    secureCookie: cookieSecureSetting
-      ? cookieSecureSetting === 'true'
-      : redirectUri.toLowerCase().startsWith('https://')
+    secureCookie
   });
   return cachedConfig;
 }

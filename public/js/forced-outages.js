@@ -216,7 +216,7 @@ async function init() {
   validated.addEventListener('change', loadOutages);
   countedCTG.addEventListener('change', loadOutages);
   document.querySelector('#outages-refresh').addEventListener('click', loadOutages);
-  try { await initializeAuthenticatedPage(); await loadOutages(); }
+  try { await Promise.all([initializeAuthenticatedPage(), loadOutages()]); }
   catch (error) { status.textContent = error.message; setLoading(false); }
 }
 

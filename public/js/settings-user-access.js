@@ -152,19 +152,19 @@ export async function openUserAccess(employeeId) {
           .map(
             (
               app,
-            ) => `<li><details data-access-branch="app-${app.id}" ${collapsed.has(`app-${app.id}`) ? "" : "open"}><summary><button type="button" data-access-app="${app.id}" class="user-access-node ${same(app.id, applicationId) && !moduleId ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="app-window"></i><span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? "" : "<small>Aplicação inativa</small>"}</span></button></summary>
+            ) => `<li><details data-access-branch="app-${escape(app.id)}" ${collapsed.has(`app-${app.id}`) ? "" : "open"}><summary><button type="button" data-access-app="${escape(app.id)}" class="user-access-node ${same(app.id, applicationId) && !moduleId ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="app-window"></i><span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? "" : "<small>Aplicação inativa</small>"}</span></button></summary>
         <ul>${
           data.modules
             .filter((module) => same(module.applicationId, app.id))
             .map(
               (
                 module,
-              ) => `<li><details data-access-branch="module-${module.id}" ${collapsed.has(`module-${module.id}`) ? "" : "open"}><summary><button type="button" data-access-module="${module.id}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="combine"></i><span class="user-access-node-text">${escape(module.name)}${module.active ? "" : "<small>Módulo inativo</small>"}</span></button></summary>
+              ) => `<li><details data-access-branch="module-${escape(module.id)}" ${collapsed.has(`module-${module.id}`) ? "" : "open"}><summary><button type="button" data-access-module="${escape(module.id)}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="combine"></i><span class="user-access-node-text">${escape(module.name)}${module.active ? "" : "<small>Módulo inativo</small>"}</span></button></summary>
           <ul>${
             moduleGrants(app.id, module.id)
               .map(
                 (grant) =>
-                  `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? "selected" : ""}" data-access-grant="${escape(grant.id)}" data-access-module-id="${module.id}"><i class="user-access-tree-icon" data-local-icon="building-gear"></i><span class="user-access-node-text"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>Acesso ${stateLabel(grant)}${grant.moduleId == null ? " · Toda a aplicação" : ""}</small></span></button>
+                  `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? "selected" : ""}" data-access-grant="${escape(grant.id)}" data-access-module-id="${escape(module.id)}"><i class="user-access-tree-icon" data-local-icon="building-gear"></i><span class="user-access-node-text"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>Acesso ${stateLabel(grant)}${grant.moduleId == null ? " · Toda a aplicação" : ""}</small></span></button>
                     <ul class="user-access-permissions" aria-label="Permissões vinculadas nesta UHE">${grantPermissions(grant, module.id).map((permission) => `<li class="user-access-permission"><i class="user-access-tree-icon" data-local-icon="user-round-check"></i><span class="user-access-node-text">${escape(permission.name)}${permission.active ? "" : " (inativa)"}</span></li>`).join("") || '<li class="user-access-tree-empty">Sem permissões vinculadas neste módulo.</li>'}</ul></li>`,
               )
               .join("") ||
@@ -189,7 +189,7 @@ export async function openUserAccess(employeeId) {
       <label class="user-access-uhe-field">UHE<select name="uheId" required ${selected ? "disabled" : ""}>${!selected ? `<option value="all" ${data.uhes.some((uhe) => uhe.active) ? "" : "disabled"}>Todas as UHEs</option>` : ""}${options(data.uhes.filter((uhe) => uhe.active))}</select></label>
       <p class="user-access-notice" data-access-all-hint role="status" hidden></p>
       <div class="user-access-flags"><label class="rbac-check"><input type="checkbox" name="active" ${selected?.active !== false ? "checked" : ""}>Acesso ativo</label><label class="rbac-check"><input type="checkbox" name="blocked" ${selected?.blocked ? "checked" : ""}>Bloqueado</label></div>
-      <div class="rbac-fields"><label>Válido de<input type="datetime-local" name="validFrom" step="1" value="${localDate(selected?.validFrom)}"></label><label>Válido até<input type="datetime-local" name="validUntil" step="1" value="${localDate(selected?.validUntil)}"></label></div>
+      <div class="rbac-fields"><label>Válido de<input type="datetime-local" name="validFrom" step="1" value="${escape(localDate(selected?.validFrom))}"></label><label>Válido até<input type="datetime-local" name="validUntil" step="1" value="${escape(localDate(selected?.validUntil))}"></label></div>
       <section class="user-access-roles"><h3>Perfis com permissões neste módulo</h3><p data-access-roles></p></section>
       <p class="rbac-audit">${selected ? `Criado: ${time(selected.createdAt)} · ${escape(selected.createdByName || "Autoria não registrada")}. Alterado: ${time(selected.updatedAt)} · ${escape(selected.updatedByName || "—")}.` : "Selecione uma aplicação e uma UHE para conceder acesso."}</p>
       <p>Para revogar, bloqueie ou inative o acesso. Desmarcar todos os perfis remove as permissões atribuídas por esses perfis.</p>
@@ -215,7 +215,7 @@ export async function openUserAccess(employeeId) {
           method: creating ? 'POST' : 'PUT', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         });
-        const result = await response.json();
+        const result = await response.json().catch(() => ({}));
         if (response.status === 401) window.location.assign('/login.html');
         if (!response.ok) throw new Error(result.error || 'Não foi possível salvar a conta.');
         if (result.item.reauthenticate) {
@@ -275,7 +275,7 @@ export async function openUserAccess(employeeId) {
         roles
           .map(
             (role) =>
-              `<label class="rbac-check"><input type="checkbox" name="roleIds" value="${role.id}" ${chosen.some((id) => same(id, role.id)) ? "checked" : ""}><span>${escape(role.name)}${role.active ? "" : " (inativo)"}${!data.roleModules.some((link) => same(link.roleId, role.id) && same(link.moduleId, moduleId)) ? "<small>Sem permissões neste módulo. O vínculo existente pode ser mantido para manutenção ou desmarcado para remoção.</small>" : ""}${role.description ? `<small>${escape(role.description)}</small>` : ""}</span></label>`,
+              `<label class="rbac-check"><input type="checkbox" name="roleIds" value="${escape(role.id)}" ${chosen.some((id) => same(id, role.id)) ? "checked" : ""}><span>${escape(role.name)}${role.active ? "" : " (inativo)"}${!data.roleModules.some((link) => same(link.roleId, role.id) && same(link.moduleId, moduleId)) ? "<small>Sem permissões neste módulo. O vínculo existente pode ser mantido para manutenção ou desmarcado para remoção.</small>" : ""}${role.description ? `<small>${escape(role.description)}</small>` : ""}</span></label>`,
           )
           .join("") ||
         (moduleId
@@ -406,7 +406,7 @@ export async function openUserAccess(employeeId) {
             body: JSON.stringify(payload),
           },
         );
-        const result = await response.json();
+        const result = await response.json().catch(() => ({}));
         if (response.status === 401) {
           window.location.assign(
             "/login.html?returnTo=%2Fsettings.html%3Fview%3Dfuncionarios",

@@ -1,0 +1,102 @@
+name: CI & Pacote de Produção
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-security:
+    name: Sintaxe, Testes e Higiene de Segurança
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Instalar dependências (npm ci)
+        run: npm ci
+
+      - name: Verificação de sintaxe (npm run check)
+        run: npm run check
+
+      - name: Suíte completa de testes unitários e segurança
+        run: npm test
+
+      - name: Auditoria de higiene e pré-requisitos de produção
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "ERRO: .env não deve ser versionado!"
+            exit 1
+          fi
+          for f in \
+            backend/migrations/006_create_fid_simulator_scenarios.sql \
+            backend/migrations/007_fix_ons_views_and_calculations.sql \
+            backend/migrations/008_create_mpp_parameters.sql \
+            backend/migrations/009_add_planning_granular_permissions.sql \
+            backend/migrations/010_performance_indexes_and_view_sargability.sql \
+            backend/scripts/runProductionMigration.js \
+            backend/scripts/runOnsSqlSync.js \
+            backend/scripts/runPerformanceIndexesMigration.js \
+            docs/PLANO_MIGRACAO_PRODUCAO.md \
+            docs/RESUMO_ALTERACOES_PRODUCAO.html; do
+            if [ ! -f "$f" ]; then
+              echo "ERRO: Arquivo obrigatório ausente: $f"
+              exit 1
+            fi
+          done
+          echo "Auditoria de higiene concluída com sucesso."
+
+  package-dist:
+    name: Build e Validação do Pacote dist
+    needs: quality-and-security
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Instalar dependências de produção
+        run: npm ci --omit=dev
+
+      - name: Gerar pacote de distribuição (dist)
+        run: node scripts/build-dist.js
+
+      - name: Validar integridade do pacote dist
+        run: |
+          test ! -e dist/.env
+          test ! -e dist/tests
+          test -f dist/server.js
+          test -f dist/.env.production.example
+          test -f dist/backend/scripts/runProductionMigration.js
+          test -f dist/docs/PLANO_MIGRACAO_PRODUCAO.md
+          test -f dist/docs/RESUMO_ALTERACOES_PRODUCAO.html
+          test -f dist/data/ons/mme/REFERENCIAS_FID.parquet
+          echo "Pacote dist validado com sucesso."
+
+      - name: Publicar artefato de documentação e release
+        uses: actions/upload-artifact@v4
+        with:
+          name: reliability-dashboard-release-docs
+          path: |
+            dist/docs/PLANO_MIGRACAO_PRODUCAO.md
+            dist/docs/RESUMO_ALTERACOES_PRODUCAO.html
+            dist/.env.production.example
+          retention-days: 30

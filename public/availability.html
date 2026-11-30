@@ -3,8 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#04111d" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
     <title>Planejamento de Paradas — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,7 +19,9 @@
     <link rel="stylesheet" href="/css/index.css" />
     <link rel="stylesheet" href="/css/planning.css" />
     <link rel="stylesheet" href="/css/availability.css" />
-    <link rel="icon" type="image/x-icon" href="/assets/Confiabilidade.png" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
     <script type="module" src="/js/availability.js"></script>
   </head>
@@ -22,25 +30,40 @@
       <aside class="sidebar executive-sidebar" id="sidebar">
         <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
         <nav class="side-nav" aria-label="Navegação principal">
-          <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
-          <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
-          <a class="nav-item active" aria-current="page" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
-          <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
-          <a class="nav-item" href="/index.html#performance"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-          <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
-          <a class="nav-item nav-separated" href="/settings.html"><i data-local-icon="settings"></i><span>Configurações</span></a>
-           <a class="nav-item nav-separated" href="#"><img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" /><span id="username">Usuário</span></a>
-          <a class="nav-item" href="#" id="logout-button" title="Fazer logout" ><i data-local-icon="logout"></i></i>Sair</a>
-          <!-- <a class="nav-item nav-separated" href="#"><img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" /><span id="username">Usuário</span><i id="logout-button" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></i></a> -->
+          <div class="nav-section">
+            <span class="nav-section-title">Visão Geral</span>
+            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
+            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Disponibilidade &amp; FID</span>
+            <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
+            <a class="nav-item active" aria-current="page" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
+            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
+            <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
+            <a class="nav-item" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+            <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
+          </div>
         </nav>
         <div class="sidebar-theme-footer">
-          <p>Última atualização</p>
-          <div><strong id="availability-update">—</strong><button class="icon-button" id="availability-refresh" type="button" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button></div>
-          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-            <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
-            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
-            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-          </button>
+          <div class="sidebar-meta-row" title="Última atualização">
+            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="availability-update">—</strong></span>
+            <button class="sidebar-icon-btn" id="availability-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
+          </div>
+          <div class="sidebar-user-row">
+            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
+            <span id="username" class="sidebar-user-name">Usuário</span>
+          </div>
+          <div class="sidebar-utility-bar">
+            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
+              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="sidebar-utility-actions">
+              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
+              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -55,6 +78,28 @@
           </form>
         </header>
         <section class="planning-page" id="availability-overview">
+          <section class="availability-kpi-grid" id="availability-ons-kpis" aria-label="Resumo regulatório ONS de paradas programadas">
+            <article class="availability-kpi-card">
+              <span>EVENTOS PROGRAMADOS</span>
+              <strong id="kpi-ons-eventos">—</strong>
+              <small>Intervenções ativas no filtro</small>
+            </article>
+            <article class="availability-kpi-card">
+              <span>HORAS BRUTAS</span>
+              <strong id="kpi-ons-brutas">—</strong>
+              <small>Com precedência 24h/dia e retorno diário</small>
+            </article>
+            <article class="availability-kpi-card availability-kpi-accent">
+              <span>EXPURGO ONS (HRD / HDCE)</span>
+              <strong id="kpi-ons-expurgo">—</strong>
+              <small id="kpi-ons-expurgo-pct">Desconsiderado nas taxas TEIFa/TEIP</small>
+            </article>
+            <article class="availability-kpi-card availability-kpi-primary">
+              <span>HDP LÍQUIDO (IMPACTO TEIP)</span>
+              <strong id="kpi-ons-hdp">—</strong>
+              <small>Horas computadas na disponibilidade</small>
+            </article>
+          </section>
           <section class="availability-charts" aria-label="Gráficos de horas de paradas programadas" aria-busy="true">
             <article class="planning-panel availability-chart-panel" aria-labelledby="availability-bars-title">
               <div class="planning-panel-header"><div><span>HORAS DE PARADAS PROGRAMADAS</span><h2 id="availability-bars-title">Horas por UHE e mês</h2></div></div>
@@ -65,12 +110,71 @@
               <div id="availability-waterfall" class="availability-chart" role="img" aria-label="Carregando gráfico de cascata"></div>
             </article>
           </section>
+          <section class="availability-charts availability-ons-charts" aria-label="Análise regulatória ONS por tipo e por usina" aria-busy="true">
+            <article class="planning-panel availability-chart-panel" aria-labelledby="availability-by-type-title">
+              <div class="planning-panel-header"><div><span>REGULAÇÃO ONS · RO-AO.BR.04 REV. 47</span><h2 id="availability-by-type-title">Horas programadas por mês e tipo</h2></div></div>
+              <div id="availability-by-type" class="availability-chart" role="img" aria-label="Carregando gráfico por mês e tipo"></div>
+            </article>
+            <article class="planning-panel availability-chart-panel" aria-labelledby="availability-by-plant-title">
+              <div class="planning-panel-header"><div><span>IMPACTO REGULATÓRIO POR USINA</span><h2 id="availability-by-plant-title">HDP líquido vs Expurgo ONS</h2></div></div>
+              <div id="availability-by-plant" class="availability-chart" role="img" aria-label="Carregando gráfico por usina"></div>
+            </article>
+          </section>
           <section class="planning-panel" aria-labelledby="availability-title">
             <div class="planning-panel-header"><div><span>DISPONIBILIDADE ANUAL</span><h2 id="availability-title">Consolidado por UHE</h2></div><span id="availability-count" aria-live="polite"></span></div>
             <p class="availability-note">Selecione uma UHE e marque Listar por UG para consultar suas unidades. Valores mensais e indisponibilidade em horas; disponibilidade em %.</p>
             <p id="availability-status" role="status" aria-live="polite">Carregando dados...</p>
             <div class="availability-table-wrap"><table class="availability-data-table availability-table"><thead id="availability-head"></thead><tbody id="availability-body"></tbody></table></div>
           </section>
+          <section class="planning-panel availability-catalog-panel" id="availability-catalog-panel" aria-labelledby="availability-catalog-title">
+            <div class="planning-panel-header">
+              <div>
+                <span>BASE ONS RO-AO.BR.04 · PROJEÇÃO FID</span>
+                <h2 id="availability-catalog-title">Catálogo de Intervenções Programadas</h2>
+                <p id="availability-catalog-count" class="availability-note"></p>
+              </div>
+              <div class="availability-catalog-filters">
+                <select id="catalog-filter-type" aria-label="Filtrar por tipo"><option value="">Todos os tipos</option></select>
+                <select id="catalog-filter-cls" aria-label="Filtrar por classificador ONS"><option value="">Todos classificadores</option></select>
+                <select id="catalog-filter-status" aria-label="Filtrar por situação">
+                  <option value="plano">Ativas no Plano (c/ Expurgos)</option>
+                  <option value="ativas">Somente c/ HDP &gt; 0</option>
+                  <option value="expurgadas">Com Expurgo ONS</option>
+                  <option value="todas">Todas</option>
+                </select>
+                <input id="catalog-search" type="search" placeholder="Buscar usina, UG, descrição..." />
+              </div>
+            </div>
+            <div class="availability-table-wrap availability-catalog-scroll">
+              <table class="availability-data-table availability-catalog-table">
+                <thead>
+                  <tr>
+                    <th>Usina</th><th>UG</th><th>Tipo</th><th>Classif.</th><th>Estágio</th>
+                    <th>Início</th><th>Término</th><th>Dias</th><th>Ret. Diário</th>
+                    <th>Bruto (h)</th><th>Expurgo (h)</th><th>HDP Líq. (h)</th><th>Destino ONS</th><th>Descrição</th>
+                  </tr>
+                </thead>
+                <tbody id="availability-catalog-body"></tbody>
+              </table>
+            </div>
+          </section>
+          <details class="planning-panel availability-franchise-panel" id="availability-franchise-panel">
+            <summary class="planning-panel-header availability-franchise-summary">
+              <div><span>AUDITORIA REGULATÓRIA ONS (SAGER + PLANEJAMENTO)</span><h2>Controle de Franquias GIM (8.760 h/UG), GMT (360 h × UGs) e Expurgo GIS</h2></div>
+              <span id="availability-franchise-count"></span>
+            </summary>
+            <div class="availability-table-wrap">
+              <table class="availability-data-table availability-franchise-table">
+                <thead>
+                  <tr>
+                    <th>Classif.</th><th>Usina</th><th>UG</th><th>Período</th>
+                    <th>Realizado SAGER (h)</th><th>Planejado (h)</th><th>Total Expurgo (h)</th><th>Limite (h)</th><th>Saldo (h)</th><th>Uso (%)</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="availability-franchise-body"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
         <section class="planning-page" id="availability-schedules-page" hidden aria-labelledby="availability-schedules-title">
           <section class="planning-panel">

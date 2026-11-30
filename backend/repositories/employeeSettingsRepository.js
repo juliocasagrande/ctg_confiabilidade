@@ -28,7 +28,9 @@ function numericValue(value, label, options = {}) {
     throw validationError(`${label} é obrigatório.`);
   }
   const number = Number(value);
-  if (!Number.isSafeInteger(number)) throw validationError(`${label} deve ser um número inteiro válido.`);
+  if (!Number.isSafeInteger(number) || number < -2147483648 || number > 2147483647) {
+    throw validationError(`${label} deve ser um número inteiro válido.`);
+  }
   if (options.min !== undefined && number < options.min) throw validationError(`${label} deve ser maior ou igual a ${options.min}.`);
   return number;
 }
@@ -214,7 +216,7 @@ async function listConfiguredEmployees(includeInactive = false) {
     .query(`
       SELECT ${SELECT_EMPLOYEE_FIELDS}
       ${EMPLOYEE_JOINS}
-      WHERE @includeInactive = 1 OR ISNULL(F.ATIVO, 0) = 1
+      WHERE @includeInactive = 1 OR F.ATIVO = 1
       ORDER BY F.NOME, F.FUNCIONARIO_COD;
     `);
   return result.recordset.map(mapEmployee);

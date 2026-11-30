@@ -12,28 +12,32 @@ async function listForecast(value, allowedPlantIds = null) {
     throw error;
   }
   const pool = await getPool();
-  const source = '[Engenharia].[dbo].[vPERF_KPI_PARAMETROS_ANUAL]';
   const plantQuery = (kpi) => `SELECT [ORDEM], [UHE_ID], [UHE_SIGLA],
     ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
     ${goals.map((goal) => `[${kpi} GOAL ${goal}] AS [${goal}]`).join(', ')}
-    FROM ${source} WHERE ANO = @selectedYear AND UHE_ID > 0
+    FROM #Annual WHERE UHE_ID > 0
       AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
     ORDER BY [ORDEM], [UHE_SIGLA], [UHE_ID];`;
   const ctgQuery = (kpi) => `SELECT '${kpi}' AS KPI,
     ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
     ${goals.map((goal) => `[${kpi} GOAL ${goal}] AS [${goal}]`).join(', ')}
-    FROM ${source} WHERE ANO = @selectedYear AND UHE_ID = 0
-      AND (@allowedPlants IS NULL OR NOT EXISTS (SELECT 1 FROM ${source} other
-        WHERE other.ANO=@selectedYear AND other.UHE_ID>0 AND other.UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))))`;
-  const result = await pool.request().input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds)).input('year', sql.Int, supplied ? Number(value) : null).query(`
-    DECLARE @selectedYear int = COALESCE(@year, YEAR(SYSDATETIME()));
-    ${plantQuery('FID')}
-    ${plantQuery('ID')}
-    ${ctgQuery('FID')} UNION ${ctgQuery('ID')} ORDER BY KPI;
-    SELECT DISTINCT ANO FROM ${source} WHERE ANO BETWEEN 1000 AND 9999
-      AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ANO DESC;
-    SELECT @selectedYear AS year, YEAR(SYSDATETIME()) AS currentYear;
-  `);
+    FROM #Annual WHERE UHE_ID = 0
+      AND (@allowedPlants IS NULL OR NOT EXISTS (SELECT 1 FROM #Annual other
+        WHERE other.UHE_ID > 0 AND other.UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))))`;
+  const result = await pool.request()
+    .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
+    .input('year', sql.Int, supplied ? Number(value) : null)
+    .query(`
+      DECLARE @selectedYear int = COALESCE(@year, YEAR(SYSDATETIME()));
+      SELECT * INTO #Annual FROM dbo.vPERF_KPI_PARAMETROS_ANUAL WHERE ANO = @selectedYear;
+      ${plantQuery('FID')}
+      ${plantQuery('ID')}
+      ${ctgQuery('FID')} UNION ${ctgQuery('ID')} ORDER BY KPI;
+      SELECT DISTINCT ANO FROM dbo.PERF_KPI_PARAMETROS WHERE ANO BETWEEN 1000 AND 9999
+        AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ANO DESC;
+      SELECT @selectedYear AS year, YEAR(SYSDATETIME()) AS currentYear;
+      DROP TABLE #Annual;
+    `);
   return {
     ...result.recordsets[4][0],
     years: result.recordsets[3].map((row) => row.ANO),

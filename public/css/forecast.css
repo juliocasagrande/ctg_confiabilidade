@@ -35,10 +35,18 @@
 }
 .forecast-table th,
 .forecast-table td {
-  padding: 12px 10px;
+  padding: 11px 10px;
   text-align: right;
   white-space: nowrap;
   border-bottom: 1px solid var(--color-outline-variant);
+}
+.forecast-table th:first-child,
+.forecast-table td:first-child {
+  padding-left: 18px;
+}
+.forecast-table th:last-child,
+.forecast-table td:last-child {
+  padding-right: 18px;
 }
 .forecast-table thead th {
   color: var(--color-on-surface-variant);

@@ -101,7 +101,8 @@ function renderTree() {
     });
     return node;
   }
-  tree.append(button('Todos os riscos da UHE', null));
+  const treeTarget = typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : tree;
+  treeTarget.append(button('Todos os riscos da UHE', null));
   const systems = new Map();
   data.locations.forEach(location => {
     if (!systems.has(location.systemId)) systems.set(location.systemId, []);
@@ -146,8 +147,9 @@ function renderTree() {
       });
       locationDetails.append(children); item.append(locationDetails); list.append(item);
     });
-    details.append(list); tree.append(details);
+    details.append(list); treeTarget.append(details);
   });
+  if (treeTarget !== tree) tree.append(treeTarget);
   replaceLocalIcons(tree);
 }
 /** Atualiza filtros e dados; descarta respostas antigas em trocas rápidas de seleção. */

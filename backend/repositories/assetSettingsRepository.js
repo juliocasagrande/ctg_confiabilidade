@@ -9,19 +9,21 @@ function validationError(message, statusCode = 400) {
 function integerValue(value, label, options = {}) {
   if ((value === null || value === undefined || value === '') && options.nullable) return null;
   const number = Number(value);
-  if (!Number.isInteger(number) || number < (options.min ?? 1)) {
+  if (!Number.isInteger(number) || number < (options.min ?? 1) || number > 2147483647) {
     throw validationError(`${label} deve ser um número inteiro válido.`);
   }
   return number;
 }
 
-function uniqueIntegerList(value, label) {
+function uniqueIntegerList(value, label, maxItems = 200) {
   if (!Array.isArray(value)) throw validationError(`${label} deve ser uma lista.`);
+  if (value.length > maxItems) throw validationError(`${label} aceita no máximo ${maxItems} itens.`);
   return [...new Set(value.map((item) => integerValue(item, label)))];
 }
 
 function normalizeMappings(value) {
   if (!Array.isArray(value)) throw validationError('Mapeamentos deve ser uma lista.');
+  if (value.length > 200) throw validationError('Mapeamentos aceita no máximo 200 itens.');
   const seen = new Set();
   return value.map((item) => {
     const systemId = integerValue(item.systemId, 'Sistema');
@@ -205,64 +207,60 @@ async function validateReferences(transaction, asset) {
   if (asset.parentIds.includes(asset.id)) throw validationError('Um ativo não pode ser pai de si mesmo.');
 
   if (asset.parentIds.length) {
-    const parentRequest = new sql.Request(transaction).input('uheId', sql.Int, asset.uheId);
-    const placeholders = asset.parentIds.map((id, index) => {
-      parentRequest.input(`parent${index}`, sql.Int, id);
-      return `@parent${index}`;
-    }).join(', ');
-    const parents = await parentRequest.query(`
-      SELECT ATIVO_UHE_ID AS id FROM dbo.ENG_ATIVOS_UHE
-      WHERE UHE_ID = @uheId AND ATIVO_UHE_ID IN (${placeholders});
-    `);
+    const parents = await new sql.Request(transaction)
+      .input('uheId', sql.Int, asset.uheId)
+      .input('parentIds', sql.NVarChar(sql.MAX), JSON.stringify(asset.parentIds))
+      .query(`
+        SELECT ATIVO_UHE_ID AS id FROM dbo.ENG_ATIVOS_UHE
+        WHERE UHE_ID = @uheId AND ATIVO_UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@parentIds));
+      `);
     if (parents.recordset.length !== asset.parentIds.length) {
       throw validationError('Todos os pais devem pertencer à mesma UHE do ativo.');
     }
   }
 
   if (asset.id && asset.parentIds.length) {
-    const cycleRequest = new sql.Request(transaction).input('id', sql.Int, asset.id);
-    const placeholders = asset.parentIds.map((id, index) => {
-      cycleRequest.input(`cycleParent${index}`, sql.Int, id);
-      return `@cycleParent${index}`;
-    }).join(', ');
-    const cycle = await cycleRequest.query(`
-      WITH Descendants AS (
-        SELECT P.ATIVO_UHE_ID AS id
-        FROM dbo.ENG_ATIVOS_UHE_PAIS AS P
-        WHERE P.ATIVO_UHE_PAI_ID = @id
-        UNION ALL
-        SELECT P.ATIVO_UHE_ID
-        FROM dbo.ENG_ATIVOS_UHE_PAIS AS P
-        INNER JOIN Descendants AS D ON D.id = P.ATIVO_UHE_PAI_ID
-      )
-      SELECT TOP (1) id FROM Descendants WHERE id IN (${placeholders})
-      OPTION (MAXRECURSION 32767);
-    `);
+    const cycle = await new sql.Request(transaction)
+      .input('id', sql.Int, asset.id)
+      .input('parentIds', sql.NVarChar(sql.MAX), JSON.stringify(asset.parentIds))
+      .query(`
+        WITH Descendants AS (
+          SELECT P.ATIVO_UHE_ID AS id
+          FROM dbo.ENG_ATIVOS_UHE_PAIS AS P
+          WHERE P.ATIVO_UHE_PAI_ID = @id
+          UNION ALL
+          SELECT P.ATIVO_UHE_ID
+          FROM dbo.ENG_ATIVOS_UHE_PAIS AS P
+          INNER JOIN Descendants AS D ON D.id = P.ATIVO_UHE_PAI_ID
+        )
+        SELECT TOP (1) id FROM Descendants
+        WHERE id IN (SELECT CONVERT(int, value) FROM OPENJSON(@parentIds))
+        OPTION (MAXRECURSION 32767);
+      `);
     if (cycle.recordset.length) throw validationError('O vínculo criaria um ciclo na hierarquia de ativos.');
   }
 }
 
 async function replaceAssetRelations(transaction, asset) {
-  await new sql.Request(transaction).input('id', sql.Int, asset.id).query(`
-    DELETE FROM dbo.ENG_ATIVOS_UHE_PAIS WHERE ATIVO_UHE_ID = @id;
-    DELETE FROM dbo.ENG_ATIVOS_UHE_Mapping WHERE ATIVO_UHE_ID = @id;
-  `);
-  for (const parentId of asset.parentIds) {
-    await new sql.Request(transaction)
-      .input('id', sql.Int, asset.id)
-      .input('parentId', sql.Int, parentId)
-      .query(`INSERT INTO dbo.ENG_ATIVOS_UHE_PAIS (ATIVO_UHE_PAI_ID, ATIVO_UHE_ID) VALUES (@parentId, @id);`);
-  }
-  for (const mapping of asset.mappings) {
-    await new sql.Request(transaction)
-      .input('id', sql.Int, asset.id)
-      .input('systemId', sql.Int, mapping.systemId)
-      .input('externalId', sql.NVarChar(50), mapping.externalId)
-      .query(`
-        INSERT INTO dbo.ENG_ATIVOS_UHE_Mapping (ATIVO_UHE_ID, SISTEMA_ID, EXTERNO_ID)
-        VALUES (@id, @systemId, @externalId);
-      `);
-  }
+  await new sql.Request(transaction)
+    .input('id', sql.Int, asset.id)
+    .input('parentIds', sql.NVarChar(sql.MAX), JSON.stringify(asset.parentIds))
+    .input('mappings', sql.NVarChar(sql.MAX), JSON.stringify(asset.mappings))
+    .query(`
+      DELETE FROM dbo.ENG_ATIVOS_UHE_PAIS WHERE ATIVO_UHE_ID = @id;
+      DELETE FROM dbo.ENG_ATIVOS_UHE_Mapping WHERE ATIVO_UHE_ID = @id;
+
+      INSERT INTO dbo.ENG_ATIVOS_UHE_PAIS (ATIVO_UHE_PAI_ID, ATIVO_UHE_ID)
+      SELECT CONVERT(int, value), @id
+      FROM OPENJSON(@parentIds);
+
+      INSERT INTO dbo.ENG_ATIVOS_UHE_Mapping (ATIVO_UHE_ID, SISTEMA_ID, EXTERNO_ID)
+      SELECT @id, M.systemId, M.externalId
+      FROM OPENJSON(@mappings) WITH (
+        systemId int '$.systemId',
+        externalId nvarchar(50) '$.externalId'
+      ) AS M;
+    `);
 }
 
 async function createConfiguredAsset(payload) {

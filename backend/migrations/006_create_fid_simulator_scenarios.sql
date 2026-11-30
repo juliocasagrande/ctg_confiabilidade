@@ -1,0 +1,91 @@
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    /* 1. Cabeçalho dos cenários simulados salvos no Simulador FID. */
+    IF OBJECT_ID(N'dbo.PERF_SIMULACAO_CENARIO', N'U') IS NULL
+    BEGIN
+        CREATE TABLE dbo.PERF_SIMULACAO_CENARIO (
+            CENARIO_ID          bigint IDENTITY(1,1) NOT NULL,
+            UHE_ID              int NOT NULL,
+            NOME                nvarchar(100) NOT NULL,
+            DESCRICAO           nvarchar(240) NULL,
+            MES_BASE            char(7) NOT NULL,
+            HORIZONTE_MESES     int NOT NULL,
+            ID_REFERENCIA       decimal(10, 8) NOT NULL,
+            APLICAR_EXPURGOS    bit NOT NULL CONSTRAINT DF_PERF_SIM_CEN_EXP DEFAULT (1),
+            BASE_MODO           varchar(10) NOT NULL CONSTRAINT DF_PERF_SIM_CEN_MODO DEFAULT ('plano'),
+            EDICOES_JSON        nvarchar(max) NULL,
+            ATIVO               bit NOT NULL CONSTRAINT DF_PERF_SIM_CEN_ATIVO DEFAULT (1),
+            CRIADO_POR          bigint NOT NULL,
+            CRIADO_EM           datetime2(3) NOT NULL CONSTRAINT DF_PERF_SIM_CEN_CRIADO_EM DEFAULT (SYSUTCDATETIME()),
+            ALTERADO_POR        bigint NULL,
+            ALTERADO_EM         datetime2(3) NULL,
+            CONSTRAINT PK_PERF_SIMULACAO_CENARIO PRIMARY KEY CLUSTERED (CENARIO_ID),
+            CONSTRAINT FK_PERF_SIM_CEN_UHE FOREIGN KEY (UHE_ID) REFERENCES dbo.ENG_UHES (UP_COD),
+            CONSTRAINT CK_PERF_SIM_CEN_HORIZONTE CHECK (HORIZONTE_MESES >= 1),
+            CONSTRAINT CK_PERF_SIM_CEN_IDREF CHECK (ID_REFERENCIA > 0 AND ID_REFERENCIA <= 1),
+            CONSTRAINT CK_PERF_SIM_CEN_MODO CHECK (BASE_MODO IN ('plano', 'zero')),
+            CONSTRAINT CK_PERF_SIM_CEN_EDICOES_JSON CHECK (EDICOES_JSON IS NULL OR ISJSON(EDICOES_JSON) = 1)
+        );
+
+        CREATE INDEX IX_PERF_SIMULACAO_CENARIO_UHE
+            ON dbo.PERF_SIMULACAO_CENARIO (UHE_ID, ATIVO, ALTERADO_EM DESC, CRIADO_EM DESC);
+    END
+    ELSE IF EXISTS (
+        SELECT 1
+        FROM sys.check_constraints
+        WHERE name = N'CK_PERF_SIM_CEN_HORIZONTE'
+          AND parent_object_id = OBJECT_ID(N'dbo.PERF_SIMULACAO_CENARIO')
+          AND (definition LIKE N'%120%' OR definition LIKE N'%600%')
+    )
+    BEGIN
+        ALTER TABLE dbo.PERF_SIMULACAO_CENARIO DROP CONSTRAINT CK_PERF_SIM_CEN_HORIZONTE;
+        ALTER TABLE dbo.PERF_SIMULACAO_CENARIO
+            ADD CONSTRAINT CK_PERF_SIM_CEN_HORIZONTE CHECK (HORIZONTE_MESES >= 1);
+    END;
+
+    /* 2. Eventos de manutenção / estresse temporários vinculados a um cenário simulado. */
+    IF OBJECT_ID(N'dbo.PERF_SIMULACAO_CENARIO_EVENTO', N'U') IS NULL
+    BEGIN
+        CREATE TABLE dbo.PERF_SIMULACAO_CENARIO_EVENTO (
+            EVENTO_ID           bigint IDENTITY(1,1) NOT NULL,
+            CENARIO_ID          bigint NOT NULL,
+            UGS_JSON            nvarchar(500) NOT NULL,
+            TIPO_ID             int NULL,
+            TIPO_CODIGO         nvarchar(30) NOT NULL,
+            CLASSIFICADOR_ONS   varchar(10) NULL,
+            ESTAGIO             nvarchar(30) NOT NULL CONSTRAINT DF_PERF_SIM_EV_ESTAGIO DEFAULT (N'Planejado'),
+            CAMPO_IMPACTO       varchar(10) NOT NULL CONSTRAINT DF_PERF_SIM_EV_IMPACTO DEFAULT ('HDP'),
+            DATA_INICIO         date NOT NULL,
+            DATA_FIM            date NOT NULL,
+            RETORNO_DIARIO      bit NOT NULL CONSTRAINT DF_PERF_SIM_EV_RET DEFAULT (0),
+            HORAS_BRUTAS        decimal(12, 4) NOT NULL,
+            EXPURGADA           bit NOT NULL CONSTRAINT DF_PERF_SIM_EV_EXP DEFAULT (0),
+            EXPURGO_HORAS       decimal(12, 4) NOT NULL CONSTRAINT DF_PERF_SIM_EV_EXPH DEFAULT (0),
+            DESTINO_EXPURGO     varchar(10) NULL,
+            DESCRICAO           nvarchar(240) NULL,
+            EFETIVADO           bit NOT NULL CONSTRAINT DF_PERF_SIM_EV_EFET DEFAULT (0),
+            EFETIVADO_EM        datetime2(3) NULL,
+            EFETIVADO_POR       bigint NULL,
+            CONSTRAINT PK_PERF_SIMULACAO_CENARIO_EVENTO PRIMARY KEY CLUSTERED (EVENTO_ID),
+            CONSTRAINT FK_PERF_SIM_EV_CENARIO FOREIGN KEY (CENARIO_ID)
+                REFERENCES dbo.PERF_SIMULACAO_CENARIO (CENARIO_ID) ON DELETE CASCADE,
+            CONSTRAINT CK_PERF_SIM_EV_DATAS CHECK (DATA_FIM >= DATA_INICIO),
+            CONSTRAINT CK_PERF_SIM_EV_IMPACTO CHECK (CAMPO_IMPACTO IN ('HDP', 'HDF', 'HEDP', 'HEDF')),
+            CONSTRAINT CK_PERF_SIM_EV_HORAS CHECK (HORAS_BRUTAS > 0 AND EXPURGO_HORAS >= 0),
+            CONSTRAINT CK_PERF_SIM_EV_UGS_JSON CHECK (ISJSON(UGS_JSON) = 1)
+        );
+
+        CREATE INDEX IX_PERF_SIMULACAO_CENARIO_EVENTO_CEN
+            ON dbo.PERF_SIMULACAO_CENARIO_EVENTO (CENARIO_ID);
+    END;
+
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;

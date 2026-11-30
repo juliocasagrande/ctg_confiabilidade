@@ -30,7 +30,9 @@ function numericValue(value, label, options = {}) {
   }
   const number = Number(value);
   if (!Number.isFinite(number)) throw validationError(`${label} deve ser numérico.`);
-  if (options.integer && !Number.isInteger(number)) throw validationError(`${label} deve ser inteiro.`);
+  if (options.integer && (!Number.isInteger(number) || number < -2147483648 || number > 2147483647)) {
+    throw validationError(`${label} deve ser inteiro.`);
+  }
   if (options.min !== undefined && number < options.min) throw validationError(`${label} deve ser maior ou igual a ${options.min}.`);
   if (options.max !== undefined && number > options.max) throw validationError(`${label} deve ser menor ou igual a ${options.max}.`);
   return number;

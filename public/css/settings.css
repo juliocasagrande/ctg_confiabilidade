@@ -377,9 +377,17 @@ button:disabled {
 
 .uhe-table th,
 .uhe-table td {
-  padding: 10px 11px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--color-outline-variant);
   text-align: left;
+}
+.uhe-table th:first-child,
+.uhe-table td:first-child {
+  padding-left: 18px;
+}
+.uhe-table th:last-child,
+.uhe-table td:last-child {
+  padding-right: 18px;
 }
 
 .uhe-table th {
@@ -1244,7 +1252,9 @@ button:disabled {
 #rbac-settings input, #rbac-settings select, .rbac-dialog input:not([type=checkbox]), .rbac-dialog select, .rbac-dialog textarea { width: 100%; min-width: 0; padding: .7rem; border: 1px solid var(--color-outline-variant); border-radius: .5rem; background: var(--color-surface-container-lowest); color: var(--color-on-surface); font: inherit; }
 .rbac-table-wrap { overflow-x: auto; }
 .rbac-table { border-collapse: collapse; width: 100%; }
-.rbac-table th, .rbac-table td { padding: .9rem; text-align: left; border-bottom: 1px solid var(--color-outline-variant); vertical-align: top; }
+.rbac-table th, .rbac-table td { padding: .85rem .9rem; text-align: left; border-bottom: 1px solid var(--color-outline-variant); vertical-align: top; }
+.rbac-table th:first-child, .rbac-table td:first-child { padding-left: 18px; }
+.rbac-table th:last-child, .rbac-table td:last-child { padding-right: 18px; }
 .rbac-table th { color: var(--color-on-surface-variant); font-size: .8rem; }
 .rbac-table td { font-size: .85rem; line-height: 1.6; }
 .rbac-table small, .rbac-toolbar small { color: var(--color-on-surface-variant); }
@@ -1401,3 +1411,11 @@ button:disabled {
 .rbac-role-impact { padding: .8rem 1rem; border-left: 3px solid var(--color-primary); line-height: 1.7; font-size: .85rem; overflow-wrap: anywhere; }
 .rbac-matrix legend [data-rbac-module-count] { font-size: .8rem; color: var(--color-on-surface-variant); }
 .rbac-role-scope { margin-top: .5rem; }
+
+/* Padding padrão (--card-padding) nos cards de Configurações renderizados via JS. */
+#ons-sync-settings,
+#mpp-config-settings { padding: var(--card-padding); min-width: 0; }
+#ons-sync-settings .configuration-heading,
+#mpp-config-settings .configuration-heading { padding: 0 0 var(--card-padding); }
+#ons-sync-settings .rbac-intro,
+#mpp-config-settings .rbac-intro { margin: var(--card-padding) 0; }

@@ -1,6 +1,8 @@
 import { getJson } from './api.js';
 import { openUserAccess } from './settings-user-access.js';
 import { loadRbacSettings } from './settings-rbac.js';
+import { loadOnsSyncSettings, stopOnsSyncPolling } from './settings-ons-sync.js';
+import { loadMppSettings } from './settings-mpp.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 
@@ -337,9 +339,14 @@ function togglePhotoRemoval() {
 
 async function requestJson(endpoint, options) {
   const response = await fetch(endpoint, {
+    credentials: 'same-origin',
     ...options,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...options.headers }
   });
+  if (response.status === 401) {
+    window.location.assign('/login.html?returnTo=%2Fsettings.html');
+    throw new Error('Sessão expirada.');
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}.`);
   return data;
@@ -1259,7 +1266,7 @@ async function saveAsset(event) {
 }
 
 async function selectConfiguration(configuration) {
-  if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis'].includes(configuration)) {
+  if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'ons-sync', 'mpp-config'].includes(configuration)) {
     showToast('Este cadastro ainda não está disponível.');
     return;
   }
@@ -1276,7 +1283,20 @@ async function selectConfiguration(configuration) {
   if (configuration === 'uhes') currentUrl.searchParams.delete('view');
   else currentUrl.searchParams.set('view', configuration);
   window.history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}`);
+  if (configuration !== 'ons-sync') stopOnsSyncPolling();
+  if (configuration === 'uhes' && !state.uhesLoaded) {
+    try {
+      await loadUhes();
+      state.uhesLoaded = true;
+    } catch (error) {
+      document.querySelector('#uhe-table-body').innerHTML =
+        `<tr><td colspan="9" class="table-message">${escapeHtml(error.message)}</td></tr>`;
+      showToast(error.message);
+    }
+  }
   if (configuration === 'perfis') await loadRbacSettings(state.isAdmin);
+  if (configuration === 'ons-sync') await loadOnsSyncSettings(state.isAdmin);
+  if (configuration === 'mpp-config') await loadMppSettings(state.isAdmin, showToast);
   if (configuration === 'funcionarios' && !state.employeesLoaded) {
     try {
       await loadEmployees();
@@ -1316,8 +1336,15 @@ function bindInteractions() {
   document.querySelectorAll('[data-configuration]').forEach((button) => {
     button.addEventListener('click', () => void selectConfiguration(button.dataset.configuration));
   });
+  const debounce = (fn, delay = 150) => {
+    let timer = null;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), delay);
+    };
+  };
   document.querySelector('#new-uhe-button').addEventListener('click', openNewDialog);
-  document.querySelector('#uhe-search').addEventListener('input', renderUheTable);
+  document.querySelector('#uhe-search').addEventListener('input', debounce(renderUheTable));
   document.querySelector('#dialog-close-button').addEventListener('click', closeDialog);
   document.querySelector('#dialog-cancel-button').addEventListener('click', closeDialog);
   form.elements.namedItem('photo').addEventListener('change', () => void previewSelectedPhoto());
@@ -1328,7 +1355,7 @@ function bindInteractions() {
   });
 
   document.querySelector('#new-employee-button').addEventListener('click', openNewEmployeeDialog);
-  document.querySelector('#employee-search').addEventListener('input', renderEmployeeTable);
+  document.querySelector('#employee-search').addEventListener('input', debounce(renderEmployeeTable));
   document.querySelector('#include-inactive-employees').addEventListener('change', async () => {
     try {
       await loadEmployees();
@@ -1350,14 +1377,14 @@ function bindInteractions() {
   });
 
   document.querySelector('#new-area-button').addEventListener('click', () => openAreaDialog());
-  document.querySelector('#area-search').addEventListener('input', renderAreaTable);
+  document.querySelector('#area-search').addEventListener('input', debounce(renderAreaTable));
   document.querySelector('#area-dialog-close-button').addEventListener('click', () => areaDialog.close());
   document.querySelector('#area-dialog-cancel-button').addEventListener('click', () => areaDialog.close());
   areaForm.addEventListener('submit', saveArea);
   areaDialog.addEventListener('click', (event) => { if (event.target === areaDialog) areaDialog.close(); });
 
   document.querySelector('#new-company-button').addEventListener('click', () => openCompanyDialog());
-  document.querySelector('#company-search').addEventListener('input', renderCompanyTable);
+  document.querySelector('#company-search').addEventListener('input', debounce(renderCompanyTable));
   document.querySelector('#company-dialog-close-button').addEventListener('click', () => companyDialog.close());
   document.querySelector('#company-dialog-cancel-button').addEventListener('click', () => companyDialog.close());
   companyForm.addEventListener('submit', saveCompany);
@@ -1406,18 +1433,9 @@ async function init() {
   }
   replaceLocalIcons();
   bindInteractions();
-  const requestedView = new URLSearchParams(window.location.search).get('view');
-  if (requestedView === 'perfis') {
-    await selectConfiguration('perfis');
-  }
-  try {
-    await loadUhes();
-    if (requestedView && requestedView !== 'uhes' && requestedView !== 'perfis') await selectConfiguration(requestedView);
-  } catch (error) {
-    document.querySelector('#uhe-table-body').innerHTML =
-      `<tr><td colspan="9" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-    showToast(error.message);
-  }
+  const requestedView = new URLSearchParams(window.location.search).get('view') || 'uhes';
+  const validViews = ['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'ons-sync', 'mpp-config'];
+  await selectConfiguration(validViews.includes(requestedView) ? requestedView : 'uhes');
 }
 
 init();

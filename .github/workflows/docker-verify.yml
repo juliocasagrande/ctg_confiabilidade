@@ -1,0 +1,23 @@
+name: Validação Docker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+jobs:
+  docker-build:
+    name: Build da Imagem Docker (node:24-alpine)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Construir imagem Docker de validação
+        run: docker build -t reliability-dashboard:ci-check .

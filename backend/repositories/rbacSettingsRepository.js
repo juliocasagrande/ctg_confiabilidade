@@ -20,7 +20,7 @@ function requiredText(value, label, max) {
 }
 /** Normaliza os campos comuns e as relações da estrutura RBAC. */
 function normalizeRbacEntity(kind, payload) {
-  const config = ENTITIES[kind];
+  const config = Object.hasOwn(ENTITIES, kind) ? ENTITIES[kind] : null;
   if (!config) throw error('Cadastro RBAC inexistente.', 404);
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw error('Cadastro inválido.');
   const code = requiredText(payload.code, 'Código', config.codeLength).toUpperCase();

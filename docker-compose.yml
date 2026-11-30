@@ -1,0 +1,31 @@
+services:
+  reliability-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reliability-dashboard
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      ENG_PORT: "${ENG_PORT:-3000}"
+      ONS_DATA_DIR: "/app/data/ons"
+      ONS_AUTO_UPDATE_HOURS: "${ONS_AUTO_UPDATE_HOURS:-24}"
+      ONS_SYNC_WRITE_SQL: "${ONS_SYNC_WRITE_SQL:-false}"
+    ports:
+      - "${ENG_PORT:-3000}:${ENG_PORT:-3000}"
+    volumes:
+      - ons_data:/app/data/ons
+
+volumes:
+  ons_data:

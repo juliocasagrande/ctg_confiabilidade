@@ -6,24 +6,7 @@ const charts = [];
 let executiveData = null;
 let uheData = { items: [], complexes: [] };
 let toastTimer = null;
-let plantMap = null;
-let plantMarkerLayer = null;
-let plantMarkers = new Map();
-let plantLegendElement = null;
 let executiveRequestId = 0;
-
-const PREFIX_COLORS = {
-  UHE: "#63b932",
-  PCH: "#168fd1",
-};
-const FALLBACK_PREFIX_COLORS = [
-  "#f0a916",
-  "#8b5cf6",
-  "#ef5da8",
-  "#2dd4bf",
-  "#f97316",
-  "#94a3b8",
-];
 
 /** Escapa conteúdo recebido pela API antes de montar HTML dinâmico. */
 function escapeHtml(value) {
@@ -44,14 +27,13 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2500);
 }
 
-/** Aguarda a biblioteca de gráficos carregada por CDN. */
+/** Aguarda a biblioteca de gráficos carregada. */
 async function waitForLibraries() {
   const timeoutAt = Date.now() + 8000;
-  while ((!window.echarts || !window.L) && Date.now() < timeoutAt) {
+  while (!window.echarts && Date.now() < timeoutAt) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   if (!window.echarts) throw new Error("Não foi possível carregar o ECharts.");
-  if (!window.L) throw new Error("Não foi possível carregar o Leaflet.");
 }
 
 /** Atualiza o cabeçalho e os filtros com os metadados retornados pela API. */
@@ -178,148 +160,6 @@ function formatPower(value) {
   return value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 }
 
-/** Normaliza o tipo cadastrado em PREFIXO para agrupamento e legenda. */
-function normalizePrefix(prefix) {
-  const value = String(prefix || "").trim();
-  return value ? value.toUpperCase() : "SEM PREFIXO";
-}
-
-/** Retorna uma cor estável para cada PREFIXO, incluindo tipos futuros. */
-function getPrefixColor(prefix) {
-  const normalized = normalizePrefix(prefix);
-  if (PREFIX_COLORS[normalized]) return PREFIX_COLORS[normalized];
-  const hash = [...normalized].reduce(
-    (total, character) => total + character.charCodeAt(0),
-    0,
-  );
-  return FALLBACK_PREFIX_COLORS[hash % FALLBACK_PREFIX_COLORS.length];
-}
-
-/** Atualiza a legenda do mapa com uma esfera colorida para cada PREFIXO ativo. */
-function renderMapLegend(plants) {
-  const types = [
-    ...new Set(plants.map((plant) => normalizePrefix(plant.prefix))),
-  ].sort();
-  plantLegendElement.innerHTML = `<strong>TIPO</strong>${types
-    .map(
-      (type) => `
-    <span class="uhe-map-legend-item"><i style="background:${getPrefixColor(type)}"></i><b>${escapeHtml(type)}</b></span>
-  `,
-    )
-    .join("")}`;
-}
-
-/** Inicializa uma única instância Leaflet com a camada pública do OpenStreetMap. */
-function ensurePlantMap() {
-  if (plantMap) return plantMap;
-
-  plantMap = window.L.map("plant-map", {
-    zoomControl: true,
-    minZoom: 3,
-    maxZoom: 18,
-  }).setView([-22.4, -50.6], 5);
-  window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(plantMap);
-  plantMarkerLayer = window.L.layerGroup().addTo(plantMap);
-  const legendControl = window.L.control({ position: "bottomright" });
-  legendControl.onAdd = () => {
-    plantLegendElement = window.L.DomUtil.create("div", "uhe-map-legend");
-    window.L.DomEvent.disableClickPropagation(plantLegendElement);
-    return plantLegendElement;
-  };
-  legendControl.addTo(plantMap);
-  return plantMap;
-}
-
-/** Monta o conteúdo seguro exibido ao clicar em um marcador. */
-function createPlantPopup(plant) {
-  return `<div class="uhe-popup">
-    <strong>${escapeHtml(plant.name || plant.shortName || plant.acronym || `UHE ${plant.id}`)}</strong>
-    <span>${escapeHtml(plant.complexName || "Complexo não informado")}</span>
-    <dl>
-      <dt>Sigla</dt><dd>${escapeHtml(plant.acronym || "—")}</dd>
-      <dt>Tipo</dt><dd>${escapeHtml(normalizePrefix(plant.prefix))}</dd>
-      <dt>Rio</dt><dd>${escapeHtml(plant.river || "—")}</dd>
-      <dt>Potência</dt><dd>${formatPower(plant.installedPower)} MW</dd>
-      <dt>UGs</dt><dd>${escapeHtml(plant.generatingUnits ?? "—")}</dd>
-    </dl>
-  </div>`;
-}
-
-/** Atualiza os marcadores e a lista lateral com as UHEs filtradas. */
-function renderUheMap(plants) {
-  const map = ensurePlantMap();
-  const mapList = document.querySelector("#map-list");
-  const loading = document.querySelector("#map-loading");
-  plantMarkerLayer.clearLayers();
-  plantMarkers = new Map();
-  renderMapLegend(plants);
-
-  const bounds = window.L.latLngBounds();
-  const locatedPlants = plants.filter(
-    (plant) =>
-      Number.isFinite(plant.latitude) && Number.isFinite(plant.longitude),
-  );
-
-  locatedPlants.forEach((plant, index) => {
-    const markerColor = getPrefixColor(plant.prefix);
-    const icon = window.L.divIcon({
-      className: "uhe-marker-shell",
-      html: `<span class="uhe-marker-pin" style="--marker-color:${markerColor}"><b>${index + 1}</b></span>`,
-      iconSize: [28, 34],
-      iconAnchor: [14, 31],
-      popupAnchor: [0, -28],
-    });
-    const marker = window.L.marker([plant.latitude, plant.longitude], {
-      icon,
-      title: plant.name,
-    })
-      .bindPopup(createPlantPopup(plant), { maxWidth: 240 })
-      .addTo(plantMarkerLayer);
-    plantMarkers.set(String(plant.id), marker);
-    bounds.extend([plant.latitude, plant.longitude]);
-  });
-
-  mapList.innerHTML =
-    plants
-      .map(
-        (
-          plant,
-          index,
-        ) => `<button class="map-plant-item" type="button" data-uhe-id="${escapeHtml(plant.id)}">
-    <span class="rank-number" style="background:${getPrefixColor(plant.prefix)}">${index + 1}</span>
-    <span><strong>${escapeHtml(plant.shortName || plant.name)}</strong><small>${escapeHtml(plant.complexName || "Sem complexo")}</small></span>
-  </button>`,
-      )
-      .join("") ||
-    '<p class="map-empty">Nenhuma UHE encontrada para este complexo.</p>';
-
-  mapList.querySelectorAll("[data-uhe-id]").forEach((button) =>
-    button.addEventListener("click", () => {
-      const marker = plantMarkers.get(button.dataset.uheId);
-      if (!marker) return;
-      map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 8), {
-        duration: 0.6,
-      });
-      marker.openPopup();
-    }),
-  );
-
-  if (bounds.isValid()) {
-    map.fitBounds(bounds, {
-      padding: [28, 28],
-      maxZoom: locatedPlants.length === 1 ? 9 : 7,
-    });
-  } else {
-    map.setView([-22.4, -50.6], 5);
-  }
-  window.setTimeout(() => map.invalidateSize(), 0);
-  loading.hidden = true;
-}
-
 /** Preenche o filtro com os valores distintos de POLO_NOME. */
 function renderComplexFilter(complexes) {
   const select = document.querySelector("#complex-filter");
@@ -333,14 +173,6 @@ function renderComplexFilter(complexes) {
     })
     .join("")}`;
   select.value = complexes.includes(previousValue) ? previousValue : "";
-}
-
-/** Retorna as usinas pertencentes ao complexo atualmente selecionado. */
-function getSelectedComplexPlants() {
-  const complexName = document.querySelector("#complex-filter").value;
-  return complexName
-    ? uheData.items.filter((plant) => plant.complexName === complexName)
-    : uheData.items;
 }
 
 /** Monta o segundo nível do menu Usinas somente com os cadastros ativos. */
@@ -359,14 +191,12 @@ async function applyComplexFilter() {
   const select = document.querySelector("#complex-filter");
   const complexName = select.value;
   const requestId = ++executiveRequestId;
-  renderUheMap(getSelectedComplexPlants());
   select.disabled = true;
   try {
     const data = await fetchExecutiveDashboard(complexName);
     if (requestId !== executiveRequestId) return;
     executiveData = data;
     renderDashboard(executiveData);
-    renderUheMap(getSelectedComplexPlants());
   } catch (error) {
     if (requestId === executiveRequestId) showToast(error.message);
   } finally {
@@ -374,19 +204,13 @@ async function applyComplexFilter() {
   }
 }
 
-/** Consulta a lista atual no banco e atualiza mapa e opções de complexo. */
+/** Consulta a lista atual no banco e atualiza o menu de usinas e as opções de complexo. */
 async function loadUhes() {
-  const loading = document.querySelector("#map-loading");
-  loading.hidden = false;
-  loading.textContent = "Carregando usinas...";
   try {
     uheData = await fetchActiveUhes();
     renderPlantsMenu(uheData.items);
     renderComplexFilter(uheData.complexes);
-    renderUheMap(getSelectedComplexPlants());
   } catch (error) {
-    loading.hidden = false;
-    loading.textContent = "Não foi possível consultar as UHEs.";
     document.querySelector("#plants-submenu").innerHTML =
       '<span class="plants-submenu-status">Não foi possível carregar as usinas.</span>';
     throw error;
@@ -436,7 +260,7 @@ function renderAvailabilityProjection(projection) {
   );
   const chart = window.echarts.init(container, null, {
     renderer: "canvas",
-    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+    devicePixelRatio: window.devicePixelRatio || 1,
   });
   const goalSeries = (name, goalKey, color) => ({
     name,
@@ -578,7 +402,7 @@ function renderFleet(plants) {
     ? rows
       .map(
         (plant) => `<tr>
-    <td><a class="plant-cell" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === "PCH" ? "pch" : ""}">${plant.rank}</span>${escapeHtml(plant.name || "NA")}</a></td>
+    <td><a class="plant-cell" href="/uhe.html?plant=${encodeURIComponent(plant.slug)}"><span class="rank-number ${plant.type === "PCH" ? "pch" : ""}">${escapeHtml(plant.rank)}</span>${escapeHtml(plant.name || "NA")}</a></td>
     <td>${escapeHtml(plant.type || "NA")}</td>
     <td>${formatFleetNumber(plant.power, { maximumFractionDigits: 2 })}</td>
     <td>${plant.availability === null || plant.availability === undefined ? "NA" : `${formatFleetNumber(plant.availability, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</td>
@@ -607,7 +431,7 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
     : "—";
   const chart = window.echarts.init(container, null, {
     renderer: "canvas",
-    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+    devicePixelRatio: window.devicePixelRatio || 1,
   });
   const goalValues = [
     data.goals.goal80,
@@ -873,7 +697,7 @@ function renderOutageChart(outageHistory, activeComplex = null) {
 
   const grafico = window.echarts.init(elementoGrafico, null, {
     renderer: "canvas",
-    devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+    devicePixelRatio: window.devicePixelRatio || 1,
   });
 
   grafico.setOption(option);
@@ -1124,9 +948,12 @@ function bindInteractions() {
       button.style.animation = "spin .7s linear infinite";
       try {
         const complexName = document.querySelector("#complex-filter").value;
-        executiveData = await fetchExecutiveDashboard(complexName);
+        const [freshExecutive] = await Promise.all([
+          fetchExecutiveDashboard(complexName),
+          loadUhes(),
+        ]);
+        executiveData = freshExecutive;
         renderDashboard(executiveData);
-        await loadUhes();
         showToast("Painel e lista de UHEs atualizados.");
       } catch (error) {
         showToast(error.message);
@@ -1145,15 +972,69 @@ function bindInteractions() {
   document
     .querySelector("#complex-filter")
     .addEventListener("change", () => void applyComplexFilter());
+
+  const tableModal = document.querySelector("#table-expand-modal");
+  const tableModalTitle = document.querySelector("#table-modal-title");
+  const tableModalBody = document.querySelector("#table-modal-body");
+  const tableModalClose = document.querySelector("#table-modal-close");
+
+  function openTableModal(kind) {
+    if (!tableModal || !tableModalTitle || !tableModalBody) return;
+    tableModal.classList.toggle("table-modal--compact", kind === "summary");
+    if (kind === "fleet") {
+      tableModalTitle.textContent = "DESEMPENHO POR USINA";
+      const source = document.querySelector("#performance .executive-table");
+      if (!source) return;
+      const clone = source.cloneNode(true);
+      clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+      tableModalBody.replaceChildren(clone);
+    } else if (kind === "summary") {
+      const period = document.querySelector("#summary-period")?.textContent?.trim();
+      tableModalTitle.textContent = period ? `RESUMO DO PERÍODO ${period}` : "RESUMO DO PERÍODO";
+      const source = document.querySelector("#summary-table");
+      if (!source) return;
+      const clone = source.cloneNode(true);
+      clone.removeAttribute("id");
+      clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+      tableModalBody.replaceChildren(clone);
+    } else {
+      return;
+    }
+    if (typeof tableModal.showModal === "function") {
+      tableModal.showModal();
+    } else {
+      tableModal.setAttribute("open", "");
+    }
+  }
+
+  function closeTableModal() {
+    if (!tableModal) return;
+    if (typeof tableModal.close === "function" && tableModal.open) {
+      tableModal.close();
+    } else {
+      tableModal.removeAttribute("open");
+    }
+  }
+
+  document.querySelectorAll("[data-expand-table]").forEach((button) => {
+    button.addEventListener("click", () => openTableModal(button.dataset.expandTable));
+  });
+  tableModalClose?.addEventListener("click", closeTableModal);
+  tableModal?.addEventListener("click", (event) => {
+    if (event.target === tableModal) closeTableModal();
+  });
+
   window.addEventListener("themechange", () => {
     if (executiveData) renderDashboard(executiveData);
-    plantMap?.invalidateSize();
   });
+  let resizeTimer = null;
   window.addEventListener(
     "resize",
     () => {
-      charts.forEach((chart) => chart.resize());
-      plantMap?.invalidateSize();
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        charts.forEach((chart) => chart.resize());
+      }, 120);
     },
     { passive: true },
   );
@@ -1162,12 +1043,15 @@ function bindInteractions() {
 /** Ponto de entrada da visão executiva. */
 async function init() {
   try {
-    await initializeAuthenticatedPage();
-    await waitForLibraries();
-    executiveData = await fetchExecutiveDashboard();
+    const [, , fetchedExecutive] = await Promise.all([
+      initializeAuthenticatedPage(),
+      waitForLibraries(),
+      fetchExecutiveDashboard(),
+      loadUhes(),
+    ]);
+    executiveData = fetchedExecutive;
     renderDashboard(executiveData);
     bindInteractions();
-    await loadUhes();
   } catch (error) {
     console.error(error);
     showToast(error.message || "Não foi possível carregar o painel executivo.");

@@ -19,6 +19,8 @@
     --spacing-margin-desktop: 24px;
     --spacing-unit: 4px;
     --spacing-gutter: 16px;
+    /* Padding padrão de todos os cards/painéis da aplicação */
+    --card-padding: 18px;
 
     --font-body-md: Inter;
     --font-label-caps: Inter;
@@ -308,6 +310,199 @@
     transform: rotate(45deg) scale(0.7);
 }
 
+/* ===== SIDEBAR COMPACTA: SEÇÕES E RODAPÉ FIXO ===== */
+.nav-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 8px 2px;
+}
+
+.nav-section + .nav-section {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+}
+
+.nav-section:not(:has(.nav-item:not([hidden]))) {
+    display: none;
+}
+
+.nav-section-title {
+    padding: 2px 10px 4px;
+    color: var(--color-on-surface-variant);
+    opacity: 0.72;
+    font: 700 10px/1.2 Inter, sans-serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.sidebar-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 22px;
+}
+
+.sidebar-meta-copy {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    font-family: Inter, sans-serif;
+    font-size: 10.5px;
+    line-height: 1.2;
+    color: var(--color-on-surface-variant);
+    opacity: 0.85;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.sidebar-meta-label {
+    flex: none;
+    opacity: 0.78;
+}
+
+.sidebar-meta-copy strong {
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    color: var(--color-on-surface-variant);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sidebar-user-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 2px 2px;
+}
+
+.sidebar-user-row .avatar {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+    object-fit: cover;
+    opacity: 0.9;
+}
+
+.sidebar-user-name {
+    min-width: 0;
+    flex: 1;
+    color: var(--color-on-surface-variant);
+    font: 500 11.5px/1.25 Inter, sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sidebar-utility-bar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+}
+
+.sidebar-utility-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.sidebar-icon-btn {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-on-surface-variant);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.sidebar-icon-btn .local-icon,
+.sidebar-icon-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.sidebar-meta-row .sidebar-icon-btn {
+    width: 22px;
+    height: 22px;
+}
+
+.sidebar-meta-row .sidebar-icon-btn .local-icon,
+.sidebar-meta-row .sidebar-icon-btn svg {
+    width: 13px;
+    height: 13px;
+}
+
+.sidebar-icon-btn:hover,
+.sidebar-icon-btn:focus-visible {
+    background: var(--color-surface-container);
+    color: var(--color-primary);
+    outline: none;
+}
+
+.sidebar-icon-btn.sidebar-logout-btn:hover,
+.sidebar-icon-btn.sidebar-logout-btn:focus-visible {
+    background: color-mix(in srgb, var(--color-error) 14%, transparent);
+    color: var(--color-error);
+}
+
+.theme-toggle.theme-toggle-compact {
+    width: auto;
+    min-height: 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px 3px 5px;
+    border-radius: 999px;
+    border-color: color-mix(in srgb, var(--color-outline-variant) 75%, transparent);
+    background: var(--color-surface-container-low);
+}
+
+.theme-toggle-compact .theme-toggle-icons {
+    width: 18px;
+    height: 18px;
+    background: transparent;
+    color: var(--color-attention);
+}
+
+.theme-toggle-compact .theme-toggle-icons .theme-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.theme-toggle-compact .theme-toggle-track {
+    width: 26px;
+    height: 14px;
+    padding: 2px;
+}
+
+.theme-toggle-compact .theme-toggle-track i {
+    width: 10px;
+    height: 10px;
+}
+
+[data-theme="light"] .theme-toggle-compact .theme-toggle-track i {
+    transform: translateX(12px);
+}
+
 @media (max-width: 1080px) {
     .theme-toggle {
         width: 42px;
@@ -319,6 +514,86 @@
     .theme-toggle-copy,
     .theme-toggle-track {
         display: none;
+    }
+
+    .theme-toggle.theme-toggle-compact {
+        width: 28px;
+        min-height: 28px;
+        justify-content: center;
+        padding: 0;
+        border-radius: 7px;
+    }
+
+    .nav-section {
+        padding: 4px 6px 2px;
+    }
+
+    .nav-section-title,
+    .sidebar-meta-copy,
+    .sidebar-user-name {
+        display: none;
+    }
+
+    .sidebar-meta-row,
+    .sidebar-user-row {
+        justify-content: center;
+    }
+
+    .sidebar-utility-bar {
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .sidebar-utility-actions {
+        flex-direction: column;
+        gap: 2px;
+    }
+}
+
+@media (max-width: 720px) {
+    .sidebar .nav-section {
+        padding: 4px 10px 2px;
+    }
+
+    .sidebar .nav-section-title {
+        display: block;
+    }
+
+    .sidebar .sidebar-meta-copy {
+        display: flex;
+    }
+
+    .sidebar .sidebar-user-name {
+        display: block;
+    }
+
+    .sidebar .sidebar-meta-row {
+        justify-content: space-between;
+    }
+
+    .sidebar .sidebar-user-row {
+        justify-content: flex-start;
+    }
+
+    .sidebar .sidebar-utility-bar {
+        flex-direction: row;
+        justify-content: space-between;
+    }
+
+    .sidebar .sidebar-utility-actions {
+        flex-direction: row;
+    }
+
+    .sidebar .theme-toggle.theme-toggle-compact {
+        width: auto;
+        min-height: 26px;
+        padding: 3px 6px 3px 5px;
+        border-radius: 999px;
+    }
+
+    .sidebar .theme-toggle.theme-toggle-compact .theme-toggle-track {
+        display: flex;
     }
 }
 

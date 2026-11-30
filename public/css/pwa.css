@@ -1,0 +1,246 @@
+/* Estilos compartilhados da experiência PWA (banners, botão de instalação e tela offline) */
+
+.pwa-install-sidebar-btn svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.pwa-toast-banner {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--color-outline-variant, #42474e);
+  border-radius: var(--radius-xl, 0.5rem);
+  background: var(--color-surface-container-low, #181c20);
+  color: var(--color-on-surface, #e0e3e6);
+  box-shadow: 0 12px 28px var(--color-shadow, rgba(0, 0, 0, 0.45));
+  font-family: var(--font-body-md, Inter), system-ui, -apple-system, sans-serif;
+}
+
+.pwa-update-banner {
+  border-color: var(--color-primary, #3eb4e4);
+}
+
+.pwa-toast-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pwa-toast-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-on-surface, #e0e3e6);
+}
+
+.pwa-toast-copy span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-on-surface-variant, #c2c7cf);
+}
+
+.pwa-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pwa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-lg, 0.25rem);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+
+.pwa-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.pwa-btn-sm {
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.pwa-btn-primary {
+  background: var(--color-primary, #005bac);
+  color: var(--color-on-primary, #ffffff);
+}
+
+.pwa-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.pwa-btn-secondary {
+  background: var(--color-surface-container, #1c2024);
+  border-color: var(--color-outline-variant, #42474e);
+  color: var(--color-on-surface, #e0e3e6);
+}
+
+.pwa-btn-secondary:hover {
+  border-color: var(--color-primary, #3eb4e4);
+}
+
+.pwa-btn-ghost {
+  background: transparent;
+  color: var(--color-on-surface-variant, #c2c7cf);
+}
+
+.pwa-btn-ghost:hover {
+  color: var(--color-on-surface, #e0e3e6);
+  background: var(--color-surface-container, #1c2024);
+}
+
+.pwa-network-banner {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1250;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: var(--font-body-md, Inter), system-ui, -apple-system, sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 22px var(--color-shadow, rgba(0, 0, 0, 0.35));
+}
+
+.pwa-network-banner.is-offline {
+  background: var(--color-attention-container, #693d00);
+  color: var(--color-on-attention-container, #ffddb0);
+  border-color: var(--color-attention, #ffb95e);
+}
+
+.pwa-network-banner.is-online {
+  background: var(--color-success-container, #285315);
+  color: var(--color-on-success-container, #d0f5b9);
+  border-color: var(--color-success, #94d879);
+}
+
+/* Página dedicada de contingência offline (/offline.html) */
+
+.pwa-offline-body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--color-background, #1b2025);
+  color: var(--color-on-background, #e0e3e6);
+  font-family: var(--font-body-md, Inter), system-ui, -apple-system, sans-serif;
+}
+
+.pwa-offline-shell {
+  width: 100%;
+  max-width: 460px;
+}
+
+.pwa-offline-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  padding: 36px 28px;
+  border: 1px solid var(--color-outline-variant, #42474e);
+  border-radius: var(--radius-full, 0.75rem);
+  background: var(--color-surface-container-low, #181c20);
+  box-shadow: 0 18px 40px var(--color-shadow, rgba(0, 0, 0, 0.45));
+}
+
+.pwa-offline-brand {
+  margin-bottom: 4px;
+}
+
+.pwa-offline-logo {
+  max-height: 44px;
+  width: auto;
+  object-fit: contain;
+}
+
+.pwa-offline-badge {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-attention-container, #693d00);
+  color: var(--color-attention, #ffb95e);
+}
+
+.pwa-offline-badge svg {
+  width: 28px;
+  height: 28px;
+}
+
+.pwa-offline-card h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-on-surface, #e0e3e6);
+}
+
+.pwa-offline-message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-on-surface-variant, #c2c7cf);
+}
+
+.pwa-offline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.pwa-offline-status {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-on-surface-variant, #c2c7cf);
+}
+
+@media (max-width: 560px) {
+  .pwa-toast-banner {
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: none;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pwa-toast-actions {
+    justify-content: flex-end;
+  }
+}

@@ -42,8 +42,8 @@ function render() {
     <section class="rbac-app-panel" aria-labelledby="rbac-app-title">
       <header class="rbac-panel-heading"><h3 id="rbac-app-title">Aplicações</h3><button type="button" class="primary-button" id="rbac-new-application">Nova aplicação</button></header>
       <ul class="rbac-app-list">${data.applications.map(app => `<li class="rbac-app-row ${same(app.id, applicationId) ? 'selected' : ''}">
-        <button type="button" class="rbac-app-select" data-rbac-app="${app.id}" aria-pressed="${same(app.id, applicationId)}"><strong>${escape(app.name)}</strong><small>${escape(app.code)}${app.active ? '' : ' · Inativa'}</small></button>
-        <button type="button" class="secondary-button rbac-edit-application" data-rbac-app-edit="${app.id}" aria-label="Editar aplicação ${escape(app.name)}">Editar</button>
+        <button type="button" class="rbac-app-select" data-rbac-app="${escape(app.id)}" aria-pressed="${same(app.id, applicationId)}"><strong>${escape(app.name)}</strong><small>${escape(app.code)}${app.active ? '' : ' · Inativa'}</small></button>
+        <button type="button" class="secondary-button rbac-edit-application" data-rbac-app-edit="${escape(app.id)}" aria-label="Editar aplicação ${escape(app.name)}">Editar</button>
       </li>`).join('') || '<li class="rbac-empty">Cadastre uma aplicação para começar.</li>'}</ul>
     </section>
     <section class="rbac-structure-panel" aria-labelledby="rbac-structure-title">
@@ -66,7 +66,12 @@ function render() {
   root().querySelectorAll('[data-rbac-tab]').forEach(button => {
     button.onclick = () => { kind = button.dataset.rbacTab; search = ''; render(); };
   });
-  root().querySelector('#rbac-search').oninput = event => { search = event.target.value; renderRows(); };
+  let searchTimer = null;
+  root().querySelector('#rbac-search').oninput = event => {
+    search = event.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderRows, 150);
+  };
   root().querySelector('#rbac-create').onclick = () => openEditor();
   renderRows();
 }
@@ -82,10 +87,10 @@ function renderRows() {
     const expanded = search || !collapsed.has(nodeKey);
     const roleModules = kind === 'roles' ? data.modules.filter(module => children(item).some(permission => same(permission.moduleId, module.id))) : [];
     return `<li class="rbac-tree-node"><div class="rbac-node-row">
-      <button type="button" class="rbac-expand" data-rbac-toggle="${nodeKey}" aria-expanded="${Boolean(expanded)}" aria-controls="rbac-children-${nodeKey}" aria-label="Mostrar ou ocultar permissões de ${escape(item.name)}">${expanded ? '▾' : '▸'}</button>
-      ${copy(item, kind === 'roles' ? `<small class="rbac-role-scope">${roleModules.length ? 'Módulos: ' + roleModules.map(module => escape(module.name)).join(', ') : 'Sem permissões vinculadas'}</small>` : '')}<div class="rbac-node-actions"><button type="button" class="secondary-button" data-rbac-edit="${item.id}">Editar</button>
-      ${kind === 'modules' ? `<button type="button" class="secondary-button" data-rbac-new-permission="${item.id}">Nova permissão</button>` : `<button type="button" class="secondary-button" data-rbac-link="${item.id}">Vincular permissão</button>`}</div></div>
-      <ul class="rbac-tree-children" id="rbac-children-${nodeKey}" ${expanded ? '' : 'hidden'}>${permissions.map(permission => `<li class="rbac-permission-row"><span class="rbac-leaf" aria-hidden="true">↳</span>${copy(permission, kind === 'roles' ? `<small>Módulo: ${escape(data.modules.find(module => same(module.id, permission.moduleId))?.name || permission.moduleId)}</small>` : '')}${kind === 'modules' ? `<button type="button" class="secondary-button" data-rbac-permission-edit="${permission.id}">Editar</button>` : ''}</li>`).join('') || '<li class="rbac-empty">Nenhuma permissão ' + (kind === 'modules' ? 'cadastrada.' : 'vinculada.') + '</li>'}</ul></li>`;
+      <button type="button" class="rbac-expand" data-rbac-toggle="${escape(nodeKey)}" aria-expanded="${Boolean(expanded)}" aria-controls="rbac-children-${escape(nodeKey)}" aria-label="Mostrar ou ocultar permissões de ${escape(item.name)}">${expanded ? '▾' : '▸'}</button>
+      ${copy(item, kind === 'roles' ? `<small class="rbac-role-scope">${roleModules.length ? 'Módulos: ' + roleModules.map(module => escape(module.name)).join(', ') : 'Sem permissões vinculadas'}</small>` : '')}<div class="rbac-node-actions"><button type="button" class="secondary-button" data-rbac-edit="${escape(item.id)}">Editar</button>
+      ${kind === 'modules' ? `<button type="button" class="secondary-button" data-rbac-new-permission="${escape(item.id)}">Nova permissão</button>` : `<button type="button" class="secondary-button" data-rbac-link="${escape(item.id)}">Vincular permissão</button>`}</div></div>
+      <ul class="rbac-tree-children" id="rbac-children-${escape(nodeKey)}" ${expanded ? '' : 'hidden'}>${permissions.map(permission => `<li class="rbac-permission-row"><span class="rbac-leaf" aria-hidden="true">↳</span>${copy(permission, kind === 'roles' ? `<small>Módulo: ${escape(data.modules.find(module => same(module.id, permission.moduleId))?.name || permission.moduleId)}</small>` : '')}${kind === 'modules' ? `<button type="button" class="secondary-button" data-rbac-permission-edit="${escape(permission.id)}">Editar</button>` : ''}</li>`).join('') || '<li class="rbac-empty">Nenhuma permissão ' + (kind === 'modules' ? 'cadastrada.' : 'vinculada.') + '</li>'}</ul></li>`;
   }).join('') || `<li class="rbac-empty">${applicationId ? 'Nenhum cadastro encontrado.' : 'Selecione uma aplicação para configurar a estrutura.'}</li>`;
   root().querySelectorAll('[data-rbac-edit]').forEach(button => { button.onclick = () => openEditor(data[kind].find(item => same(item.id, button.dataset.rbacEdit))); });
   root().querySelectorAll('[data-rbac-permission-edit]').forEach(button => { button.onclick = () => openEditor(data.permissions.find(item => same(item.id, button.dataset.rbacPermissionEdit)), 'permissions'); });
@@ -118,7 +123,7 @@ function openEditor(item = null, editingKind = kind, defaults = {}) {
     <p class="rbac-role-impact" data-rbac-role-impact role="status"></p>
     ${modules.map(module => {
       const permissions = data.permissions.filter(permission => same(permission.moduleId, module.id));
-      return `<fieldset data-rbac-module-group="${module.id}"><legend>${escape(module.name)}${module.active ? '' : ' (inativo)'} <span data-rbac-module-count="${module.id}"></span></legend>${permissions.length ? `<div class="rbac-module-actions"><button type="button" class="secondary-button" data-rbac-select="${module.id}">Selecionar todas</button><button type="button" class="secondary-button" data-rbac-clear="${module.id}">Limpar</button></div>` : '<p>Nenhuma permissão cadastrada.</p>'}${permissions.map(permission => `<label class="rbac-check"><input type="checkbox" name="permissionIds" data-module="${module.id}" value="${permission.id}" ${chosen.some(id => same(id, permission.id)) ? 'checked' : ''}><span>${escape(permission.name)} <small>${codeHtml(permission.code)}${permission.active ? '' : ' · inativa'}</small>${permission.description ? `<small>${escape(permission.description)}</small>` : ''}</span></label>`).join('')}</fieldset>`;
+      return `<fieldset data-rbac-module-group="${escape(module.id)}"><legend>${escape(module.name)}${module.active ? '' : ' (inativo)'} <span data-rbac-module-count="${escape(module.id)}"></span></legend>${permissions.length ? `<div class="rbac-module-actions"><button type="button" class="secondary-button" data-rbac-select="${escape(module.id)}">Selecionar todas</button><button type="button" class="secondary-button" data-rbac-clear="${escape(module.id)}">Limpar</button></div>` : '<p>Nenhuma permissão cadastrada.</p>'}${permissions.map(permission => `<label class="rbac-check"><input type="checkbox" name="permissionIds" data-module="${escape(module.id)}" value="${escape(permission.id)}" ${chosen.some(id => same(id, permission.id)) ? 'checked' : ''}><span>${escape(permission.name)} <small>${codeHtml(permission.code)}${permission.active ? '' : ' · inativa'}</small>${permission.description ? `<small>${escape(permission.description)}</small>` : ''}</span></label>`).join('')}</fieldset>`;
     }).join('') || '<p>Cadastre módulos e permissões para compor este perfil.</p>'}</section>` : ''}
     <p id="rbac-error" role="alert"></p><footer><button type="button" class="secondary-button" id="rbac-cancel">Cancelar</button><button type="submit" class="primary-button">Salvar</button></footer></form>`;
   document.body.append(dialog);
@@ -145,9 +150,10 @@ function openEditor(item = null, editingKind = kind, defaults = {}) {
       const selectedModules = modules.filter(module => checked.some(input => same(input.dataset.module, module.id)));
       const removed = initialModules.filter(module => !selectedModules.some(selected => same(selected.id, module.id)));
       modules.forEach(module => {
-        const total = form.querySelectorAll(`[data-module="${module.id}"]`).length;
+        const escapedId = CSS.escape(String(module.id));
+        const total = form.querySelectorAll(`[data-module="${escapedId}"]`).length;
         const count = checked.filter(input => same(input.dataset.module, module.id)).length;
-        form.querySelector(`[data-rbac-module-count="${module.id}"]`).textContent = `(${count}/${total})`;
+        form.querySelector(`[data-rbac-module-count="${escapedId}"]`).textContent = `(${count}/${total})`;
       });
       form.querySelector('[data-rbac-selection-summary]').textContent = checked.length ? `${checked.length} permissão(ões) selecionada(s) em ${selectedModules.length} módulo(s). O filtro de exibição preserva as seleções dos demais módulos.` : 'Nenhuma permissão selecionada. Este perfil não estará disponível para novas atribuições em módulos até receber permissões.';
       const totalAssignments = assignments.reduce((sum, assignment) => sum + Number(assignment.grantCount), 0);
@@ -170,7 +176,7 @@ function openEditor(item = null, editingKind = kind, defaults = {}) {
   dialog.querySelectorAll('[data-rbac-select], [data-rbac-clear]').forEach(button => {
     button.onclick = () => {
       const moduleId = button.dataset.rbacSelect || button.dataset.rbacClear;
-      dialog.querySelectorAll(`[data-module="${moduleId}"]`).forEach(input => { input.checked = Boolean(button.dataset.rbacSelect); });
+      dialog.querySelectorAll(`[data-module="${CSS.escape(String(moduleId))}"]`).forEach(input => { input.checked = Boolean(button.dataset.rbacSelect); });
       form.dispatchEvent(new Event('change'));
     };
   });
@@ -185,7 +191,7 @@ function openEditor(item = null, editingKind = kind, defaults = {}) {
       if (editingKind === 'permissions') payload.moduleId = form.elements.moduleId.value;
       if (editingKind === 'roles') payload.permissionIds = [...form.querySelectorAll('[name="permissionIds"]:checked')].map(input => input.value);
       const response = await fetch(`/api/settings/rbac/${editingKind}${item ? `/${item.id}` : ''}`, { method: item ? 'PUT' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(payload) });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (response.status === 401) { window.location.assign('/login.html?returnTo=%2Fsettings.html%3Fview%3Dperfis'); throw new Error('Sessão expirada.'); }
       if (!response.ok) throw new Error(result.error || 'Não foi possível salvar o cadastro.');
       if (editingKind === 'applications') applicationId = result.item.id;

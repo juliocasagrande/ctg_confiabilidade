@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
+    <title>Projeção ID Ref 2028 — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/themes-CTG.css" />
+    <link rel="stylesheet" href="/css/index.css" />
+    <link rel="stylesheet" href="/css/planning.css" />
+    <link rel="stylesheet" href="/css/id-ref-projection.css" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
+    <script defer src="/vendor/echarts/echarts.min.js"></script>
+    <script type="module" src="/js/id-ref-projection.js"></script>
+  </head>
+  <body class="planning-body">
+    <div class="app-shell">
+      <aside class="sidebar executive-sidebar" id="sidebar">
+        <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
+        <nav class="side-nav" aria-label="Navegação principal">
+          <div class="nav-section">
+            <span class="nav-section-title">Visão Geral</span>
+            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
+            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Disponibilidade &amp; FID</span>
+            <a class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
+            <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
+            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
+            <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
+            <a class="nav-item" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+            <a class="nav-item active" aria-current="page" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
+          </div>
+        </nav>
+        <div class="sidebar-theme-footer">
+          <div class="sidebar-meta-row" title="Base ONS">
+            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="proj-ons-base">—</strong></span>
+            <button class="sidebar-icon-btn" id="proj-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
+          </div>
+          <div class="sidebar-user-row">
+            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
+            <span id="username" class="sidebar-user-name">Usuário</span>
+          </div>
+          <div class="sidebar-utility-bar">
+            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
+              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="sidebar-utility-actions">
+              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
+              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header">
+          <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>REVISÃO QUINQUENAL MME / ANEEL · 5 FAIXAS DE POTÊNCIA UNITÁRIA</span>
+            <h1>Projeção ID Ref 2028</h1>
+            <p>Sensibilidade da revisão de referência de disponibilidade do SIN (Portaria MME 709/2022 → Ciclo 2028) e impacto +24m c/ paradas</p>
+          </div>
+          <div class="proj-header-actions">
+            <button type="button" class="proj-btn" id="proj-reset">Restaurar Padrão</button>
+          </div>
+        </header>
+
+        <section class="planning-page proj-page">
+          <div id="proj-banner" class="proj-banner" hidden role="status" aria-live="polite"></div>
+
+          <section class="planning-panel proj-controls-panel" aria-label="Controles de sensibilidade SIN">
+            <div class="proj-controls-grid">
+              <label>
+                <span>Data de Corte ONS</span>
+                <select id="proj-mes-corte"></select>
+              </label>
+              <label>
+                <span>Fator TEIFa SIN: <strong id="proj-fator-teif-label">1,00×</strong></span>
+                <input type="range" id="proj-fator-teif" min="0.70" max="1.30" step="0.01" value="1.00" />
+              </label>
+              <label>
+                <span>Fator TEIP SIN: <strong id="proj-fator-teip-label">1,00×</strong></span>
+                <input type="range" id="proj-fator-teip" min="0.70" max="1.30" step="0.01" value="1.00" />
+              </label>
+              <div class="proj-checks">
+                <label class="proj-check"><input type="checkbox" id="proj-excluir-pimental" /><span>Retirar Pimental (Faixa 2)</span></label>
+                <label class="proj-check"><input type="checkbox" id="proj-excluir-belomonte" /><span>Retirar Belo Monte (Faixa 5)</span></label>
+                <label class="proj-check"><input type="checkbox" id="proj-incluir-itaipu" checked /><span>Incluir Itaipu 20 UGs (Faixa 5)</span></label>
+              </div>
+            </div>
+          </section>
+
+          <section class="proj-kpi-grid" aria-label="Indicadores consolidados da projeção">
+            <article class="proj-kpi-card">
+              <span>UNIVERSO SIN ELEGÍVEL</span>
+              <strong id="kpi-sin-universo">—</strong>
+              <small id="kpi-sin-sub">Usinas e UGs com motorização ≥ 60 meses</small>
+            </article>
+            <article class="proj-kpi-card proj-kpi-primary">
+              <span>FAIXA 3 (7 UHEs CTG)</span>
+              <strong id="kpi-faixa3">—</strong>
+              <small id="kpi-faixa3-sub">Comparativo vs Portaria MME 709/2022</small>
+            </article>
+            <article class="proj-kpi-card" id="kpi-card-abaixo">
+              <span>CTG ABAIXO DA FAIXA 2028</span>
+              <strong id="kpi-ctg-abaixo">—</strong>
+              <small id="kpi-ctg-abaixo-sub">Projeção +24m com paradas programadas</small>
+            </article>
+            <article class="proj-kpi-card proj-kpi-ok">
+              <span>HORIZONTE COM PARADAS</span>
+              <strong id="kpi-horizonte-paradas">+24 meses</strong>
+              <small id="kpi-horizonte-sub">Projeção c/ plano plurianual ONS</small>
+            </article>
+          </section>
+
+          <section class="proj-charts-grid" aria-label="Gráficos da projeção 2028">
+            <article class="planning-panel proj-panel">
+              <div class="planning-panel-header">
+                <div><span>SIN · 5 FAIXAS DE POTÊNCIA</span><h2>Referência 2022 × Projeção 2028 por Faixa (%)</h2></div>
+              </div>
+              <div id="proj-chart-faixas" class="proj-chart" role="img" aria-label="Gráfico comparativo das 5 faixas SIN"></div>
+            </article>
+            <article class="planning-panel proj-panel">
+              <div class="planning-panel-header">
+                <div><span>IMPACTO NO PORTFÓLIO CTG BRASIL</span><h2>12 UHEs CTG vs. Faixa 2028 (%)</h2></div>
+              </div>
+              <div id="proj-chart-ctg" class="proj-chart" role="img" aria-label="Gráfico comparativo de ID por UHE CTG"></div>
+            </article>
+          </section>
+
+          <section class="planning-panel proj-panel" aria-label="Tabela das 5 faixas SIN">
+            <div class="planning-panel-header">
+              <div><span>CONSOLIDADO SIN POR FAIXA</span><h2>Faixas de Potência Unitária (MW/UG) — Média Ponderada por UGs</h2></div>
+            </div>
+            <div class="proj-table-wrap">
+              <table class="proj-table proj-table-num">
+                <thead>
+                  <tr>
+                    <th>Faixa</th><th>Potência Unitária</th><th>UGs SIN</th><th>Usinas SIN</th>
+                    <th>TEIFa 2028 (%)</th><th>TEIP 2028 (%)</th><th>Dispon. 2028 (%)</th>
+                    <th>Ref. 2022 (%)</th><th>Δ 2028–2022 (p.p.)</th>
+                  </tr>
+                </thead>
+                <tbody id="proj-faixas-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="planning-panel proj-panel" aria-label="Tabela de impacto nas UHEs CTG">
+            <div class="planning-panel-header">
+              <div><span>PORTFÓLIO CTG BRASIL POR POLO</span><h2>Usinas CTG Brasil vs. Faixa 2028 (ID Atual e Projeção +24m c/ Paradas)</h2></div>
+              <span id="proj-ctg-count"></span>
+            </div>
+            <div class="proj-table-wrap">
+              <table class="proj-table proj-table-num">
+                <thead>
+                  <tr>
+                    <th>Usina</th><th>UGs</th><th>Faixa</th><th>TEIFa (%)</th><th>TEIP (%)</th>
+                    <th>Ref. MME 2022 (%)</th><th>Faixa 2028 (%)</th><th>ID Atual (%)</th>
+                    <th>ID Proj. +24m (%)</th><th>Folga vs. 2028</th>
+                  </tr>
+                </thead>
+                <tbody id="proj-ctg-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <details class="planning-panel proj-panel">
+            <summary class="planning-panel-header proj-summary">
+              <div><span>AUDITORIA METODOLÓGICA · ANEXO I MME/EPE</span><h2>Validação 2022 (Anexo I · Jan/2016–Dez/2020)</h2></div>
+              <span>5 faixas validadas</span>
+            </summary>
+            <div class="proj-table-wrap">
+              <table class="proj-table proj-table-num">
+                <thead>
+                  <tr>
+                    <th>Faixa</th><th>Teto (MW/UG)</th><th>UGs Publ.</th><th>UGs Base</th>
+                    <th>TEIF Publ. (%)</th><th>TEIF Calc. (%)</th><th>IP Publ. (%)</th><th>IP Calc. (%)</th>
+                    <th>ID Publ. (%)</th><th>ID Calc. (%)</th><th>Resultado</th>
+                  </tr>
+                </thead>
+                <tbody id="proj-validacao-body"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <section class="planning-panel proj-panel" aria-label="Universo SIN por usina com overrides">
+            <div class="planning-panel-header">
+              <div>
+                <span>SENSIBILIDADE GRANULAR · UNIVERSO SIN</span>
+                <h2>Configuração de Usinas SIN (Base de Cálculo)</h2>
+                <p id="proj-sin-summary" class="proj-sub-note"></p>
+              </div>
+              <div class="proj-sin-filters">
+                <select id="proj-sin-faixa" aria-label="Filtrar por faixa">
+                  <option value="">Todas as faixas</option>
+                  <option value="1">Faixa 1 (≤ 29 MW)</option>
+                  <option value="2">Faixa 2 (29–59 MW)</option>
+                  <option value="3">Faixa 3 (59–199 MW)</option>
+                  <option value="4">Faixa 4 (199–499 MW)</option>
+                  <option value="5">Faixa 5 (499–1300 MW)</option>
+                  <option value="0">Sem faixa</option>
+                </select>
+                <select id="proj-sin-status" aria-label="Filtrar por situação">
+                  <option value="">Todas as usinas</option>
+                  <option value="ativas">No cálculo</option>
+                  <option value="fora">Fora do cálculo</option>
+                  <option value="alteradas">Alteradas manualmente</option>
+                  <option value="ctg">Somente CTG Brasil</option>
+                </select>
+                <input type="search" id="proj-sin-search" placeholder="Filtrar usina ou CEG..." />
+                <button type="button" class="proj-btn proj-btn-sm" id="proj-sin-reset">Restaurar seleção</button>
+              </div>
+            </div>
+            <div class="proj-table-wrap proj-table-scroll">
+              <table class="proj-table proj-table-num">
+                <thead>
+                  <tr>
+                    <th>Cálculo</th><th>Usina (Cadastro SIN)</th><th>CEG</th><th>Faixa</th><th>UGs</th>
+                    <th>Pot. Unit. (MW)</th><th>Motorização</th><th>TEIFa (%)</th><th>TEIP (%)</th>
+                    <th>ID Atual (%)</th><th>Situação</th>
+                  </tr>
+                </thead>
+                <tbody id="proj-sin-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

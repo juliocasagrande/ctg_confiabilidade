@@ -1,7 +1,10 @@
 const { listUserPermissions, getRecordPlant } = require('../repositories/authorizationRepository');
 const PAGE_APPLICATIONS = Object.freeze({
   '/planning.html':'PLANEJAMENTO', '/availability.html':'PLANEJAMENTO',
-  '/forced-outages.html':'FORCED_OUTAGES', '/forecast.html':'KPIS', '/risks.html':'CONTROLE_RISCOS'
+  '/fid-simulator.html':'PLANEJAMENTO',
+  '/forced-outages.html':'FORCED_OUTAGES', '/forecast.html':'KPIS',
+  '/id-ref-projection.html':'KPIS',
+  '/risks.html':'CONTROLE_RISCOS'
 });
 function forbidden() { return Object.assign(new Error('Você não possui permissão para esta operação nesta UHE.'), { statusCode:403 }); }
 /** Carrega do banco a cada requisição protegida; ADMIN não depende de concessões RBAC. */
@@ -11,15 +14,14 @@ async function loadAuthorization(user) {
 }
 function can(access, application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
   if (access?.admin) return true;
-  const matches = action => access?.permissions?.some(row => row.application===application && row.permission===action &&
-    (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId)));
-  if (permission==='EDITAR') {
-    // Visualização e edição precisam pertencer ao mesmo módulo e UHE.
-    return access?.permissions?.some(row => row.application===application && row.permission==='EDITAR' &&
+  if (permission !== 'VISUALIZAR') {
+    // Qualquer ação operacional exige VISUALIZAR no mesmo módulo e UHE.
+    return access?.permissions?.some(row => row.application===application && row.permission===permission &&
       (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId)) &&
       can(access,application,'VISUALIZAR',row.plantId,row.module)) || false;
   }
-  return Boolean(matches(permission));
+  return Boolean(access?.permissions?.some(row => row.application===application && row.permission==='VISUALIZAR' &&
+    (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId))));
 }
 function assertPermission(access, application, permission='VISUALIZAR', plantId=null, module='GERAL') {
   if (!can(access,application,permission,plantId,module)) throw forbidden();

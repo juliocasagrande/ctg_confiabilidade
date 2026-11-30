@@ -10,17 +10,27 @@ function service(repository = {}) {
   return context.module.exports;
 }
 const row = (application,plantId,permission,module='GERAL')=>({application,plantId,permission,module});
-test('VIEW/EDIT variam por UHE e modulo; EDIT sozinho nao concede visualizacao',()=>{
+test('VIEW/EDIT/SALVAR_CENARIO/GRAVAR_PRODUCAO variam por UHE e modulo; acoes operacionais exigem VISUALIZAR',()=>{
   const s=service();
-  const access={admin:false,permissions:[row('PLANEJAMENTO',1,'VISUALIZAR'),row('PLANEJAMENTO',1,'EDITAR'),row('PLANEJAMENTO',2,'VISUALIZAR'),row('KPIS',1,'EDITAR'),row('PREDITIVA',1,'VISUALIZAR','VIBRACAO'),row('PREDITIVA',1,'EDITAR','OLEO')]};
+  const access={admin:false,permissions:[
+    row('PLANEJAMENTO',1,'VISUALIZAR'),row('PLANEJAMENTO',1,'EDITAR'),
+    row('PLANEJAMENTO',2,'VISUALIZAR'),row('PLANEJAMENTO',2,'SALVAR_CENARIO'),
+    row('PLANEJAMENTO',3,'GRAVAR_PRODUCAO'),
+    row('KPIS',1,'EDITAR'),row('PREDITIVA',1,'VISUALIZAR','VIBRACAO'),row('PREDITIVA',1,'EDITAR','OLEO')
+  ]};
   assert.equal(s.can(access,'PLANEJAMENTO','EDITAR',1),true);
   assert.equal(s.can(access,'PLANEJAMENTO','EDITAR',2),false);
+  assert.equal(s.can(access,'PLANEJAMENTO','SALVAR_CENARIO',1),false);
+  assert.equal(s.can(access,'PLANEJAMENTO','SALVAR_CENARIO',2),true);
+  assert.equal(s.can(access,'PLANEJAMENTO','GRAVAR_PRODUCAO',3),false);
   assert.equal(s.can(access,'PLANEJAMENTO','VISUALIZAR',3),false);
   assert.equal(s.can(access,'KPIS'),false);
   assert.equal(s.can(access,'KPIS','EDITAR'),false);
   assert.equal(s.can(access,'PREDITIVA','VISUALIZAR',null,null),true);
   assert.equal(s.can(access,'PREDITIVA','EDITAR',null,null),false);
   assert.equal(JSON.stringify(s.allowedPlants(access,'PLANEJAMENTO','EDITAR')),'[1]');
+  assert.equal(JSON.stringify(s.allowedPlants(access,'PLANEJAMENTO','SALVAR_CENARIO')),'[2]');
+  assert.equal(JSON.stringify(s.allowedPlants(access,'PLANEJAMENTO','GRAVAR_PRODUCAO')),'[]');
 });
 test('ADMIN ignora RBAC e usuario sem perfil so pode abrir paginas livres',async()=>{
   let reads=0;
@@ -100,8 +110,9 @@ test('servidor protege paginas/Settings inclusive caminhos codificados, mantendo
   const context={__dirname:root,URL,process:{env:{}},console:{log(){},error(){}},require:name=>{
     if(name==='node:http')return {createServer:fn=>{handler=fn;return {listen(){}};}};
     if(name==='node:path')return path;
-    if(name==='node:fs')return {stat:(_,callback)=>callback(null,{isFile:()=>true}),createReadStream:()=>({pipe:res=>res.end('page')})};
+    if(name==='node:fs')return {stat:(_,callback)=>callback(null,{isFile:()=>true,size:4,mtimeMs:1}),createReadStream:()=>({on(){return this;},pipe:res=>res.end('page')})};
     if(name==='dotenv')return {config(){}};
+    if(name.includes('readCache'))return {executiveCache:{clear(){}}};
     if(name.includes('dashboardController'))return {handleApiRequest:async()=>false};
     if(name.includes('authController'))return {authenticateRequest:async()=>user};
     if(name.includes('authorizationService'))return s;
@@ -110,7 +121,7 @@ test('servidor protege paginas/Settings inclusive caminhos codificados, mantendo
   }};
   vm.runInNewContext(fs.readFileSync(path.join(root,'server.js'),'utf8'),context);
   async function get(url) {
-    const response={status:0,headers:{},writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
+    const response={status:0,headers:{},setHeader(name,value){this.headers[name]=value;},writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
     await handler({url,method:'GET',headers:{host:'localhost'}},response);return response;
   }
   assert.equal((await get('/index.html')).status,200);

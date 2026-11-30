@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resumo de Alterações e Migração para Produção — Dashboard de Confiabilidade CTG Brasil</title>
+  <style>
+    :root {
+      --bg: #f3f6fa;
+      --surface: #ffffff;
+      --surface-alt: #f8fafd;
+      --ink: #0f2236;
+      --muted: #52667a;
+      --border: #d9e3ee;
+      --brand: #005c97;
+      --brand-dark: #061b30;
+      --brand-accent: #00a3c4;
+      --ok: #137a4b;
+      --ok-bg: #e7f6ee;
+      --warn: #a65c00;
+      --warn-bg: #fff4e2;
+      --danger: #b42318;
+      --danger-bg: #fdeceb;
+      --info: #175cd3;
+      --info-bg: #eaf2ff;
+      --purple: #6941c6;
+      --purple-bg: #f4effd;
+      --radius: 12px;
+      --shadow: 0 4px 18px rgba(6, 27, 48, 0.06);
+      --mono: "Cascadia Code", "Consolas", "Courier New", monospace;
+      --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      font-size: 14.5px;
+    }
+
+    header.hero {
+      background: linear-gradient(135deg, var(--brand-dark) 0%, #09355c 55%, var(--brand) 100%);
+      color: #fff;
+      padding: 36px 24px 28px;
+      border-bottom: 4px solid var(--brand-accent);
+    }
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+    }
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(0, 163, 196, 0.22);
+      border: 1px solid rgba(114, 224, 245, 0.4);
+      color: #a9eefb;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 27px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .hero-sub {
+      margin: 0;
+      max-width: 780px;
+      color: #d4e6f7;
+      font-size: 15px;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      padding: 9px 15px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.22); }
+    .btn-accent {
+      background: var(--brand-accent);
+      border-color: var(--brand-accent);
+      color: #031926;
+    }
+    .btn-accent:hover { background: #1cb8d7; }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 13px;
+      color: #cbe1f5;
+    }
+    .meta-strip strong { color: #fff; }
+
+    nav.toc {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
+    }
+    .toc-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toc-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .toc-links a {
+      text-decoration: none;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12.5px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .toc-links a:hover {
+      background: var(--info-bg);
+      color: var(--brand);
+    }
+
+    main {
+      padding: 26px 24px 64px;
+    }
+    section {
+      margin-bottom: 30px;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 0 0 14px;
+      color: var(--brand-dark);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    h2 .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    h3 {
+      font-size: 15.5px;
+      margin: 0 0 8px;
+      color: var(--brand-dark);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+      border-top: 3px solid var(--brand);
+    }
+    .kpi-card.ok { border-top-color: var(--ok); }
+    .kpi-card.accent { border-top-color: var(--brand-accent); }
+    .kpi-card.warn { border-top-color: var(--warn); }
+    .kpi-card.purple { border-top-color: var(--purple); }
+    .kpi-label {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--brand-dark);
+      margin: 4px 0 2px;
+      line-height: 1.15;
+    }
+    .kpi-note {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .card + .card { margin-top: 14px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--ok-bg); color: var(--ok); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn); }
+    .badge-danger { background: var(--danger-bg); color: var(--danger); }
+    .badge-info { background: var(--info-bg); color: var(--info); }
+    .badge-purple { background: var(--purple-bg); color: var(--purple); }
+
+    .callout {
+      padding: 14px 16px;
+      border-radius: 10px;
+      border-left: 4px solid var(--brand);
+      background: var(--info-bg);
+      color: var(--ink);
+      font-size: 13.5px;
+      margin: 14px 0;
+    }
+    .callout.warn { border-left-color: var(--warn); background: var(--warn-bg); }
+    .callout.ok { border-left-color: var(--ok); background: var(--ok-bg); }
+    .callout.danger { border-left-color: var(--danger); background: var(--danger-bg); }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill.active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+    .search-input {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      min-width: 240px;
+      outline: none;
+      background: var(--surface);
+    }
+    .search-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 92, 151, 0.12); }
+
+    .change-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .change-card[hidden] { display: none; }
+    .change-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .change-card ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      color: #24394d;
+      font-size: 13.5px;
+    }
+    .change-card li + li { margin-top: 4px; }
+    .files-list {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      color: var(--brand-dark);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #f9fbfe; }
+
+    code, pre {
+      font-family: var(--mono);
+    }
+    code {
+      background: #eef3f9;
+      color: #0b3558;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 12.5px;
+    }
+    pre {
+      background: #0d1d2e;
+      color: #e4effa;
+      padding: 14px 16px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 12.5px;
+      line-height: 1.5;
+      margin: 10px 0 0;
+    }
+
+    .phase-list {
+      display: grid;
+      gap: 12px;
+    }
+    .phase-item {
+      display: grid;
+      grid-template-columns: 84px 1fr;
+      gap: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 18px;
+      box-shadow: var(--shadow);
+    }
+    .phase-tag {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--brand-dark);
+      color: #fff;
+      border-radius: 10px;
+      padding: 10px 6px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .phase-tag span {
+      font-size: 10px;
+      font-weight: 600;
+      color: #8ee2f5;
+      text-transform: uppercase;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 8px;
+    }
+    .checklist li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+      font-size: 13.5px;
+    }
+    .checklist input[type="checkbox"] {
+      margin-top: 3px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--ok);
+      cursor: pointer;
+    }
+    .checklist li.checked {
+      background: var(--ok-bg);
+      border-color: #b7e3cc;
+      color: #0e5836;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 20px 24px 36px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 720px) {
+      .phase-item { grid-template-columns: 1fr; }
+      .phase-tag { flex-direction: row; gap: 8px; justify-content: flex-start; padding: 8px 12px; }
+      h1 { font-size: 22px; }
+    }
+    @media print {
+      nav.toc, .hero-actions, .filter-bar { display: none !important; }
+      body { background: #fff; }
+      .card, .change-card, .kpi-card, .phase-item { box-shadow: none; break-inside: avoid; }
+      header.hero { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <div class="hero-top">
+        <div>
+          <span class="eyebrow">Release de Produção · Engenharia de Confiabilidade CTG Brasil</span>
+          <h1>Resumo de Alterações e Prontidão para Produção</h1>
+          <p class="hero-sub">
+            Consolidação técnica e executiva de todas as evoluções funcionais, de banco de dados (ONS/MME/RBAC/Índices),
+            segurança, performance e PWA aplicadas ao <strong>Dashboard de Confiabilidade</strong> entre 24/11/2026 e 29/11/2026.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-accent" type="button" onclick="window.print()">Imprimir / Exportar PDF</button>
+        </div>
+      </div>
+      <div class="meta-strip">
+        <div><strong>Versão:</strong> 1.0.0 (Nov/2026)</div>
+        <div><strong>Servidor SQL:</strong> JUPFPMDMHM (SQL Server 2016 SP1 Standard · Compat 130)</div>
+        <div><strong>Banco Alvo:</strong> Engenharia <span style="opacity:.75;">(validado em Engenharia_Teste)</span></div>
+        <div><strong>Runtime:</strong> Node.js 24 LTS (Pacote <code>dist</code> + Docker)</div>
+        <div><strong>Base ONS:</strong> Mês base 2026-10 (12 UHEs · 68 UGs)</div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="Navegação do relatório">
+    <div class="toc-inner">
+      <div class="toc-links">
+        <a href="#visao-geral">Visão Geral</a>
+        <a href="#catalogo-alteracoes">Alterações Realizadas</a>
+        <a href="#banco-dados">Banco de Dados &amp; ONS</a>
+        <a href="#seguranca-performance">Segurança &amp; Performance</a>
+        <a href="#correcoes-pre-virada">Correções Pré-Virada</a>
+        <a href="#plano-migracao">Plano de Migração</a>
+        <a href="#checklist">Checklist da Virada</a>
+      </div>
+      <div style="font-size:12px; color:var(--muted); font-weight:600;">
+        Status: <span class="badge badge-ok">Validado em Engenharia_Teste (138/138 testes)</span>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <!-- 1. VISAO GERAL -->
+    <section id="visao-geral">
+      <h2><span class="sec-num">1</span> Visão Geral e Indicadores da Release</h2>
+      <div class="kpi-grid">
+        <div class="kpi-card ok">
+          <div class="kpi-label">Testes Automatizados</div>
+          <div class="kpi-value">138 / 138</div>
+          <div class="kpi-note">0 falhas · <code>npm run check</code> 100% aprovado</div>
+        </div>
+        <div class="kpi-card accent">
+          <div class="kpi-label">Migrações SQL Pendentes</div>
+          <div class="kpi-value">5 (006–010)</div>
+          <div class="kpi-note">5 tabelas, 5 views, 2 perfis, 14 índices</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Parâmetros ONS (2020–2026)</div>
+          <div class="kpi-value">5.576 linhas</div>
+          <div class="kpi-note">77 linhas divergentes corrigidas · 4.086 pré-2020 preservadas</div>
+        </div>
+        <div class="kpi-card purple">
+          <div class="kpi-label">Alinhamento KPI &amp; MME</div>
+          <div class="kpi-value">1.984 linhas</div>
+          <div class="kpi-note">600 projeções + 1.383 KPIs + 1 taxa ONS</div>
+        </div>
+        <div class="kpi-card warn">
+          <div class="kpi-label">Hardening &amp; Bugs Críticos</div>
+          <div class="kpi-value">4 SEC + 3 Fixes</div>
+          <div class="kpi-note">SEC-01 a SEC-04 + 2 bugs ONS + 3 índices redundantes removidos</div>
+        </div>
+      </div>
+
+      <div class="callout ok" style="margin-top:16px;">
+        <strong>Proteção do ambiente de produção preservada:</strong> todas as migrações (<code>006</code> a <code>010</code>), a sincronização ONS e os testes de idempotência foram executados e validados integralmente no banco <code>Engenharia_Teste</code>. O banco de produção <code>Engenharia</code> foi consultado <strong>exclusivamente em modo somente leitura</strong> (<code>--dry-run</code>) e permanece intocado aguardando a janela controlada de virada.
+      </div>
+    </section>
+
+    <!-- 2. CATALOGO DE ALTERACOES -->
+    <section id="catalogo-alteracoes">
+      <h2><span class="sec-num">2</span> Catálogo Completo das Alterações (24/11 a 29/11/2026)</h2>
+
+      <div class="filter-bar">
+        <div class="filter-pills" id="category-filters" role="group" aria-label="Filtrar alterações por categoria">
+          <button class="pill active" type="button" data-filter="all">Todas (14)</button>
+          <button class="pill" type="button" data-filter="funcional">Funcionalidades (5)</button>
+          <button class="pill" type="button" data-filter="banco">Banco &amp; ONS (2)</button>
+          <button class="pill" type="button" data-filter="seguranca">Segurança &amp; RBAC (3)</button>
+          <button class="pill" type="button" data-filter="performance">Performance &amp; CI/CD (4)</button>
+        </div>
+        <input type="search" id="change-search" class="search-input" placeholder="Buscar por módulo, tabela, arquivo..." aria-label="Buscar alterações">
+      </div>
+
+      <div class="grid-2" id="changes-grid">
+        <article class="change-card" data-category="funcional">
+          <div class="change-head">
+            <h3>Simulador FID 60 Meses &amp; Gestão de Cenários</h3>
+            <span class="badge badge-info">Funcionalidade</span>
+          </div>
+          <ul>
+            <li>Motor regulatório FID em janela móvel de 60 meses ponderada por potência efetiva (ONS RO-AO.BR.04 Rev. 47).</li>
+            <li>Persistência transacional de cenários e eventos simulados em <code>PERF_SIMULACAO_CENARIO</code> e <code>PERF_SIMULACAO_CENARIO_EVENTO</code>.</li>
+            <li>Importação e exportação Excel (<code>.xlsx</code>) com validação segura de ZIP/XML e efetivação controlada no planejamento oficial.</li>
+            <li>Auditoria integrada de franquias regulatórias <strong>GIM</strong> (8.760 h/UG), <strong>GMT</strong> (360 h × UGs) e <strong>GIS</strong> lidas do SAGER.</li>
+          </ul>
+          <div class="files-list">public/fid-simulator.html · public/js/fid-engine.mjs · public/js/fid-simulator.js · backend/repositories/fidSimulatorRepository.js · backend/services/fidExcelService.js · 006_create_fid_simulator_scenarios.sql</div>
+        </article>
+
+        <article class="change-card" data-category="funcional">
+          <div class="change-head">
+            <h3>Projeção Quinquenal ID Ref 2028 (Universo SIN)</h3>
+            <span class="badge badge-info">Funcionalidade</span>
+          </div>
+          <ul>
+            <li>Nova tela <code>id-ref-projection.html</code> e API <code>GET /api/id-ref-projection</code> protegidas por <code>KPIS/VISUALIZAR</code>.</li>
+            <li>Cálculo autossuficiente das 5 faixas de potência unitária do SIN (164 usinas hidrelétricas), histórico mensal de taxas SIN e reconstituição do Anexo I 2022 (Portaria MME 709/2022).</li>
+            <li>Suporte interativo a inclusão/exclusão de Itaipu e inspeção detalhada por faixa/usina.</li>
+          </ul>
+          <div class="files-list">public/id-ref-projection.html · public/js/id-ref-projection.js · public/css/id-ref-projection.css · backend/repositories/idRefProjectionRepository.js · data/ons/mme/REFERENCIAS_FID.parquet</div>
+        </article>
+
+        <article class="change-card" data-category="funcional">
+          <div class="change-head">
+            <h3>Cálculo e Agendamento Automático de MPPs (MPP0/1/2)</h3>
+            <span class="badge badge-info">Funcionalidade</span>
+          </div>
+          <ul>
+            <li>Motor de cálculo automático de janelas de Manutenção Preventiva Programada baseado em horímetros, fator de utilização por UG e intervalos/durações configuráveis por UHE.</li>
+            <li>Nova aba de configuração de Parâmetros MPP em <strong>Settings</strong> e modal de pré-visualização/aplicação no <strong>Planejamento</strong>.</li>
+            <li>Rastreabilidade não-invasiva em <code>PLAN_MPP_AUTO_ORIGEM</code> sem alterar o esquema de <code>PLAN_MANUTENCAO</code>.</li>
+          </ul>
+          <div class="files-list">backend/services/mppSchedulerEngine.js · backend/repositories/mppSchedulerRepository.js · public/js/settings-mpp.js · public/js/mpp-scheduler-modal.js · public/css/mpp-scheduler.css · 008_create_mpp_parameters.sql</div>
+        </article>
+
+        <article class="change-card" data-category="funcional">
+          <div class="change-head">
+            <h3>Ingestão Nativa de Dados Abertos ONS (Parquet → SQL)</h3>
+            <span class="badge badge-info">Funcionalidade</span>
+          </div>
+          <ul>
+            <li>Leitura 100% Node.js dos Parquets oficiais do ONS (<code>hyparquet</code> + <code>hyparquet-compressors</code>), eliminando dependência de Python/DuckDB.</li>
+            <li>Reproduz deduplicação, versão máxima, fechamento 0,01h, ressalva auditada Ilha Solteira mai/2021 (13 UGs) e conciliação ONS (<code>22/24 OK</code>, 0 inválidas).</li>
+            <li>Aba administrativa <strong>Sincronização ONS</strong> em Settings e agendador periódico (<code>ONS_AUTO_UPDATE_HOURS=24</code>) com proteção de escrita SQL.</li>
+          </ul>
+          <div class="files-list">backend/services/onsSyncService.js · backend/services/onsCatalog.js · backend/services/onsMaintenanceEngine.js · backend/repositories/onsSyncRepository.js · public/js/settings-ons-sync.js · data/ons/**</div>
+        </article>
+
+        <article class="change-card" data-category="funcional">
+          <div class="change-head">
+            <h3>PWA, Suporte Offline &amp; Polimento Visual (Login/UI)</h3>
+            <span class="badge badge-info">Funcionalidade</span>
+          </div>
+          <ul>
+            <li>Adição de Web App Manifest (<code>manifest.webmanifest</code>), ícones 192/512/maskable/apple-touch-icon, Service Worker (<code>sw.js</code>) e página <code>offline.html</code>.</li>
+            <li>Headers corretos (<code>Service-Worker-Allowed: /</code>, <code>no-cache</code> em <code>sw.js</code>, cache longo para assets PWA) sem armazenar HTML autenticado ou APIs no cache do SW.</li>
+            <li>Atualização visual da tela de login, tema CTG, gráficos de disponibilidade (análise regulatória) e ícones de turbinas Francis/Kaplan.</li>
+          </ul>
+          <div class="files-list">public/manifest.webmanifest · public/sw.js · public/offline.html · public/js/pwa.js · public/css/pwa.css · public/login.html · public/css/login.css · public/css/themes-CTG.css · public/assets/pwa/**</div>
+        </article>
+
+        <article class="change-card" data-category="banco">
+          <div class="change-head">
+            <h3>Alinhamento Regulatório das 5 Views SQL (Migration 007)</h3>
+            <span class="badge badge-purple">Banco de Dados</span>
+          </div>
+          <ul>
+            <li>Reescreve <code>vPERF_ONS_PARAMETROS_TOTAL_MES</code> e <code>vPERF_PARAMETROS_60_MESES</code> com parcelas ponderadas pela potência efetiva das UGs (<code>NUM_TEIFA_POND</code>, <code>DEN_TEIFA_POND</code>, <code>NUM_TEIP_POND</code>, <code>DEN_TEIP_POND</code>).</li>
+            <li>Remove referências cross-database fixas a <code>[Engenharia].[dbo].</code> em <code>vPERF_KPI_PARAMETROS_ANUAL</code>, <code>vPERF_KPI_PARAMETROS_MENSAL</code> e <code>vPERF_KPI_CONSUMO_HORAS</code>, garantindo isolamento entre homologação e produção.</li>
+          </ul>
+          <div class="files-list">backend/migrations/007_fix_ons_views_and_calculations.sql · backend/scripts/runOnsViewsMigration.js</div>
+        </article>
+
+        <article class="change-card" data-category="banco">
+          <div class="change-head">
+            <h3>Orquestrador de Migração &amp; Substituição ONS (2020–2026)</h3>
+            <span class="badge badge-purple">Banco de Dados</span>
+          </div>
+          <ul>
+            <li>Script único <code>runProductionMigration.js</code> com trava <code>--confirm-prod</code>, modo <code>--dry-run</code> somente leitura, execução idempotente <code>006 → 010</code>, sincronização ONS e smoke test automático das 5 views.</li>
+            <li>Substituição dos valores <code>2020–2026</code> em <code>PERF_ONS_PARAMETROS</code> (5.576 linhas, corrigindo 77 divergências) <strong>preservando integralmente as 4.086 linhas históricas de 2014–2019</strong>, além do alinhamento de <code>PERF_ONS_TAXAS</code>, <code>PERF_PROJECOES_TAXAS</code> e <code>PERF_KPI_PARAMETROS</code>.</li>
+          </ul>
+          <div class="files-list">backend/scripts/runProductionMigration.js · backend/scripts/runOnsSqlSync.js · backend/scripts/runPerformanceIndexesMigration.js · package.json</div>
+        </article>
+
+        <article class="change-card" data-category="seguranca">
+          <div class="change-head">
+            <h3>Módulo RBAC Simulador FID em Usuário e Acessos (Migration 009)</h3>
+            <span class="badge badge-warn">Segurança &amp; RBAC</span>
+          </div>
+          <ul>
+            <li>Novo módulo <strong>Simulador FID</strong> na árvore Aplicação › Módulo › UHE de <em>Usuário e acessos</em>, explicitando quem pode salvar cenários (<code>SALVAR_CENARIO</code>) e efetivar simulações no planejamento real (<code>GRAVAR_PRODUCAO</code>), por UHE.</li>
+            <li>Cria dois perfis prontos para atribuição: <code>SIMULADOR</code> (<code>VISUALIZAR</code> + <code>SALVAR_CENARIO</code>) e <code>PUBLICADOR_FID</code> (<code>VISUALIZAR</code> + <code>SALVAR_CENARIO</code> + <code>GRAVAR_PRODUCAO</code>).</li>
+            <li>Qualquer permissão de escrita continua exigindo <code>VISUALIZAR</code> no mesmo módulo e UHE; concessões atuais são preservadas.</li>
+          </ul>
+          <div class="files-list">backend/migrations/009_add_planning_granular_permissions.sql · backend/scripts/runPlanningPermissionsMigration.js · backend/services/authorizationService.js · docs/CONTROLE_ACESSO.md</div>
+        </article>
+
+        <article class="change-card" data-category="seguranca">
+          <div class="change-head">
+            <h3>Hardening de Segurança HTTP, Sessão, SSO e Excel</h3>
+            <span class="badge badge-warn">Segurança &amp; RBAC</span>
+          </div>
+          <ul>
+            <li><strong>SEC-01 (CWE-248):</strong> validação estrita de <code>Host</code>/URL, bloqueio de dotfiles e aliases Windows, timeouts de socket/headers/request.</li>
+            <li><strong>SEC-02 (CWE-409):</strong> módulo <code>workbookSafety.js</code> com limites reais zlib (5 MiB/16 MiB), parser SAX estrito, bloqueio de DTD/ZIP64/criptografia/definedName e semáforo de concorrência (429).</li>
+            <li><strong>SEC-03 (CWE-601):</strong> sanitização de <code>returnTo</code> no login (mesma origem obrigatória) e ponte MSAL segura (<code>msal-bridge.js</code>).</li>
+            <li><strong>SEC-04 (CWE-352):</strong> checagem centralizada de <code>Origin</code>/<code>Sec-Fetch-Site</code>, exigência de <code>application/json</code>, revogação de JWT no logout, rate limiting em rotas sensíveis, CSP, HSTS, CORP, COOP e fail-closed para HTML.</li>
+          </ul>
+          <div class="files-list">server.js · backend/config/auth.js · backend/controllers/authController.js · backend/controllers/dashboardController.js · backend/services/authService.js · backend/services/workbookSafety.js · public/js/msal-bridge.js</div>
+        </article>
+
+        <article class="change-card" data-category="performance">
+          <div class="change-head">
+            <h3>Otimização de Consultas SQL &amp; 14 Índices (Migration 010)</h3>
+            <span class="badge badge-ok">Performance</span>
+          </div>
+          <ul>
+            <li>Refatoração de repositórios para filtros sargáveis (sem <code>DATEFROMPARTS</code> em colunas indexadas), materialização em tabelas temporárias (<code>#Unificado</code>, <code>#Annual</code>, <code>#Outages</code>, <code>#PlantOutages</code>, <code>#UgSager</code>) e eliminação de consultas duplicadas.</li>
+            <li>14 índices nonclustered não-redundantes validados contra <code>Engenharia.sys.indexes</code> (removidos 3 índices redundantes com PK/UX já existentes).</li>
+            <li>Pool SQL resiliente com reaproveitamento após erros recuperáveis e suporte a <code>SQL_REQUEST_TIMEOUT_MS</code>.</li>
+          </ul>
+          <div class="files-list">backend/migrations/010_performance_indexes_and_view_sargability.sql · backend/config/database.js · backend/repositories/*.js</div>
+        </article>
+
+        <article class="change-card" data-category="performance">
+          <div class="change-head">
+            <h3>Cache Executivo, Compressão Brotli/Gzip e ETag/304</h3>
+            <span class="badge badge-ok">Performance</span>
+          </div>
+          <ul>
+            <li>Cache em memória <code>readCache.js</code> para <code>/api/executive</code> (TTL padrão 15s, máx. 60s, single-flight para requisições concorrentes, sem cachear falhas, invalidação imediata em mutações) e franquias SAGER.</li>
+            <li>Compressão HTTP dinâmica e estática com negociação <strong>Brotli</strong> (preferencial) e fallback <strong>Gzip</strong>, além de <code>ETag</code>, <code>304 Not Modified</code> e <code>HEAD</code> para assets.</li>
+          </ul>
+          <div class="files-list">server.js · backend/services/readCache.js · backend/controllers/dashboardController.js</div>
+        </article>
+
+        <article class="change-card" data-category="performance">
+          <div class="change-head">
+            <h3>Empacotamento de Produção (<code>dist</code>), Docker &amp; Templates</h3>
+            <span class="badge badge-ok">Infraestrutura</span>
+          </div>
+          <ul>
+            <li><code>build-dist.js</code> atualizado para gerar pasta <code>dist/</code> autocontida com app, <code>node_modules</code>, Parquets ONS, migrações SQL, docs, <code>.env.production.example</code>, <code>Dockerfile</code> e <code>docker-compose.yml</code>.</li>
+            <li>Imagem Docker endurecida (<code>node:24-alpine</code>, usuário não-root <code>node</code>, <code>read_only: true</code>, <code>cap_drop: ALL</code>, <code>no-new-privileges</code>, healthcheck integrado).</li>
+            <li>Template <code>.env.production.example</code> com todas as variáveis obrigatórias e padrões seguros de produção.</li>
+          </ul>
+          <div class="files-list">scripts/build-dist.js · .env.example · .env.production.example · Dockerfile · docker-compose.yml · .dockerignore · docs/DEPLOY.md · docs/PLANO_MIGRACAO_PRODUCAO.md</div>
+        </article>
+
+        <article class="change-card" data-category="seguranca">
+          <div class="change-head">
+            <h3>Padding Padrão em Todos os Cards (<code>--card-padding</code>)</h3>
+            <span class="badge badge-info">UI</span>
+          </div>
+          <ul>
+            <li>Variável global <code>--card-padding: 18px</code> em <code>themes-CTG.css</code>.</li>
+            <li>Cards de Configurações (Dados ONS e Parâmetros MPP) estavam sem padding; agora seguem o padrão, assim como a Projeção ID Ref.</li>
+          </ul>
+          <div class="files-list">public/css/themes-CTG.css · public/css/settings.css · public/css/id-ref-projection.css · public/js/settings-mpp.js</div>
+        </article>
+
+        <article class="change-card" data-category="performance">
+          <div class="change-head">
+            <h3>CI/CD &amp; Deploy em 1 Comando com Dual-Push (Gitea + GitHub)</h3>
+            <span class="badge badge-ok">CI/CD</span>
+          </div>
+          <ul>
+            <li>Repositório configurado permanentemente com <strong>dual-push simultâneo</strong> em <code>origin</code> para <code>http://jupfpeamon:3000/masilva/Reliability_Dashboard</code> e <code>https://github.com/juliocasagrande/reliability_dashboard</code> (protegido pelo hook <code>.githooks/pre-push</code>).</li>
+            <li>Pipelines <code>.github/workflows/ci.yml</code> (sintaxe, 138+ testes, higiene, build/validação <code>dist</code>) e <code>docker-verify.yml</code> compatíveis com GitHub Actions e Gitea Actions.</li>
+            <li>Orquestrador único <code>scripts/deploy-production.js</code> (e <code>deploy-prod.cmd</code>): executa CI local, migrações <code>006–010</code>, substituição ONS <code>2020–2026</code> (preservando <code>2014–2019</code>), build <code>dist/</code>, commit e push simultâneo verificando sincronia dos 2 repositórios.</li>
+          </ul>
+          <div class="files-list">scripts/deploy-production.js · scripts/setup-git-remotes.js · deploy-prod.cmd · .githooks/pre-push · .github/workflows/ci.yml · .github/workflows/docker-verify.yml</div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. BANCO DE DADOS E ONS -->
+    <section id="banco-dados">
+      <h2><span class="sec-num">3</span> Alterações de Banco de Dados e Substituição de Parâmetros ONS</h2>
+
+      <div class="card">
+        <h3>3.1 Matriz de Migrações Incrementais (<code>Engenharia</code> vs <code>Engenharia_Teste</code>)</h3>
+        <div class="table-wrap" style="margin-top:10px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Migração</th>
+                <th>Objetos Criados / Alterados</th>
+                <th>Produção (<code>Engenharia</code>)</th>
+                <th>Homologação (<code>Engenharia_Teste</code>)</th>
+                <th>Características</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>001</code>–<code>005</code></td>
+                <td>Estrutura RBAC, auditoria de acessos/riscos, numeração de riscos e escopo por módulo</td>
+                <td><span class="badge badge-ok">Já aplicado</span></td>
+                <td><span class="badge badge-ok">Já aplicado</span></td>
+                <td>Baseline verificado automaticamente</td>
+              </tr>
+              <tr>
+                <td><code>006</code></td>
+                <td><code>dbo.PERF_SIMULACAO_CENARIO</code>, <code>dbo.PERF_SIMULACAO_CENARIO_EVENTO</code> + 2 índices</td>
+                <td><span class="badge badge-warn">Pendente</span></td>
+                <td><span class="badge badge-ok">Validado (2/2)</span></td>
+                <td>Transacional, aditivo, idempotente</td>
+              </tr>
+              <tr>
+                <td><code>007</code></td>
+                <td>5 views: <code>vPERF_ONS_PARAMETROS_TOTAL_MES</code>, <code>vPERF_PARAMETROS_60_MESES</code>, <code>vPERF_KPI_PARAMETROS_ANUAL</code>, <code>vPERF_KPI_PARAMETROS_MENSAL</code>, <code>vPERF_KPI_CONSUMO_HORAS</code></td>
+                <td><span class="badge badge-warn">Pendente</span></td>
+                <td><span class="badge badge-ok">Validado (5/5)</span></td>
+                <td>Ponderação por potência (ONS Rev. 47) + remove hardcode <code>[Engenharia]</code></td>
+              </tr>
+              <tr>
+                <td><code>008</code></td>
+                <td><code>dbo.PLAN_MPP_CONFIG_UHE</code>, <code>dbo.PLAN_MPP_CONFIG_UG</code>, <code>dbo.PLAN_MPP_AUTO_ORIGEM</code></td>
+                <td><span class="badge badge-warn">Pendente</span></td>
+                <td><span class="badge badge-ok">Validado (3/3)</span></td>
+                <td>Aditivo, idempotente, sem alterar <code>PLAN_MANUTENCAO</code></td>
+              </tr>
+              <tr>
+                <td><code>009</code></td>
+                <td>Permissões <code>SALVAR_CENARIO</code>, <code>GRAVAR_PRODUCAO</code> + perfis <code>SIMULADOR</code>, <code>PUBLICADOR_FID</code></td>
+                <td><span class="badge badge-warn">Pendente</span></td>
+                <td><span class="badge badge-ok">Validado (2+2)</span></td>
+                <td>Transacional, preserva concessões atuais</td>
+              </tr>
+              <tr>
+                <td><code>010</code></td>
+                <td>14 índices nonclustered não-redundantes (Desligamentos Forçados, SAGER, KPIs, Planejamento, Horímetros, Riscos, Ativos, RBAC)</td>
+                <td><span class="badge badge-warn">Pendente</span></td>
+                <td><span class="badge badge-ok">Validado (14/14)</span></td>
+                <td>Deduplicado contra <code>sys.indexes</code>; SQL 2016 Standard</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>3.2 Substituição dos Valores de Parâmetros ONS e Alinhamento Regulatório (Transação ACID)</h3>
+        <p style="margin:6px 0 12px; color:var(--muted);">
+          Comparação real medida entre <code>Engenharia</code> (produção atual) e os Parquets oficiais ONS/MME validados até <code>2026-10</code> (<code>mes_base</code>):
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tabela SQL</th>
+                <th>Estado Atual em Produção</th>
+                <th>Diferença Detectada</th>
+                <th>Ação na Migração</th>
+                <th>Resultado Esperado em Produção</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>dbo.PERF_ONS_PARAMETROS</code><br><small style="color:var(--muted)">Período 2014-10 a 2019-12</small></td>
+                <td>4.086 linhas históricas</td>
+                <td>Fora da janela Parquet (<code>&lt; 2020</code>)</td>
+                <td><span class="badge badge-ok">Preservar integralmente</span></td>
+                <td><strong>4.086 linhas mantidas</strong> sem perda histórica</td>
+              </tr>
+              <tr>
+                <td><code>dbo.PERF_ONS_PARAMETROS</code><br><small style="color:var(--muted)">Período 2020-01 a 2026-10</small></td>
+                <td>5.576 linhas (68 UGs)</td>
+                <td><strong>77 linhas</strong> com valores divergentes</td>
+                <td><span class="badge badge-info">Substituir 2020–2026</span></td>
+                <td><strong>5.576 linhas</strong> 100% alinhadas aos Parquets ONS (total tabela: 9.662)</td>
+              </tr>
+              <tr>
+                <td><code>dbo.PERF_ONS_TAXAS</code></td>
+                <td>1.641 linhas (12 UHEs)</td>
+                <td><strong>1 linha</strong> divergente</td>
+                <td><span class="badge badge-info">Upsert oficial ONS</span></td>
+                <td>1.641 linhas alinhadas a <code>TAXA_TEIF_TEIP.parquet</code></td>
+              </tr>
+              <tr>
+                <td><code>dbo.PERF_PROJECOES_TAXAS</code></td>
+                <td>Vigência <code>ANO &gt;= 2023</code></td>
+                <td><strong>600 linhas</strong> divergentes</td>
+                <td><span class="badge badge-info">Alinhar MME 709/2022</span></td>
+                <td><code>TEIF</code>, <code>IP</code> e <code>ID_REF</code> oficiais da Portaria MME 709/2022</td>
+              </tr>
+              <tr>
+                <td><code>dbo.PERF_KPI_PARAMETROS</code></td>
+                <td>2.592 linhas (1.128 ONS + SAGER + PROJ)</td>
+                <td><strong>1.383 linhas</strong> divergentes (924 ONS, 447 PROJ, 12 SAGER)</td>
+                <td><span class="badge badge-info">Recalcular e alinhar</span></td>
+                <td>60m ponderado, YTD ponderado, <code>ID_REF</code>, <code>IDv</code> e <code>FID</code> consistentes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout" style="margin-top:14px;">
+          <strong>Auditoria dos Parquets ONS (<code>2026-10</code>):</strong> 12 UHEs CTG, 68 UGs mapeadas por FK em <code>ENG_UG_ONS_NAME</code>, <strong>0 registros inválidos</strong> na auditoria de fechamento (com 13 ressalvas auditadas de Ilha Solteira mai/2021) e conciliação de <strong>22/24 taxas exatas</strong> (Jurumirim 2026-10 apresenta microdiferença de 0,0035 p.p. em TEIFA e 0,0002 p.p. em TEIP).
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. SEGURANCA E PERFORMANCE -->
+    <section id="seguranca-performance">
+      <h2><span class="sec-num">4</span> Resumo de Hardening de Segurança e Performance</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Controles de Segurança Aplicados</h3>
+          <ul style="padding-left:18px; margin:8px 0 0;">
+            <li><strong>Validação de Host/URL e Path Traversal:</strong> bloqueio de dotfiles, aliases Windows, symlinks fora de <code>public/</code> e hosts malformados (HTTP 400).</li>
+            <li><strong>Proteção CSRF &amp; Fetch Metadata:</strong> validação de <code>Origin</code> contra <code>AZURE_REDIRECT_URI</code>, rejeição de <code>Sec-Fetch-Site: cross-site</code> e obrigatoriedade de <code>application/json</code> em mutações.</li>
+            <li><strong>Sessão e SSO Entra ID:</strong> revogação server-side de JWT no logout, <code>HttpOnly</code>, <code>Secure</code> em HTTPS, <code>SameSite</code>, verificação de entropia de <code>ENG_SESSION_SECRET</code> (&ge; 32 bytes) e proteção contra open-redirect no <code>returnTo</code>.</li>
+            <li><strong>Cabeçalhos HTTP Estritos:</strong> <code>CSP</code>, <code>HSTS</code> (em HTTPS), <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: SAMEORIGIN</code>, <code>Referrer-Policy</code>, <code>Permissions-Policy</code>, <code>CORP</code> e <code>COOP</code>.</li>
+            <li><strong>Importação Excel Segura:</strong> limites reais via zlib (5 MiB comprimidos / 16 MiB expandidos), 10.000 linhas, 64 colunas, 100.000 células, bloqueio de DTD/ZIP64/definedName e limite de concorrência (429).</li>
+            <li><strong>Rate Limiting:</strong> limites por IP em login Azure (30/min), Excel (20/min), sync ONS (10/min) e preview MPP (40/min).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Ganhos de Performance &amp; Resiliência</h3>
+          <ul style="padding-left:18px; margin:8px 0 0;">
+            <li><strong>14 Índices Nonclustered:</strong> cobrem buscas críticas em <code>PERF_DESLIG_FORCADO</code>, <code>PERF_ONS_SAGER</code>, <code>PERF_ONS_SAGER_PARAMETROS</code>, <code>PERF_KPI_PARAMETROS</code>, <code>PLAN_MANUTENCAO_PERIODO</code>, <code>PLAN_HORIMETRO_MANUTENCOES</code>, <code>PERF_CONTROLE_RISCO</code>, <code>ENG_ATIVOS_UHE</code> e <code>ENG_ACESSO_USUARIO_APLICACAO_UHE</code>.</li>
+            <li><strong>Consultas Sargáveis &amp; Temp Tables:</strong> redução de round-trips no Painel Executivo (8 → 7), filtros por ano/mês sem funções sobre colunas e materialização de CTEs repetidas.</li>
+            <li><strong>Cache Executivo + Single-Flight:</strong> <code>/api/executive</code> com TTL configurável (15s padrão), evitando tempestades de queries simultâneas sem armazenar falhas nem burlar autenticação.</li>
+            <li><strong>Entrega HTTP Otimizada:</strong> compressão Brotli/Gzip automática, cache LRU de assets comprimidos, <code>ETag</code>/<code>304</code> e <code>HEAD</code>; HTML sempre <code>no-store</code>.</li>
+            <li><strong>Pool SQL Resiliente:</strong> reaproveitamento de pool em falhas transitórias e suporte a <code>SQL_REQUEST_TIMEOUT_MS</code>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. CORRECOES PRE-VIRADA -->
+    <section id="correcoes-pre-virada">
+      <h2><span class="sec-num">5</span> Correções Críticas Detectadas na Auditoria Pré-Migração</h2>
+      <div class="callout danger">
+        Durante a preparação final para produção, a auditoria direta do código e do schema real de <code>Engenharia</code> identificou e corrigiu <strong>3 problemas críticos</strong> antes do empacotamento — todos cobertos por testes automatizados (total atualizado para <strong>138/138 testes passando</strong>):
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <span class="badge badge-danger" style="margin-bottom:8px;">Bug SQL Crítico Corrigido</span>
+          <h3><code>DROP TABLE #Unificado</code> deslocado</h3>
+          <p style="margin:0; font-size:13.5px; color:#24394d;">
+            Em <code>backend/repositories/onsSyncRepository.js</code> (linha 781), <code>DROP TABLE #Unificado;</code> interrompia o meio da cláusula <code>WHERE</code> do <code>UPDATE</code> de SAGER, o que causaria erro de sintaxe T-SQL ao sincronizar os dados ONS em produção. Movido para após o término do <code>UPDATE</code> e validado em execução real no SQL Server 2016 + teste de regressão.
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge badge-warn" style="margin-bottom:8px;">Bug Runtime Corrigido</span>
+          <h3>Import <code>node:fs</code> ausente no Agendador ONS</h3>
+          <p style="margin:0; font-size:13.5px; color:#24394d;">
+            Em <code>backend/services/onsSyncService.js</code>, <code>startAutoUpdate()</code> chamava <code>fs.existsSync()</code> sem importar <code>node:fs</code> (apenas <code>node:fs/promises</code> estava importado), forçando um download ONS 30s após cada reinício do servidor. Import adicionado e coberto por teste unitário.
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge badge-info" style="margin-bottom:8px;">Otimização DBA</span>
+          <h3>3 Índices Redundantes Removidos da 010</h3>
+          <p style="margin:0; font-size:13.5px; color:#24394d;">
+            A inspeção de <code>Engenharia.sys.indexes</code> mostrou que 3 dos 17 índices propostos já estavam cobertos por <code>PK_PERF_KPI_PARAMETROS</code>, <code>PK_PRED_ATIVOS_UHE_NODES</code> e <code>UX_ENG_USUARIOS_AZURE_IDENTIDADE</code>. Removidos para evitar overhead de escrita desnecessário, mantendo os <strong>14 índices de alto ganho</strong>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. PLANO DE MIGRACAO -->
+    <section id="plano-migracao">
+      <h2><span class="sec-num">6</span> Resumo Executivo do Plano de Migração (Cutover)</h2>
+      <p style="margin:0 0 14px; color:var(--muted);">
+        Documentação operacional completa com comandos SQL/PowerShell/Docker e rollback detalhado disponível em <code>docs/PLANO_MIGRACAO_PRODUCAO.md</code>.
+      </p>
+
+      <div class="callout ok" style="margin-bottom:16px;">
+        <strong>Comando único para a virada (CI + Migrações 006–010 + Substituição ONS 2020–2026 + Build <code>dist/</code> + Commit &amp; Dual-Push Gitea/GitHub):</strong>
+        <pre style="margin-top:8px;">node scripts/deploy-production.js --confirm-prod</pre>
+        <div style="margin-top:6px; font-size:12.5px;">Para simular antes sem alterar banco nem Git: <code>node scripts/deploy-production.js --dry-run</code> · Opcional: <code>--backup-sql=D:\SQLBackups\Engenharia.bak</code>, <code>--deploy-dir=C:\Apps\reliability_dashboard</code>, <code>--tag=v1.0.0-20261130</code>.</div>
+      </div>
+
+      <div class="phase-list">
+        <div class="phase-item">
+          <div class="phase-tag"><span>Fase 0</span>Backup</div>
+          <div>
+            <h3>Congelamento do serviço e Backup FULL de <code>Engenharia</code></h3>
+            <p style="margin:4px 0 0;">Parar o serviço atual da aplicação, copiar a pasta vigente (com <code>.env</code>) para backup datado e executar <code>BACKUP DATABASE [Engenharia] ... WITH CHECKSUM</code> + <code>RESTORE VERIFYONLY</code> no servidor <code>JUPFPMDMHM</code>.</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div class="phase-tag"><span>Fase 1</span>Pacote</div>
+          <div>
+            <h3>Implantar pasta <code>dist/</code> e revisar <code>.env</code> de produção</h3>
+            <p style="margin:4px 0 0;">Copiar o conteúdo integral de <code>dist/</code> para o servidor. Revisar <code>.env</code> com base em <code>.env.production.example</code>: <code>SQL_DATABASE=Engenharia</code>, <code>SQL_ENCRYPT</code>/<code>SQL_TRUST_SERVER_CERTIFICATE</code> conforme certificado SQL, <code>NODE_ENV=production</code>, <code>AZURE_REDIRECT_URI=https://.../blank.html</code>, <code>ENG_SESSION_COOKIE_SECURE=true</code>, <code>ENG_SESSION_SECRET</code> forte e permissão de escrita em <code>data/ons/</code>.</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div class="phase-tag"><span>Fase 2</span>Dry-Run</div>
+          <div>
+            <h3>Diagnóstico pré-migração somente leitura</h3>
+            <p style="margin:4px 0 6px;">Confirmar pré-requisitos (Compat 130, baseline 001–005, 5 migrações pendentes, Parquets íntegros) sem gravar nada:</p>
+            <pre>node backend/scripts/runProductionMigration.js --dry-run</pre>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div class="phase-tag"><span>Fase 3</span>Banco</div>
+          <div>
+            <h3>Executar migrações <code>006 → 010</code> + Substituição ONS (2020–2026 preservando 2014–2019)</h3>
+            <p style="margin:4px 0 6px;">Aplica todas as DDLs idempotentes, atualiza as 5 views, cria os 14 índices, substitui <code>PERF_ONS_PARAMETROS</code> (2020–2026), alinha taxas/projeções/KPIs em transação ACID, faz smoke test nas 5 views e gera recibo JSON:</p>
+            <pre>node backend/scripts/runProductionMigration.js --confirm-prod --report=.\migration-prod-report.json</pre>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div class="phase-tag"><span>Fase 4</span>Subida</div>
+          <div>
+            <h3>Iniciar serviço Node.js (ou Docker) e validar Proxy HTTPS</h3>
+            <p style="margin:4px 0 0;">Iniciar o serviço <code>node server.js</code> (ou <code>docker compose up -d</code>). Garantir encaminhamento de <code>Host</code>, <code>Origin</code>, <code>Cookie</code>, <code>Accept-Encoding</code>, <code>Sec-Fetch-Site</code> e limite de upload &ge; 8 MB no proxy reverso.</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div class="phase-tag"><span>Fase 5</span>Aceite</div>
+          <div>
+            <h3>Smoke tests funcionais, SSO, segurança e atribuição de novos perfis RBAC</h3>
+            <p style="margin:4px 0 0;">Validar <code>/api/health</code>, login/logout Entra ID, todas as telas (incluindo Simulador FID, Projeção ID Ref 2028 e Agendador MPP), contagens ONS em Configurações (9.662 linhas = 4.086 pré-2020 + 5.576 oficiais) e PWA. Atribuir perfis <code>SIMULADOR</code> / <code>PUBLICADOR_FID</code> conforme governança.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout warn" style="margin-top:14px;">
+        <strong>Plano de Rollback:</strong> caso ocorra falha na aplicação, restaure a pasta anterior e reinicie o serviço (migrações 006/008/009/010 são puramente aditivas). Caso precise reverter também as views <code>007</code> ou os valores ONS, execute <code>RESTORE DATABASE [Engenharia] FROM DISK = ... WITH REPLACE</code> a partir do backup FULL da Fase 0.
+      </div>
+    </section>
+
+    <!-- 7. CHECKLIST INTERATIVO -->
+    <section id="checklist">
+      <h2><span class="sec-num">7</span> Checklist Interativo da Janela de Virada</h2>
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div style="font-size:13.5px; color:var(--muted);">Marque os itens durante a execução em produção (salvo localmente no navegador):</div>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <strong id="check-progress" style="color:var(--brand-dark);">0 / 12 concluídos</strong>
+            <button type="button" class="pill" id="reset-checks">Limpar marcações</button>
+          </div>
+        </div>
+        <ul class="checklist" id="cutover-checklist">
+          <li><input type="checkbox" id="chk-1"><label for="chk-1">Serviço atual de produção parado e pasta anterior (com <code>.env</code>) copiada para backup.</label></li>
+          <li><input type="checkbox" id="chk-2"><label for="chk-2"><strong>BACKUP FULL</strong> do banco <code>Engenharia</code> concluído e verificado com <code>RESTORE VERIFYONLY</code>.</label></li>
+          <li><input type="checkbox" id="chk-3"><label for="chk-3">Conteúdo de <code>dist/</code> copiado para o servidor com permissão de escrita em <code>data/ons/</code> e leitura restrita no <code>.env</code>.</label></li>
+          <li><input type="checkbox" id="chk-4"><label for="chk-4"><code>.env</code> de produção conferido (<code>SQL_DATABASE=Engenharia</code>, TLS SQL, HTTPS em <code>AZURE_REDIRECT_URI</code>, <code>ENG_SESSION_COOKIE_SECURE=true</code>, <code>NODE_ENV=production</code>, sem <code>DEV_AUTH_BYPASS</code>).</label></li>
+          <li><input type="checkbox" id="chk-5"><label for="chk-5"><code>node backend/scripts/runProductionMigration.js --dry-run</code> executado sem erros no banco <code>Engenharia</code>.</label></li>
+          <li><input type="checkbox" id="chk-6"><label for="chk-6"><code>node backend/scripts/runProductionMigration.js --confirm-prod --report=.\migration-prod-report.json</code> concluído com sucesso.</label></li>
+          <li><input type="checkbox" id="chk-7"><label for="chk-7">Confirmado em <code>migration-prod-report.json</code>: 5/5 tabelas, 5/5 views OK, 14/14 índices, 2/2 permissões/perfis e <code>PERF_ONS_PARAMETROS</code> com <code>4.086</code> (&lt;2020) + <code>5.576</code> (&ge;2020).</label></li>
+          <li><input type="checkbox" id="chk-8"><label for="chk-8">Serviço Node.js iniciado e <code>GET /api/health</code> respondendo HTTP 200 pelo endereço HTTPS público.</label></li>
+          <li><input type="checkbox" id="chk-9"><label for="chk-9">Login SSO Microsoft Entra ID e Logout (com revogação) validados com conta real.</label></li>
+          <li><input type="checkbox" id="chk-10"><label for="chk-10">Painel Executivo, UHE, UG, Forecast, Projeção ID Ref 2028, Disponibilidade, Simulador FID, Planejamento/MPP, Paradas Forçadas e Riscos verificados.</label></li>
+          <li><input type="checkbox" id="chk-11"><label for="chk-11">Configurações (ADMIN): aba Sincronização ONS, Parâmetros MPP e novos perfis <code>SIMULADOR</code> / <code>PUBLICADOR_FID</code> conferidos.</label></li>
+          <li><input type="checkbox" id="chk-12"><label for="chk-12">Recibo <code>migration-prod-report.json</code> arquivado na GMUD e liberação comunicada aos usuários.</label></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Dashboard de Confiabilidade CTG Brasil · Release Nov/2026 · Documento autocontido gerado em 29/11/2026
+  </footer>
+
+  <script>
+    (function () {
+      const pills = Array.from(document.querySelectorAll('#category-filters .pill'));
+      const searchInput = document.getElementById('change-search');
+      const cards = Array.from(document.querySelectorAll('#changes-grid .change-card'));
+      let currentFilter = 'all';
+
+      function applyFilters() {
+        const term = (searchInput.value || '').trim().toLowerCase();
+        cards.forEach((card) => {
+          const catOk = currentFilter === 'all' || card.dataset.category === currentFilter;
+          const textOk = !term || card.textContent.toLowerCase().includes(term);
+          card.hidden = !(catOk && textOk);
+        });
+      }
+
+      pills.forEach((pill) => {
+        pill.addEventListener('click', () => {
+          pills.forEach((p) => p.classList.remove('active'));
+          pill.classList.add('active');
+          currentFilter = pill.dataset.filter;
+          applyFilters();
+        });
+      });
+      searchInput.addEventListener('input', applyFilters);
+
+      const STORAGE_KEY = 'ctg_prod_migration_checklist_20261129';
+      const checks = Array.from(document.querySelectorAll('#cutover-checklist input[type="checkbox"]'));
+      const progress = document.getElementById('check-progress');
+      const resetBtn = document.getElementById('reset-checks');
+
+      function loadState() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch { return {}; }
+      }
+      function saveState(state) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+      }
+      function renderChecks() {
+        let done = 0;
+        checks.forEach((cb) => {
+          if (cb.checked) done += 1;
+          cb.closest('li').classList.toggle('checked', cb.checked);
+        });
+        progress.textContent = `${done} / ${checks.length} concluídos`;
+      }
+
+      const initial = loadState();
+      checks.forEach((cb) => {
+        cb.checked = Boolean(initial[cb.id]);
+        cb.addEventListener('change', () => {
+          const state = loadState();
+          state[cb.id] = cb.checked;
+          saveState(state);
+          renderChecks();
+        });
+      });
+      resetBtn.addEventListener('click', () => {
+        checks.forEach((cb) => { cb.checked = false; });
+        saveState({});
+        renderChecks();
+      });
+      renderChecks();
+    })();
+  </script>
+</body>
+</html>

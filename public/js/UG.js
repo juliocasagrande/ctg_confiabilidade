@@ -162,7 +162,7 @@ function renderHealthIndex(items) {
     && (!unit || normalizeFilterText(item.unit) === normalizeFilterText(unit))
   );
   document.querySelector('#ug-health-body').innerHTML = filtered.length ? filtered.map((item) => `
-    <tr><td>${escapeHtml(item.plant)} - ${escapeHtml(item.unit)}</td><td>${item.value}</td>
+    <tr><td>${escapeHtml(item.plant)} - ${escapeHtml(item.unit)}</td><td>${escapeHtml(item.value)}</td>
     <td class="ug-status-${item.status === 'Bom' ? 'good' : item.status === 'Crítico' ? 'critical' : 'attention'}">${escapeHtml(item.status)}</td>
     <td><span class="ug-health-trend ug-trend-${escapeHtml(item.trendType)}">${escapeHtml(item.trend)}</span></td></tr>`).join('') : '<tr><td class="ug-empty" colspan="4">Nenhum ativo corresponde aos filtros.</td></tr>';
 }
@@ -172,9 +172,14 @@ function renderCriticalSystems(items) {
   const system = document.querySelector('#ug-system-filter').value;
   const filtered = items.filter((item) => !system || item.system === system);
   const maximum = Math.max(...items.map((item) => Number(item.impact) || 0), 1);
-  document.querySelector('#ug-critical-body').innerHTML = filtered.length ? filtered.map((item) => `
-    <tr><td>${items.indexOf(item) + 1}</td><td>${escapeHtml(item.system)}</td><td>${escapeHtml(item.failureRate)}</td><td>${item.hours || '-'}</td>
-    <td><span class="ug-impact-cell"><i class="ug-impact-bar" style="width:${item.impact == null ? 0 : Math.max((item.impact / maximum) * 100, 5)}%"></i><span>${item.impact == null ? '—' : item.impact.toLocaleString('pt-BR')}</span></span></td></tr>`).join('') : '<tr><td class="ug-empty" colspan="5">Nenhum sistema corresponde ao filtro.</td></tr>';
+  document.querySelector('#ug-critical-body').innerHTML = filtered.length ? filtered.map((item) => {
+    const impactNum = item.impact == null ? null : Number(item.impact);
+    const barWidth = Number.isFinite(impactNum) ? Math.min(100, Math.max((impactNum / maximum) * 100, 5)) : 0;
+    const impactLabel = Number.isFinite(impactNum) ? impactNum.toLocaleString('pt-BR') : '—';
+    return `
+    <tr><td>${items.indexOf(item) + 1}</td><td>${escapeHtml(item.system)}</td><td>${escapeHtml(item.failureRate)}</td><td>${escapeHtml(item.hours || '-')}</td>
+    <td><span class="ug-impact-cell"><i class="ug-impact-bar" style="width:${barWidth}%"></i><span>${impactLabel}</span></span></td></tr>`;
+  }).join('') : '<tr><td class="ug-empty" colspan="5">Nenhum sistema corresponde ao filtro.</td></tr>';
 }
 
 /** Monta totalizadores exibidos ao lado dos gráficos. */
@@ -192,11 +197,15 @@ function renderTotals() {
 
 /** Renderiza a matriz de falhas por período e seus totais. */
 function renderFailurePeriods(items) {
-  document.querySelector('#ug-period-body').innerHTML = items.length ? items.map((item) => `
-    <tr><td>${escapeHtml(item.month)}</td><td class="heat level-${item.level}">${item.failures}</td><td class="heat level-${item.level}">${item.hours.toLocaleString('pt-BR')}</td><td class="heat level-${item.level}">${escapeHtml(item.rate)}</td></tr>`).join('')
+  document.querySelector('#ug-period-body').innerHTML = items.length ? items.map((item) => {
+    const level = Math.min(4, Math.max(0, Number.parseInt(item.level, 10) || 0));
+    const failCount = Number.isFinite(Number(item.failures)) ? Number(item.failures) : 0;
+    const hourVal = Number.isFinite(Number(item.hours)) ? Number(item.hours).toLocaleString('pt-BR') : '0';
+    return `<tr><td>${escapeHtml(item.month)}</td><td class="heat level-${level}">${failCount}</td><td class="heat level-${level}">${hourVal}</td><td class="heat level-${level}">${escapeHtml(item.rate)}</td></tr>`;
+  }).join('')
     : '<tr><td class="ug-empty" colspan="4">Nenhuma falha contabilizada no período.</td></tr>';
-  const failures = items.reduce((sum, item) => sum + item.failures, 0);
-  const hours = items.reduce((sum, item) => sum + item.hours, 0);
+  const failures = items.reduce((sum, item) => sum + (Number(item.failures) || 0), 0);
+  const hours = items.reduce((sum, item) => sum + (Number(item.hours) || 0), 0);
   document.querySelector('#ug-period-foot').innerHTML = `<tr><td>Total</td><td>${failures}</td><td>${hours.toLocaleString('pt-BR')}</td><td>—</td></tr>`;
 }
 
@@ -414,17 +423,26 @@ function bindInteractions() {
   });
   document.querySelector('#ug-export-button').addEventListener('click', exportReport);
   window.addEventListener('themechange', renderCharts);
-  window.addEventListener('resize', () => charts.forEach((chart) => chart.resize()), { passive: true });
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => charts.forEach((chart) => chart.resize()), 120);
+  }, { passive: true });
 }
 
 /** Inicializa bibliotecas, consulta os dados da tela e ativa as interações. */
 async function init() {
   try {
-    await initializeAuthenticatedPage();
-    await waitForEcharts();
     replaceLocalIcons();
-    renderDashboard(await fetchUgDashboard(), true);
-    if (document.querySelector('#ug-plant-filter').value) await reloadDashboard();
+    const initialPlant = new URLSearchParams(window.location.search).get('plant');
+    const initialFilters = initialPlant && /^\d+$/.test(initialPlant) ? { plant: initialPlant } : undefined;
+    const [, , initialData] = await Promise.all([
+      initializeAuthenticatedPage(),
+      waitForEcharts(),
+      fetchUgDashboard(initialFilters)
+    ]);
+    renderDashboard(initialData, true);
+    if (!initialFilters && document.querySelector('#ug-plant-filter').value) await reloadDashboard();
     bindInteractions();
   } catch (error) {
     console.error(error);

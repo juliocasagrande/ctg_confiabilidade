@@ -151,14 +151,22 @@ export function createAvailabilityCharts() {
     waterfallElement.setAttribute('aria-label', `${model.waterfallTitle}. ${model.labels.map((label, index) => `${label}: ${hours.format(model.contributions[index])} h`).join('; ')}. Total: ${hours.format(model.total)} horas.`);
   }
 
+  let resizeRaf = 0;
   function resize() {
-    if (barsElement.clientWidth && barsElement.clientHeight) bars.resize();
-    if (waterfallElement.clientWidth && waterfallElement.clientHeight) waterfall.resize();
+    if (resizeRaf) return;
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = 0;
+      if (barsElement.clientWidth && barsElement.clientHeight) bars.resize();
+      if (waterfallElement.clientWidth && waterfallElement.clientHeight) waterfall.resize();
+    });
   }
-  const observer = new ResizeObserver(resize);
-  observer.observe(barsElement);
-  observer.observe(waterfallElement);
-  window.addEventListener('resize', resize);
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(resize);
+    observer.observe(barsElement);
+    observer.observe(waterfallElement);
+  } else {
+    window.addEventListener('resize', resize, { passive: true });
+  }
   window.addEventListener('themechange', draw);
 
   return {
@@ -183,6 +191,162 @@ export function createAvailabilityCharts() {
       model = null;
       message = 'Não foi possível carregar os gráficos.';
       section.setAttribute('aria-busy', 'false');
+      draw();
+    }
+  };
+}
+
+/**
+ * Gráficos regulatórios ONS da tela Paradas Programadas:
+ * 1) Horas programadas por mês e tipo (MOD / MPP / Outras / Expurgadas ONS)
+ * 2) Horas por usina (HDP Líquido vs Expurgo ONS) em barras horizontais empilhadas
+ */
+export function createAvailabilityAnalyticsCharts() {
+  const byTypeEl = document.querySelector('#availability-by-type');
+  const byPlantEl = document.querySelector('#availability-by-plant');
+  const section = document.querySelector('.availability-ons-charts');
+  if (!byTypeEl || !byPlantEl) {
+    return { render() {}, showLoading() {}, showError() {}, resize() {} };
+  }
+  const byType = window.echarts.init(byTypeEl);
+  const byPlant = window.echarts.init(byPlantEl);
+  let analytics = null;
+  let message = 'Carregando análise ONS...';
+
+  function palette() {
+    const style = getComputedStyle(document.documentElement);
+    const color = (name) => style.getPropertyValue(`--color-${name}`).trim();
+    return {
+      text: color('on-surface-variant'),
+      grid: color('outline-variant'),
+      background: color('surface-container-lowest'),
+      primary: color('primary') || '#2989d8'
+    };
+  }
+
+  function drawEmpty(chart, el, text) {
+    el.setAttribute('aria-label', text);
+    chart.setOption({
+      title: { text, left: 'center', top: 'middle', textStyle: { color: palette().text, fontSize: 12, fontWeight: 'normal' } }
+    }, true);
+  }
+
+  function draw() {
+    const colors = palette();
+    if (!analytics || (!analytics.porMes?.length && !analytics.porUsina?.length)) {
+      drawEmpty(byType, byTypeEl, message);
+      drawEmpty(byPlant, byPlantEl, message);
+      return;
+    }
+
+    const meses = analytics.porMes || [];
+    if (!meses.length) {
+      drawEmpty(byType, byTypeEl, 'Sem eventos no período.');
+    } else {
+      byType.setOption({
+        animationDuration: 350,
+        textStyle: { fontFamily: 'Inter, sans-serif' },
+        tooltip: {
+          trigger: 'axis', confine: true, axisPointer: { type: 'shadow' },
+          backgroundColor: colors.background, borderColor: colors.grid,
+          textStyle: { color: colors.text, fontSize: 11 },
+          valueFormatter: (v) => `${hours.format(v)} h`
+        },
+        legend: { top: 2, left: 10, right: 10, type: 'scroll', textStyle: { color: colors.text, fontSize: 10 } },
+        grid: { top: 44, left: 12, right: 16, bottom: meses.length > 14 ? 42 : 12, containLabel: true },
+        xAxis: {
+          type: 'category',
+          data: meses.map((m) => m.label),
+          axisLine: { lineStyle: { color: colors.grid } },
+          axisLabel: { color: colors.text, fontSize: 10, rotate: meses.length > 10 ? 35 : 0 }
+        },
+        yAxis: {
+          type: 'value', name: 'Horas (h)', nameTextStyle: { color: colors.text, fontSize: 10 },
+          axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compact.format(v) },
+          splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
+        },
+        dataZoom: meses.length > 14 ? [{ type: 'inside', zoomOnMouseWheel: false }, { type: 'slider', height: 14, bottom: 4 }] : [],
+        series: [
+          { name: 'MOD (HDP)', type: 'bar', stack: 'ons', barMaxWidth: 26, itemStyle: { color: colors.primary }, data: meses.map((m) => m.mod) },
+          { name: 'MPP (HDP)', type: 'bar', stack: 'ons', barMaxWidth: 26, itemStyle: { color: '#6ebe44' }, data: meses.map((m) => m.mpp) },
+          { name: 'Outras (HDP)', type: 'bar', stack: 'ons', barMaxWidth: 26, itemStyle: { color: '#f59721' }, data: meses.map((m) => m.outras) },
+          { name: 'Expurgadas ONS', type: 'bar', stack: 'ons', barMaxWidth: 26, itemStyle: { color: '#2db5ac', borderRadius: [3, 3, 0, 0] }, data: meses.map((m) => m.expurgo) }
+        ]
+      }, true);
+      byTypeEl.setAttribute('aria-label', `Horas programadas por mês e tipo (${meses.length} meses).`);
+    }
+
+    const usinas = [...(analytics.porUsina || [])].slice(0, 14).reverse();
+    if (!usinas.length) {
+      drawEmpty(byPlant, byPlantEl, 'Sem horas por usina no período.');
+    } else {
+      byPlant.setOption({
+        animationDuration: 350,
+        textStyle: { fontFamily: 'Inter, sans-serif' },
+        tooltip: {
+          trigger: 'axis', confine: true, axisPointer: { type: 'shadow' },
+          backgroundColor: colors.background, borderColor: colors.grid,
+          textStyle: { color: colors.text, fontSize: 11 },
+          valueFormatter: (v) => `${hours.format(v)} h`
+        },
+        legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
+        grid: { top: 40, left: 12, right: 20, bottom: 10, containLabel: true },
+        xAxis: {
+          type: 'value', name: 'Horas (h)', nameTextStyle: { color: colors.text, fontSize: 10 },
+          axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compact.format(v) },
+          splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
+        },
+        yAxis: {
+          type: 'category',
+          data: usinas.map((u) => u.usina),
+          axisLine: { lineStyle: { color: colors.grid } },
+          axisLabel: { color: colors.text, fontSize: 10, width: 110, overflow: 'truncate' }
+        },
+        series: [
+          { name: 'HDP Líquido', type: 'bar', stack: 'uhe', barMaxWidth: 18, itemStyle: { color: colors.primary }, data: usinas.map((u) => u.hdpLiquido) },
+          { name: 'Expurgo ONS', type: 'bar', stack: 'uhe', barMaxWidth: 18, itemStyle: { color: '#2db5ac', borderRadius: [0, 3, 3, 0] }, data: usinas.map((u) => u.expurgo) }
+        ]
+      }, true);
+      byPlantEl.setAttribute('aria-label', `Horas por usina: HDP líquido vs Expurgo ONS (${usinas.length} usinas).`);
+    }
+  }
+
+  let resizeRaf = 0;
+  function resize() {
+    if (resizeRaf) return;
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = 0;
+      if (byTypeEl.clientWidth && byTypeEl.clientHeight) byType.resize();
+      if (byPlantEl.clientWidth && byPlantEl.clientHeight) byPlant.resize();
+    });
+  }
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(resize);
+    observer.observe(byTypeEl);
+    observer.observe(byPlantEl);
+  } else {
+    window.addEventListener('resize', resize, { passive: true });
+  }
+  window.addEventListener('themechange', draw);
+
+  return {
+    resize,
+    render(data) {
+      analytics = data;
+      message = 'Nenhum evento programado encontrado para os filtros selecionados.';
+      section?.setAttribute('aria-busy', 'false');
+      draw();
+    },
+    showLoading() {
+      analytics = null;
+      message = 'Carregando análise ONS...';
+      section?.setAttribute('aria-busy', 'true');
+      draw();
+    },
+    showError() {
+      analytics = null;
+      message = 'Não foi possível carregar a análise ONS.';
+      section?.setAttribute('aria-busy', 'false');
       draw();
     }
   };

@@ -5,6 +5,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Logs
 *.log
@@ -16,9 +17,15 @@ pnpm-debug.log*
 
 # Builds e cobertura
 dist/
+dist_prev_*/
 build/
 coverage/
 .nyc_output/
+
+# Revisões locais temporárias e relatórios de migração
+review-*/
+migration-*-report*.json
+data/ons/ons_snapshot.json
 
 # Arquivos temporários e cache
 tmp/

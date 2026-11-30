@@ -20,16 +20,16 @@ está incluído. Não hospede somente a pasta `public`: a aplicação exige o se
    - Linux: `cp .env.example .env`
 2. Preencha `SQL_SERVER`, `SQL_DATABASE`, `SQL_USER` e `SQL_PASSWORD`.
    Ajuste `SQL_ENCRYPT` e `SQL_TRUST_SERVER_CERTIFICATE` ao certificado do SQL Server.
-3. Configure `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` e
+3. Configure `ENG_AZURE_TENANT_ID`, `ENG_AZURE_CLIENT_ID` e
    `AZURE_REDIRECT_URI=https://seu-dominio/blank.html`. Registre exatamente essa
    URI como retorno SPA no Microsoft Entra ID; veja `docs/AUTENTICACAO_SSO.md`.
-4. Gere um segredo com o comando abaixo e use o resultado em `SESSION_SECRET`:
+4. Gere um segredo com o comando abaixo e use o resultado em `ENG_SESSION_SECRET`:
 
    ```sh
    node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
    ```
 
-5. Defina `SESSION_COOKIE_SECURE=true` para HTTPS. Ajuste `PORT` e `HOST`;
+5. Defina `ENG_SESSION_COOKIE_SECURE=true` para HTTPS. Ajuste `PORT` e `HOST`;
    use `HOST=127.0.0.1` quando o proxy reverso estiver no mesmo servidor.
 6. Execute `npm start` na pasta copiada. As dependências já estão incluídas.
    Se precisar reinstalá-las no destino, use `npm ci --omit=dev` (requer acesso
@@ -41,6 +41,12 @@ Entra ID, permissões e SQL Server. O usuário deve existir no banco, estar ativ
 não bloqueado e com SSO habilitado.
 
 ## Banco e operação contínua
+
+Se ainda não aplicada no banco de destino, a migração de cenários simulados do Simulador FID está disponível em `npm run db:migrate:fid-scenarios` (cria `dbo.PERF_SIMULACAO_CENARIO` e `dbo.PERF_SIMULACAO_CENARIO_EVENTO`). Para diagnosticar o mapeamento de UHEs/UGs e parâmetros ONS em modo somente leitura, utilize `npm run db:inspect:ons`.
+
+A sincronização automática dos Parquets públicos do ONS é controlada por `ONS_AUTO_UPDATE_HOURS` (padrão `24`; `0` desativa) e armazena os arquivos em `ONS_DATA_DIR` (padrão `./data/ons`). A escrita automática em `dbo.PERF_KPI_PARAMETROS` permanece desativada por padrão (`ONS_SYNC_WRITE_SQL=false`) para proteger o banco de produção.
+
+Opcionalmente, a aplicação pode ser executada via Docker usando `Dockerfile` e `docker-compose.yml` incluídos na raiz do projeto, preservando integralmente o deploy tradicional com `npm start` e `npm run dist`.
 
 Se ainda não aplicada no banco de destino, a migração de numeração de riscos
 está disponível em `npm run db:migrate:risks`. A migração
@@ -104,3 +110,65 @@ usam GERAL. Usuários sem perfil continuam no index, sem menus operacionais.
 Não há criação automática de perfis ou concessões. Alterações exigem reiniciar o
 serviço para carregar o backend e atualizar os arquivos públicos. O usuário do SQL
 precisa ler as tabelas RBAC e de origem dos registros para autorização.
+
+## Segurança HTTP e desempenho
+
+Use HTTPS no endereço configurado em AZURE_REDIRECT_URI e ENG_SESSION_COOKIE_SECURE=true
+em produção. O .env existente não é alterado pela atualização. Os padrões novos de
+conexão são SQL_ENCRYPT=true e SQL_TRUST_SERVER_CERTIFICATE=false; o SQL Server precisa
+apresentar certificado válido e confiável. Configurações explícitas antigas prevalecem:
+revise o .env de produção antes da implantação. Nunca habilite DEV_AUTH_BYPASS em um
+servidor acessível por usuários. A imagem Docker executa como usuário node; o volume
+/app/data/ons deve permitir escrita pelo UID 1000.
+
+Todas as mutações verificam Origin contra a origem de AZURE_REDIRECT_URI e recusam
+Sec-Fetch-Site: cross-site. POST/PUT/PATCH de dados exigem application/json; clientes
+sem navegador podem omitir Origin, mas devem usar sessão e a mídia correta. As regras
+de ADMIN, RBAC e UHE continuam aplicadas. Host/URL inválidos retornam 400. O servidor
+limita cabeçalhos a 15 s e recebimento da requisição a 60 s. O proxy pode impor limites
+mais restritos, compressão gzip/Brotli e limites de requisições por cliente.
+
+O cache em memória atende somente /api/executive, depois da autenticação em cada
+requisição. ENG_READ_CACHE_TTL_MS controla a validade (padrão 15000 ms, máximo 60000;
+0 desativa). Há até 32 chaves, com reunião de consultas idênticas simultâneas, expiração
+após conclusão, sem guardar falhas. Mutações autenticadas invalidam o cache ao iniciar
+e ao terminar. Escritas externas e sincronizações automáticas podem levar até esse TTL
+para aparecer. Cada processo mantém seu próprio cache. Sessões, permissões e dados
+operacionais restritos por UHE não entram nesse cache. A consulta de capacidade não é
+duplicada no consolidado; /api/uhes deriva complexos da mesma consulta de usinas.
+
+Arquivos HTML usam no-store. Assets usam ETag, revalidação e HEAD, evitando transferir
+novamente arquivos sem alteração. Os cabeçalhos nosniff, Referrer-Policy, SAMEORIGIN
+e uma CSP parcial restringem objetos, base, formulários e enquadramento, preservando
+a ponte de retorno MSAL. Essa CSP não substitui escapar dados ao renderizar HTML.
+
+A importação Excel aceita até 5 MiB comprimidos, 16 MiB efetivamente descomprimidos,
+256 entradas ZIP, 16 abas, 10000 linhas no total, 64 colunas, 100000 células e 500000
+elementos XML. ZIPs multipartes, criptografados e ZIP64 não são suportados. O zlib
+limita a saída real, inclusive se o arquivo mentir sobre o tamanho. O XML é validado
+antes da construção do workbook, rejeitando DTD, índices esparsos e intervalos excessivos. Arquivos com nomes definidos (definedName)
+são recusados; use a planilha exportada pelo simulador como modelo. Mesclagens e
+validações não são necessárias para ler os valores e são ignoradas na importação.
+A exportação aceita até 5000 eventos. Há uma operação Excel por processo; outra
+operação simultânea recebe 429 e pode ser repetida após a conclusão da atual.
+
+## Validação de consultas em homologação
+
+As alterações preservam os períodos e critérios dos indicadores. O filtro de KPI por
+ano/mês evita construir uma data para cada linha, e o agregado de SAGER do desempenho
+é restringido às UGs das UHEs selecionadas antes de agrupar. A escolha efetiva dos
+índices e o ganho de CPU/leituras dependem dos planos e da distribuição dos dados.
+
+Antes de criar índices, obtenha os planos reais e STATISTICS IO/TIME em homologação
+para os filtros mais usados. Avalie os índices já existentes de ENG_ATIVOS_UHE
+(UHE_ID, ATIVO_UHE_ID), PERF_KPI_PARAMETROS (UHE_ID, ANO, MES), PERF_ONS_SAGER
+(UG_ID, INICIO) e PERF_DESLIG_FORCADO (ATIVO_UHE_ID, DATA_INICIO). Valide colunas,
+seletividade, custo de escrita e redundância antes de qualquer DDL. Nenhuma migração
+ou índice é criado automaticamente por esta atualização. Compare resultados dos
+indicadores, latência p50/p95 e leituras lógicas antes/depois com o mesmo volume
+e a mesma concorrência. Os testes locais usam dados fictícios; não comprovam ganho
+quantitativo em produção, nem validam o certificado SQL ou o fluxo real Entra ID.
+
+Referências: [HTTP Node.js](https://nodejs.org/docs/latest-v24.x/api/http.html),
+[node-mssql](https://tediousjs.github.io/node-mssql/),
+[JSZip](https://stuk.github.io/jszip/documentation/limitations.html).

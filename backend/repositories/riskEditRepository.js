@@ -58,6 +58,12 @@ function bindRisk(request, payload, creating = false, classification = {}) {
   for (const [key,max] of Object.entries(texts)) {
     const value = String((key === 'CRITICIDADE_SUBSISTEMA' ? classification.criticality : payload[key]) ?? '').trim();
     if (max !== sql.MAX && value.length > max) fail(`${key}: máximo de ${max} caracteres.`);
+    if (key === 'EVIDENCIA_LINK' && value) {
+      if (value.length > 2000) fail('EVIDENCIA_LINK: máximo de 2000 caracteres.');
+      let parsedUrl;
+      try { parsedUrl = new URL(value); } catch { fail('EVIDENCIA_LINK deve ser uma URL HTTP ou HTTPS válida.'); }
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) fail('EVIDENCIA_LINK deve usar protocolo HTTP ou HTTPS.');
+    }
     request.input(key, sql.NVarChar(max), value || null); fields.push(key);
   }
   for (const key of ['SOBRESSALENTE','CRITICIDADE']) {

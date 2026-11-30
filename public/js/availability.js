@@ -1,7 +1,7 @@
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
-import { buildAvailabilityChartData, createAvailabilityCharts } from './availability-charts.js';
+import { buildAvailabilityChartData, createAvailabilityCharts, createAvailabilityAnalyticsCharts } from './availability-charts.js';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const yearSelect = document.querySelector('#availability-year');
@@ -12,6 +12,8 @@ const status = document.querySelector('#availability-status');
 let requestId = 0;
 let scheduleRequestId = 0;
 let charts;
+let analyticsCharts;
+let latestAnalytics = null;
 const schedulesPage = document.querySelector('#availability-schedules-page');
 let overviewPosition = { x: 0, y: 0, focus: null };
 const scheduleColumns = [
@@ -29,6 +31,7 @@ function returnToAvailability() {
   document.querySelector('#availability-header').hidden = false;
   document.querySelector('#availability-overview').hidden = false;
   charts?.resize();
+  analyticsCharts?.resize();
   overviewPosition.focus?.focus({ preventScroll: true });
   window.scrollTo(overviewPosition.x, overviewPosition.y);
 }
@@ -149,12 +152,187 @@ function render(data) {
   document.querySelector('#availability-update').textContent = new Date().toLocaleString('pt-BR');
 }
 
+function fmtIsoDay(iso) {
+  if (!iso) return '—';
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso);
+}
+
+function renderCatalogTable() {
+  const tbody = document.querySelector('#availability-catalog-body');
+  const countEl = document.querySelector('#availability-catalog-count');
+  if (!tbody) return;
+  const eventos = latestAnalytics?.eventos || [];
+  const typeVal = document.querySelector('#catalog-filter-type')?.value || '';
+  const clsVal = document.querySelector('#catalog-filter-cls')?.value || '';
+  const statusVal = document.querySelector('#catalog-filter-status')?.value || 'plano';
+  const searchVal = (document.querySelector('#catalog-search')?.value || '').trim().toLowerCase();
+
+  const filtered = eventos.filter((m) => {
+    if (typeVal && m.tipo_manut !== typeVal) return false;
+    if (clsVal && (m.classificador || 'SEM_CLASS') !== clsVal) return false;
+    if (statusVal === 'plano' && !m.ativa_no_plano) return false;
+    if (statusVal === 'ativas' && !m.ativa_para_calculo) return false;
+    if (statusVal === 'expurgadas' && !(m.ativa_no_plano && (m.expurgo_horas || 0) > 0)) return false;
+    if (searchVal) {
+      const hay = `${m.usina} ${m.sigla_uhe} ${m.ug_str} ${m.tipo_manut} ${m.classificador} ${m.destino_ons} ${m.estagio} ${m.descricao_completa}`.toLowerCase();
+      if (!hay.includes(searchVal)) return false;
+    }
+    return true;
+  });
+
+  if (countEl) {
+    const totHdp = filtered.filter((e) => e.ativa_no_plano).reduce((s, e) => s + (Number(e.indisponibilidade_horas) || 0), 0);
+    const totExp = filtered.filter((e) => e.ativa_no_plano).reduce((s, e) => s + (Number(e.expurgo_horas) || 0), 0);
+    countEl.textContent = `Exibindo ${Math.min(filtered.length, 300)} de ${filtered.length} registro(s) · HDP Líq.: ${formatNumber(totHdp)} h · Expurgo ONS: ${formatNumber(totExp)} h`;
+  }
+
+  if (!filtered.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 14;
+    td.textContent = 'Nenhuma intervenção encontrada para os filtros selecionados.';
+    tr.append(td);
+    tbody.replaceChildren(tr);
+    return;
+  }
+
+  const rows = filtered.slice(0, 300).map((m) => {
+    const tr = document.createElement('tr');
+    const cols = [
+      m.usina || m.sigla_uhe || '—',
+      m.ug_str || '—',
+      m.tipo_manut || 'OUTROS',
+      m.classificador || '—',
+      m.estagio || '—',
+      fmtIsoDay(m.data_inicio),
+      fmtIsoDay(m.data_fim),
+      m.duracao_dias != null ? String(m.duracao_dias) : '—',
+      m.retorno_diario ? 'Sim (12h)' : 'Não (24h)',
+      formatNumber(m.horas_brutas),
+      formatNumber(m.expurgo_horas) + (m.expurgo_origem === 'CLASSIFICADOR_ONS' ? '*' : ''),
+      formatNumber(m.indisponibilidade_horas),
+      m.destino_ons || '—',
+      m.descricao_completa || m.descricao_breve || '—'
+    ];
+    cols.forEach((val, idx) => {
+      const td = document.createElement('td');
+      if (idx === 3 || idx === 12) {
+        const badge = document.createElement('span');
+        const cls = idx === 3
+          ? (m.grupo_ons === '7.1.3.2' ? 'franchise-ok' : m.grupo_ons === '7.1.3.1' ? 'franchise-no_limite' : '')
+          : (m.destino_ons === 'HRD' || m.destino_ons === 'HDCE' ? 'franchise-ok' : m.destino_ons === 'HDP' ? 'franchise-no_limite' : '');
+        badge.className = `franchise-badge ${cls}`.trim();
+        badge.textContent = String(val);
+        td.append(badge);
+      } else {
+        td.textContent = String(val);
+      }
+      tr.append(td);
+    });
+    return tr;
+  });
+  tbody.replaceChildren(...rows);
+}
+
+/** Renderiza KPIs regulatórios ONS, catálogo de intervenções e auditoria de franquias GIM/GMT. */
+function renderAnalytics(analytics) {
+  latestAnalytics = analytics || null;
+  const k = analytics?.kpis;
+  const setText = (sel, val) => { const el = document.querySelector(sel); if (el) el.textContent = val; };
+  if (!k) {
+    setText('#kpi-ons-eventos', '—');
+    setText('#kpi-ons-brutas', '—');
+    setText('#kpi-ons-expurgo', '—');
+    setText('#kpi-ons-expurgo-pct', 'Desconsiderado nas taxas TEIFa/TEIP');
+    setText('#kpi-ons-hdp', '—');
+    renderCatalogTable();
+    return;
+  }
+  setText('#kpi-ons-eventos', Number(k.totalEventos || 0).toLocaleString('pt-BR'));
+  setText('#kpi-ons-brutas', `${formatNumber(k.horasBrutas)} h`);
+  setText('#kpi-ons-expurgo', `${formatNumber(k.horasExpurgoOns)} h`);
+  setText('#kpi-ons-expurgo-pct', `${formatNumber(k.taxaExpurgoPct, true)} das brutas · ${k.qtdMpp || 0} MPP / ${k.qtdMod || 0} MOD`);
+  setText('#kpi-ons-hdp', `${formatNumber(k.horasLiquidasHdp)} h`);
+
+  const typeSel = document.querySelector('#catalog-filter-type');
+  if (typeSel) {
+    const prev = typeSel.value;
+    const types = analytics.tipos || [];
+    typeSel.replaceChildren(new Option('Todos os tipos', ''), ...types.map((t) => new Option(t, t)));
+    typeSel.value = types.includes(prev) ? prev : '';
+  }
+  const clsSel = document.querySelector('#catalog-filter-cls');
+  if (clsSel) {
+    const prev = clsSel.value;
+    const clss = analytics.classificadores || [];
+    clsSel.replaceChildren(
+      new Option('Todos classificadores', ''),
+      ...clss.map((c) => new Option(c === 'SEM_CLASS' ? 'Sem classificador' : c, c))
+    );
+    clsSel.value = clss.includes(prev) ? prev : '';
+  }
+  renderCatalogTable();
+
+  const list = analytics.auditoriaFranquias || [];
+  setText('#availability-franchise-count', `${list.length} registro(s)`);
+  const tbody = document.querySelector('#availability-franchise-body');
+  if (!tbody) return;
+  if (!list.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 11;
+    td.textContent = 'Nenhum evento com franquia GIM, GMT ou GIS encontrado para os filtros selecionados.';
+    tr.append(td);
+    tbody.replaceChildren(tr);
+    return;
+  }
+  const rows = list.map((item) => {
+    const tr = document.createElement('tr');
+    const isSemLimite = item.status === 'SEM_LIMITE' || item.limite_franquia_horas === null;
+    const cols = [
+      item.classificador,
+      item.usina,
+      item.numero_ug != null ? `UG${String(item.numero_ug).padStart(2, '0')}` : 'Usina',
+      item.periodo_anos,
+      formatNumber(item.horas_realizadas_sager ?? 0),
+      formatNumber(item.horas_planejadas ?? 0),
+      formatNumber(item.horas_expurgo_declarado),
+      isSemLimite ? 'Sem teto (100%)' : formatNumber(item.limite_franquia_horas),
+      isSemLimite ? '—' : formatNumber(item.saldo_franquia_horas),
+      isSemLimite ? '—' : formatNumber(item.uso_franquia_pct, true),
+      item.status
+    ];
+    cols.forEach((val, idx) => {
+      const td = document.createElement('td');
+      if (idx === 10) {
+        const badge = document.createElement('span');
+        badge.className = `franchise-badge franchise-${String(val).toLowerCase()}`;
+        badge.textContent = val === 'NO_LIMITE'
+          ? 'No limite'
+          : val === 'EXCEDIDO'
+            ? 'Excedido'
+            : val === 'SEM_LIMITE'
+              ? 'Expurgo 100%'
+              : 'OK';
+        td.append(badge);
+      } else {
+        td.textContent = String(val ?? '—');
+      }
+      tr.append(td);
+    });
+    return tr;
+  });
+  tbody.replaceChildren(...rows);
+}
+
 /** Consulta filtros e preserva o ano atual no catálogo; ignora cargas antigas. */
 async function loadAvailability() {
   if (!schedulesPage.hidden) returnToAvailability();
   ++scheduleRequestId;
   const current = ++requestId;
   charts.showLoading();
+  analyticsCharts.showLoading();
   status.textContent = 'Carregando dados...';
   document.querySelector('#availability-body').replaceChildren();
   document.querySelector('#availability-count').textContent = '';
@@ -168,12 +346,16 @@ async function loadAvailability() {
   };
   const unitQuery = new URLSearchParams(query);
   unitQuery.set('byUnit', 'true');
+  const analyticsQuery = new URLSearchParams();
+  if (yearSelect.value) analyticsQuery.set('year', yearSelect.value);
+  if (plantSelect.value) analyticsQuery.set('plant', plantSelect.value);
   try {
     const tableRequest = getJson(`/api/availability?${query}`);
     // Os gráficos por UG independem do modo de exibição escolhido para a tabela.
     const chartRequest = selection.year && selection.plant && !byUnitCheckbox.checked
       ? getJson(`/api/availability?${unitQuery}`) : tableRequest;
-    const [tableResult, chartResult] = await Promise.allSettled([tableRequest, chartRequest]);
+    const analyticsRequest = getJson(`/api/availability/analytics?${analyticsQuery}`);
+    const [tableResult, chartResult, analyticsResult] = await Promise.allSettled([tableRequest, chartRequest, analyticsRequest]);
     if (current !== requestId) return;
     if (tableResult.status === 'rejected') throw tableResult.reason;
     const data = tableResult.value;
@@ -184,9 +366,17 @@ async function loadAvailability() {
     render(data);
     if (chartResult.status === 'fulfilled') charts.render(buildAvailabilityChartData(chartResult.value.items, selection));
     else charts.showError();
+    if (analyticsResult.status === 'fulfilled') {
+      renderAnalytics(analyticsResult.value);
+      analyticsCharts.render(analyticsResult.value);
+    } else {
+      renderAnalytics(null);
+      analyticsCharts.showError();
+    }
   } catch (error) {
     if (current === requestId) {
       charts.showError();
+      analyticsCharts.showError();
       status.textContent = error.message || 'Não foi possível carregar as paradas programadas.';
     }
   }
@@ -195,6 +385,7 @@ async function loadAvailability() {
 /** Seleciona o ano atual, associa filtros e navegação e valida a sessão antes da carga. */
 async function init() {
   charts = createAvailabilityCharts();
+  analyticsCharts = createAvailabilityAnalyticsCharts();
   yearSelect.add(new Option(currentYear, currentYear));
   yearSelect.value = String(currentYear);
   replaceLocalIcons();
@@ -208,9 +399,16 @@ async function init() {
   });
   byUnitCheckbox.addEventListener('change', loadAvailability);
   document.querySelector('#availability-refresh').addEventListener('click', loadAvailability);
+  document.querySelector('#catalog-filter-type')?.addEventListener('change', renderCatalogTable);
+  document.querySelector('#catalog-filter-cls')?.addEventListener('change', renderCatalogTable);
+  document.querySelector('#catalog-filter-status')?.addEventListener('change', renderCatalogTable);
+  let catalogSearchTimer = null;
+  document.querySelector('#catalog-search')?.addEventListener('input', () => {
+    clearTimeout(catalogSearchTimer);
+    catalogSearchTimer = setTimeout(renderCatalogTable, 150);
+  });
   try {
-    await initializeAuthenticatedPage();
-    await loadAvailability();
+    await Promise.all([initializeAuthenticatedPage(), loadAvailability()]);
   } catch (error) {
     charts.showError();
     status.textContent = error.message;

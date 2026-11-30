@@ -33,6 +33,15 @@ function createDatabaseConfig() {
   const missing = required.filter((name) => !process.env[name]);
   if (missing.length) throw new Error(`Configuração do banco incompleta: ${missing.join(', ')}`);
 
+  const parsedMax = Number(process.env.SQL_POOL_MAX);
+  const parsedMin = Number(process.env.SQL_POOL_MIN);
+  const parsedRequestTimeout = Number(process.env.SQL_REQUEST_TIMEOUT_MS);
+  const poolMax = Number.isFinite(parsedMax) ? Math.min(100, Math.max(5, Math.trunc(parsedMax))) : 20;
+  const poolMin = Number.isFinite(parsedMin) ? Math.min(poolMax, Math.max(0, Math.trunc(parsedMin))) : 2;
+  const requestTimeout = Number.isFinite(parsedRequestTimeout)
+    ? Math.min(300000, Math.max(5000, Math.trunc(parsedRequestTimeout)))
+    : 30000;
+
   const address = parseServerAddress(process.env.SQL_SERVER);
   return {
     server: address.server,
@@ -41,11 +50,11 @@ function createDatabaseConfig() {
     user: process.env.SQL_USER,
     password: process.env.SQL_PASSWORD,
     connectionTimeout: 15000,
-    requestTimeout: 30000,
-    pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
+    requestTimeout,
+    pool: { max: poolMax, min: poolMin, idleTimeoutMillis: 30000 },
     options: {
-      encrypt: process.env.SQL_ENCRYPT === 'true',
-      trustServerCertificate: process.env.SQL_TRUST_SERVER_CERTIFICATE !== 'false',
+      encrypt: process.env.SQL_ENCRYPT !== 'false',
+      trustServerCertificate: process.env.SQL_TRUST_SERVER_CERTIFICATE === 'true',
       enableArithAbort: true,
       ...address.options
     }
@@ -56,11 +65,14 @@ function createDatabaseConfig() {
 function getPool() {
   if (!poolPromise) {
     const pool = new sql.ConnectionPool(createDatabaseConfig());
-    pool.on('error', () => { poolPromise = null; });
-    poolPromise = pool.connect().catch((error) => {
-      poolPromise = null;
+    // O driver recupera conexões defeituosas no mesmo pool.
+    pool.on('error', error => console.error('Erro no pool SQL:', error.code || 'SQL_ERROR'));
+    const connection = pool.connect().catch(async (error) => {
+      if (poolPromise === connection) poolPromise = null;
+      await pool.close().catch(() => {});
       throw error;
     });
+    poolPromise = connection;
   }
   return poolPromise;
 }
@@ -68,8 +80,9 @@ function getPool() {
 /** Fecha o pool durante desligamentos controlados ou testes. */
 async function closePool() {
   if (!poolPromise) return;
-  const pool = await poolPromise.catch(() => null);
+  const connection = poolPromise;
   poolPromise = null;
+  const pool = await connection.catch(() => null);
   if (pool) await pool.close();
 }
 

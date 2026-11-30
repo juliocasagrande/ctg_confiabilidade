@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
+    <title>Sem conexão — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="stylesheet" href="/css/themes-CTG.css" />
+    <link rel="stylesheet" href="/css/pwa.css" />
+  </head>
+  <body class="pwa-offline-body">
+    <main class="pwa-offline-shell" role="main">
+      <section class="pwa-offline-card" aria-labelledby="offline-title">
+        <div class="pwa-offline-brand">
+          <img class="logo pwa-offline-logo" src="/assets/ctg-dark.png" alt="CTG Brasil" />
+        </div>
+        <div class="pwa-offline-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="2" y1="2" x2="22" y2="22"></line>
+            <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+            <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+            <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+            <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+            <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+          </svg>
+        </div>
+        <h1 id="offline-title">Você está sem conexão</h1>
+        <p class="pwa-offline-message">
+          Os dados operacionais do painel exigem comunicação ativa com o servidor da CTG Brasil.
+          Verifique sua rede ou VPN corporativa e tente novamente.
+        </p>
+        <div class="pwa-offline-actions">
+          <button type="button" class="pwa-btn pwa-btn-primary" id="offline-retry-btn">Tentar novamente</button>
+          <a class="pwa-btn pwa-btn-secondary" href="/index.html">Ir para o painel</a>
+        </div>
+        <p class="pwa-offline-status" id="offline-status" role="status" aria-live="polite">
+          Aguardando restabelecimento da conexão...
+        </p>
+      </section>
+    </main>
+    <script src="/js/offline.js" defer></script>
+  </body>
+</html>
