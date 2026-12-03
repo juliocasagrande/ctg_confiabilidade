@@ -22,7 +22,8 @@ function formatDateTime(value) {
   if (!value) return '—';
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
-    timeStyle: 'short'
+    timeStyle: 'short',
+    timeZone: 'UTC'
   }).format(new Date(value));
 }
 
@@ -52,11 +53,7 @@ async function listExecutiveLastUpdate(complexName = null) {
 }
 
 /** Normaliza os seis KPIs executivos retornados pelas fontes operacionais. */
-async function listExecutiveKpis(complexName = null) {
-  const pool = await getPool();
-  const result = await pool.request()
-    .input('complexName', sql.NVarChar(255), complexName || null)
-    .query(`
+const EXECUTIVE_KPIS_SQL = `
     DECLARE @Agora datetime2 = SYSDATETIME();
     DECLARE @Hoje date = CAST(@Agora AS date);
     DECLARE @MesAtual date = DATEFROMPARTS(YEAR(@Hoje), MONTH(@Hoje), 1);
@@ -314,6 +311,7 @@ async function listExecutiveKpis(complexName = null) {
       INNER JOIN dbo.ENG_UHES AS U
         ON U.UP_COD = PM.UHE_ID
       WHERE PM.ANO = YEAR(@Hoje)
+        AND UPPER(LTRIM(RTRIM(ISNULL(PM.STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
       GROUP BY PM.MES
     ),
@@ -329,6 +327,7 @@ async function listExecutiveKpis(complexName = null) {
       WHERE PM.ANO = YEAR(@Hoje)
         AND PM.PLANO = 'SIM'
         AND PM.TIPO_ID IN (2, 3, 4, 5, 6, 7)
+        AND UPPER(LTRIM(RTRIM(ISNULL(PM.STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
     ),
     Spark AS
@@ -419,9 +418,10 @@ async function listExecutiveKpis(complexName = null) {
     FROM @Kpis
     ORDER BY sortOrder
     OPTION (MAXRECURSION 100);
-  `);
+  `;
 
-  return result.recordset.map((row) => ({
+function mapExecutiveKpis(rows) {
+  return rows.map((row) => ({
     label: row.label,
     value: row.value,
     note: row.note,
@@ -434,13 +434,17 @@ async function listExecutiveKpis(complexName = null) {
   }));
 }
 
-/**
- * Retorna a projeção de dezembro e os históricos anuais de disponibilidade e FID.
- * A view contém uma linha adicional (UHE_ID = 0) consolidando toda a empresa.
- */
-async function listCurrentYearAvailabilityProjection(complexName = null) {
+
+/** Mantém a API de consulta individual para consumidores existentes. */
+async function listExecutiveKpis(complexName = null) {
   const pool = await getPool();
-  const result = await pool.request().query(`
+  const result = await pool.request()
+    .input('complexName', sql.NVarChar(255), complexName || null)
+    .query(EXECUTIVE_KPIS_SQL);
+  return mapExecutiveKpis(result.recordset);
+}
+
+const ANNUAL_PROJECTION_SQL = `
     SELECT
       D.ORDEM AS sortOrder,
       D.UHE_ID AS id,
@@ -487,9 +491,10 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
       CASE WHEN D.UHE_ID = 0 OR UPPER(LTRIM(RTRIM(D.UHE_SIGLA))) = 'CTG' THEN 1 ELSE 0 END,
       D.ORDEM,
       D.UHE
-  `);
+  `;
 
-  const availabilityRows = result.recordset.filter((row) => nullableNumber(row.decemberIndex) !== null);
+function mapAnnualAvailability(rows, complexName = null) {
+  const availabilityRows = rows.filter((row) => nullableNumber(row.decemberIndex) !== null);
   const allItems = availabilityRows.map((row) => ({
     order: Number(row.sortOrder) || 0,
     id: Number(row.id),
@@ -509,7 +514,7 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
     ? allItems.filter((item) => item.isCtg || item.complexName === complexName)
     : allItems;
 
-  const year = result.recordset[0]?.year || new Date().getFullYear();
+  const year = rows[0]?.year || new Date().getFullYear();
   const monthFields = [
     ['jan', 'januaryIndex'], ['fev', 'februaryIndex'], ['mar', 'marchIndex'],
     ['abr', 'aprilIndex'], ['mai', 'mayIndex'], ['jun', 'juneIndex'],
@@ -553,12 +558,38 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
     items,
     history: buildHistory(availabilityRows, monthFields, goalFields, toPercentage),
     fidHistory: buildHistory(
-      result.recordset,
+      rows,
       monthFields.map(([month, field]) => [month, field.replace('Index', 'Fid')]),
       goalFields.map(([key]) => [key, `fid${key[0].toUpperCase()}${key.slice(1)}`]),
       nullableNumber
     )
   };
+}
+
+
+async function listCurrentYearAvailabilityProjection(complexName = null) {
+  const pool = await getPool();
+  const { executiveCache } = require('../services/readCache');
+  const rows = await executiveCache.get('performance:annual-rows', async () => {
+    const result = await pool.request().query(ANNUAL_PROJECTION_SQL);
+    return result.recordset;
+  });
+  return mapAnnualAvailability(rows, complexName);
+}
+
+/** Reutiliza leituras entre filtros, sem serializar as consultas originais. */
+async function getExecutiveKpiData(complexName = null) {
+  const { executiveCache } = require('../services/readCache');
+  const kpisFor = complex => executiveCache.get(
+    'performance:kpis:' + JSON.stringify(complex || null),
+    () => listExecutiveKpis(complex)
+  );
+  const [kpis, ctgKpis, annualAvailability] = await Promise.all([
+    kpisFor(complexName),
+    complexName ? kpisFor(null) : Promise.resolve(null),
+    listCurrentYearAvailabilityProjection(complexName)
+  ]);
+  return { kpis, ctgKpis, annualAvailability };
 }
 
 /** Retorna as paradas forçadas e metas por UHE, incluindo o total da CTG Brasil. */
@@ -848,6 +879,7 @@ async function listPeriodSummary(complexName = null) {
         ON U.UP_COD = PM.UHE_ID
       WHERE PM.PLANO = 'sim'
         AND PM.TIPO_ID IN (2, 3, 4, 5, 6, 7)
+        AND UPPER(LTRIM(RTRIM(ISNULL(PM.STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND PM.INICIO >= @InicioAnterior
         AND PM.INICIO <= @Agora
         AND (@complexName IS NULL OR LTRIM(RTRIM(U.POLO_NOME)) = @complexName)
@@ -978,6 +1010,7 @@ async function listPlantPerformance(complexName = null) {
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE ANO = YEAR(SYSDATETIME())
         AND PLANO = 'sim'
+        AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND TIPO_ID IN (2, 3, 4, 5, 6, 7)
       GROUP BY UHE_ID
     ),
@@ -1054,6 +1087,7 @@ async function listPlantPerformance(complexName = null) {
 }
 
 module.exports = {
+  getExecutiveKpiData,
   listCurrentYearAvailabilityProjection,
   listExecutiveKpis,
   listForcedOutageHistory,

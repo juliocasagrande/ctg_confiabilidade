@@ -18,6 +18,52 @@ function parseFilter(value, name, max = 2147483647) {
   return number;
 }
 
+
+
+/** Consulta de cálculo original, compartilhada pelos modos por UHE e por UG. */
+function availabilitySelect(byUnit) {
+  const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+  return `
+      SELECT D.UHE_ID, D.UHE, D.ANO, ${!byUnit ? '' : 'D.UG_ID, D.UG,'}
+        ${months.map((month) => `SUM(D.[${month}]) AS [${month}]`).join(', ')},
+        DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) * ${byUnit ? '1' : 'D.NR_UGS'} AS TotalHorasAno,
+        SUM(D.INDISP_HORAS) AS INDISPONIBILIDADE,
+        (1 - SUM(D.INDISP_HORAS) / NULLIF(1.0 *
+          DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) *
+          ${!byUnit ? 'D.NR_UGS' : '1'}, 0)) * 100 AS DISPONIBILIDADE
+      FROM dbo.vPERF_DISPONIBILIDADE_UGS D
+      WHERE (@year IS NULL OR D.ANO = @year)
+        AND (@plant IS NULL OR D.UHE_ID = @plant)
+        AND (@allowedPlants IS NULL OR D.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
+      GROUP BY D.UHE_ID, D.UHE, D.NR_UGS, D.ORDEM, D.ANO ${!byUnit ? '' : ', D.UG_ID, D.UG'}
+      ORDER BY D.ORDEM, D.UHE, D.ANO DESC ${!byUnit ? '' : ', D.UG, D.UG_ID'};`;
+}
+
+/** Catálogos mantêm a ordenação SQL e o escopo RBAC de cada conjunto de usinas. */
+async function loadAvailabilityCatalog(pool, allowedPlantIds) {
+  const { catalogCache } = require('../services/readCache');
+  const scope = allowedPlantIds == null ? null : [...new Set(allowedPlantIds.map(Number))].sort((a, b) => a - b);
+  return catalogCache.get('availability-catalog:' + JSON.stringify(scope), async () => {
+    const result = await pool.request()
+      .input('allowedPlants', sql.NVarChar(sql.MAX), scope == null ? null : JSON.stringify(scope))
+      .query(`
+        SELECT DISTINCT UHE_ID AS id, UHE AS name, ORDEM, ANO
+        FROM dbo.vPERF_DISPONIBILIDADE_UGS
+        WHERE (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
+        ORDER BY ORDEM, name;
+      `);
+    const plants = new Map();
+    for (const row of result.recordset) {
+      const key = JSON.stringify([row.id, row.name, row.ORDEM]);
+      if (!plants.has(key)) plants.set(key, { id: row.id, name: row.name });
+    }
+    return {
+      years: [...new Set(result.recordset.map(row => row.ANO))].sort((a, b) => b - a),
+      plants: [...plants.values()]
+    };
+  });
+}
+
 /**
  * Consulta a disponibilidade anual na view vPERF_DISPONIBILIDADE_UGS.
  * @param {Object} filters Filtros opcionais da consulta.
@@ -33,38 +79,21 @@ async function listAvailability(filters = {}) {
   const year = parseFilter(filters.year, 'ano', 9998);
   const plant = parseFilter(filters.plant, 'UHE');
   const byUnit = plant !== null && filters.byUnit === true;
+  const includeUnits = plant !== null && !byUnit && filters.includeUnits === true;
   const pool = await getPool();
-  const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
-  const result = await pool.request()
-    .input('allowedPlants',sql.NVarChar(sql.MAX),filters.allowedPlantIds==null ? null : JSON.stringify(filters.allowedPlantIds))
-    .input('year', sql.Int, year)
-    .input('plant', sql.Int, plant)
-    .query(`
-      SELECT D.UHE_ID, D.UHE, D.ANO, ${!byUnit ? '' : 'D.UG_ID, D.UG,'}
-        ${months.map((month) => `SUM(D.[${month}]) AS [${month}]`).join(', ')},
-        DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) * ${byUnit ? '1' : 'D.NR_UGS'} AS TotalHorasAno,
-        SUM(D.INDISP_HORAS) AS INDISPONIBILIDADE,
-        (1 - SUM(D.INDISP_HORAS) / NULLIF(1.0 *
-          DATEDIFF(HOUR, DATEFROMPARTS(D.ANO, 1, 1), DATEFROMPARTS(D.ANO + 1, 1, 1)) *
-          ${!byUnit ? 'D.NR_UGS' : '1'}, 0)) * 100 AS DISPONIBILIDADE
-      FROM dbo.vPERF_DISPONIBILIDADE_UGS D
-      WHERE (@year IS NULL OR D.ANO = @year)
-        AND (@plant IS NULL OR D.UHE_ID = @plant)
-        AND (@allowedPlants IS NULL OR D.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
-      GROUP BY D.UHE_ID, D.UHE, D.NR_UGS, D.ORDEM, D.ANO ${!byUnit ? '' : ', D.UG_ID, D.UG'}
-      ORDER BY D.ORDEM, D.UHE, D.ANO DESC ${!byUnit ? '' : ', D.UG, D.UG_ID'};
-
-      SELECT DISTINCT ANO FROM dbo.vPERF_DISPONIBILIDADE_UGS
-      WHERE (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ANO DESC;
-      SELECT DISTINCT UHE_ID AS id, UHE AS name, ORDEM
-      FROM dbo.vPERF_DISPONIBILIDADE_UGS
-      WHERE (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))) ORDER BY ORDEM, UHE;
-    `);
+  const [catalogs, result] = await Promise.all([
+    loadAvailabilityCatalog(pool, filters.allowedPlantIds),
+    pool.request()
+      .input('allowedPlants', sql.NVarChar(sql.MAX), filters.allowedPlantIds == null ? null : JSON.stringify(filters.allowedPlantIds))
+      .input('year', sql.Int, year)
+      .input('plant', sql.Int, plant)      .query(availabilitySelect(byUnit) + (includeUnits ? availabilitySelect(true) : ''))
+  ]);
   return {
     items: result.recordsets[0],
-    years: result.recordsets[1].map((row) => row.ANO),
-    plants: result.recordsets[2].map(({ id, name }) => ({ id, name })),
-    mode: byUnit ? 'units' : 'plants'
+    years: catalogs.years,
+    plants: catalogs.plants,
+    mode: byUnit ? 'units' : 'plants',
+    ...(includeUnits ? { unitItems: result.recordsets[1] } : {})
   };
 }
 
@@ -99,6 +128,7 @@ async function listAvailabilitySchedules(filters = {}) {
         EXPURGO_HORAS, INDISP_HORAS
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE plano = 'sim' AND baseline = 'sim'
+        AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND ANO = @year AND UHE_ID = @plant
         AND (@unit IS NULL OR UG_ID = @unit)
       ORDER BY INICIO, UG, PLAN_ID;
@@ -125,6 +155,7 @@ async function listAvailabilityAnalytics(filters = {}) {
         EXPURGO_HORAS, INDISP_HORAS, PLANO, BASELINE
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE PLANO = 'Sim'
+        AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND UPPER(LTRIM(RTRIM(ISNULL(CLASSIFICACAO, '')))) IN ('GIM', 'GMT', 'GIS', 'GMP')
         AND (@plant IS NULL OR UHE_ID = @plant)
         AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
@@ -143,6 +174,7 @@ async function listAvailabilityAnalytics(filters = {}) {
           EXPURGO_HORAS, INDISP_HORAS, PLANO, BASELINE
         FROM dbo.vPLAN_MANUTENCAO_UGS
         WHERE PLANO = 'Sim'
+          AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
           AND (@onlyBaseline = 0 OR BASELINE = 'Sim')
           AND (@year IS NULL OR ANO = @year)
           AND (@plant IS NULL OR UHE_ID = @plant)

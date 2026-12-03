@@ -1,15 +1,15 @@
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
-let zlib = null;
-try { zlib = require('node:zlib'); } catch { zlib = null; }
+const { negotiateEncoding, compressBuffer } = require('./backend/services/httpCompression');
+const { createRateLimiter } = require('./backend/services/requestRateLimiter');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const { handleApiRequest } = require('./backend/controllers/dashboardController');
 const { handleAuthRequest, authenticateRequest, assertSameOrigin } = require('./backend/controllers/authController');
 const { getAuthConfig } = require('./backend/config/auth');
 const { authorizePage } = require('./backend/services/authorizationService');
 
-const { executiveCache } = require('./backend/services/readCache');
+const { executiveCache, catalogCache } = require('./backend/services/readCache');
 
 const PORT = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
 const HOST = String(process.env.HOST || '0.0.0.0');
@@ -34,10 +34,11 @@ const MIME_TYPES = {
 
 const COMPRESSIBLE_EXTENSIONS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg']);
 const PUBLIC_HTML_PAGES = new Set(['/login.html', '/blank.html', '/offline.html']);
-const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel))$/;
+const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|commit-planning|scenarios(?:\/\d+)?))$/;
 const READ_ONLY_POST_ROUTES = new Set([
   '/api/mpp-scheduler/preview',
   '/api/fid-simulator/export-excel',
+  '/api/fid-simulator/export-projection-excel',
   '/api/fid-simulator/import-excel'
 ]);
 const CSP_POLICY = [
@@ -57,59 +58,23 @@ const CSP_POLICY = [
 ].join('; ');
 
 const COMPRESSED_STATIC_CACHE = new Map();
+const STATIC_COMPRESSIONS = new Map();
 const MAX_COMPRESSED_CACHE_ENTRIES = 48;
 const MAX_CACHEABLE_STATIC_BYTES = 2 * 1024 * 1024;
 const MIN_COMPRESS_BYTES = 1024;
 
-const RATE_LIMIT_BUCKETS = new Map();
+const rateLimiter = createRateLimiter();
 const RATE_LIMIT_RULES = [
   { pattern: /^\/api\/auth\/azure-login$/, limit: 30, windowMs: 60_000 },
-  { pattern: /^\/api\/fid-simulator\/(?:import-excel|export-excel)$/, limit: 20, windowMs: 60_000 },
+  { pattern: /^\/api\/fid-simulator\/(?:import-excel|export-excel|export-projection-excel)$/, limit: 20, windowMs: 60_000 },
   { pattern: /^\/api\/settings\/ons-sync$/, method: 'POST', limit: 10, windowMs: 60_000 },
   { pattern: /^\/api\/mpp-scheduler\/preview$/, limit: 40, windowMs: 60_000 }
 ];
 
-/** Limite de taxa em memória por IP e rota sensível/custosa. */
+/** Limita rotas autenticadas por usuário; o login usa o IP de origem confiável. */
 function checkRateLimit(request, pathname) {
-  const rule = RATE_LIMIT_RULES.find((item) => item.pattern.test(pathname) && (!item.method || item.method === request.method));
-  if (!rule) return true;
-  const ip = String(request.socket?.remoteAddress || 'local');
-  const key = `${rule.pattern.source}:${ip}`;
-  const now = Date.now();
-  let bucket = RATE_LIMIT_BUCKETS.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    if (RATE_LIMIT_BUCKETS.size >= 1000) {
-      for (const [k, v] of RATE_LIMIT_BUCKETS) if (v.resetAt <= now) RATE_LIMIT_BUCKETS.delete(k);
-      if (RATE_LIMIT_BUCKETS.size >= 1000) RATE_LIMIT_BUCKETS.clear();
-    }
-    bucket = { count: 0, resetAt: now + rule.windowMs };
-    RATE_LIMIT_BUCKETS.set(key, bucket);
-  }
-  bucket.count += 1;
-  return bucket.count <= rule.limit;
-}
-
-/** Negocia compressão HTTP (Brotli preferencial, fallback gzip). */
-function negotiateEncoding(request) {
-  if (!zlib || !request?.headers) return null;
-  const accept = String(request.headers['accept-encoding'] || '').toLowerCase();
-  if (/\bbr\b/.test(accept) && typeof zlib.brotliCompressSync === 'function') return 'br';
-  if (/\bgzip\b/.test(accept) && typeof zlib.gzipSync === 'function') return 'gzip';
-  return null;
-}
-
-/** Comprime um Buffer com nível adequado para respostas dinâmicas ou estáticas. */
-function compressBuffer(buffer, encoding, isStatic = false) {
-  if (encoding === 'br') {
-    const quality = isStatic ? 5 : 4;
-    return zlib.brotliCompressSync(buffer, {
-      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality }
-    });
-  }
-  if (encoding === 'gzip') {
-    return zlib.gzipSync(buffer, { level: isStatic ? 6 : 5 });
-  }
-  return buffer;
+  const rule = RATE_LIMIT_RULES.find(item => item.pattern.test(pathname) && (!item.method || item.method === request.method));
+  return rateLimiter(request, rule);
 }
 
 /** Envia uma resposta JSON padronizada, comprimida quando benéfico. */
@@ -123,13 +88,15 @@ function sendJson(response, statusCode, payload, request = null) {
     const raw = Buffer.from(json, 'utf8');
     const encoding = raw.length >= MIN_COMPRESS_BYTES ? negotiateEncoding(request) : null;
     if (encoding) {
-      const compressed = compressBuffer(raw, encoding, false);
-      headers['Content-Encoding'] = encoding;
       headers['Vary'] = 'Accept-Encoding';
-      headers['Content-Length'] = compressed.length;
-      response.writeHead(statusCode, headers);
-      response.end(compressed);
-      return;
+      return compressBuffer(raw, encoding, false).then(compressed => {
+        if (response.destroyed || response.writableEnded) return;
+        if (compressed) headers['Content-Encoding'] = encoding;
+        const body = compressed || raw;
+        headers['Content-Length'] = body.length;
+        response.writeHead(statusCode, headers);
+        response.end(body);
+      }).catch(() => { if (typeof response.destroy === 'function') response.destroy(); });
     }
     headers['Content-Length'] = raw.length;
     response.writeHead(statusCode, headers);
@@ -184,6 +151,7 @@ function serveStatic(requestPath, response, request) {
 
   const deliver = (resolvedPath) => {
     fs.stat(resolvedPath, (statError, stats) => {
+      if (response.destroyed || response.writableEnded) return;
       if (statError || !stats.isFile()) {
         sendJson(response, 404, { error: 'Recurso não encontrado.' }, request);
         return;
@@ -211,10 +179,12 @@ function serveStatic(requestPath, response, request) {
         && typeof fs.readFile === 'function'
       ) ? negotiateEncoding(request) : null;
 
-      if (encoding && stats.size <= MAX_CACHEABLE_STATIC_BYTES) {
+      if (encoding && stats.size <= MAX_CACHEABLE_STATIC_BYTES
+        && (STATIC_COMPRESSIONS.size < MAX_COMPRESSED_CACHE_ENTRIES || STATIC_COMPRESSIONS.has(`${resolvedPath}:${etag}:${encoding}`))) {
         const cacheKey = `${resolvedPath}:${etag}:${encoding}`;
         const cached = COMPRESSED_STATIC_CACHE.get(cacheKey);
         const sendCompressed = (buf) => {
+          if (response.destroyed || response.writableEnded) return;
           response.writeHead(200, {
             'Content-Type': contentType,
             'Cache-Control': cacheControl,
@@ -232,17 +202,32 @@ function serveStatic(requestPath, response, request) {
           sendCompressed(cached);
           return;
         }
-        fs.readFile(resolvedPath, (readError, raw) => {
-          if (readError) {
-            if (!response.headersSent) sendJson(response, 500, { error: 'Não foi possível ler o recurso.' }, request);
-            return;
-          }
-          const compressed = compressBuffer(raw, encoding, true);
-          if (COMPRESSED_STATIC_CACHE.size >= MAX_COMPRESSED_CACHE_ENTRIES) {
-            COMPRESSED_STATIC_CACHE.delete(COMPRESSED_STATIC_CACHE.keys().next().value);
-          }
-          COMPRESSED_STATIC_CACHE.set(cacheKey, compressed);
-          sendCompressed(compressed);
+        let pending = STATIC_COMPRESSIONS.get(cacheKey);
+        if (!pending) {
+          pending = new Promise((resolve, reject) => fs.readFile(resolvedPath, (error, raw) => error ? reject(error) : resolve(raw)))
+            .then(async raw => ({ raw, compressed: await compressBuffer(raw, encoding, true) }))
+            .then(result => {
+              if (result.compressed) {
+                if (COMPRESSED_STATIC_CACHE.size >= MAX_COMPRESSED_CACHE_ENTRIES) {
+                  COMPRESSED_STATIC_CACHE.delete(COMPRESSED_STATIC_CACHE.keys().next().value);
+                }
+                COMPRESSED_STATIC_CACHE.set(cacheKey, result.compressed);
+              }
+              return result;
+            }).finally(() => STATIC_COMPRESSIONS.delete(cacheKey));
+          STATIC_COMPRESSIONS.set(cacheKey, pending);
+        }
+        pending.then(({ raw, compressed }) => {
+          if (response.destroyed || response.writableEnded) return;
+          if (compressed) { sendCompressed(compressed); return; }
+          response.writeHead(200, {
+            'Content-Type': contentType, 'Cache-Control': cacheControl,
+            'Vary': 'Accept-Encoding', 'Content-Length': raw.length, ...extraHeaders
+          });
+          response.end(request.method === 'HEAD' ? undefined : raw);
+        }).catch(() => {
+          if (!response.destroyed && !response.headersSent) sendJson(response, 500, { error: 'Não foi possível ler o recurso.' }, request);
+          else if (typeof response.destroy === 'function') response.destroy();
         });
         return;
       }
@@ -321,11 +306,11 @@ async function handleRequest(request, response) {
           && !/^application\/json(?:\s*;|$)/i.test(String(request.headers['content-type'] || ''))) {
           respondJson(response, 415, { error: 'Envie o conteúdo como application/json.' }); return;
         }
-        const maxContentLength = LARGE_BODY_ROUTE_PATTERN.test(url.pathname) ? 7 * 1024 * 1024 : 512 * 1024;
+        const maxContentLength = LARGE_BODY_ROUTE_PATTERN.test(url.pathname) ? 14 * 1024 * 1024 : 512 * 1024;
         if (Number(request.headers['content-length']) > maxContentLength) {
           respondJson(response, 413, { error: 'O conteúdo enviado ultrapassa o limite permitido.' }); return;
         }
-        if (!checkRateLimit(request, url.pathname)) {
+        if (url.pathname.startsWith('/api/auth/') && !checkRateLimit(request, url.pathname)) {
           respondJson(response, 429, { error: 'Muitas requisições em sequência. Aguarde um instante.' }); return;
         }
       }
@@ -349,12 +334,17 @@ async function handleRequest(request, response) {
         }
       }
 
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !checkRateLimit(request, url.pathname)) {
+        respondJson(response, 429, { error: 'Muitas requisições em sequência. Aguarde um instante.' }); return;
+      }
+
       const invalidatesExecutive = !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
         && !READ_ONLY_POST_ROUTES.has(url.pathname)
         && !url.pathname.startsWith('/api/fid-simulator/scenarios');
       if (invalidatesExecutive) {
-        executiveCache.clear();
-        if (typeof response.once === 'function') response.once('finish', () => executiveCache.clear());
+        const clearReadCaches = () => { executiveCache.clear(); if (catalogCache) catalogCache.clear(); };
+        clearReadCaches();
+        if (typeof response.once === 'function') response.once('finish', clearReadCaches);
       }
       const handled = await handleApiRequest(request, response, url, respondJson);
       if (!handled) respondJson(response, 404, { error: 'Endpoint não encontrado.' });

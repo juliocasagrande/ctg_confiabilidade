@@ -1,3 +1,4 @@
+import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchExecutiveDashboard, fetchActiveUhes } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
 import { initializeAuthenticatedPage } from "./auth-session.js";
@@ -298,15 +299,15 @@ function renderAvailabilityProjection(projection) {
       left: "center",
       itemWidth: 14,
       itemHeight: 7,
-      itemGap: 8,
+      itemGap: 16,
       textStyle: {
         color: theme.text,
-        fontFamily: "Barlow Condensed",
-        fontSize: 9,
+        fontFamily: "Inter, sans-serif",
+        fontSize: 12,
       },
       data: ["ID_DEZ", "Goal 80", "Goal 100", "Goal 120"],
     },
-    grid: { top: 38, left: 42, right: 10, bottom: 46 },
+    grid: { top: 48, left: 50, right: 24, bottom: 46 },
     xAxis: {
       type: "category",
       data: categories,
@@ -315,9 +316,9 @@ function renderAvailabilityProjection(projection) {
       axisLabel: {
         interval: 0,
         color: theme.text,
-        fontSize: 9,
+        fontSize: 12,
         formatter: (value) => (value === "CTG" ? `{ctg|${value}}` : value),
-        rich: { ctg: { color: theme.blue, fontWeight: 700 } },
+        rich: { ctg: { color: theme.blue, fontSize: 12, fontWeight: 700 } },
       },
     },
     yAxis: {
@@ -327,7 +328,7 @@ function renderAvailabilityProjection(projection) {
       interval: 1,
       axisLabel: {
         color: theme.muted,
-        fontSize: 9,
+        fontSize: 12,
         formatter: "{value}%",
         margin: 10,
       },
@@ -349,14 +350,15 @@ function renderAvailabilityProjection(projection) {
           label: {
             color: item.isCtg ? theme.tooltipText : theme.label,
             fontWeight: item.isCtg ? 700 : 600,
-            offset: [0, index % 2 === 0 ? 0 : -8],
+            offset: [0, index % 2 === 0 ? 0 : -14],
           },
         })),
         label: {
           show: true,
           position: "top",
-          distance: 4,
-          fontSize: 9,
+          distance: 7,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 12,
           fontWeight: 600,
           formatter: ({ value }) =>
             `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`,
@@ -478,7 +480,7 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
       itemGap: 14,
       textStyle: {
         color: theme.text,
-        fontFamily: "Barlow Condensed",
+        fontFamily: "Inter, sans-serif",
         fontSize: 12,
       },
       data: [
@@ -489,7 +491,7 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
         "Goal 120",
       ],
     },
-    grid: { top: 66, left: isFid ? 64 : 52, right: 22, bottom: 42 },
+    grid: { top: 66, left: isFid ? 76 : 56, right: 38, bottom: 42 },
     xAxis: {
       type: "category",
       boundaryGap: false,
@@ -498,9 +500,11 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
       axisLine: { lineStyle: { color: theme.axis } },
       axisLabel: {
         color: theme.muted,
-        fontSize: 11,
+        fontSize: 12,
         interval: isFid ? "auto" : 0,
-        ...(isFid ? { showMinLabel: true, showMaxLabel: true } : {}),
+        showMinLabel: true,
+        showMaxLabel: true,
+        hideOverlap: true,
         margin: 14,
       },
     },
@@ -512,7 +516,7 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
       axisLabel: {
         color: theme.text,
         formatter: isFid ? formatValue : "{value}%",
-        fontSize: 11,
+        fontSize: 12,
         margin: 12,
       },
       splitLine: { lineStyle: { color: theme.grid } },
@@ -531,13 +535,17 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
         label: {
           show: true,
           position: "top",
-          distance: 8,
+          distance: 10,
           color: theme.label,
-          fontSize: 10,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 13,
           fontWeight: 600,
           formatter: ({ value }) => Number.isFinite(value) ? formatValue(value) : "",
         },
-        ...(isFid ? { labelLayout: { hideOverlap: true } } : {}),
+        // Alterna a altura dos valores quando o painel fica mais estreito.
+        labelLayout: ({ dataIndex }) => ({
+          dy: container.clientWidth < 700 && dataIndex % 2 ? -36 : 0,
+        }),
         z: 4,
       },
       ...(hasComplexFilter
@@ -610,9 +618,13 @@ function renderOutageChart(outageHistory, activeComplex = null) {
 
     legend: {
       bottom: 10,
+      itemWidth: 20,
+      itemHeight: 10,
+      itemGap: 16,
       textStyle: {
         color: theme.text,
-        fontFamily: "Barlow Condensed",
+        fontFamily: "Inter, sans-serif",
+        fontSize: 12,
       },
 
       data: [
@@ -675,6 +687,7 @@ function renderOutageChart(outageHistory, activeComplex = null) {
       axisLabel: {
         color: theme.text,
         fontWeight: 600,
+        fontSize: 12,
         interval: 0,
       },
     })),
@@ -723,9 +736,10 @@ function renderOutageChart(outageHistory, activeComplex = null) {
         label: {
           show: true,
           position: "top",
+          offset: [-4, 0],
           color: "#176783",
-          fontFamily: "Inter",
-          fontSize: 10,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 12,
           fontWeight: 600,
 
           formatter(params) {
@@ -752,8 +766,8 @@ function renderOutageChart(outageHistory, activeComplex = null) {
           show: true,
           position: "inside",
           color: "#000",
-          fontFamily: "Inter",
-          fontSize: 10,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 12,
           fontWeight: 600,
 
           formatter(params) {
@@ -781,8 +795,8 @@ function renderOutageChart(outageHistory, activeComplex = null) {
           show: true,
           position: "inside",
           color: "#000",
-          fontFamily: "Inter",
-          fontSize: 10,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 12,
           fontWeight: 600,
 
           formatter(params) {
@@ -810,8 +824,8 @@ function renderOutageChart(outageHistory, activeComplex = null) {
           show: true,
           position: "inside",
           color: "#000",
-          fontFamily: "Inter",
-          fontSize: 10,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 12,
           fontWeight: 600,
 
           formatter(params) {
@@ -827,8 +841,8 @@ function renderOutageChart(outageHistory, activeComplex = null) {
           },
 
           symbol: "rect",
-          symbolSize: [24, 20],
-          symbolOffset: [0, -18],
+          symbolSize: [30, 24],
+          symbolOffset: [0, -22],
 
           itemStyle: {
             color: "#ffc000",
@@ -839,8 +853,8 @@ function renderOutageChart(outageHistory, activeComplex = null) {
           label: {
             show: true,
             color: "#000",
-            fontFamily: "Inter",
-            fontSize: 10,
+            fontFamily: "Inter, sans-serif",
+            fontSize: 12,
             fontWeight: 600,
 
             formatter(params) {
@@ -889,8 +903,8 @@ function renderOutageChart(outageHistory, activeComplex = null) {
 
           color: "#ff0000",
           backgroundColor: "#fff",
-          fontFamily: "Inter",
-          fontSize: 10,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 12,
           fontWeight: 600,
 
           formatter(params) {
@@ -1052,6 +1066,9 @@ async function init() {
     executiveData = fetchedExecutive;
     renderDashboard(executiveData);
     bindInteractions();
+    startAutoRefresh(async () => {
+      await applyComplexFilter();
+    });
   } catch (error) {
     console.error(error);
     showToast(error.message || "Não foi possível carregar o painel executivo.");

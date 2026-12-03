@@ -12,9 +12,11 @@ const MIGRATIONS_DIR = path.resolve(__dirname, '..', 'migrations');
 const REQUIRED_NEW_TABLES = [
   'PERF_SIMULACAO_CENARIO',
   'PERF_SIMULACAO_CENARIO_EVENTO',
+  'PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO',
   'PLAN_MPP_CONFIG_UHE',
   'PLAN_MPP_CONFIG_UG',
-  'PLAN_MPP_AUTO_ORIGEM'
+  'PLAN_MPP_AUTO_ORIGEM',
+  'ENG_SESSOES_REVOGADAS'
 ];
 
 const REQUIRED_VIEWS = [
@@ -22,7 +24,10 @@ const REQUIRED_VIEWS = [
   'vPERF_PARAMETROS_60_MESES',
   'vPERF_KPI_PARAMETROS_ANUAL',
   'vPERF_KPI_PARAMETROS_MENSAL',
-  'vPERF_KPI_CONSUMO_HORAS'
+  'vPERF_KPI_CONSUMO_HORAS',
+  'vPERF_DISPONIBILIDADE_UGS',
+  'vPERF_DISPONIBILIDADE_UGS_BASELINE',
+  'vPLAN_CONSUMO_HORAS'
 ];
 
 const REQUIRED_PERMISSIONS = ['VISUALIZAR', 'SALVAR_CENARIO', 'GRAVAR_PRODUCAO']; // módulo PLANEJAMENTO/SIMULADOR_FID
@@ -123,13 +128,14 @@ async function inspectDatabaseState(pool) {
     info,
     baseline,
     migrations: {
-      m006FidScenarios: ['PERF_SIMULACAO_CENARIO', 'PERF_SIMULACAO_CENARIO_EVENTO'].every((t) => existingTables.includes(t)),
+      m006FidScenarios: ['PERF_SIMULACAO_CENARIO', 'PERF_SIMULACAO_CENARIO_EVENTO', 'PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO'].every((t) => existingTables.includes(t)),
       m007OnsViews: viewsAligned,
       m008MppParameters: ['PLAN_MPP_CONFIG_UHE', 'PLAN_MPP_CONFIG_UG', 'PLAN_MPP_AUTO_ORIGEM'].every((t) => existingTables.includes(t)),
       m009PlanningPermissions:
         REQUIRED_PERMISSIONS.every((c) => permissions.includes(c))
         && REQUIRED_PROFILES.every((c) => profiles.includes(c)),
-      m010PerformanceIndexes: EXPECTED_INDEXES.every((idx) => indexes.includes(idx))
+      m010PerformanceIndexes: EXPECTED_INDEXES.every((idx) => indexes.includes(idx)),
+      m013SessionRevocations: existingTables.includes('ENG_SESSOES_REVOGADAS')
     },
     counts: {
       tablesPresent: `${existingTables.length}/${REQUIRED_NEW_TABLES.length}`,
@@ -245,20 +251,32 @@ async function runProductionMigration({
     steps.push({ step: '009_add_planning_granular_permissions.sql', status: 'ok', batches: b009 });
 
     if (skipIndexes) {
-      console.log('[5/6] Migration 010 (Índices) ignorada via --skip-indexes.');
+      console.log('[5/7] Migration 010 (Índices) ignorada via --skip-indexes.');
       steps.push({ step: '010_performance_indexes_and_view_sargability.sql', status: 'skipped' });
     } else {
-      console.log('[5/6] Aplicando Migration 010 (14 Índices Não-Redundantes de Performance)...');
+      console.log('[5/7] Aplicando Migration 010 (14 Índices Não-Redundantes de Performance)...');
       const idxRes = await runPerformanceIndexesMigration({ closeAfter: false });
       steps.push({ step: '010_performance_indexes_and_view_sargability.sql', status: 'ok', indexes: idxRes.total });
     }
 
+    console.log('[6/8] Aplicando Migration 011 (Exclusão de manutenções canceladas nas views)...');
+    const b011 = await runSqlFile(pool, '011_exclude_cancelled_maintenances.sql');
+    steps.push({ step: '011_exclude_cancelled_maintenances.sql', status: 'ok', batches: b011 });
+
+    console.log('[7/8] Aplicando Migration 012 (Compartilhamento e privacidade de cenários FID)...');
+    const b012 = await runSqlFile(pool, '012_create_fid_scenario_sharing.sql');
+    steps.push({ step: '012_create_fid_scenario_sharing.sql', status: 'ok', batches: b012 });
+
+    console.log('Aplicando Migration 013 (Revogações persistentes de sessão)...');
+    const b013 = await runSqlFile(pool, '013_create_session_revocations.sql');
+    steps.push({ step: '013_create_session_revocations.sql', status: 'ok', batches: b013 });
+
     let onsSync = null;
     if (skipOnsSync) {
-      console.log('[6/6] Sincronização ONS -> SQL ignorada via --skip-ons-sync.');
+      console.log('[8/8] Sincronização ONS -> SQL ignorada via --skip-ons-sync.');
       steps.push({ step: 'ons_parquet_sql_sync', status: 'skipped' });
     } else {
-      console.log(`[6/6] Sincronizando Parquets ONS/MME -> SQL Server (${replaceAllOnsParams ? 'substituição total' : 'substituindo >=2020 e preservando 2014–2019'})...`);
+      console.log(`[8/8] Sincronizando Parquets ONS/MME -> SQL Server (${replaceAllOnsParams ? 'substituição total' : 'substituindo >=2020 e preservando 2014–2019'})...`);
       onsSync = await runOnsSqlSync({
         dryRun: false,
         download: downloadOns,
@@ -276,7 +294,8 @@ async function runProductionMigration({
       && after.migrations.m007OnsViews
       && after.migrations.m008MppParameters
       && after.migrations.m009PlanningPermissions
-      && (skipIndexes || after.migrations.m010PerformanceIndexes);
+      && (skipIndexes || after.migrations.m010PerformanceIndexes)
+      && after.migrations.m013SessionRevocations;
 
     console.table(viewSmoke);
     console.log('Contagens finais:', after.counts);

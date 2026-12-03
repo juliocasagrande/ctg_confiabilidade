@@ -330,7 +330,7 @@ function normalizarEventoSql(row) {
   const dataInicio = parseIsoDate(row.INICIO);
   const dataFim = parseIsoDate(row.TERMINO);
   const statusRaw = String(row.STATUS || '').trim();
-  const cancelado = statusRaw.toLowerCase() === 'cancelado';
+  const cancelado = /^cancelad/i.test(statusRaw);
   const entraPlano = row.PLANO === undefined ? true : isYes(row.PLANO);
   const retornoDiario = isYes(row.RETORNO_DIARIO);
   const ugStr = String(row.UG || '').trim();

@@ -67,10 +67,21 @@
               ><i data-local-icon="orbit"></i
               ><span>Desempenho - Forecast</span></a
             >
-            <a hidden class="nav-item" href="/fid-simulator.html" title="Simulador de FID em 60 meses"
-              ><i data-local-icon="trending-up"></i
-              ><span>Simulador FID</span></a
-            >
+            <div hidden class="sim-nav-group" data-access-application="PLANEJAMENTO">
+              <div class="sim-nav-row">
+                <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de FID em 60 meses"
+                  ><i data-local-icon="trending-up"></i
+                  ><span>Simulador FID</span></a
+                >
+                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador FID" aria-label="Expandir páginas do Simulador FID">
+                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
+                </button>
+              </div>
+              <div class="sim-submenu" id="sim-nav-submenu" hidden>
+                <a class="sim-submenu-link" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
+                <a class="sim-submenu-link" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+              </div>
+            </div>
             <a hidden class="nav-item" href="/id-ref-projection.html" title="Projeção ID Referência 2028"
               ><i data-local-icon="chart-no-axes-combined"></i
               ><span>Projeção ID Ref</span></a

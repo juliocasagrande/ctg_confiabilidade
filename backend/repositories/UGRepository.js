@@ -294,6 +294,7 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
       FROM dbo.vPLAN_MANUTENCAO_UGS AS PM
       INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = PM.UHE_ID AND U.ATIVO = 1
       WHERE PM.PLANO = 'sim' AND PM.TIPO_ID IN (2, 3, 4, 5, 6, 7)
+        AND UPPER(LTRIM(RTRIM(ISNULL(PM.STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND PM.INICIO >= @InicioAno AND PM.INICIO < @Agora
         AND (@plantId IS NULL OR PM.UHE_ID = @plantId)
         AND (@unitId IS NULL OR PM.UG_ID = @unitId)

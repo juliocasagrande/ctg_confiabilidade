@@ -2,6 +2,8 @@ const { listUserPermissions, getRecordPlant } = require('../repositories/authori
 const PAGE_APPLICATIONS = Object.freeze({
   '/planning.html':'PLANEJAMENTO', '/availability.html':'PLANEJAMENTO',
   '/fid-simulator.html':'PLANEJAMENTO',
+  '/fid-compare.html':'PLANEJAMENTO',
+  '/fid-scenario-planning.html':'PLANEJAMENTO',
   '/forced-outages.html':'FORCED_OUTAGES', '/forecast.html':'KPIS',
   '/id-ref-projection.html':'KPIS',
   '/risks.html':'CONTROLE_RISCOS'

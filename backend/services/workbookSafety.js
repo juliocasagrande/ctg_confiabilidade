@@ -3,8 +3,8 @@ const { inflateRaw } = require('node:zlib');
 const { promisify } = require('node:util');
 const { SaxesParser } = require('saxes');
 const inflate = promisify(inflateRaw);
-const LIMITS = Object.freeze({ compressed: 5 * 1024 * 1024, expanded: 16 * 1024 * 1024,
-  entries: 256, rows: 10000, columns: 64, cells: 100000, sheets: 16, nodes: 500000, events: 5000 });
+const LIMITS = Object.freeze({ compressed: 8 * 1024 * 1024, expanded: 32 * 1024 * 1024,
+  entries: 256, rows: 20000, columns: 64, cells: 200000, sheets: 16, nodes: 1000000, events: 10000 });
 const invalid = () => Object.assign(new Error('Arquivo XLSX inválido ou não suportado.'), { statusCode: 400 });
 const tooLarge = () => Object.assign(new Error('A planilha excede os limites de tamanho ou complexidade permitidos.'), { statusCode: 413 });
 let busy = false;
@@ -24,13 +24,26 @@ function validateReference(value) {
 }
 function validateXml(buffer, counts) {
   const parser = new SaxesParser();
+  let deferredValidation = false;
+  let deferredRangesFound = false;
+  let rangeText = null;
+  function validateRanges(value) {
+    validateReference(value);
+    for (const part of String(value).replaceAll('$', '').trim().split(/\s+/)) {
+      const range = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i.exec(part);
+      counts.ranges += (Math.abs(columnNumber(range[3] || range[1]) - columnNumber(range[1])) + 1)
+        * (Math.abs(Number(range[4] || range[2]) - Number(range[2])) + 1);
+      if (counts.ranges > LIMITS.cells) throw tooLarge();
+    }
+  }
   parser.on('error', () => { throw invalid(); });
   parser.on('doctype', () => { throw invalid(); });
   parser.on('opentag', node => {
     if (++counts.nodes > LIMITS.nodes) throw tooLarge();
+    if (rangeText !== null) throw invalid();
     const tag = node.name.split(':').pop();
     const attrs = node.attributes;
-    if (tag === 'definedName') throw invalid();
+    // Nomes de filtros e impressão são removidos antes da leitura pelo ExcelJS.
     if (tag === 'sheet' && ++counts.sheets > LIMITS.sheets) throw tooLarge();
     if (tag === 'row' && (++counts.rows > LIMITS.rows
       || (attrs.r && (!/^[1-9]\d*$/.test(attrs.r) || Number(attrs.r) > LIMITS.rows)))) throw tooLarge();
@@ -39,14 +52,36 @@ function validateXml(buffer, counts) {
       for (const key of ['min', 'max']) if (attrs[key] && (!/^[1-9]\d*$/.test(attrs[key]) || Number(attrs[key]) > LIMITS.columns)) throw tooLarge();
     }
     for (const key of ['ref', 'sqref']) if (attrs[key]) validateReference(attrs[key]);
-    if (tag === 'mergeCell' || tag === 'dataValidation') {
-      for (const value of String(attrs.ref || attrs.sqref || '').replaceAll('$', '').trim().split(/\s+/)) {
-        const range = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i.exec(value);
-        if (!range) throw invalid();
-        counts.ranges += (Math.abs(columnNumber(range[3] || range[1]) - columnNumber(range[1])) + 1)
-          * (Math.abs(Number(range[4] || range[2]) - Number(range[2])) + 1);
-        if (counts.ranges > LIMITS.cells) throw tooLarge();
+    if (tag === 'mergeCell') validateRanges(attrs.ref || '');
+    if (tag === 'dataValidation') {
+      if (deferredValidation) throw invalid();
+      if (attrs.sqref) validateRanges(attrs.sqref);
+      else {
+        // O Excel usa <xm:sqref> nas validações estendidas (x14).
+        if (!node.name.includes(':')) throw invalid();
+        deferredValidation = true;
+        deferredRangesFound = false;
       }
+    }
+    if (tag === 'sqref' && deferredValidation) rangeText = '';
+  });
+  const collectRangeText = value => {
+    if (rangeText === null) return;
+    rangeText += value;
+    if (rangeText.length > LIMITS.cells) throw tooLarge();
+  };
+  parser.on('text', collectRangeText);
+  parser.on('cdata', collectRangeText);
+  parser.on('closetag', node => {
+    const tag = node.name.split(':').pop();
+    if (tag === 'sqref' && rangeText !== null) {
+      validateRanges(rangeText);
+      rangeText = null;
+      deferredRangesFound = true;
+    }
+    if (tag === 'dataValidation' && deferredValidation) {
+      if (!deferredRangesFound) throw invalid();
+      deferredValidation = false;
     }
   });
   parser.write(buffer.toString('utf8')).close();

@@ -18,13 +18,13 @@
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/index.css" />
     <link rel="stylesheet" href="/css/planning.css" />
-    <link rel="stylesheet" href="/css/fid-simulator.css" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261203-1" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css" />
     <link rel="stylesheet" href="/css/pwa.css" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-simulator.js"></script>
+    <script type="module" src="/js/fid-simulator.js?v=20261203-1"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -42,43 +42,55 @@
             <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
             <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
             <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-            <div class="sim-nav-group">
-              <a class="nav-item active sim-nav-link" aria-current="page" href="/fid-simulator.html" id="sim-nav-toggle" aria-expanded="true" aria-controls="sim-sidebar-filters" title="Alternar parâmetros do Simulador FID">
+            <div class="sim-nav-group" data-access-application="PLANEJAMENTO">
+              <a class="nav-item active sim-nav-link" aria-current="page" href="/fid-simulator.html" id="sim-nav-toggle" aria-expanded="true" aria-controls="sim-nav-submenu sim-sidebar-filters" title="Alternar subpáginas e parâmetros do Simulador FID">
                 <i data-local-icon="trending-up"></i><span>Simulador FID</span><i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
               </a>
+              <div class="sim-submenu" id="sim-nav-submenu">
+                <a class="sim-submenu-link" id="sim-link-compare" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
+                <a class="sim-submenu-link" id="sim-link-scenario-planning" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+              </div>
               <div class="sim-sidebar-filters" id="sim-sidebar-filters" role="region" aria-label="Filtros e premissas da simulação">
-                <label class="sim-sb-field">
-                  <span>Polo / Complexo</span>
-                  <select id="sim-polo"><option value="">Todos os polos</option></select>
-                </label>
-                <label class="sim-sb-field">
-                  <span>Usina (UHE)</span>
-                  <select id="sim-usina"></select>
-                </label>
-                <div class="sim-sb-row-2">
+                <div class="sim-sb-section">
+                  <span class="sim-sb-section-title">Local e horizonte</span>
                   <label class="sim-sb-field">
-                    <span title="Horizonte da projeção em meses">Horiz. (m)</span>
+                    <span>Polo / Complexo</span>
+                    <select id="sim-polo"><option value="">Todos os polos</option></select>
+                  </label>
+                  <label class="sim-sb-field">
+                    <span>Usina (UHE)</span>
+                    <select id="sim-usina"></select>
+                  </label>
+                  <label class="sim-sb-field sim-sb-inline">
+                    <span>Horizonte <small>meses</small></span>
                     <input id="sim-horizonte" type="number" min="1" step="1" value="24" />
                   </label>
+                </div>
+                <div class="sim-sb-section">
+                  <span class="sim-sb-section-title">Referência do FID</span>
                   <label class="sim-sb-field">
-                    <span title="Índice de Disponibilidade de Referência (%)">ID Ref. (%)</span>
+                    <span id="sim-id-ref-label" title="Índice de Disponibilidade de Referência usado no cálculo do FID">ID referência (%)</span>
                     <input id="sim-id-ref" type="number" step="0.0001" min="0.0001" max="100" />
                   </label>
+                  <div class="sim-sb-presets" role="group" aria-label="Atalhos de ID de referência inicial">
+                    <button type="button" class="sim-sb-chip" id="btn-reset-idref" title="Usar Portaria MME 709/2022 como referência inicial">MME 2022</button>
+                    <button type="button" class="sim-sb-chip" id="btn-use-ref2028" title="Usar projeção da Faixa SIN 2028 como referência inicial">Faixa 2028</button>
+                  </div>
+                  <button type="button" class="sim-sb-btn sim-sb-periods" id="btn-reference-periods" aria-haspopup="dialog">Definir períodos <span aria-hidden="true">↗</span></button>
+                  <span class="sim-sb-hint" id="sim-reference-summary" aria-live="polite">Um valor em todo o horizonte</span>
                 </div>
-                <div class="sim-sb-presets" role="group" aria-label="Atalhos de ID Referência">
-                  <button type="button" class="sim-sb-chip" id="btn-reset-idref" title="Restaurar referência oficial Portaria MME 709/2022">MME 2022</button>
-                  <button type="button" class="sim-sb-chip" id="btn-use-ref2028" title="Aplicar referência projetada da Faixa SIN 2028">Faixa 2028</button>
-                </div>
-                <div class="sim-sb-divider" aria-hidden="true"></div>
-                <div class="sim-sb-checks">
-                  <label class="sim-sb-check">
-                    <input type="checkbox" id="sim-incluir-plano" checked />
-                    <span>Incluir plano oficial</span>
-                  </label>
-                  <label class="sim-sb-check">
-                    <input type="checkbox" id="sim-aplicar-expurgos" checked />
-                    <span title="Aplicar expurgos regulatórios ONS (HRD/HDCE)">Expurgos ONS</span>
-                  </label>
+                <div class="sim-sb-section">
+                  <span class="sim-sb-section-title">Premissas</span>
+                  <div class="sim-sb-checks">
+                    <label class="sim-sb-check">
+                      <input type="checkbox" id="sim-incluir-plano" checked />
+                      <span>Plano oficial</span>
+                    </label>
+                    <label class="sim-sb-check">
+                      <input type="checkbox" id="sim-aplicar-expurgos" checked />
+                      <span title="Aplicar expurgos regulatórios ONS (HRD/HDCE)">Expurgos ONS</span>
+                    </label>
+                  </div>
                 </div>
                 <div class="sim-sb-actions">
                   <button type="button" class="sim-sb-btn sim-sb-btn-primary" id="btn-load-plan" title="Recarregar paradas programadas do plano plurianual">↻ Plano</button>
@@ -116,15 +128,93 @@
           <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
             <span>REGULAÇÃO ANEEL · REN 1.033/2022 · JANELA MÓVEL 60 MESES</span>
-            <h1>Simulador FID</h1>
+            <div class="sim-heading-row">
+              <h1>Simulador FID</h1>
+              <div id="sim-active-scenario-pill" class="sim-scenario-pill" hidden>
+                <span class="sim-scenario-pill-name" id="sim-active-scenario-name"></span>
+                <button type="button" class="sim-scenario-pill-tag" id="sim-active-scenario-tag" title="Visibilidade do cenário"></button>
+                <button type="button" class="sim-scenario-pill-clear" id="btn-detach-scenario" title="Desvincular cenário ativo (estudo livre)" aria-label="Desvincular cenário ativo">×</button>
+              </div>
+            </div>
             <p id="sim-subtitle" hidden></p>
           </div>
           <div class="sim-header-actions">
-            <button type="button" class="sim-btn sim-btn-primary" id="btn-open-event">+ Simular Parada / Estresse</button>
-            <button type="button" class="sim-btn sim-btn-soft-primary" id="btn-open-mpp-scheduler" title="Calcular automaticamente datas de MPP0, MPP1 e MPP2">Recalcular MPPs</button>
-            <button type="button" class="sim-btn sim-btn-soft-primary" id="btn-open-bulk-events">Tabela em Lote</button>
-            <button type="button" class="sim-btn" id="btn-open-scenarios">Cenários Salvos <span id="sim-scenarios-badge" class="sim-badge-count">0</span></button>
-            <button type="button" class="sim-btn" id="btn-open-save" hidden>Salvar Cenário</button>
+            <div class="sim-split-menu" id="sim-menu-simulate">
+              <button type="button" class="sim-btn sim-btn-primary sim-split-main" id="btn-open-event" title="Adicionar parada programada ou estresse pontual">+ Simular</button>
+              <button type="button" class="sim-btn sim-btn-primary sim-split-caret" id="btn-toggle-simulate-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-simulate" aria-label="Mais ferramentas de simulação">
+                <i data-local-icon="chevron-down"></i>
+              </button>
+              <div class="sim-dropdown-menu" id="menu-simulate" role="menu" hidden>
+                <button type="button" class="sim-dropdown-item" id="btn-menu-event" role="menuitem">
+                  <i data-local-icon="plus"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Parada / Estresse Pontual</strong>
+                    <small>Lançar um evento individual no horizonte</small>
+                  </span>
+                </button>
+                <button type="button" class="sim-dropdown-item" id="btn-open-bulk-events" role="menuitem">
+                  <i data-local-icon="columns-3"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Tabela em Lote</strong>
+                    <small>Editar grade completa ou importar / colar Excel</small>
+                  </span>
+                </button>
+                <button type="button" class="sim-dropdown-item" id="btn-open-mpp-scheduler" role="menuitem" title="Calcular automaticamente datas de MPP0, MPP1 e MPP2">
+                  <i data-local-icon="calendar-clock"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Recalcular MPPs</strong>
+                    <small>Gerar calendário automático MPP0, MPP1 e MPP2</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <button type="button" class="sim-btn sim-btn-icon-label" id="btn-open-scenarios" title="Abrir meus cenários e cenários compartilhados comigo">
+              <i data-local-icon="folder-kanban"></i>
+              <span>Cenários</span>
+              <span id="sim-scenarios-badge" class="sim-badge-count">0</span>
+            </button>
+
+            <div class="sim-split-menu" id="sim-menu-save" hidden>
+              <button type="button" class="sim-btn sim-btn-soft-primary sim-split-main" id="btn-open-save" title="Salvar cenário atual">Salvar</button>
+              <button type="button" class="sim-btn sim-btn-soft-primary sim-split-caret" id="btn-toggle-save-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-save" aria-label="Opções de salvamento e compartilhamento">
+                <i data-local-icon="chevron-down"></i>
+              </button>
+              <div class="sim-dropdown-menu" id="menu-save" role="menu" hidden>
+                <button type="button" class="sim-dropdown-item" id="btn-menu-save-current" role="menuitem">
+                  <i data-local-icon="circle-check-big"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong id="menu-save-current-title">Salvar cenário atual</strong>
+                    <small id="menu-save-current-sub">Atualiza o cenário em andamento</small>
+                  </span>
+                </button>
+                <button type="button" class="sim-dropdown-item" id="btn-menu-save-as" role="menuitem">
+                  <i data-local-icon="file-text"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Salvar como...</strong>
+                    <small>Grava como uma nova versão independente</small>
+                  </span>
+                </button>
+                <button type="button" class="sim-dropdown-item" id="btn-menu-save-meta" role="menuitem" hidden>
+                  <i data-local-icon="pencil"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Renomear / editar descrição...</strong>
+                    <small>Alterar título e premissas do cenário atual</small>
+                  </span>
+                </button>
+                <div class="sim-dropdown-divider" role="separator"></div>
+                <button type="button" class="sim-dropdown-item" id="btn-menu-share-active" role="menuitem">
+                  <i data-local-icon="people"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Compartilhar cenário...</strong>
+                    <small id="menu-share-active-sub">Escolha quem pode estudar este cenário</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <span class="sim-header-divider" id="sim-commit-divider" aria-hidden="true" hidden></span>
+
             <button type="button" class="sim-btn sim-btn-accent" id="btn-open-commit" hidden disabled>Gravar no Planejamento</button>
           </div>
         </header>
@@ -196,6 +286,7 @@
               </div>
             </div>
             <div id="sim-plan-month-summary" class="sim-month-summary" hidden></div>
+            <div id="sim-editor-alert" class="sim-editor-alert" hidden role="alert"></div>
             <div class="sim-table-wrap">
               <table class="sim-table sim-editor-table">
                 <thead>
@@ -215,12 +306,13 @@
             <div class="planning-panel-header">
               <div><span>ESTRESSE E MANUTENÇÕES SIMULADAS</span><h2>Manutenções Incluídas no Cenário Simulado</h2></div>
               <div class="sim-panel-actions">
+                <input type="search" id="sim-events-search" class="sim-events-search" placeholder="Filtrar eventos (UG, data, tipo, descrição)..." autocomplete="off" aria-label="Filtrar eventos simulados" />
                 <span id="sim-events-count">0 evento(s)</span>
                 <button type="button" class="sim-btn-mini sim-btn-soft-primary" id="btn-panel-bulk-events">Editar em Tabela</button>
                 <button type="button" class="sim-btn-mini" id="btn-clear-events" disabled>Limpar eventos</button>
               </div>
             </div>
-            <div class="sim-table-wrap">
+            <div class="sim-table-wrap sim-table-scroll" id="sim-events-scroll">
               <table class="sim-table sim-events-table">
                 <thead>
                   <tr>
@@ -239,7 +331,7 @@
               <div><span>PROJEÇÃO MENSAL PONDERADA POR POTÊNCIA</span><h2>Resultado Mês a Mês da Janela Móvel de 60 Meses</h2></div>
               <div class="sim-panel-actions">
                 <span id="sim-table-count" class="sim-pill">0 meses</span>
-                <button type="button" class="sim-btn-mini" id="btn-export-csv">⬇ Exportar CSV</button>
+                <button type="button" class="sim-btn-mini" id="btn-export-projection-excel" title="Exportar a projeção mensal ponderada e a matriz anual de IDs em Excel (.xlsx)">⬇ Exportar Excel</button>
                 <span class="sim-collapse-chevron" aria-hidden="true">▾</span>
               </div>
             </summary>
@@ -261,6 +353,31 @@
       </main>
     </div>
 
+    <dialog id="modal-reference-periods" class="sim-dialog" aria-labelledby="modal-reference-title" aria-describedby="sim-reference-help">
+      <form id="form-reference-periods" class="sim-dialog-form">
+        <div class="sim-dialog-header">
+          <div><span>PREMISSAS DO CENÁRIO</span><h2 id="modal-reference-title">Referências por período</h2></div>
+          <button type="button" class="sim-dialog-close" data-close-dialog aria-label="Fechar">✕</button>
+        </div>
+        <p class="sim-note" id="sim-reference-help">O FID é calculado com o ID de referência de cada mês. Defina o valor inicial e quando cada nova referência passa a valer. Cada período termina no mês anterior ao próximo.</p>
+        <div class="sim-form-grid">
+          <label>ID inicial (%)<input id="sim-reference-base" type="number" min="0.0001" max="100" step="0.0001" required /></label>
+        </div>
+        <p class="sim-note">Exemplo: para manter o valor inicial até dezembro de 2028, adicione uma referência a partir de janeiro de 2029.</p>
+        <div id="sim-reference-rows" class="sim-reference-rows"></div>
+        <div class="sim-reference-actions">
+          <button type="button" class="sim-btn-mini" id="btn-add-reference">+ Adicionar período</button>
+          <button type="button" class="sim-btn-mini" id="btn-clear-references">Usar apenas o ID inicial</button>
+        </div>
+        <div class="sim-preview-box sim-reference-preview" id="sim-reference-preview" aria-live="polite"></div>
+        <p class="sim-feedback is-error" id="sim-reference-feedback" role="alert"></p>
+        <div class="sim-dialog-footer">
+          <button type="button" class="sim-btn" data-close-dialog>Cancelar</button>
+          <button type="submit" class="sim-btn sim-btn-primary">Aplicar referências</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Modal 1: Adicionar / Editar Manutenção ou Estresse Simulado -->
     <dialog id="modal-sim-event" class="sim-dialog" aria-labelledby="modal-event-title">
       <form method="dialog" id="form-sim-event" class="sim-dialog-form">
@@ -281,8 +398,8 @@
           <label><span>Data Inicial</span><input type="date" name="data_inicio" id="ev-inicio" required /></label>
           <label><span>Data Final</span><input type="date" name="data_fim" id="ev-fim" required /></label>
           <label><span>Classificador ONS</span><select name="classificacao" id="ev-classificacao"></select></label>
-          <label><span>Horas Brutas (vazio = auto)</span><input type="number" step="0.5" min="0" name="horas_brutas" id="ev-horas-brutas" placeholder="Automático (24h/dia)" /></label>
-          <label><span>Expurgo ONS (h)</span><input type="number" step="0.5" min="0" name="expurgo_horas" id="ev-expurgo" value="0" /></label>
+          <label><span>Horas Brutas (vazio = auto)</span><input type="number" step="0.000001" min="0" name="horas_brutas" id="ev-horas-brutas" placeholder="Automático (24h/dia)" /></label>
+          <label><span>Expurgo ONS (h)</span><input type="number" step="0.000001" min="0" name="expurgo_horas" id="ev-expurgo" value="0" /></label>
           <label class="sim-check sim-check-row"><input type="checkbox" name="retorno_diario" id="ev-retorno" /><span>Retorno diário (12h/dia)</span></label>
           <label class="sim-full"><span>Descrição do evento (opcional)</span><input type="text" name="descricao" id="ev-descricao" maxlength="200" placeholder="Ex.: Revisão de turbina / Estresse de saída forçada" /></label>
         </div>
@@ -294,13 +411,14 @@
       </form>
     </dialog>
 
-    <!-- Modal 2: Salvar Cenário -->
+    <!-- Modal 2: Salvar / Salvar Como Cenário -->
     <dialog id="modal-save-scenario" class="sim-dialog" aria-labelledby="modal-save-title">
       <form method="dialog" id="form-save-scenario" class="sim-dialog-form">
         <div class="sim-dialog-header">
-          <div><span>PERSISTÊNCIA EM BANCO</span><h2 id="modal-save-title">Salvar Cenário Simulado</h2></div>
+          <div><span id="modal-save-eyebrow">PERSISTÊNCIA EM BANCO</span><h2 id="modal-save-title">Salvar Cenário Simulado</h2></div>
           <button type="button" class="sim-dialog-close" data-close-dialog aria-label="Fechar">✕</button>
         </div>
+        <p id="sc-save-context" class="sim-preview-box" hidden></p>
         <div class="sim-form-grid">
           <label class="sim-full"><span>Nome do cenário</span><input type="text" id="sc-nome" maxlength="100" required placeholder="Ex.: Jupiá — Revisão UG04 2027" /></label>
           <label class="sim-full"><span>Descrição / premissas</span><textarea id="sc-descricao" rows="3" maxlength="240" placeholder="Descreva as hipóteses de manutenção, expurgo ou estresse..."></textarea></label>
@@ -308,6 +426,7 @@
         <p id="sc-save-feedback" class="sim-feedback"></p>
         <div class="sim-dialog-footer">
           <button type="button" class="sim-btn" data-close-dialog>Cancelar</button>
+          <button type="button" class="sim-btn" id="btn-save-as-copy" hidden>Salvar como Nova Versão</button>
           <button type="submit" class="sim-btn sim-btn-primary" id="btn-confirm-save">Salvar Cenário</button>
         </div>
       </form>
@@ -317,14 +436,22 @@
     <dialog id="modal-load-scenarios" class="sim-dialog sim-dialog-wide" aria-labelledby="modal-load-title">
       <div class="sim-dialog-form">
         <div class="sim-dialog-header">
-          <div><span>BIBLIOTECA COMPARTILHADA</span><h2 id="modal-load-title">Cenários Simulados Salvos</h2></div>
+          <div><span>PRIVADOS E COMPARTILHADOS</span><h2 id="modal-load-title">Cenários Simulados</h2></div>
           <button type="button" class="sim-dialog-close" data-close-dialog aria-label="Fechar">✕</button>
         </div>
+        <div class="sim-scenarios-toolbar">
+          <div class="sim-segmented" id="sc-filter-tabs" role="tablist" aria-label="Filtrar cenários">
+            <button type="button" class="sim-seg is-active" data-scope="all" role="tab" aria-selected="true">Todos <span id="sc-tab-count-all">0</span></button>
+            <button type="button" class="sim-seg" data-scope="mine" role="tab" aria-selected="false">Meus cenários <span id="sc-tab-count-mine">0</span></button>
+            <button type="button" class="sim-seg" data-scope="shared" role="tab" aria-selected="false">Compartilhados comigo <span id="sc-tab-count-shared">0</span></button>
+          </div>
+          <input type="search" id="sc-search" class="sim-search-input" placeholder="Buscar por nome, usina ou autor..." autocomplete="off" />
+        </div>
         <p id="sc-list-status" class="sim-feedback">Carregando cenários...</p>
-        <div class="sim-table-wrap">
-          <table class="sim-table">
+        <div class="sim-table-wrap sim-scenarios-table-wrap">
+          <table class="sim-table sim-scenarios-table">
             <thead>
-              <tr><th>Nome</th><th>Usina</th><th>Horizonte</th><th>Eventos</th><th>Atualizado por</th><th>Ações</th></tr>
+              <tr><th>Nome</th><th>Usina</th><th>Horizonte</th><th>Eventos</th><th>Acesso</th><th>Atualizado</th><th>Ações</th></tr>
             </thead>
             <tbody id="sc-list-body"></tbody>
           </table>
@@ -333,6 +460,41 @@
           <button type="button" class="sim-btn" data-close-dialog>Fechar</button>
         </div>
       </div>
+    </dialog>
+
+    <!-- Modal 6: Compartilhar Cenário -->
+    <dialog id="modal-share-scenario" class="sim-dialog" aria-labelledby="modal-share-title">
+      <form method="dialog" id="form-share-scenario" class="sim-dialog-form">
+        <div class="sim-dialog-header">
+          <div><span>COMPARTILHAMENTO PARA ESTUDO</span><h2 id="modal-share-title">Compartilhar Cenário</h2></div>
+          <button type="button" class="sim-dialog-close" data-close-dialog aria-label="Fechar">✕</button>
+        </div>
+        <p id="share-scenario-meta" class="sim-preview-box"></p>
+        <div class="sim-share-selected-box">
+          <div class="sim-share-selected-head">
+            <span>Com acesso para estudo (<strong id="share-selected-count">0</strong>)</span>
+            <button type="button" class="sim-btn-mini" id="btn-share-clear-all" disabled>Tornar privado</button>
+          </div>
+          <div id="share-selected-chips" class="sim-share-chips"></div>
+        </div>
+        <div class="sim-share-search-row">
+          <input type="search" id="share-user-search" class="sim-search-input" placeholder="Buscar pessoa por nome, e-mail ou área..." autocomplete="off" />
+          <button type="button" class="sim-btn-mini" id="btn-share-select-visible">Marcar visíveis</button>
+        </div>
+        <div id="share-user-list" class="sim-share-user-list" role="group" aria-label="Usuários elegíveis para compartilhamento"></div>
+        <div id="share-link-box" class="sim-share-link-box" hidden>
+          <span>Link direto do cenário (acessível apenas a quem você compartilhou)</span>
+          <div class="sim-share-link-row">
+            <input type="text" id="share-direct-link" readonly />
+            <button type="button" class="sim-btn-mini sim-btn-soft-primary" id="btn-copy-share-link">Copiar link</button>
+          </div>
+        </div>
+        <p id="share-feedback" class="sim-feedback"></p>
+        <div class="sim-dialog-footer">
+          <button type="button" class="sim-btn" data-close-dialog>Cancelar</button>
+          <button type="submit" class="sim-btn sim-btn-primary" id="btn-confirm-share">Salvar Compartilhamento</button>
+        </div>
+      </form>
     </dialog>
 
     <!-- Modal 4: Gravar Eventos Simulados no Planejamento Oficial -->
@@ -379,10 +541,27 @@
               <span>Usina (UHE)</span>
               <select id="bulk-usina"></select>
             </label>
+            <label class="sim-bulk-ug-field">
+              <span>UG</span>
+              <select id="bulk-ug-filtro" title="Inclui eventos que abrangem todas as UGs"><option value="">Todas as UGs</option></select>
+            </label>
             <label class="sim-bulk-type-field">
               <span>Tipo de Manutenção</span>
               <select id="bulk-tipo-filtro"><option value="">Todos os tipos</option></select>
             </label>
+            <label class="sim-bulk-date-field">
+              <span>Data inicial</span>
+              <input type="date" id="bulk-inicio-filtro" title="Exibe eventos que coincidam com o período informado" />
+            </label>
+            <label class="sim-bulk-date-field">
+              <span>Data final</span>
+              <input type="date" id="bulk-fim-filtro" title="Exibe eventos que coincidam com o período informado" />
+            </label>
+            <label class="sim-bulk-search-field">
+              <span>Pesquisar</span>
+              <input type="search" id="bulk-search-filtro" placeholder="Pesquisar em todas as colunas..." autocomplete="off" title="Pesquisa em todas as colunas da tabela (#, UG, tipo, parâmetro ONS, datas, classificação, horas, expurgo, retorno 12h, descrição e líquido)" />
+            </label>
+            <button type="button" class="sim-btn-mini" id="btn-bulk-clear-filters">Limpar filtros</button>
           </div>
           <div id="bulk-plant-meta" class="sim-bulk-meta"></div>
         </div>
@@ -413,8 +592,36 @@
           </div>
         </div>
 
+        <div class="sim-bulk-selection-bar" role="group" aria-label="Edição das células selecionadas">
+          <span id="bulk-selection-status" aria-live="polite">Selecione células para editar em massa</span>
+          <label class="sim-bulk-fill-field">
+            <span>Valor para a seleção</span>
+            <input id="bulk-selection-value" type="text" placeholder="Ex.: 0, GUM ou 01/12/2026" autocomplete="off" />
+          </label>
+          <button type="button" class="sim-btn-mini sim-btn-soft-primary" id="btn-bulk-fill-selection" disabled>Preencher seleção</button>
+          <button type="button" class="sim-btn-mini" id="btn-bulk-fill-down" title="Copiar a primeira linha da seleção para as linhas abaixo (Ctrl+D)" disabled>Copiar para baixo</button>
+          <button type="button" class="sim-btn-mini" id="btn-bulk-undo" title="Desfazer edição (Ctrl+Z)" disabled>Desfazer</button>
+          <button type="button" class="sim-btn-mini" id="btn-bulk-redo" title="Refazer edição (Ctrl+Y)" disabled>Refazer</button>
+        </div>
+        <p class="sim-bulk-grid-help" id="bulk-grid-help">Arraste ou use Shift + clique para selecionar células. Clique no cabeçalho para selecionar uma coluna. Duplo clique ou F2 para editar · Ctrl+C / Ctrl+V para copiar e colar do Excel · Ctrl+Enter para repetir o valor da célula ativa · Delete para limpar. Apenas as linhas visíveis são alteradas.</p>
+
         <div class="sim-table-wrap sim-bulk-table-wrap">
           <table class="sim-table sim-bulk-table" id="bulk-events-table">
+            <colgroup>
+              <col style="width: 52px" />
+              <col style="width: 150px" />
+              <col style="width: 106px" />
+              <col style="width: 128px" />
+              <col style="width: 136px" />
+              <col style="width: 136px" />
+              <col style="width: 148px" />
+              <col style="width: 108px" />
+              <col style="width: 104px" />
+              <col style="width: 78px" />
+              <col style="width: 240px" />
+              <col style="width: 112px" />
+              <col style="width: 118px" />
+            </colgroup>
             <thead>
               <tr>
                 <th>#</th>

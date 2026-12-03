@@ -1,5 +1,6 @@
 const { getPool, sql } = require('../config/database');
 const { resolveCtgOnsMeta } = require('../services/onsCatalog');
+const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
 const {
   DEFAULT_MPP_PARAMS,
   VALID_MPP_TYPES,
@@ -690,6 +691,7 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
     const createdIds = insertRes.recordset.map((r) => Number(r.planId));
 
     await transaction.commit();
+    await syncKpiProjectionsSafely({ planIds: [...createdIds, ...replacedIds] });
     return {
       mode,
       createdIds,

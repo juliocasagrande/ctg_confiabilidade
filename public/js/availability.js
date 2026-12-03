@@ -344,16 +344,23 @@ async function loadAvailability() {
     year: yearSelect.value, plant: plantSelect.value,
     plantName: plantSelect.selectedOptions[0].textContent
   };
-  const unitQuery = new URLSearchParams(query);
-  unitQuery.set('byUnit', 'true');
+  const needsUnitChart = Boolean(selection.year && selection.plant && !byUnitCheckbox.checked);
+  if (needsUnitChart) query.set('includeUnits', 'true');
   const analyticsQuery = new URLSearchParams();
   if (yearSelect.value) analyticsQuery.set('year', yearSelect.value);
   if (plantSelect.value) analyticsQuery.set('plant', plantSelect.value);
   try {
     const tableRequest = getJson(`/api/availability?${query}`);
     // Os gráficos por UG independem do modo de exibição escolhido para a tabela.
-    const chartRequest = selection.year && selection.plant && !byUnitCheckbox.checked
-      ? getJson(`/api/availability?${unitQuery}`) : tableRequest;
+    const chartRequest = needsUnitChart
+      ? tableRequest.then(data => {
+        if (Array.isArray(data.unitItems)) return { ...data, items: data.unitItems };
+        // Compatibilidade enquanto instâncias antigas ainda atendem requisições.
+        const unitQuery = new URLSearchParams(query);
+        unitQuery.delete('includeUnits');
+        unitQuery.set('byUnit', 'true');
+        return getJson(`/api/availability?${unitQuery}`);
+      }) : tableRequest;
     const analyticsRequest = getJson(`/api/availability/analytics?${analyticsQuery}`);
     const [tableResult, chartResult, analyticsResult] = await Promise.allSettled([tableRequest, chartRequest, analyticsRequest]);
     if (current !== requestId) return;

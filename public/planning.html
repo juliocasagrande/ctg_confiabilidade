@@ -17,12 +17,12 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/css/themes-CTG.css" />
     <link rel="stylesheet" href="/css/index.css" />
-    <link rel="stylesheet" href="/css/planning.css" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261203-2" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css" />
     <link rel="stylesheet" href="/css/pwa.css" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/planning.js"></script>
+    <script type="module" src="/js/planning.js?v=20261203-2"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -40,7 +40,16 @@
             <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
             <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
             <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-            <a class="nav-item" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+            <div class="sim-nav-group" data-access-application="PLANEJAMENTO">
+              <div class="sim-nav-row">
+                <a class="nav-item sim-nav-parent" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador FID" aria-label="Expandir páginas do Simulador FID"><i class="sim-nav-chevron" data-local-icon="chevron-down"></i></button>
+              </div>
+              <div class="sim-submenu" id="sim-nav-submenu" hidden>
+                <a class="sim-submenu-link" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
+                <a class="sim-submenu-link" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+              </div>
+            </div>
             <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
           </div>
         </nav>
@@ -124,9 +133,30 @@
             <label><span>Tipo de manutenção *</span><select name="typeId" required></select></label>
             <label><span>Classificação *</span><input name="classification" maxlength="50" value="GUM" required /></label>
             <label class="span-2"><span>Descrição *</span><input name="description" maxlength="150" placeholder="Ex.: MPP1" required /></label>
-            <label><span>Início *</span><input name="start" type="date" required /></label>
-            <label><span>Término *</span><input name="end" type="date" required /></label>
-            <label class="span-2 edit-only"><span>Novo estado *</span><select name="stateId"></select><small>Selecione Reprogramado, Programado, Executado ou Cancelado.</small></label>
+            <label><span data-start-label>Início *</span><input name="start" type="date" required /></label>
+            <label><span data-end-label>Término *</span><input name="end" type="date" required /></label>
+            <p class="span-2 execution-time-hint" id="planning-execution-hint" hidden>Informe a data e hora real de início e término da execução para registrar o tempo efetivo.</p>
+            <label class="span-2 edit-only"><span>Novo estado *</span><select name="stateId"></select><small>Selecione Planejado, Programado, Reprogramado, Executado ou Cancelado.</small></label>
+            <label><span>Horas expurgadas (h)</span><input name="expurgoHoras" type="number" min="0" step="any" value="0" placeholder="0" /></label>
+            <label><span>Horas não expurgadas (h)</span><input name="naoExpurgoHoras" type="number" min="0" step="any" placeholder="0" /></label>
+            <div class="span-2 hours-control-box" id="planning-hours-control" aria-live="polite">
+              <div class="hours-control-grid">
+                <div class="hours-control-item">
+                  <span data-hours-total-label>Total do período</span>
+                  <strong data-hours-total>—</strong>
+                  <small data-hours-meta></small>
+                </div>
+                <div class="hours-control-item is-purged">
+                  <span>Horas expurgadas</span>
+                  <strong data-hours-purged>0 h</strong>
+                </div>
+                <div class="hours-control-item is-non-purged">
+                  <span>Horas não expurgadas</span>
+                  <strong data-hours-non-purged>—</strong>
+                </div>
+              </div>
+              <p class="hours-control-warning" data-hours-warning hidden></p>
+            </div>
             <label class="span-2"><span>Legenda no Gantt</span><input name="legend" maxlength="150" placeholder="Texto curto exibido na barra" /></label>
             <label class="span-2"><span>Descrição completa</span><textarea name="fullDescription" rows="3" maxlength="4000"></textarea></label>
             <label class="span-2"><span>Observação do estado</span><textarea name="observation" rows="3" maxlength="4000" placeholder="Motivo, referência ou detalhe da programação"></textarea></label>
@@ -143,10 +173,59 @@
         <div class="planning-dialog-body">
           <input name="planId" type="hidden" /><input name="stateId" type="hidden" />
           <p class="state-dialog-summary" id="state-dialog-summary"></p>
-          <div class="form-grid"><label><span>Início *</span><input name="start" type="date" required /></label><label><span>Término *</span><input name="end" type="date" required /></label><label class="span-2"><span>Observação *</span><textarea name="observation" rows="4" maxlength="4000" required></textarea></label></div>
+          <div class="form-grid">
+            <label><span data-start-label>Início *</span><input name="start" type="date" required /></label>
+            <label><span data-end-label>Término *</span><input name="end" type="date" required /></label>
+            <p class="span-2 execution-time-hint" id="state-execution-hint" hidden>Informe a data e hora real de início e término da execução para registrar o tempo efetivo.</p>
+            <label><span>Horas expurgadas (h)</span><input name="expurgoHoras" type="number" min="0" step="any" value="0" placeholder="0" /></label>
+            <label><span>Horas não expurgadas (h)</span><input name="naoExpurgoHoras" type="number" min="0" step="any" placeholder="0" /></label>
+            <div class="span-2 hours-control-box" id="state-hours-control" aria-live="polite">
+              <div class="hours-control-grid">
+                <div class="hours-control-item">
+                  <span data-hours-total-label>Total do período</span>
+                  <strong data-hours-total>—</strong>
+                  <small data-hours-meta></small>
+                </div>
+                <div class="hours-control-item is-purged">
+                  <span>Horas expurgadas</span>
+                  <strong data-hours-purged>0 h</strong>
+                </div>
+                <div class="hours-control-item is-non-purged">
+                  <span>Horas não expurgadas</span>
+                  <strong data-hours-non-purged>—</strong>
+                </div>
+              </div>
+              <p class="hours-control-warning" data-hours-warning hidden></p>
+            </div>
+            <label class="span-2"><span>Observação *</span><textarea name="observation" rows="4" maxlength="4000" required></textarea></label>
+          </div>
           <p class="form-status" id="state-form-status" role="alert"></p>
         </div>
         <footer class="dialog-actions"><button class="secondary-action" id="state-dialog-cancel" type="button">Voltar</button><button class="primary-action" id="state-save" type="submit">Confirmar</button></footer>
+      </form>
+    </dialog>
+
+    <dialog class="state-dialog" id="gantt-reschedule-dialog" aria-labelledby="gantt-reschedule-title">
+      <form id="gantt-reschedule-form" method="dialog">
+        <header class="dialog-header">
+          <div><span>CONFIRMAR REPROGRAMAÇÃO · PLANO OFICIAL</span><h2 id="gantt-reschedule-title">Confirmar alteração de datas</h2></div>
+          <button class="dialog-close" id="gantt-reschedule-close" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="planning-dialog-body">
+          <p class="state-dialog-summary" id="gantt-reschedule-summary"></p>
+          <div class="gantt-confirm-compare" id="gantt-reschedule-compare"></div>
+          <div class="form-grid">
+            <label><span>Início *</span><input name="start" type="date" required /></label>
+            <label><span>Término *</span><input name="end" type="date" required /></label>
+            <label class="span-2"><span>Novo estado *</span><select name="stateId" required></select></label>
+            <label class="span-2"><span>Observação *</span><textarea name="observation" rows="3" maxlength="4000" required></textarea></label>
+          </div>
+          <p class="form-status" id="gantt-reschedule-status" role="alert"></p>
+        </div>
+        <footer class="dialog-actions">
+          <button class="secondary-action" id="gantt-reschedule-cancel" type="button">Cancelar</button>
+          <button class="primary-action" id="gantt-reschedule-confirm" type="submit">Confirmar reprogramação</button>
+        </footer>
       </form>
     </dialog>
     <div class="toast" id="planning-toast" role="status" aria-live="polite"></div>

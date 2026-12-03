@@ -1,4 +1,5 @@
 const { getPool, sql } = require('../config/database');
+const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
 
 /** Converte e valida identificadores inteiros positivos recebidos pela API. */
 function asInteger(value, field) {
@@ -27,32 +28,64 @@ function asText(value, field, maxLength, required = true) {
   return text || null;
 }
 
-/** Valida uma data civil no formato AAAA-MM-DD e a converte para UTC. */
-function asDate(value, field) {
+/** Valida uma data civil (AAAA-MM-DD) ou data/hora real (AAAA-MM-DDTHH:mm[:ss]) em UTC wall-clock. */
+function asDateOrDateTime(value, field) {
   const text = String(value || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    const error = new Error(`${field} deve usar o formato AAAA-MM-DD.`);
+  const dateOnlyMatch = /^(\d{4}-\d{2}-\d{2})$/.exec(text);
+  if (dateOnlyMatch) {
+    const date = new Date(`${dateOnlyMatch[1]}T00:00:00.000Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateOnlyMatch[1]) {
+      const error = new Error(`${field} inválida.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    return { date, hasTime: false };
+  }
+  const dateTimeMatch = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?$/.exec(text);
+  if (dateTimeMatch) {
+    const [, datePart, timePart, secPartRaw] = dateTimeMatch;
+    const secPart = secPartRaw || '00';
+    const date = new Date(`${datePart}T${timePart}:${secPart}.000Z`);
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== datePart ||
+      date.toISOString().slice(11, 16) !== timePart ||
+      date.toISOString().slice(17, 19) !== secPart
+    ) {
+      const error = new Error(`${field} inválida.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    return { date, hasTime: true };
+  }
+  const error = new Error(`${field} deve usar o formato AAAA-MM-DD ou AAAA-MM-DDTHH:mm.`);
+  error.statusCode = 400;
+  throw error;
+}
+
+/** Converte e valida horas expurgadas (>= 0), assumindo 0 quando vazio. */
+function asExpurgoHoras(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return 0;
+  const normalized = typeof value === 'string' ? value.trim().replace(',', '.') : value;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100000) {
+    const error = new Error('Horas expurgadas inválidas. Informe um valor maior ou igual a zero.');
     error.statusCode = 400;
     throw error;
   }
-  const date = new Date(`${text}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
-    const error = new Error(`${field} inválida.`);
-    error.statusCode = 400;
-    throw error;
-  }
-  return date;
+  return parsed;
 }
 
 /** Valida o payload de criação, edição ou alteração isolada de período. */
 function parsePayload(payload, options = {}) {
-  const start = asDate(payload.start, 'Data inicial');
-  const end = asDate(payload.end, 'Data final');
-  if (end < start) {
+  const startParsed = asDateOrDateTime(payload.start, 'Data inicial');
+  const endParsed = asDateOrDateTime(payload.end, 'Data final');
+  if (endParsed.date < startParsed.date) {
     const error = new Error('A data final não pode ser anterior à data inicial.');
     error.statusCode = 400;
     throw error;
   }
+  const hasExpurgoHoras = Object.prototype.hasOwnProperty.call(payload, 'expurgoHoras') && payload.expurgoHoras !== undefined;
   return {
     unitId: options.periodOnly ? null : asInteger(payload.unitId, 'UG'),
     typeId: options.periodOnly ? null : asInteger(payload.typeId, 'Tipo de manutenção'),
@@ -60,8 +93,11 @@ function parsePayload(payload, options = {}) {
     fullDescription: options.periodOnly ? null : asText(payload.fullDescription, 'Descrição completa', 4000, false),
     classification: options.periodOnly ? null : asText(payload.classification || 'GUM', 'Classificação', 50),
     legend: options.periodOnly ? null : asText(payload.legend, 'Legenda', 150, false),
-    start,
-    end,
+    expurgoHoras: options.periodOnly ? (hasExpurgoHoras ? asExpurgoHoras(payload.expurgoHoras) : null) : asExpurgoHoras(payload.expurgoHoras),
+    start: startParsed.date,
+    end: endParsed.date,
+    startHasTime: startParsed.hasTime,
+    endHasTime: endParsed.hasTime,
     stateId: options.initial ? null : asInteger(payload.stateId, 'Estado'),
     observation: asText(payload.observation, 'Observação', 4000, false)
   };
@@ -75,7 +111,8 @@ function bindPlanFields(request, values) {
     .input('description', sql.NVarChar(150), values.description)
     .input('fullDescription', sql.NVarChar(sql.MAX), values.fullDescription)
     .input('classification', sql.NVarChar(50), values.classification)
-    .input('legend', sql.NVarChar(150), values.legend);
+    .input('legend', sql.NVarChar(150), values.legend)
+    .input('expurgoHoras', sql.Float, values.expurgoHoras);
 }
 
 /** Adiciona ao request os parâmetros do período e de seu estado histórico. */
@@ -155,6 +192,9 @@ async function listPlannings(filters = {}) {
         LTRIM(RTRIM(COALESCE(P.DESCRICAO_COMPLETA, ''))) AS fullDescription,
         LTRIM(RTRIM(P.CLASSIFICACAO)) AS classification,
         LTRIM(RTRIM(COALESCE(P.LEGENDA_GRAFICO, ''))) AS legend,
+        P.EXPURGO_HORAS AS expurgoHoras,
+        P.INDISP_HORAS AS indispHoras,
+        LTRIM(RTRIM(COALESCE(P.RETORNO_DIARIO, ''))) AS dailyReturn,
         P.TIPO_ID AS typeId, LTRIM(RTRIM(P.TIPO)) AS typeCode,
         LTRIM(RTRIM(COALESCE(P.TIPO_DESCRICAO, P.TIPO))) AS typeName,
         LTRIM(RTRIM(P.STATUS)) AS status, LTRIM(RTRIM(COALESCE(P.OBSERVACAO, ''))) AS observation,
@@ -175,18 +215,34 @@ async function listPlannings(filters = {}) {
   return {
     ...catalogs,
     year,
-    items: result.recordset.map((row) => ({
-      id: Number(row.id), plantId: Number(row.plantId), plant: row.plant, complexName: row.complexName,
-      unitId: Number(row.unitId), unitName: row.unitName, description: row.description,
-      fullDescription: row.fullDescription, classification: row.classification, legend: row.legend,
-      typeId: Number(row.typeId), typeCode: row.typeCode, typeName: row.typeName,
-      status: row.status, observation: row.observation,
-      start: row.startDate.toISOString().slice(0, 10), end: row.endDate.toISOString().slice(0, 10),
-      durationDays: Number(row.durationDays), stateIndex: Number(row.stateIndex),
-      isAutoGenerated: Boolean(row.autoOrigin),
-      autoFactor: row.autoFactor != null ? Number(row.autoFactor) : null,
-      autoGeneratedAt: row.autoGeneratedAt ? new Date(row.autoGeneratedAt).toISOString() : null
-    }))
+    items: result.recordset.map((row) => {
+      const startIso = row.startDate.toISOString();
+      const endIso = row.endDate.toISOString();
+      const hasRealTime = startIso.slice(11, 16) !== '00:00' || endIso.slice(11, 16) !== '00:00';
+      const dailyReturn = row.dailyReturn === 'Sim';
+      const durationDays = Number(row.durationDays);
+      const expurgoHoras = row.expurgoHoras != null ? Number(row.expurgoHoras) : 0;
+      const indispHoras = row.indispHoras != null
+        ? Number(row.indispHoras)
+        : (durationDays * (dailyReturn ? 12 : 24)) - expurgoHoras;
+      return {
+        id: Number(row.id), plantId: Number(row.plantId), plant: row.plant, complexName: row.complexName,
+        unitId: Number(row.unitId), unitName: row.unitName, description: row.description,
+        fullDescription: row.fullDescription, classification: row.classification, legend: row.legend,
+        expurgoHoras,
+        indispHoras,
+        dailyReturn,
+        typeId: Number(row.typeId), typeCode: row.typeCode, typeName: row.typeName,
+        status: row.status, observation: row.observation,
+        start: startIso.slice(0, 10), end: endIso.slice(0, 10),
+        startDateTime: startIso.slice(0, 16), endDateTime: endIso.slice(0, 16),
+        hasRealTime,
+        durationDays, stateIndex: Number(row.stateIndex),
+        isAutoGenerated: Boolean(row.autoOrigin),
+        autoFactor: row.autoFactor != null ? Number(row.autoFactor) : null,
+        autoGeneratedAt: row.autoGeneratedAt ? new Date(row.autoGeneratedAt).toISOString() : null
+      };
+    })
   };
 }
 
@@ -226,17 +282,11 @@ async function assertReferences(transaction, values) {
   }
 }
 
-/** Acrescenta um período ao histórico, impedindo transições após estado terminal. */
+/** Acrescenta ou atualiza um período no histórico, promovendo-o como estado atual. */
 async function insertPeriod(transaction, planId, values) {
   const request = bindPeriodFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
   const state = await request.query(`
     SELECT ESTADO_NOME AS stateName FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE ESTADO_ID = @stateId;
-    SELECT TOP (1) E.ESTADO_NOME AS currentState
-    FROM dbo.PLAN_MANUTENCAO_PERIODO P
-    INNER JOIN dbo.PLAN_MANUTENCAO_ESTADOS E ON E.ESTADO_ID = P.ESTADO_ID
-    WHERE P.PLAN_ID = @planId ORDER BY P.IDX DESC, P.INSERIDO_EM DESC;
-    SELECT COUNT(*) AS duplicateCount FROM dbo.PLAN_MANUTENCAO_PERIODO
-    WHERE PLAN_ID = @planId AND ESTADO_ID = @stateId;
     SELECT ISNULL(MAX(IDX), 0) + 1 AS nextIndex FROM dbo.PLAN_MANUTENCAO_PERIODO WITH (UPDLOCK, HOLDLOCK)
     WHERE PLAN_ID = @planId;
   `);
@@ -246,24 +296,48 @@ async function insertPeriod(transaction, planId, values) {
     throw error;
   }
   const stateName = String(state.recordsets[0][0].stateName).trim();
-  const currentState = String(state.recordsets[1][0]?.currentState || '').trim().toLowerCase();
-  if (['executado', 'cancelado'].includes(currentState)) {
-    const error = new Error('Planejamentos executados ou cancelados não podem receber novos estados.');
-    error.statusCode = 409;
-    throw error;
+  const isExecuted = stateName.toLowerCase() === 'executado';
+  let start = values.start;
+  let end = values.end;
+  let durationDays;
+  if (isExecuted) {
+    if (!values.startHasTime || !values.endHasTime) {
+      const error = new Error('Para marcar como Executado, informe a data e hora real de início e término.');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (end <= start) {
+      const error = new Error('A data e hora de término real devem ser posteriores à data e hora de início real.');
+      error.statusCode = 400;
+      throw error;
+    }
+    durationDays = (end.getTime() - start.getTime()) / 86400000;
+  } else {
+    start = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
+    end = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+    if (end < start) {
+      const error = new Error('A data final não pode ser anterior à data inicial.');
+      error.statusCode = 400;
+      throw error;
+    }
+    durationDays = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
   }
-  if (stateName.toLowerCase() !== 'reprogramado' && Number(state.recordsets[2][0].duplicateCount) > 0) {
-    const error = new Error(`O estado ${stateName} já foi registrado neste planejamento.`);
-    error.statusCode = 409;
-    throw error;
-  }
-  await bindPeriodFields(new sql.Request(transaction), values)
+  await bindPeriodFields(new sql.Request(transaction), { ...values, start, end })
     .input('planId', sql.Int, planId)
-    .input('nextIndex', sql.Int, Number(state.recordsets[3][0].nextIndex)).query(`
-    INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO
-      (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
-    VALUES
-      (@planId, @start, @end, @stateId, DATEDIFF(DAY, @start, @end) + 1, @observation, @nextIndex);
+    .input('days', sql.Float, durationDays)
+    .input('nextIndex', sql.Int, Number(state.recordsets[1][0].nextIndex)).query(`
+    IF EXISTS (
+      SELECT 1 FROM dbo.PLAN_MANUTENCAO_PERIODO WITH (UPDLOCK, HOLDLOCK)
+      WHERE PLAN_ID = @planId AND INICIO = @start AND TERMINO = @end AND ESTADO_ID = @stateId
+    )
+      UPDATE dbo.PLAN_MANUTENCAO_PERIODO
+      SET DIAS = @days, OBSERVACAO = @observation, IDX = @nextIndex, INSERIDO_EM = GETDATE()
+      WHERE PLAN_ID = @planId AND INICIO = @start AND TERMINO = @end AND ESTADO_ID = @stateId;
+    ELSE
+      INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO
+        (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
+      VALUES
+        (@planId, @start, @end, @stateId, @days, @observation, @nextIndex);
   `);
 }
 
@@ -286,7 +360,7 @@ async function createPlanning(payload, allowedPlantIds = null) {
          DESCRICAO_COMPLETA, ATIVO)
       VALUES
         (@planId, @unitId, @description, @classification, 1, @typeId,
-         0, 0, 0, 1, 1, @legend, @fullDescription, 1);
+         @expurgoHoras, 0, 0, 1, 1, @legend, @fullDescription, 1);
       SELECT @planId AS planId,
         (SELECT TOP (1) ESTADO_ID FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE UPPER(LTRIM(RTRIM(ESTADO_NOME))) = N'PLANEJADO') AS stateId;
     `);
@@ -295,6 +369,7 @@ async function createPlanning(payload, allowedPlantIds = null) {
     if (!stateId) throw new Error('O estado Planejado não está cadastrado.');
     await insertPeriod(transaction, planId, { ...values, stateId });
     await transaction.commit();
+    await syncKpiProjectionsSafely({ unitIds: [values.unitId] });
     return { id: planId };
   } catch (error) {
     await transaction.rollback().catch(() => {});
@@ -312,11 +387,15 @@ async function updatePlanning(planIdValue, payload, allowedPlantIds = null) {
   try {
     await assertWriteScope(transaction,allowedPlantIds,planId,values.unitId);
     await assertReferences(transaction, values);
+    const prevUnitRes = await new sql.Request(transaction)
+      .input('planId', sql.Int, planId)
+      .query('SELECT ATIVO_UHE_ID AS unitId FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK) WHERE PLAN_ID = @planId AND ATIVO = 1;');
+    const prevUnitId = prevUnitRes.recordset[0] ? Number(prevUnitRes.recordset[0].unitId) : null;
     const request = bindPlanFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
     const result = await request.query(`
       UPDATE dbo.PLAN_MANUTENCAO SET ATIVO_UHE_ID = @unitId, DESCRICAO = @description,
-        CLASSIFICACAO = @classification, TIPO_ID = @typeId, LEGENDA_GRAFICO = @legend,
-        DESCRICAO_COMPLETA = @fullDescription
+        CLASSIFICACAO = @classification, TIPO_ID = @typeId, EXPURGO_HORAS = @expurgoHoras,
+        LEGENDA_GRAFICO = @legend, DESCRICAO_COMPLETA = @fullDescription
       WHERE PLAN_ID = @planId AND ATIVO = 1;
       SELECT @@ROWCOUNT AS affected;
     `);
@@ -327,6 +406,7 @@ async function updatePlanning(planIdValue, payload, allowedPlantIds = null) {
     }
     await insertPeriod(transaction, planId, values);
     await transaction.commit();
+    await syncKpiProjectionsSafely({ unitIds: [prevUnitId, values.unitId].filter(Boolean) });
     return { id: planId };
   } catch (error) {
     await transaction.rollback().catch(() => {});
@@ -351,7 +431,14 @@ async function changePlanningState(planIdValue, payload, allowedPlantIds = null)
       throw error;
     }
     await insertPeriod(transaction, planId, values);
+    if (values.expurgoHoras !== null) {
+      await new sql.Request(transaction)
+        .input('planId', sql.Int, planId)
+        .input('expurgoHoras', sql.Float, values.expurgoHoras)
+        .query('UPDATE dbo.PLAN_MANUTENCAO SET EXPURGO_HORAS = @expurgoHoras WHERE PLAN_ID = @planId AND ATIVO = 1;');
+    }
     await transaction.commit();
+    await syncKpiProjectionsSafely({ planIds: [planId] });
     return { id: planId };
   } catch (error) {
     await transaction.rollback().catch(() => {});

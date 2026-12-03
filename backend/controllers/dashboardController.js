@@ -13,8 +13,7 @@ const { getRiskForm, saveRisk } = require('../repositories/riskEditRepository');
 const { getUgDashboard } = require('../data/UGData');
 const { listUgFilterCatalog, getUgDynamicData } = require('../repositories/UGRepository');
 const {
-  listCurrentYearAvailabilityProjection,
-  listExecutiveKpis,
+  getExecutiveKpiData,
   listForcedOutageHistory,
   listPlantPerformance,
   listPeriodSummary,
@@ -65,14 +64,21 @@ const { listForcedOutages } = require('../repositories/forcedOutagesRepository')
 const { getForcedOutageForm, saveForcedOutage } = require('../repositories/forcedOutageEditRepository');
 const {
   getFidSimulatorData,
+  getFidCatalogData,
   listScenarios,
+  getScenarioById,
   createScenario,
   updateScenario,
+  updateScenarioMetadata,
   deleteScenario,
+  listShareableUsers,
+  getScenarioShares,
+  updateScenarioShares,
   commitSimulatedEventsToPlanning
 } = require('../repositories/fidSimulatorRepository');
 const {
   buildFidEventsWorkbookBuffer,
+  buildFidProjectionWorkbookBuffer,
   parseFidEventsWorkbookBuffer
 } = require('../services/fidExcelService');
 const { getIdRefProjectionData } = require('../repositories/idRefProjectionRepository');
@@ -89,7 +95,7 @@ const {
 
 const { executiveCache, catalogCache } = require('../services/readCache');
 const DEFAULT_JSON_BODY_BYTES = 512 * 1024;
-const MAX_JSON_BODY_BYTES = 7 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 14 * 1024 * 1024;
 
 function getCachedActiveUhes() {
   if (catalogCache && typeof catalogCache.get === 'function') {
@@ -98,7 +104,7 @@ function getCachedActiveUhes() {
   return listActiveUhes();
 }
 
-/** Lê um corpo JSON com limite configurável por rota (padrão 512 KB; 7 MB para fotos/Excel). */
+/** Lê um corpo JSON com limite configurável por rota (padrão 512 KB; 14 MB para fotos/Excel/cenários). */
 async function readJsonBody(request, maxBytes = DEFAULT_JSON_BODY_BYTES) {
   const chunks = [];
   let size = 0;
@@ -614,17 +620,16 @@ async function getSelectedDashboard(selector, referenceDate) {
 async function getExecutiveDashboard(complexName = '') {
   const selectedComplex = String(complexName || '').trim() || null;
   const capacityPromise = listActiveCapacityByPrefix(selectedComplex);
-  const [capacity, ctgCapacity, annualAvailability, kpis, ctgKpis, outageHistory, plants, summary, lastUpdate] = await Promise.all([
+  const [capacity, ctgCapacity, kpiData, outageHistory, plants, summary, lastUpdate] = await Promise.all([
     capacityPromise,
     selectedComplex ? listActiveCapacityByPrefix() : capacityPromise,
-    listCurrentYearAvailabilityProjection(selectedComplex),
-    listExecutiveKpis(selectedComplex),
-    selectedComplex ? listExecutiveKpis() : Promise.resolve(null),
+    getExecutiveKpiData(selectedComplex),
     listForcedOutageHistory(selectedComplex),
     listPlantPerformance(selectedComplex),
     listPeriodSummary(selectedComplex),
     listExecutiveLastUpdate(selectedComplex)
   ]);
+  const { annualAvailability, kpis, ctgKpis } = kpiData;
   const contextualKpis = kpis.map((kpi, index) => ({
     ...kpi,
     ...(ctgKpis?.[index] ? {
@@ -805,7 +810,8 @@ async function handleApiRequest(request, response, url, sendJson) {
       return true;
     }
     const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
-    const data = await getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application) });
+    const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
+    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -822,6 +828,7 @@ async function handleApiRequest(request, response, url, sendJson) {
       tipoFiltro,
       events: Array.isArray(payload.events) ? payload.events : [],
       includeOrigin,
+      aplicarExpurgos: payload.aplicarExpurgos !== false,
       subtitle: typeof payload.subtitle === 'string' ? payload.subtitle.slice(0, 220) : ''
     });
     const safePlant = String(usina.usina || usina.sigla || 'Usina')
@@ -842,6 +849,45 @@ async function handleApiRequest(request, response, url, sendJson) {
     return true;
   }
 
+  if (url.pathname === '/api/fid-simulator/export-projection-excel') {
+    if (request.method !== 'POST') {
+      sendJson(response, 405, { error: 'A exportação Excel aceita apenas POST.' });
+      return true;
+    }
+    const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
+    const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
+    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application) });
+    const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
+    if (!usina) {
+      sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
+      return true;
+    }
+    const buffer = await buildFidProjectionWorkbookBuffer({
+      usina,
+      subtitle: typeof payload.subtitle === 'string' ? payload.subtitle.slice(0, 240) : '',
+      rows: Array.isArray(payload.rows) ? payload.rows : []
+    });
+    const safePlant = String(usina.sigla || usina.usina || 'Usina')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const safeMesBase = String(payload.mes_base || '')
+      .trim()
+      .replace(/[^0-9-]/g, '')
+      .slice(0, 7);
+    const filename = safeMesBase
+      ? `Projecao_FID_${safePlant}_${safeMesBase}.xlsx`
+      : `Projecao_FID_${safePlant}.xlsx`;
+    response.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store'
+    });
+    response.end(buffer);
+    return true;
+  }
+
   if (url.pathname === '/api/fid-simulator/import-excel') {
     if (request.method !== 'POST') {
       sendJson(response, 405, { error: 'A importação Excel aceita apenas POST.' });
@@ -852,7 +898,8 @@ async function handleApiRequest(request, response, url, sendJson) {
       sendJson(response, 400, { error: 'Arquivo Excel (.xlsx) não enviado.' });
       return true;
     }
-    const data = await getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application) });
+    const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
+    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -874,9 +921,64 @@ async function handleApiRequest(request, response, url, sendJson) {
       return true;
     }
     assertPermission(access, application, 'GRAVAR_PRODUCAO', null, FID_MODULE);
-    const payload = await readJsonBody(request);
+    const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
     const result = await commitSimulatedEventsToPlanning(payload, request.auth, allowedPlants(access, application, 'GRAVAR_PRODUCAO', FID_MODULE));
     sendJson(response, 201, result);
+    return true;
+  }
+
+  if (url.pathname === '/api/fid-simulator/share-users') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta de usuários para compartilhamento aceita apenas GET.' });
+      return true;
+    }
+    const data = await listShareableUsers({
+      authUser: request.auth,
+      plantId: url.searchParams.get('plant'),
+      allowedPlantIds: allowedPlants(access, application)
+    });
+    sendJson(response, 200, data);
+    return true;
+  }
+
+  const scenarioSharesMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/shares$/);
+  if (scenarioSharesMatch) {
+    if (request.method === 'GET') {
+      const data = await getScenarioShares(scenarioSharesMatch[1], request.auth, allowedPlants(access, application));
+      sendJson(response, 200, data);
+      return true;
+    }
+    if (request.method === 'PUT') {
+      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
+      const payload = await readJsonBody(request);
+      const item = await updateScenarioShares(
+        scenarioSharesMatch[1],
+        payload,
+        request.auth,
+        allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
+      );
+      sendJson(response, 200, { item });
+      return true;
+    }
+    sendJson(response, 405, { error: 'O compartilhamento de cenários aceita apenas GET e PUT.' });
+    return true;
+  }
+
+  const scenarioMetaMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/metadata$/);
+  if (scenarioMetaMatch) {
+    if (request.method === 'PUT') {
+      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
+      const payload = await readJsonBody(request);
+      const item = await updateScenarioMetadata(
+        scenarioMetaMatch[1],
+        payload,
+        request.auth,
+        allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
+      );
+      sendJson(response, 200, { item });
+      return true;
+    }
+    sendJson(response, 405, { error: 'A edição de nome e descrição do cenário aceita apenas PUT.' });
     return true;
   }
 
@@ -884,15 +986,25 @@ async function handleApiRequest(request, response, url, sendJson) {
   if (scenarioMatch) {
     if (request.method === 'GET' && !scenarioMatch[1]) {
       const data = await listScenarios({
+        authUser: request.auth,
         allowedPlantIds: allowedPlants(access, application),
-        plantId: url.searchParams.get('plant')
+        plantId: url.searchParams.get('plant'),
+        includeEvents: url.searchParams.get('includeEvents') === '1'
       });
       sendJson(response, 200, data);
       return true;
     }
+    if (request.method === 'GET' && scenarioMatch[1]) {
+      const item = await getScenarioById(scenarioMatch[1], {
+        authUser: request.auth,
+        allowedPlantIds: allowedPlants(access, application)
+      });
+      sendJson(response, 200, { item });
+      return true;
+    }
     if (request.method === 'POST' && !scenarioMatch[1]) {
       assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
-      const payload = await readJsonBody(request);
+      const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
       if (payload.plantId) assertPermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_MODULE);
       const item = await createScenario(payload, request.auth, allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE));
       sendJson(response, 201, { item });
@@ -900,7 +1012,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     }
     if (request.method === 'PUT' && scenarioMatch[1]) {
       assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
-      const payload = await readJsonBody(request);
+      const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
       if (payload.plantId) assertPermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_MODULE);
       const item = await updateScenario(scenarioMatch[1], payload, request.auth, allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE));
       sendJson(response, 200, { item });
@@ -929,7 +1041,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     '/api/availability/analytics': () => listAvailabilityAnalytics({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), scope: url.searchParams.get('scope') }),
     '/api/availability/schedules': () => listAvailabilitySchedules({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/forced-outages': () => listForcedOutages({ allowedPlantIds:allowedPlants(access,application), complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
-    '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true' }),
+    '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true', includeUnits: url.searchParams.get('includeUnits') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': async () => {
       const complex = String(url.searchParams.get('complex') || '').trim();
@@ -941,7 +1053,7 @@ async function handleApiRequest(request, response, url, sendJson) {
           throw Object.assign(new Error('Complexo não encontrado.'), { statusCode: 400 });
         }
       }
-      return executiveCache.get(complex, () => getExecutiveDashboard(complex));
+      return executiveCache.get('dashboard:executive:' + JSON.stringify(complex), () => getExecutiveDashboard(complex));
     },
     '/api/ug-dashboard': async () => {
       const filters = parseUgFilters(url);

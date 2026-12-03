@@ -11,7 +11,7 @@ export function canAccess(application, permission='VISUALIZAR', plantId=null, mo
     (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId)));
 }
 const NAV_APPLICATIONS = [
-  ['a[href^="/planning.html"],a[href^="/availability.html"],a[href^="/fid-simulator.html"]','PLANEJAMENTO'],
+  ['a[href^="/planning.html"],a[href^="/availability.html"],a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]','PLANEJAMENTO'],
   ['a[href^="/forced-outages.html"]','FORCED_OUTAGES'],
   ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]','KPIS'],
   ['a[href^="/risks.html"]','CONTROLE_RISCOS'],
@@ -81,11 +81,34 @@ async function updateUserPhoto(user) {
   }
 }
 
+/** Vincula os botões de expansão do submenu de Simulador FID na barra lateral. */
+function bindSimNavSubmenus() {
+  document.querySelectorAll('[data-sim-submenu-toggle]').forEach((toggle) => {
+    if (toggle.dataset.simBound === '1') return;
+    toggle.dataset.simBound = '1';
+    const targetId = toggle.getAttribute('aria-controls');
+    const submenu = targetId ? document.getElementById(targetId) : null;
+    if (!submenu) return;
+    toggle.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const willOpen = submenu.hidden;
+      submenu.hidden = !willOpen;
+      toggle.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen && window.innerWidth > 720 && window.innerWidth <= 1080) {
+        const rect = toggle.getBoundingClientRect();
+        submenu.style.setProperty('--sim-submenu-top', `${Math.min(Math.round(rect.top), Math.max(12, window.innerHeight - 140))}px`);
+      }
+    });
+  });
+}
+
 /** Consulta a sessão HttpOnly e atualiza os elementos de usuário presentes na tela. */
 export async function initializeAuthenticatedPage() {
   NAV_APPLICATIONS.forEach(([selector])=>document.querySelectorAll(selector).forEach(element=>{element.hidden=true;}));
   document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element=>{element.hidden=true;});
   syncNavSectionsVisibility();
+  bindSimNavSubmenus();
   const response = await fetchWithRetry('/api/auth/session', {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin'

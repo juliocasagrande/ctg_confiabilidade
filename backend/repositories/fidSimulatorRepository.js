@@ -8,15 +8,22 @@
  */
 
 const { getPool, sql } = require('../config/database');
+const { LIMITS } = require('../services/workbookSafety');
 const { getOnsDataset } = require('../services/onsSyncService');
 const { resolveCtgOnsMeta } = require('../services/onsCatalog');
-const { loadSagerFranchiseConsumption } = require('./onsSyncRepository');
+const { executiveCache, catalogCache } = require('../services/readCache');
+const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
 const {
   normalizarEventoSql,
   agregarManutencoesMensal,
-  calcularAuditoriaFranquias,
   CLASSIFICADORES_ONS
 } = require('../services/onsMaintenanceEngine');
+
+function plantScopeCacheKey(prefix, allowedPlantIds) {
+  if (allowedPlantIds === null || allowedPlantIds === undefined) return `${prefix}:ALL`;
+  const sorted = [...new Set(allowedPlantIds.map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
+  return `${prefix}:${sorted.join(',')}`;
+}
 
 function asOptionalInt(value, field) {
   if (value === null || value === undefined || value === '') return null;
@@ -65,10 +72,24 @@ function extractUnitNumber(unitName) {
   return match ? Number(match[1]) : null;
 }
 
-/** Carrega catálogo de UHEs/UGs, tipos de manutenção e eventos do SQL Server. */
-async function loadSqlPlanningContext(allowedPlantIds = null) {
+/** Carrega catálogo de UHEs/UGs, tipos de manutenção e (opcionalmente) eventos do SQL Server. */
+async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = true } = {}) {
   const pool = await getPool();
   const allowedJson = allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds);
+  const eventsQuery = includeEvents
+    ? `
+      SELECT P.PLAN_ID, P.POLO, P.UHE_ID, P.UHE, P.UG_ID, P.UG,
+        P.[UG PRINCIPAL] AS ugPrincipal,
+        P.POTENCIA, P.CLASSIFICACAO, P.RETORNO_DIARIO, P.TIPO_ID, P.TIPO,
+        P.DESCRICAO, P.DESCRICAO_COMPLETA, P.STATUS, P.OBSERVACAO,
+        P.MES, P.ANO, P.INICIO, P.TERMINO, P.DURACAO_DIAS,
+        P.EXPURGO_HORAS, P.INDISP_HORAS, P.PLANO, P.BASELINE
+      FROM dbo.vPLAN_MANUTENCAO_UGS AS P
+      WHERE P.PLANO = 'Sim'
+        AND UPPER(LTRIM(RTRIM(ISNULL(P.STATUS, '')))) NOT LIKE 'CANCELAD%'
+        AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
+      ORDER BY P.INICIO, P.UHE, P.UG, P.PLAN_ID;`
+    : '';
 
   const result = await pool.request()
     .input('allowedPlants', sql.NVarChar(sql.MAX), allowedJson)
@@ -92,17 +113,7 @@ async function loadSqlPlanningContext(allowedPlantIds = null) {
         LTRIM(RTRIM(COALESCE(TIPO_DESCRICAO, TIPO))) AS name
       FROM dbo.PLAN_MANUTENCAO_TIPOS
       ORDER BY TIPO_ID;
-
-      SELECT P.PLAN_ID, P.POLO, P.UHE_ID, P.UHE, P.UG_ID, P.UG,
-        P.[UG PRINCIPAL] AS ugPrincipal,
-        P.POTENCIA, P.CLASSIFICACAO, P.RETORNO_DIARIO, P.TIPO_ID, P.TIPO,
-        P.DESCRICAO, P.DESCRICAO_COMPLETA, P.STATUS, P.OBSERVACAO,
-        P.MES, P.ANO, P.INICIO, P.TERMINO, P.DURACAO_DIAS,
-        P.EXPURGO_HORAS, P.INDISP_HORAS, P.PLANO, P.BASELINE
-      FROM dbo.vPLAN_MANUTENCAO_UGS AS P
-      WHERE P.PLANO = 'Sim'
-        AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
-      ORDER BY P.INICIO, P.UHE, P.UG, P.PLAN_ID;
+      ${eventsQuery}
     `);
 
   const plantsByCeg = new Map();
@@ -143,38 +154,14 @@ async function loadSqlPlanningContext(allowedPlantIds = null) {
     name: row.name
   }));
 
-  const normalizedEvents = result.recordsets[2]
-    .map((row) => normalizarEventoSql(row))
-    .filter(Boolean);
+  const normalizedEvents = includeEvents && result.recordsets[2]
+    ? result.recordsets[2].map((row) => normalizarEventoSql(row)).filter(Boolean)
+    : [];
 
   return { plantsByCeg, plantsById, maintenanceTypes, normalizedEvents };
 }
 
-/** Monta o payload completo para o Simulador FID respeitando o escopo RBAC de UHEs. */
-async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
-  let sqlCtx = null;
-  let sqlWarning = null;
-  let sagerFranquias = null;
-
-  const [dataset, sqlRes, sagerRes] = await Promise.all([
-    getOnsDataset(),
-    loadSqlPlanningContext(allowedPlantIds).then((value) => ({ ok: true, value })).catch((error) => ({ ok: false, error })),
-    loadSagerFranchiseConsumption({ allowedPlantIds }).catch(() => null)
-  ]);
-
-  if (sqlRes.ok) {
-    sqlCtx = sqlRes.value;
-    sagerFranquias = sagerRes;
-  } else {
-    // Se RBAC restringir explicitamente a lista de UHEs e o banco estiver inacessível,
-    // nunca amplia visibilidade além do permitido.
-    if (allowedPlantIds !== null) {
-      throw sqlRes.error;
-    }
-    console.error('Planejamento SQL indisponível no Simulador FID:', sqlRes.error.message);
-    sqlWarning = 'Planejamento SQL indisponível localmente. Exibindo base regulatória ONS.';
-  }
-
+function buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds) {
   let usinas = dataset.usinas.map((u) => {
     const sqlPlant = sqlCtx?.plantsByCeg.get(u.cod_ceg) || null;
     return {
@@ -201,36 +188,87 @@ async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
     };
   });
 
-  const horas = dataset.horas.filter((h) => visibleCegs.has(h.cod_ceg));
-  const mensal = dataset.mensal.filter((m) => visibleCegs.has(m.cod_ceg));
-  const acumulado = dataset.acumulado.filter((a) => visibleCegs.has(a.cod_ceg));
-  const conciliacao = dataset.conciliacao.filter((c) => visibleCegs.has(c.cod_ceg));
+  return { usinas, ugs, visibleCegs };
+}
 
-  const visibleEvents = (sqlCtx?.normalizedEvents || []).filter(
-    (ev) => ev.no_escopo_ons && visibleCegs.has(ev.cod_ceg)
-  );
-  const manutencoesMensal = agregarManutencoesMensal(visibleEvents);
-  const auditoriaFranquias = calcularAuditoriaFranquias(visibleEvents, sagerFranquias);
+/** Catálogo leve (UHEs, UGs, tipos e classificadores) para rotas auxiliares de Excel. */
+async function getFidCatalogData({ allowedPlantIds = null } = {}) {
+  const cacheKey = plantScopeCacheKey('fid-catalog', allowedPlantIds);
+  return catalogCache.get(cacheKey, async () => {
+    let sqlCtx = null;
+    const [dataset, sqlRes] = await Promise.all([
+      getOnsDataset(),
+      loadSqlPlanningContext(allowedPlantIds, { includeEvents: false })
+        .then((value) => ({ ok: true, value }))
+        .catch((error) => ({ ok: false, error }))
+    ]);
+    if (sqlRes.ok) {
+      sqlCtx = sqlRes.value;
+    } else if (allowedPlantIds !== null) {
+      throw sqlRes.error;
+    }
+    const { usinas, ugs } = buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds);
+    return {
+      usinas,
+      ugs,
+      tipos_manutencao: sqlCtx?.maintenanceTypes || [],
+      classificacoes_ons: CLASSIFICADORES_ONS
+    };
+  });
+}
 
-  return {
-    mes_base: dataset.mes_base,
-    gerado_utc: dataset.gerado_utc,
-    conciliacao_resumo: dataset.conciliacao_resumo,
-    sql_conectado: Boolean(sqlCtx),
-    sql_aviso: sqlWarning,
-    usinas,
-    ugs,
-    horas,
-    mensal,
-    acumulado,
-    conciliacao,
-    projecao_faixas: dataset.projecao_faixas || [],
-    manutencoes_mensal: manutencoesMensal,
-    manutencoes_eventos: visibleEvents,
-    auditoria_franquias: auditoriaFranquias,
-    tipos_manutencao: sqlCtx?.maintenanceTypes || [],
-    classificacoes_ons: CLASSIFICADORES_ONS
-  };
+/** Monta o payload completo para o Simulador FID respeitando o escopo RBAC de UHEs. */
+async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
+  const cacheKey = plantScopeCacheKey('fid-data', allowedPlantIds);
+  return executiveCache.get(cacheKey, async () => {
+    let sqlCtx = null;
+    let sqlWarning = null;
+
+    const [dataset, sqlRes] = await Promise.all([
+      getOnsDataset(),
+      loadSqlPlanningContext(allowedPlantIds, { includeEvents: true })
+        .then((value) => ({ ok: true, value }))
+        .catch((error) => ({ ok: false, error }))
+    ]);
+
+    if (sqlRes.ok) {
+      sqlCtx = sqlRes.value;
+    } else {
+      // Se RBAC restringir explicitamente a lista de UHEs e o banco estiver inacessível,
+      // nunca amplia visibilidade além do permitido.
+      if (allowedPlantIds !== null) {
+        throw sqlRes.error;
+      }
+      console.error('Planejamento SQL indisponível no Simulador FID:', sqlRes.error.message);
+      sqlWarning = 'Planejamento SQL indisponível localmente. Exibindo base regulatória ONS.';
+    }
+
+    const { usinas, ugs, visibleCegs } = buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds);
+    const horas = dataset.horas.filter((h) => visibleCegs.has(h.cod_ceg));
+    const mensal = dataset.mensal.filter((m) => visibleCegs.has(m.cod_ceg));
+
+    const visibleEvents = (sqlCtx?.normalizedEvents || []).filter(
+      (ev) => ev.no_escopo_ons && visibleCegs.has(ev.cod_ceg)
+    );
+    const manutencoesMensal = agregarManutencoesMensal(visibleEvents);
+
+    return {
+      mes_base: dataset.mes_base,
+      gerado_utc: dataset.gerado_utc,
+      conciliacao_resumo: dataset.conciliacao_resumo,
+      sql_conectado: Boolean(sqlCtx),
+      sql_aviso: sqlWarning,
+      usinas,
+      ugs,
+      horas,
+      mensal,
+      projecao_faixas: dataset.projecao_faixas || [],
+      manutencoes_mensal: manutencoesMensal,
+      manutencoes_eventos: visibleEvents,
+      tipos_manutencao: sqlCtx?.maintenanceTypes || [],
+      classificacoes_ons: CLASSIFICADORES_ONS
+    };
+  });
 }
 
 /** Valida e normaliza o payload de cenário simulado para o schema da migration 006. */
@@ -246,7 +284,41 @@ function parseScenarioPayload(payload = {}) {
   if (!Number.isInteger(horizonteMeses) || horizonteMeses < 1 || horizonteMeses > 240) {
     throw Object.assign(new Error('Horizonte de simulação inválido (deve ser entre 1 e 240 meses).'), { statusCode: 400 });
   }
-  const configObj = payload.config && typeof payload.config === 'object' && !Array.isArray(payload.config) ? payload.config : {};
+  const configObj = payload.config && typeof payload.config === 'object' && !Array.isArray(payload.config)
+    ? { ...payload.config }
+    : {};
+  if (configObj.periodosReferencia !== undefined) {
+    const periodos = configObj.periodosReferencia;
+    const meses = new Set();
+    if (!Array.isArray(periodos)) {
+      throw Object.assign(new Error('Os períodos de referência devem ser uma lista.'), { statusCode: 400 });
+    }
+    for (const periodo of periodos) {
+      if (typeof periodo?.inicio !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo.inicio)
+        || meses.has(periodo.inicio) || !Number.isFinite(periodo.idRefPct) || periodo.idRefPct <= 0 || periodo.idRefPct > 100) {
+        throw Object.assign(new Error('Período de referência inválido: informe meses distintos e ID maior que 0 e até 100%.'), { statusCode: 400 });
+      }
+      meses.add(periodo.inicio);
+    }
+  }
+  if (configObj.oficialExclusoes !== undefined) {
+    const exclusoes = configObj.oficialExclusoes;
+    if (!Array.isArray(exclusoes) || exclusoes.length > 5000) {
+      throw Object.assign(new Error('Lista de exclusões oficiais inválida.'), { statusCode: 400 });
+    }
+    const normalizedIds = [];
+    for (const rawId of exclusoes) {
+      if (typeof rawId === 'boolean' || rawId === null || rawId === '') {
+        throw Object.assign(new Error('Lista de exclusões oficiais inválida.'), { statusCode: 400 });
+      }
+      const n = Number(rawId);
+      if (!Number.isInteger(n) || n <= 0 || n > 2147483647) {
+        throw Object.assign(new Error('Lista de exclusões oficiais inválida.'), { statusCode: 400 });
+      }
+      normalizedIds.push(n);
+    }
+    configObj.oficialExclusoes = [...new Set(normalizedIds)].sort((a, b) => a - b);
+  }
   const edicoesJson = JSON.stringify(configObj);
   if (edicoesJson.length > 65536) {
     throw Object.assign(new Error('A configuração do cenário excede o limite de 64 KB.'), { statusCode: 400 });
@@ -258,13 +330,14 @@ function parseScenarioPayload(payload = {}) {
   const aplicarExpurgos = configObj.aplicarExpurgos !== undefined ? Boolean(configObj.aplicarExpurgos) : true;
   const baseModo = configObj.incluirPlano === false ? 'zero' : 'plano';
   const eventosRaw = Array.isArray(payload.eventos) ? payload.eventos : [];
-  if (eventosRaw.length > 500) {
-    throw Object.assign(new Error('Um cenário suporta no máximo 500 eventos simulados.'), { statusCode: 400 });
+  if (eventosRaw.length > LIMITS.events) {
+    throw Object.assign(new Error(`Um cenário suporta no máximo ${LIMITS.events} eventos simulados.`), { statusCode: 400 });
   }
 
   const eventos = eventosRaw.map((ev, index) => {
-    const horasBrutas = Number(ev.horas_brutas ?? ev.horas);
-    if (!Number.isFinite(horasBrutas) || horasBrutas <= 0 || horasBrutas > 9000) {
+    const horasRaw = ev.horas_brutas ?? ev.horas;
+    const horasBrutas = Number(horasRaw);
+    if (horasRaw === '' || horasRaw == null || !Number.isFinite(horasBrutas) || horasBrutas < 0 || horasBrutas > 9000) {
       throw Object.assign(new Error(`Horas brutas inválidas no evento #${index + 1}.`), { statusCode: 400 });
     }
     const inicioStr = String(ev.data_inicio || ev.inicio || `${mesBase}-01`).slice(0, 10);
@@ -339,12 +412,103 @@ function mapScenarioTableError(error) {
   return error;
 }
 
-/** Lista cenários ativos visíveis ao usuário conforme escopo de UHEs. */
-async function listScenarios({ allowedPlantIds = null, plantId = null } = {}) {
+function mapScenarioEventRow(ev) {
+  let ugs = ['ALL'];
+  try { ugs = JSON.parse(ev.ugs_json || '["ALL"]'); } catch { ugs = ['ALL']; }
+  return {
+    id: Number(ev.id),
+    ugs,
+    ug: ugs.length === 1 ? ugs[0] : 'ALL',
+    tipo_id: ev.tipo_id ? Number(ev.tipo_id) : null,
+    tipo_codigo: ev.tipo_codigo || '',
+    tipo: ev.campo_impacto || ev.tipo_codigo || 'HDP',
+    campo_impacto: ev.campo_impacto || 'HDP',
+    classificacao: ev.classificador_ons || 'GUM',
+    estagio: ev.estagio || 'Planejado',
+    inicio: ev.data_inicio ? new Date(ev.data_inicio).toISOString().slice(0, 10) : null,
+    termino: ev.data_fim ? new Date(ev.data_fim).toISOString().slice(0, 10) : null,
+    retorno_diario: Boolean(ev.retorno_diario),
+    horas: Number(ev.horas_brutas) || 0,
+    horas_brutas: Number(ev.horas_brutas) || 0,
+    expurgada: Boolean(ev.expurgada),
+    expurgo_horas: Number(ev.expurgo_horas) || 0,
+    destino_expurgo: ev.destino_expurgo || 'HRD',
+    descricao: ev.descricao || '',
+    efetivado: Boolean(ev.efetivado)
+  };
+}
+
+function mapScenarioRow(row, { actorId, sharedWith = [], eventos = null, eventosCount = 0 } = {}) {
+  let config = {};
+  try { config = row.edicoes_json ? JSON.parse(row.edicoes_json) : {}; } catch { config = {}; }
+  const meta = resolveCtgOnsMeta({ acronym: row.uheSigla, shortName: row.uheNome });
+  const id = Number(row.id);
+  const isOwner = Number(row.criado_por_id) === actorId;
+  const out = {
+    id,
+    nome: row.nome,
+    descricao: row.descricao || '',
+    plantId: Number(row.plantId),
+    cod_ceg: meta ? meta.cod_ceg : (config.cod_ceg || null),
+    uheNome: row.uheNome || meta?.usina || '',
+    mes_base: row.mes_base,
+    horizonte_meses: Number(row.horizonte_meses) || 60,
+    id_referencia: Number(row.id_referencia),
+    config: {
+      ...config,
+      idRefPct: Number((Number(row.id_referencia) * 100).toFixed(3)),
+      incluirPlano: row.base_modo !== 'zero',
+      aplicarExpurgos: Boolean(row.aplicar_expurgos)
+    },
+    eventos_count: Array.isArray(eventos) ? eventos.length : Number(eventosCount) || 0,
+    isOwner,
+    criado_por_id: Number(row.criado_por_id),
+    criado_por: row.criado_por || null,
+    criado_em: row.criado_em,
+    alterado_por: row.alterado_por || null,
+    alterado_em: row.alterado_em,
+    compartilhado_com: isOwner ? sharedWith : [],
+    compartilhado_com_count: isOwner ? sharedWith.length : 0,
+    compartilhado_comigo: !isOwner,
+    compartilhado_em: !isOwner ? (row.compartilhado_em || null) : null
+  };
+  if (Array.isArray(eventos)) out.eventos = eventos;
+  return out;
+}
+
+/**
+ * Lista cenários ativos do próprio usuário ou compartilhados com ele (somente metadados + contagem de eventos;
+ * eventos completos são carregados sob demanda em getScenarioById para evitar payloads gigantes).
+ */
+async function listScenarios({ authUser = null, allowedPlantIds = null, plantId = null, includeEvents = false } = {}) {
   const filterPlant = asOptionalInt(plantId, 'UHE');
+  const actorId = getActorId(authUser);
+  if (!actorId) return { items: [], total: 0 };
   try {
     const pool = await getPool();
+    const eventsSql = includeEvents
+      ? `
+        SELECT E.EVENTO_ID AS id, E.CENARIO_ID AS cenario_id, E.UGS_JSON AS ugs_json,
+          E.TIPO_ID AS tipo_id, E.TIPO_CODIGO AS tipo_codigo,
+          E.CLASSIFICADOR_ONS AS classificador_ons, E.ESTAGIO AS estagio,
+          E.CAMPO_IMPACTO AS campo_impacto, E.DATA_INICIO AS data_inicio,
+          E.DATA_FIM AS data_fim, E.RETORNO_DIARIO AS retorno_diario,
+          E.HORAS_BRUTAS AS horas_brutas, E.EXPURGADA AS expurgada,
+          E.EXPURGO_HORAS AS expurgo_horas, E.DESTINO_EXPURGO AS destino_expurgo,
+          E.DESCRICAO AS descricao, E.EFETIVADO AS efetivado
+        FROM dbo.PERF_SIMULACAO_CENARIO_EVENTO AS E
+        INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = E.CENARIO_ID
+        LEFT JOIN dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS SME
+          ON SME.CENARIO_ID = C.CENARIO_ID AND SME.FUNCIONARIO_COD = @actorId
+        WHERE C.ATIVO = 1
+          AND (@plantId IS NULL OR C.UHE_ID = @plantId)
+          AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
+          AND (C.CRIADO_POR = @actorId OR SME.FUNCIONARIO_COD IS NOT NULL)
+        ORDER BY E.CENARIO_ID, E.EVENTO_ID;`
+      : '';
+
     const result = await pool.request()
+      .input('actorId', sql.BigInt, actorId)
       .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
       .input('plantId', sql.Int, filterPlant)
       .query(`
@@ -360,15 +524,121 @@ async function listScenarios({ allowedPlantIds = null, plantId = null } = {}) {
           C.CRIADO_EM AS criado_em,
           C.ALTERADO_POR AS alterado_por_id,
           COALESCE(FA.NOME, CAST(C.ALTERADO_POR AS nvarchar(50))) AS alterado_por,
-          C.ALTERADO_EM AS alterado_em
+          C.ALTERADO_EM AS alterado_em,
+          SME.COMPARTILHADO_EM AS compartilhado_em,
+          ISNULL(EC.eventosCount, 0) AS eventosCount
         FROM dbo.PERF_SIMULACAO_CENARIO AS C
         LEFT JOIN dbo.ENG_UHES AS U ON U.UP_COD = C.UHE_ID
         LEFT JOIN dbo.ENG_FUNCIONARIOS AS FC ON FC.FUNCIONARIO_COD = C.CRIADO_POR
         LEFT JOIN dbo.ENG_FUNCIONARIOS AS FA ON FA.FUNCIONARIO_COD = C.ALTERADO_POR
+        LEFT JOIN dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS SME
+          ON SME.CENARIO_ID = C.CENARIO_ID AND SME.FUNCIONARIO_COD = @actorId
+        OUTER APPLY (
+          SELECT COUNT(*) AS eventosCount
+          FROM dbo.PERF_SIMULACAO_CENARIO_EVENTO AS E
+          WHERE E.CENARIO_ID = C.CENARIO_ID
+        ) AS EC
         WHERE C.ATIVO = 1
           AND (@plantId IS NULL OR C.UHE_ID = @plantId)
           AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
+          AND (C.CRIADO_POR = @actorId OR SME.FUNCIONARIO_COD IS NOT NULL)
         ORDER BY COALESCE(C.ALTERADO_EM, C.CRIADO_EM) DESC, C.CENARIO_ID DESC;
+
+        SELECT S.CENARIO_ID AS cenario_id,
+          S.FUNCIONARIO_COD AS userId,
+          LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
+          LTRIM(RTRIM(COALESCE(EU.AZURE_UPN, F.EMAIL, ''))) AS email,
+          LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+          S.COMPARTILHADO_EM AS sharedAt
+        FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+        INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = S.CENARIO_ID
+        LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+        LEFT JOIN dbo.ENG_USUARIOS AS EU ON EU.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+        LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
+        WHERE C.ATIVO = 1
+          AND C.CRIADO_POR = @actorId
+          AND (@plantId IS NULL OR C.UHE_ID = @plantId)
+          AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
+        ORDER BY S.CENARIO_ID, F.NOME, S.FUNCIONARIO_COD;
+        ${eventsSql}
+      `);
+
+    const sharesByScenario = new Map();
+    for (const row of (result.recordsets[1] || [])) {
+      const sid = Number(row.cenario_id);
+      if (!sharesByScenario.has(sid)) sharesByScenario.set(sid, []);
+      sharesByScenario.get(sid).push({
+        id: Number(row.userId),
+        name: row.name || '',
+        email: row.email || '',
+        area: row.area || '',
+        sharedAt: row.sharedAt
+      });
+    }
+
+    const eventsByScenario = includeEvents ? new Map() : null;
+    if (includeEvents) {
+      for (const ev of (result.recordsets[2] || [])) {
+        const sid = Number(ev.cenario_id);
+        if (!eventsByScenario.has(sid)) eventsByScenario.set(sid, []);
+        eventsByScenario.get(sid).push(mapScenarioEventRow(ev));
+      }
+    }
+
+    const items = result.recordsets[0].map((row) => {
+      const id = Number(row.id);
+      return mapScenarioRow(row, {
+        actorId,
+        sharedWith: sharesByScenario.get(id) || [],
+        eventos: includeEvents ? (eventsByScenario.get(id) || []) : null,
+        eventosCount: row.eventosCount
+      });
+    });
+
+    return { items, total: items.length };
+  } catch (error) {
+    throw mapScenarioTableError(error);
+  }
+}
+
+/** Carrega um cenário específico com todos os seus eventos (respeitando privacidade e RBAC). */
+async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantIds = null } = {}) {
+  const scenarioId = asInt(scenarioIdValue, 'Cenário');
+  const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida.'), { statusCode: 401 });
+  }
+  try {
+    const pool = await getPool();
+    const result = await pool.request()
+      .input('id', sql.BigInt, scenarioId)
+      .input('actorId', sql.BigInt, actorId)
+      .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
+      .query(`
+        SELECT C.CENARIO_ID AS id, C.UHE_ID AS plantId,
+          LTRIM(RTRIM(COALESCE(U.NOME_CURTO, U.NOME, ''))) AS uheNome,
+          LTRIM(RTRIM(COALESCE(U.SIGLA, ''))) AS uheSigla,
+          C.NOME AS nome, C.DESCRICAO AS descricao, C.MES_BASE AS mes_base,
+          C.HORIZONTE_MESES AS horizonte_meses, C.ID_REFERENCIA AS id_referencia,
+          C.APLICAR_EXPURGOS AS aplicar_expurgos, C.BASE_MODO AS base_modo,
+          C.EDICOES_JSON AS edicoes_json,
+          C.CRIADO_POR AS criado_por_id,
+          COALESCE(FC.NOME, CAST(C.CRIADO_POR AS nvarchar(50))) AS criado_por,
+          C.CRIADO_EM AS criado_em,
+          C.ALTERADO_POR AS alterado_por_id,
+          COALESCE(FA.NOME, CAST(C.ALTERADO_POR AS nvarchar(50))) AS alterado_por,
+          C.ALTERADO_EM AS alterado_em,
+          SME.COMPARTILHADO_EM AS compartilhado_em
+        FROM dbo.PERF_SIMULACAO_CENARIO AS C
+        LEFT JOIN dbo.ENG_UHES AS U ON U.UP_COD = C.UHE_ID
+        LEFT JOIN dbo.ENG_FUNCIONARIOS AS FC ON FC.FUNCIONARIO_COD = C.CRIADO_POR
+        LEFT JOIN dbo.ENG_FUNCIONARIOS AS FA ON FA.FUNCIONARIO_COD = C.ALTERADO_POR
+        LEFT JOIN dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS SME
+          ON SME.CENARIO_ID = C.CENARIO_ID AND SME.FUNCIONARIO_COD = @actorId
+        WHERE C.CENARIO_ID = @id
+          AND C.ATIVO = 1
+          AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
+          AND (C.CRIADO_POR = @actorId OR SME.FUNCIONARIO_COD IS NOT NULL);
 
         SELECT E.EVENTO_ID AS id, E.CENARIO_ID AS cenario_id, E.UGS_JSON AS ugs_json,
           E.TIPO_ID AS tipo_id, E.TIPO_CODIGO AS tipo_codigo,
@@ -380,71 +650,43 @@ async function listScenarios({ allowedPlantIds = null, plantId = null } = {}) {
           E.DESCRICAO AS descricao, E.EFETIVADO AS efetivado
         FROM dbo.PERF_SIMULACAO_CENARIO_EVENTO AS E
         INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = E.CENARIO_ID
-        WHERE C.ATIVO = 1
-          AND (@plantId IS NULL OR C.UHE_ID = @plantId)
+        LEFT JOIN dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS SME
+          ON SME.CENARIO_ID = C.CENARIO_ID AND SME.FUNCIONARIO_COD = @actorId
+        WHERE E.CENARIO_ID = @id
+          AND C.ATIVO = 1
           AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
-        ORDER BY E.CENARIO_ID, E.EVENTO_ID;
+          AND (C.CRIADO_POR = @actorId OR SME.FUNCIONARIO_COD IS NOT NULL)
+        ORDER BY E.EVENTO_ID;
+
+        SELECT S.FUNCIONARIO_COD AS userId,
+          LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
+          LTRIM(RTRIM(COALESCE(EU.AZURE_UPN, F.EMAIL, ''))) AS email,
+          LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+          S.COMPARTILHADO_EM AS sharedAt
+        FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+        INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = S.CENARIO_ID
+        LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+        LEFT JOIN dbo.ENG_USUARIOS AS EU ON EU.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+        LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
+        WHERE S.CENARIO_ID = @id
+          AND C.ATIVO = 1
+          AND C.CRIADO_POR = @actorId
+        ORDER BY F.NOME, S.FUNCIONARIO_COD;
       `);
 
-    const eventsByScenario = new Map();
-    for (const ev of result.recordsets[1]) {
-      const sid = Number(ev.cenario_id);
-      if (!eventsByScenario.has(sid)) eventsByScenario.set(sid, []);
-      let ugs = ['ALL'];
-      try { ugs = JSON.parse(ev.ugs_json || '["ALL"]'); } catch { ugs = ['ALL']; }
-      eventsByScenario.get(sid).push({
-        id: Number(ev.id),
-        ugs,
-        ug: ugs.length === 1 ? ugs[0] : 'ALL',
-        tipo_id: ev.tipo_id ? Number(ev.tipo_id) : null,
-        tipo_codigo: ev.tipo_codigo || '',
-        tipo: ev.campo_impacto || ev.tipo_codigo || 'HDP',
-        campo_impacto: ev.campo_impacto || 'HDP',
-        classificacao: ev.classificador_ons || 'GUM',
-        estagio: ev.estagio || 'Planejado',
-        inicio: ev.data_inicio ? new Date(ev.data_inicio).toISOString().slice(0, 10) : null,
-        termino: ev.data_fim ? new Date(ev.data_fim).toISOString().slice(0, 10) : null,
-        retorno_diario: Boolean(ev.retorno_diario),
-        horas: Number(ev.horas_brutas) || 0,
-        horas_brutas: Number(ev.horas_brutas) || 0,
-        expurgada: Boolean(ev.expurgada),
-        expurgo_horas: Number(ev.expurgo_horas) || 0,
-        destino_expurgo: ev.destino_expurgo || 'HRD',
-        descricao: ev.descricao || '',
-        efetivado: Boolean(ev.efetivado)
-      });
+    const row = result.recordsets[0][0];
+    if (!row) {
+      throw Object.assign(new Error('Cenário não encontrado ou sem permissão de acesso.'), { statusCode: 404 });
     }
-
-    const items = result.recordsets[0].map((row) => {
-      let config = {};
-      try { config = row.edicoes_json ? JSON.parse(row.edicoes_json) : {}; } catch { config = {}; }
-      const meta = resolveCtgOnsMeta({ acronym: row.uheSigla, shortName: row.uheNome });
-      const id = Number(row.id);
-      return {
-        id,
-        nome: row.nome,
-        descricao: row.descricao || '',
-        plantId: Number(row.plantId),
-        cod_ceg: meta ? meta.cod_ceg : (config.cod_ceg || null),
-        uheNome: row.uheNome || meta?.usina || '',
-        mes_base: row.mes_base,
-        horizonte_meses: Number(row.horizonte_meses) || 60,
-        id_referencia: Number(row.id_referencia),
-        config: {
-          ...config,
-          idRefPct: Number((Number(row.id_referencia) * 100).toFixed(3)),
-          incluirPlano: row.base_modo !== 'zero',
-          aplicarExpurgos: Boolean(row.aplicar_expurgos)
-        },
-        eventos: eventsByScenario.get(id) || [],
-        criado_por: row.criado_por || null,
-        criado_em: row.criado_em,
-        alterado_por: row.alterado_por || null,
-        alterado_em: row.alterado_em
-      };
-    });
-
-    return { items, total: items.length };
+    const eventos = (result.recordsets[1] || []).map(mapScenarioEventRow);
+    const sharedWith = (result.recordsets[2] || []).map((s) => ({
+      id: Number(s.userId),
+      name: s.name || '',
+      email: s.email || '',
+      area: s.area || '',
+      sharedAt: s.sharedAt
+    }));
+    return mapScenarioRow(row, { actorId, sharedWith, eventos });
   } catch (error) {
     throw mapScenarioTableError(error);
   }
@@ -468,7 +710,7 @@ async function insertScenarioEvents(transaction, scenarioId, eventos) {
     destinoExpurgo: ev.destinoExpurgo,
     descricao: ev.descricao
   }));
-  await new sql.Request(transaction)
+  const insertedEvents = await new sql.Request(transaction)
     .input('scenarioId', sql.BigInt, scenarioId)
     .input('eventsJson', sql.NVarChar(sql.MAX), JSON.stringify(rows))
     .query(`
@@ -490,13 +732,18 @@ async function insertScenarioEvents(transaction, scenarioId, eventos) {
         dataInicio date '$.dataInicio',
         dataFim date '$.dataFim',
         retornoDiario bit '$.retornoDiario',
-        horasBrutas decimal(12, 4) '$.horasBrutas',
+        horasBrutas decimal(14, 6) '$.horasBrutas',
         expurgada bit '$.expurgada',
-        expurgoHoras decimal(12, 4) '$.expurgoHoras',
+        expurgoHoras decimal(14, 6) '$.expurgoHoras',
         destinoExpurgo varchar(10) '$.destinoExpurgo',
         descricao nvarchar(240) '$.descricao'
       ) AS E;
+      SELECT @@ROWCOUNT AS insertedCount;
     `);
+  const insertedCount = Number(insertedEvents.recordset?.[0]?.insertedCount ?? 0);
+  if (insertedCount !== rows.length) {
+    throw new Error('Não foi possível confirmar a gravação dos eventos do cenário no banco de dados.');
+  }
 }
 
 function getActorId(authUser) {
@@ -510,6 +757,9 @@ async function createScenario(payload, authUser, allowedPlantIds = null) {
     throw Object.assign(new Error('Você não possui permissão para salvar cenários nesta UHE.'), { statusCode: 403 });
   }
   const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida para salvar o cenário.'), { statusCode: 401 });
+  }
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
@@ -535,10 +785,23 @@ async function createScenario(payload, authUser, allowedPlantIds = null) {
             (@plantId, @nome, @descricao, @mesBase, @horizonte, @idRef,
              @aplicarExp, @baseModo, @edicoesJson, 1, @actorId, SYSUTCDATETIME());
         `);
-      const id = Number(inserted.recordset[0].id);
+      const id = Number(inserted.recordset?.[0]?.id);
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        throw new Error('Não foi possível confirmar a gravação do cenário no banco de dados.');
+      }
       await insertScenarioEvents(transaction, id, data.eventos);
       await transaction.commit();
-      return { id, nome: data.nome };
+      return {
+        id,
+        nome: data.nome,
+        isOwner: true,
+        persisted: true,
+        criado_por_id: actorId,
+        criado_por: authUser?.name || authUser?.email || null,
+        compartilhado_com: [],
+        compartilhado_com_count: 0,
+        compartilhado_comigo: false
+      };
     } catch (err) {
       await transaction.rollback().catch(() => {});
       throw err;
@@ -555,6 +818,9 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
     throw Object.assign(new Error('Você não possui permissão para salvar cenários nesta UHE.'), { statusCode: 403 });
   }
   const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida para atualizar o cenário.'), { statusCode: 401 });
+  }
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
@@ -562,16 +828,23 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
-        .query('SELECT UHE_ID AS plantId FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
+        .query('SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
       if (!existing.recordset.length) {
         throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
       }
       const originPlant = Number(existing.recordset[0].plantId);
+      const ownerId = Number(existing.recordset[0].criadoPor);
+      if (ownerId !== actorId) {
+        throw Object.assign(
+          new Error('Somente o autor do cenário pode salvá-lo diretamente. Use "Salvar como" para criar sua própria versão.'),
+          { statusCode: 403 }
+        );
+      }
       if (allowedPlantIds !== null && !allowedPlantIds.includes(originPlant)) {
         throw Object.assign(new Error('Você não possui permissão para editar este cenário.'), { statusCode: 403 });
       }
 
-      await new sql.Request(transaction)
+      const updated = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
         .input('plantId', sql.Int, data.plantId)
         .input('nome', sql.NVarChar(100), data.nome)
@@ -589,12 +862,86 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
               HORIZONTE_MESES = @horizonte, ID_REFERENCIA = @idRef,
               APLICAR_EXPURGOS = @aplicarExp, BASE_MODO = @baseModo, EDICOES_JSON = @edicoesJson,
               ALTERADO_POR = @actorId, ALTERADO_EM = SYSUTCDATETIME()
+          OUTPUT INSERTED.CENARIO_ID AS id
           WHERE CENARIO_ID = @id AND ATIVO = 1;
           DELETE FROM dbo.PERF_SIMULACAO_CENARIO_EVENTO WHERE CENARIO_ID = @id;
         `);
+      if (Number(updated.recordset?.[0]?.id) !== scenarioId) {
+        throw Object.assign(new Error('Cenário não encontrado para atualização.'), { statusCode: 404 });
+      }
       await insertScenarioEvents(transaction, scenarioId, data.eventos);
       await transaction.commit();
-      return { id: scenarioId, nome: data.nome };
+      return { id: scenarioId, nome: data.nome, isOwner: true, persisted: true };
+    } catch (err) {
+      await transaction.rollback().catch(() => {});
+      throw err;
+    }
+  } catch (error) {
+    throw mapScenarioTableError(error);
+  }
+}
+
+async function updateScenarioMetadata(scenarioIdValue, payload = {}, authUser, allowedPlantIds = null) {
+  const scenarioId = asInt(scenarioIdValue, 'Cenário');
+  const nome = asText(payload?.nome, 'Nome do cenário', 100, true);
+  const descricao = asText(payload?.descricao, 'Descrição', 240, false);
+  const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida para editar o cenário.'), { statusCode: 401 });
+  }
+  try {
+    const pool = await getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try {
+      const existing = await new sql.Request(transaction)
+        .input('id', sql.BigInt, scenarioId)
+        .query('SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
+      if (!existing.recordset.length) {
+        throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
+      }
+      const originPlant = Number(existing.recordset[0].plantId);
+      const ownerId = Number(existing.recordset[0].criadoPor);
+      if (ownerId !== actorId) {
+        throw Object.assign(
+          new Error('Somente o autor do cenário pode editar o nome e a descrição.'),
+          { statusCode: 403 }
+        );
+      }
+      if (allowedPlantIds !== null && !allowedPlantIds.includes(originPlant)) {
+        throw Object.assign(new Error('Você não possui permissão para editar este cenário.'), { statusCode: 403 });
+      }
+
+      const updated = await new sql.Request(transaction)
+        .input('id', sql.BigInt, scenarioId)
+        .input('nome', sql.NVarChar(100), nome)
+        .input('descricao', sql.NVarChar(240), descricao)
+        .input('actorId', sql.BigInt, actorId)
+        .query(`
+          UPDATE dbo.PERF_SIMULACAO_CENARIO
+          SET NOME = @nome,
+              DESCRICAO = @descricao,
+              ALTERADO_POR = @actorId,
+              ALTERADO_EM = SYSUTCDATETIME()
+          OUTPUT INSERTED.CENARIO_ID AS id,
+                 INSERTED.NOME AS nome,
+                 INSERTED.DESCRICAO AS descricao,
+                 INSERTED.ALTERADO_EM AS alterado_em
+          WHERE CENARIO_ID = @id AND ATIVO = 1;
+        `);
+      const row = updated.recordset?.[0];
+      if (Number(row?.id) !== scenarioId) {
+        throw Object.assign(new Error('Cenário não encontrado para atualização.'), { statusCode: 404 });
+      }
+      await transaction.commit();
+      return {
+        id: scenarioId,
+        nome: row.nome ?? nome,
+        descricao: row.descricao ?? '',
+        alterado_em: row.alterado_em || null,
+        isOwner: true,
+        persisted: true
+      };
     } catch (err) {
       await transaction.rollback().catch(() => {});
       throw err;
@@ -607,6 +954,9 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
 async function deleteScenario(scenarioIdValue, authUser, allowedPlantIds = null) {
   const scenarioId = asInt(scenarioIdValue, 'Cenário');
   const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida para excluir o cenário.'), { statusCode: 401 });
+  }
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
@@ -614,11 +964,15 @@ async function deleteScenario(scenarioIdValue, authUser, allowedPlantIds = null)
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
-        .query('SELECT UHE_ID AS plantId FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
+        .query('SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
       if (!existing.recordset.length) {
         throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
       }
       const originPlant = Number(existing.recordset[0].plantId);
+      const ownerId = Number(existing.recordset[0].criadoPor);
+      if (ownerId !== actorId) {
+        throw Object.assign(new Error('Somente o autor do cenário pode excluí-lo.'), { statusCode: 403 });
+      }
       if (allowedPlantIds !== null && !allowedPlantIds.includes(originPlant)) {
         throw Object.assign(new Error('Você não possui permissão para excluir este cenário.'), { statusCode: 403 });
       }
@@ -641,6 +995,242 @@ async function deleteScenario(scenarioIdValue, authUser, allowedPlantIds = null)
   }
 }
 
+/** Lista usuários ativos elegíveis para receber compartilhamento de cenário na UHE. */
+async function listShareableUsers({ authUser = null, plantId = null, allowedPlantIds = null } = {}) {
+  const actorId = getActorId(authUser);
+  const filterPlant = asOptionalInt(plantId, 'UHE');
+  if (!actorId) return { items: [], total: 0 };
+  if (filterPlant !== null && allowedPlantIds !== null && !allowedPlantIds.includes(filterPlant)) {
+    throw Object.assign(new Error('Você não possui permissão para compartilhar cenários nesta UHE.'), { statusCode: 403 });
+  }
+  const pool = await getPool();
+  const result = await pool.request()
+    .input('actorId', sql.BigInt, actorId)
+    .input('plantId', sql.Int, filterPlant)
+    .query(`
+      SELECT
+        U.FUNCIONARIO_COD AS id,
+        LTRIM(RTRIM(F.NOME)) AS name,
+        LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
+        LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+        LTRIM(RTRIM(COALESCE(F.FUNCAO, ''))) AS jobTitle
+      FROM dbo.ENG_USUARIOS AS U
+      INNER JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = U.FUNCIONARIO_COD
+      LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
+      WHERE U.BLOQUEADO = 0
+        AND U.SSO_HABILITADO = 1
+        AND F.ATIVO = 1
+        AND U.FUNCIONARIO_COD <> @actorId
+        AND (
+          U.ADMIN = 1
+          OR EXISTS (
+            SELECT 1
+            FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE AS G
+            INNER JOIN dbo.ENG_UHES AS H ON H.UP_COD = G.UP_COD AND H.ATIVO = 1
+            INNER JOIN dbo.ENG_ACESSO_APLICACOES AS APP ON APP.APLICACAO_ID = G.APLICACAO_ID AND APP.ATIVO = 1 AND APP.CODIGO = 'PLANEJAMENTO'
+            INNER JOIN dbo.ENG_ACESSO_USUARIO_PERFIS AS UP ON UP.USUARIO_APLICACAO_UHE_ID = G.USUARIO_APLICACAO_UHE_ID AND UP.APLICACAO_ID = G.APLICACAO_ID
+            INNER JOIN dbo.ENG_ACESSO_PERFIS AS R ON R.PERFIL_ID = UP.PERFIL_ID AND R.APLICACAO_ID = G.APLICACAO_ID AND R.ATIVO = 1
+            INNER JOIN dbo.ENG_ACESSO_PERFIL_PERMISSOES AS RP ON RP.PERFIL_ID = R.PERFIL_ID AND RP.APLICACAO_ID = G.APLICACAO_ID
+            INNER JOIN dbo.ENG_ACESSO_PERMISSOES AS P ON P.PERMISSAO_ID = RP.PERMISSAO_ID AND P.APLICACAO_ID = G.APLICACAO_ID AND P.ATIVO = 1 AND P.CODIGO = 'VISUALIZAR'
+            INNER JOIN dbo.ENG_ACESSO_MODULOS AS M ON M.MODULO_ID = P.MODULO_ID AND M.APLICACAO_ID = G.APLICACAO_ID AND M.ATIVO = 1 AND M.CODIGO = 'GERAL'
+            WHERE G.FUNCIONARIO_COD = U.FUNCIONARIO_COD
+              AND G.ATIVO = 1
+              AND G.BLOQUEADO = 0
+              AND (@plantId IS NULL OR G.UP_COD = @plantId)
+              AND (G.VALIDO_DE IS NULL OR G.VALIDO_DE <= SYSUTCDATETIME())
+              AND (G.VALIDO_ATE IS NULL OR G.VALIDO_ATE >= SYSUTCDATETIME())
+              AND (G.MODULO_ID = M.MODULO_ID OR (G.MODULO_ID IS NULL AND NOT EXISTS (
+                SELECT 1
+                FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE AS SPEC
+                WHERE SPEC.FUNCIONARIO_COD = G.FUNCIONARIO_COD
+                  AND SPEC.APLICACAO_ID = G.APLICACAO_ID
+                  AND SPEC.UP_COD = G.UP_COD
+                  AND SPEC.MODULO_ID = M.MODULO_ID
+              )))
+          )
+        )
+      ORDER BY F.NOME, U.FUNCIONARIO_COD;
+    `);
+  const items = result.recordset.map((row) => ({
+    id: Number(row.id),
+    name: row.name || '',
+    email: row.email || '',
+    area: row.area || '',
+    jobTitle: row.jobTitle || ''
+  }));
+  return { items, total: items.length };
+}
+
+/** Consulta os destinatários atuais de compartilhamento de um cenário (somente autor). */
+async function getScenarioShares(scenarioIdValue, authUser, allowedPlantIds = null) {
+  const scenarioId = asInt(scenarioIdValue, 'Cenário');
+  const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida.'), { statusCode: 401 });
+  }
+  try {
+    const pool = await getPool();
+    const res = await pool.request()
+      .input('id', sql.BigInt, scenarioId)
+      .query(`
+        SELECT CENARIO_ID AS id, UHE_ID AS plantId, NOME AS nome, CRIADO_POR AS criadoPor
+        FROM dbo.PERF_SIMULACAO_CENARIO
+        WHERE CENARIO_ID = @id AND ATIVO = 1;
+
+        SELECT S.FUNCIONARIO_COD AS id,
+          LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
+          LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
+          LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+          S.COMPARTILHADO_EM AS sharedAt
+        FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+        LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+        LEFT JOIN dbo.ENG_USUARIOS AS U ON U.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+        LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
+        WHERE S.CENARIO_ID = @id
+        ORDER BY F.NOME, S.FUNCIONARIO_COD;
+      `);
+    const sc = res.recordsets[0][0];
+    if (!sc) {
+      throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
+    }
+    if (Number(sc.criadoPor) !== actorId) {
+      throw Object.assign(new Error('Somente o autor do cenário pode gerenciar o compartilhamento.'), { statusCode: 403 });
+    }
+    if (allowedPlantIds !== null && !allowedPlantIds.includes(Number(sc.plantId))) {
+      throw Object.assign(new Error('Você não possui permissão para compartilhar este cenário.'), { statusCode: 403 });
+    }
+    const sharedWith = (res.recordsets[1] || []).map((row) => ({
+      id: Number(row.id),
+      name: row.name || '',
+      email: row.email || '',
+      area: row.area || '',
+      sharedAt: row.sharedAt
+    }));
+    return {
+      id: scenarioId,
+      plantId: Number(sc.plantId),
+      nome: sc.nome,
+      sharedWith
+    };
+  } catch (error) {
+    throw mapScenarioTableError(error);
+  }
+}
+
+/** Substitui a lista de destinatários com quem um cenário é compartilhado (somente autor). */
+async function updateScenarioShares(scenarioIdValue, payload = {}, authUser, allowedPlantIds = null) {
+  const scenarioId = asInt(scenarioIdValue, 'Cenário');
+  const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida.'), { statusCode: 401 });
+  }
+  const rawIds = Array.isArray(payload.userIds) ? payload.userIds : null;
+  if (!rawIds) {
+    throw Object.assign(new Error('Informe a lista de usuários (userIds) para compartilhamento.'), { statusCode: 400 });
+  }
+  if (rawIds.length > 200) {
+    throw Object.assign(new Error('É possível compartilhar com no máximo 200 pessoas por cenário.'), { statusCode: 400 });
+  }
+  const uniqueIds = [];
+  const seen = new Set();
+  for (const raw of rawIds) {
+    const uid = Number(raw);
+    if (!Number.isSafeInteger(uid) || uid <= 0) {
+      throw Object.assign(new Error('Identificador de usuário inválido na lista de compartilhamento.'), { statusCode: 400 });
+    }
+    if (uid === actorId || seen.has(uid)) continue;
+    seen.add(uid);
+    uniqueIds.push(uid);
+  }
+
+  try {
+    const pool = await getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try {
+      const existing = await new sql.Request(transaction)
+        .input('id', sql.BigInt, scenarioId)
+        .query('SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
+      if (!existing.recordset.length) {
+        throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
+      }
+      const originPlant = Number(existing.recordset[0].plantId);
+      const ownerId = Number(existing.recordset[0].criadoPor);
+      if (ownerId !== actorId) {
+        throw Object.assign(new Error('Somente o autor do cenário pode gerenciar o compartilhamento.'), { statusCode: 403 });
+      }
+      if (allowedPlantIds !== null && !allowedPlantIds.includes(originPlant)) {
+        throw Object.assign(new Error('Você não possui permissão para compartilhar este cenário.'), { statusCode: 403 });
+      }
+
+      if (uniqueIds.length) {
+        const validCheck = await new sql.Request(transaction)
+          .input('userIds', sql.NVarChar(sql.MAX), JSON.stringify(uniqueIds))
+          .query(`
+            SELECT COUNT(DISTINCT U.FUNCIONARIO_COD) AS validCount
+            FROM dbo.ENG_USUARIOS AS U
+            INNER JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = U.FUNCIONARIO_COD
+            WHERE U.BLOQUEADO = 0
+              AND U.SSO_HABILITADO = 1
+              AND F.ATIVO = 1
+              AND U.FUNCIONARIO_COD IN (SELECT CONVERT(bigint, value) FROM OPENJSON(@userIds));
+          `);
+        if (Number(validCheck.recordset[0]?.validCount || 0) !== uniqueIds.length) {
+          throw Object.assign(new Error('Um ou mais usuários selecionados não estão ativos para compartilhamento.'), { statusCode: 400 });
+        }
+      }
+
+      const syncRes = await new sql.Request(transaction)
+        .input('scenarioId', sql.BigInt, scenarioId)
+        .input('actorId', sql.BigInt, actorId)
+        .input('userIds', sql.NVarChar(sql.MAX), JSON.stringify(uniqueIds))
+        .query(`
+          DELETE FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO
+          WHERE CENARIO_ID = @scenarioId
+            AND FUNCIONARIO_COD NOT IN (SELECT CONVERT(bigint, value) FROM OPENJSON(@userIds));
+
+          INSERT INTO dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO
+            (CENARIO_ID, FUNCIONARIO_COD, COMPARTILHADO_POR, COMPARTILHADO_EM)
+          SELECT @scenarioId, CONVERT(bigint, J.value), @actorId, SYSUTCDATETIME()
+          FROM OPENJSON(@userIds) AS J
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+            WHERE S.CENARIO_ID = @scenarioId
+              AND S.FUNCIONARIO_COD = CONVERT(bigint, J.value)
+          );
+
+          SELECT S.FUNCIONARIO_COD AS id,
+            LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
+            LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
+            LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+            S.COMPARTILHADO_EM AS sharedAt
+          FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+          LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+          LEFT JOIN dbo.ENG_USUARIOS AS U ON U.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+          LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
+          WHERE S.CENARIO_ID = @scenarioId
+          ORDER BY F.NOME, S.FUNCIONARIO_COD;
+        `);
+
+      await transaction.commit();
+      const sharedWith = (syncRes.recordset || []).map((row) => ({
+        id: Number(row.id),
+        name: row.name || '',
+        email: row.email || '',
+        area: row.area || '',
+        sharedAt: row.sharedAt
+      }));
+      return { id: scenarioId, sharedWith };
+    } catch (err) {
+      await transaction.rollback().catch(() => {});
+      throw err;
+    }
+  } catch (error) {
+    throw mapScenarioTableError(error);
+  }
+}
+
 /**
  * Grava manutenções simuladas selecionadas diretamente no planejamento oficial
  * (PLAN_MANUTENCAO + PLAN_MANUTENCAO_PERIODO), validando RBAC por UHE na transação.
@@ -650,8 +1240,8 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
   if (!events.length) {
     throw Object.assign(new Error('Selecione ao menos um evento simulado para gravar no planejamento.'), { statusCode: 400 });
   }
-  if (events.length > 100) {
-    throw Object.assign(new Error('Limite máximo de 100 eventos por envio ao planejamento.'), { statusCode: 400 });
+  if (events.length > LIMITS.events) {
+    throw Object.assign(new Error(`Limite máximo de ${LIMITS.events} eventos por envio ao planejamento.`), { statusCode: 400 });
   }
 
   const normalized = events.map((ev, idx) => {
@@ -661,14 +1251,16 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       throw Object.assign(new Error(`Evento #${idx + 1}: data final anterior à data inicial.`), { statusCode: 400 });
     }
     const expurgoHorasRaw = Number(ev.expurgoHoras ?? ev.expurgo_horas ?? 0);
-    if (!Number.isFinite(expurgoHorasRaw) || expurgoHorasRaw < 0 || expurgoHorasRaw > 9000) {
+    if (!Number.isFinite(expurgoHorasRaw) || expurgoHorasRaw < 0 || expurgoHorasRaw > 100000) {
       throw Object.assign(new Error(`Horas de expurgo inválidas no evento #${idx + 1}.`), { statusCode: 400 });
     }
+    const rawDesc = String(ev.description || ev.descricao || 'Manutenção Simulada (FID)').trim() || 'Manutenção Simulada (FID)';
+    const rawFullDesc = String(ev.fullDescription || ev.descricaoCompleta || rawDesc).trim();
     return {
       unitId: asInt(ev.unitId ?? ev.ugId, `UG do evento #${idx + 1}`),
       typeId: asInt(ev.typeId ?? ev.tipoId, `Tipo de manutenção do evento #${idx + 1}`),
-      description: asText(ev.description || ev.descricao || 'Manutenção Simulada (FID)', `Descrição do evento #${idx + 1}`, 150, true),
-      fullDescription: asText(ev.fullDescription || ev.descricaoCompleta || ev.description || ev.descricao, 'Descrição completa', 4000, false),
+      description: asText(rawDesc.slice(0, 150), `Descrição do evento #${idx + 1}`, 150, true),
+      fullDescription: asText(rawFullDesc.slice(0, 4000), 'Descrição completa', 4000, false),
       classification: asText(ev.classification || ev.classificacao || 'GUM', 'Classificação', 50, true).toUpperCase(),
       legend: asText(ev.legend || ev.legenda || 'SIM-FID', 'Legenda', 150, false),
       expurgoHoras: Number(expurgoHorasRaw.toFixed(2)),
@@ -829,6 +1421,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
     const createdIds = insertRes.recordset.map((r) => Number(r.planId));
 
     await transaction.commit();
+    await syncKpiProjectionsSafely({ unitIds: uniqueUnitIds });
     return { createdIds, total: createdIds.length };
   } catch (error) {
     await transaction.rollback().catch(() => {});
@@ -838,10 +1431,16 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
 
 module.exports = {
   getFidSimulatorData,
+  getFidCatalogData,
   listScenarios,
+  getScenarioById,
   createScenario,
   updateScenario,
+  updateScenarioMetadata,
   deleteScenario,
+  listShareableUsers,
+  getScenarioShares,
+  updateScenarioShares,
   commitSimulatedEventsToPlanning,
   parseScenarioPayload
 };

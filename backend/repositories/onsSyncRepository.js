@@ -1,5 +1,6 @@
 const { getPool, sql } = require('../config/database');
 const { resolveCtgOnsMeta } = require('../services/onsCatalog');
+const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
 
 function extractUgNumber(unitName, onsName) {
   for (const raw of [unitName, onsName]) {
@@ -816,6 +817,9 @@ async function syncOnsDataToSqlServer(dataset, { replaceParameters = false, forc
     }
 
     await transaction.commit();
+    require('../services/readCache').clearAllCaches();
+    const projSync = await syncKpiProjectionsSafely();
+    if (!projSync) throw new Error('Dados ONS gravados, mas houve falha ao recalcular as projeções. Execute novamente a sincronização.');
 
     return {
       skipped: false,
@@ -839,13 +843,17 @@ async function syncOnsDataToSqlServer(dataset, { replaceParameters = false, forc
         inserted: kpiStats.insertedCount,
         updated: kpiStats.updatedCount,
         ytdFixed: kpiStats.ytdFixedCount,
-        alignedOther: kpiStats.alignedOtherCount
+        alignedOther: kpiStats.alignedOtherCount,
+        projUpdated: Number(projSync?.updated || 0),
+        projInserted: Number(projSync?.inserted || 0)
       },
       updated: Number(paramStats?.insertedCount || 0)
         + Number(paramStats?.updatedCount || 0)
         + kpiStats.insertedCount
         + kpiStats.updatedCount
         + kpiStats.alignedOtherCount
+        + Number(projSync?.updated || 0)
+        + Number(projSync?.inserted || 0)
     };
   } catch (error) {
     await transaction.rollback().catch(() => {});

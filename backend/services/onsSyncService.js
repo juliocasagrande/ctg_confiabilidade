@@ -49,7 +49,9 @@ const jobState = {
   finishedAt: null,
   error: null,
   logs: [],
-  summary: null
+  summary: null,
+  lastCheckedAt: null,
+  lastSuccessfulSyncAt: null
 };
 
 function getDataDir() {
@@ -62,6 +64,35 @@ function appendLog(line) {
   const entry = `[${new Date().toISOString()}] ${line}`;
   jobState.logs.push(entry);
   if (jobState.logs.length > 400) jobState.logs = jobState.logs.slice(-400);
+}
+
+function getSyncStatePath() {
+  return path.join(getDataDir(), 'ons_sync_state.json');
+}
+
+async function persistSyncState() {
+  const dest = getSyncStatePath();
+  await fsp.mkdir(path.dirname(dest), { recursive: true });
+  const tmp = dest + '.' + process.pid + '.' + crypto.randomUUID() + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(jobState), 'utf8');
+  await fsp.rename(tmp, dest);
+}
+
+function restoreSyncState() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(getSyncStatePath(), 'utf8'));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+    for (const key of Object.keys(jobState)) {
+      if (Object.hasOwn(saved, key)) jobState[key] = saved[key];
+    }
+    if (!Array.isArray(jobState.logs)) jobState.logs = [];
+    if (jobState.status === 'running') {
+      jobState.status = 'error';
+      jobState.error = 'Sincronização interrompida pelo reinício do serviço.';
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('Falha ao ler estado ONS:', error.message);
+  }
 }
 
 function getSyncStatus() {
@@ -1050,17 +1081,18 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
   jobState.finishedAt = null;
   jobState.error = null;
   jobState.logs = [];
+  jobState.summary = null;
   appendLog(`Iniciando job ONS (${action}${shouldReplaceAll ? ', limpeza+recarga SQL' : ''})`);
 
   (async () => {
     try {
       if (shouldDownload) {
         await downloadOnsFiles(dataDir, years.start, years.end);
+        jobState.lastCheckedAt = new Date().toISOString();
       }
       if (action !== 'somente_baixar') {
         appendLog('Processando e validando Parquets ONS/MME (60 meses + projeção SIN 2028)...');
         const dataset = await computeOnsDatasetFromParquets(dataDir);
-        await saveSnapshot(dataset, dataDir);
         appendLog(`Base ONS recalculada: mês base ${dataset.mes_base} · conciliação ${dataset.conciliacao_resumo.ok}/${dataset.conciliacao_resumo.total} OK.`);
         const sqlSync = await syncOnsDataToSqlServer(dataset, { replaceParameters: shouldReplaceAll });
         if (sqlSync.skipped) {
@@ -1074,6 +1106,7 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
             + `PERF_KPI_PARAMETROS (+${sqlSync.kpiParametros.inserted} / ~${sqlSync.kpiParametros.updated}, YTD ~${sqlSync.kpiParametros.ytdFixed}, alinhados ~${sqlSync.kpiParametros.alignedOther}).`
           );
         }
+        await saveSnapshot(dataset, dataDir);
         jobState.summary = {
           mes_base: dataset.mes_base,
           conciliacao: dataset.conciliacao_resumo,
@@ -1081,14 +1114,23 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
           sqlSync
         };
       }
-      jobState.status = 'success';
+      const skippedSql = jobState.summary?.sqlSync?.skipped;
+      jobState.status = skippedSql ? 'warning' : 'success';
       jobState.finishedAt = new Date().toISOString();
-      appendLog('Atualização ONS concluída com sucesso.');
+      if (action === 'atualizar_ons' && !skippedSql) jobState.lastSuccessfulSyncAt = jobState.finishedAt;
+      appendLog(skippedSql
+        ? 'Consulta ONS concluída, mas os dados NÃO foram consolidados no SQL Server.'
+        : 'Atualização ONS concluída com sucesso.');
     } catch (error) {
       jobState.status = 'error';
       jobState.error = error.message;
       jobState.finishedAt = new Date().toISOString();
       appendLog(`ERRO: ${error.message}`);
+    } finally {
+      await persistSyncState().catch((error) => {
+        appendLog("ERRO ao persistir estado ONS: " + error.message);
+        console.error("Falha ao persistir estado ONS:", error.message);
+      });
     }
   })();
 
@@ -1097,6 +1139,8 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
 
 /** Agenda atualização periódica dos dados ONS (padrão 24h; 0 desativa). */
 function startAutoUpdate(intervalHoursOverride = undefined) {
+  stopAutoUpdate();
+  if (jobState.status === "idle") restoreSyncState();
   const raw = intervalHoursOverride !== undefined
     ? intervalHoursOverride
     : Number(process.env.ONS_AUTO_UPDATE_HOURS ?? 24);
@@ -1115,17 +1159,10 @@ function startAutoUpdate(intervalHoursOverride = undefined) {
     }
   };
 
-  const dataDir = getDataDir();
-  const taxFile = path.join(dataDir, 'taxas', 'TAXA_TEIF_TEIP.parquet');
-  let initialDelayMs = 30000;
-  try {
-    if (fs.existsSync(taxFile)) {
-      const ageMs = Math.max(0, Date.now() - fs.statSync(taxFile).mtimeMs);
-      initialDelayMs = ageMs >= intervalMs ? 30000 : Math.max(30000, intervalMs - ageMs);
-    }
-  } catch {
-    initialDelayMs = 30000;
-  }
+  // O download isolado não confirma uma sincronização SQL bem-sucedida.
+  const lastSuccessMs = Date.parse(jobState.lastSuccessfulSyncAt || '');
+  const ageMs = Number.isFinite(lastSuccessMs) ? Math.max(0, Date.now() - lastSuccessMs) : intervalMs;
+  const initialDelayMs = Math.max(30000, intervalMs - ageMs);
 
   autoUpdateTimer = setTimeout(() => {
     runCycle();

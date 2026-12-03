@@ -1,3 +1,4 @@
+import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchUgDashboard } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
@@ -444,6 +445,7 @@ async function init() {
     renderDashboard(initialData, true);
     if (!initialFilters && document.querySelector('#ug-plant-filter').value) await reloadDashboard();
     bindInteractions();
+    startAutoRefresh(reloadDashboard);
   } catch (error) {
     console.error(error);
     showToast(error.message || 'Não foi possível carregar o dashboard de unidades geradoras.');

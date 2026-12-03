@@ -51,6 +51,7 @@ async function loadMaintenanceRows(allowedPlantIds) {
           P.EXPURGO_HORAS, P.INDISP_HORAS, P.PLANO, P.BASELINE
         FROM dbo.vPLAN_MANUTENCAO_UGS AS P
         WHERE P.PLANO = 'Sim'
+          AND UPPER(LTRIM(RTRIM(ISNULL(P.STATUS, '')))) NOT LIKE 'CANCELAD%'
           AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
         ORDER BY P.INICIO, P.UHE, P.UG, P.PLAN_ID;
       `);

@@ -80,12 +80,35 @@ async function recordSuccessfulSsoLogin(employeeId, tenantId, objectId, upn) {
 }
 
 /** Revalida bloqueio, atividade e papel administrativo durante uma sessão existente. */
-async function findCurrentSessionUser(employeeId) {
+async function findCurrentSessionUser(employeeId, sessionId) {
   const pool = await getPool();
   const result = await pool.request()
     .input('employeeId', sql.BigInt, employeeId)
-    .query(`${USER_SELECT} WHERE u.FUNCIONARIO_COD = @employeeId;`);
+    .input('sessionId', sql.UniqueIdentifier, sessionId)
+    .query(`${USER_SELECT}
+      WHERE u.FUNCIONARIO_COD = @employeeId
+        AND NOT EXISTS (
+          SELECT 1 FROM dbo.ENG_SESSOES_REVOGADAS r
+          WHERE r.SESSION_ID = @sessionId AND r.EXPIRA_EM > SYSUTCDATETIME()
+        );`);
   return result.recordset[0] || null;
+}
+
+/** Gravação idempotente; nunca guarda o JWT nem informações pessoais. */
+async function revokeStoredSession(sessionId, expiresAt) {
+  const pool = await getPool();
+  await pool.request()
+    .input('sessionId', sql.UniqueIdentifier, sessionId)
+    .input('expiresAt', sql.DateTime2, expiresAt)
+    .query(`
+      DELETE TOP (1000) FROM dbo.ENG_SESSOES_REVOGADAS WHERE EXPIRA_EM <= SYSUTCDATETIME();
+      INSERT INTO dbo.ENG_SESSOES_REVOGADAS (SESSION_ID, EXPIRA_EM)
+      SELECT @sessionId, @expiresAt
+      WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.ENG_SESSOES_REVOGADAS WITH (UPDLOCK, HOLDLOCK)
+        WHERE SESSION_ID = @sessionId
+      );
+    `);
 }
 
 module.exports = {
@@ -93,5 +116,6 @@ module.exports = {
   findUniqueUserByEmail,
   findUniqueUserByIdentifiers,
   recordSuccessfulSsoLogin,
-  findCurrentSessionUser
+  findCurrentSessionUser,
+  revokeStoredSession
 };

@@ -1,4 +1,5 @@
 const path = require('node:path');
+const fs = require('node:fs');
 const sql = require('mssql');
 const dotenv = require('dotenv');
 
@@ -56,6 +57,11 @@ function createDatabaseConfig() {
       encrypt: process.env.SQL_ENCRYPT !== 'false',
       trustServerCertificate: process.env.SQL_TRUST_SERVER_CERTIFICATE === 'true',
       enableArithAbort: true,
+      cryptoCredentialsDetails: {
+        minVersion: 'TLSv1.2',
+        ...(process.env.SQL_CA_CERT_PATH ? { ca: fs.readFileSync(path.resolve(__dirname, '..', '..', process.env.SQL_CA_CERT_PATH)) } : {})
+      },
+      ...(process.env.SQL_TLS_SERVER_NAME ? { serverName: process.env.SQL_TLS_SERVER_NAME } : {}),
       ...address.options
     }
   };

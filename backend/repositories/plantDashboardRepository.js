@@ -50,7 +50,8 @@ function formatDateTime(value) {
   if (!value) return '—';
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
-    timeStyle: 'short'
+    timeStyle: 'short',
+    timeZone: 'UTC'
   }).format(new Date(value));
 }
 
@@ -248,6 +249,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
         WHERE M.UHE_ID = @plantId
           AND M.INICIO >= @Hoje
           AND M.PLANO = 'sim'
+          AND UPPER(LTRIM(RTRIM(ISNULL(M.STATUS, '')))) NOT LIKE 'CANCELAD%'
         GROUP BY M.UG_ID
       )
       SELECT
@@ -288,6 +290,7 @@ async function getPlantDashboard(plant, referenceDate = null) {
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE UHE_ID = @plantId
         AND PLANO = 'sim'
+        AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND TIPO_ID IN (2, 3, 4, 5, 6, 7)
         AND ANO IN (YEAR(@Hoje), YEAR(@Hoje) - 1);
 

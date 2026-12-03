@@ -2,9 +2,23 @@ import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 
 let pollTimer = null;
+let pollingEnabled = false;
+document.addEventListener('visibilitychange', () => {
+  const el = root();
+  if (!document.hidden && pollingEnabled && el && !el.hidden && el.offsetParent !== null) {
+    void loadOnsSyncSettings(true);
+  }
+});
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmtDateTime(value) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—';
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
+  }).format(new Date(value));
 }
 
 function fmtInt(value) {
@@ -70,6 +84,7 @@ function render(payload) {
         <tbody>
           <tr><th>Mês base ONS</th><td>${esc(ds.mes_base || '—')}</td><th>Conciliação ONS</th><td>${esc(conc)}</td></tr>
           <tr><th>Status do Job</th><td><span class="status-pill ${st.status === 'success' ? 'active' : ''}">${esc(st.status || 'idle')}</span></td><th>Agendador automático</th><td>${st.autoUpdateHours > 0 ? `A cada ${esc(st.autoUpdateHours)} h` : 'Desativado'}</td></tr>
+          <tr><th>Última consulta ONS</th><td>${esc(fmtDateTime(st.lastCheckedAt))}</td><th>Última consolidação no banco</th><td>${esc(fmtDateTime(st.lastSuccessfulSyncAt))}</td></tr>
           <tr><th>UHEs CTG / SIN</th><td>${esc(ds.usinas ?? '—')} CTG · ${esc(ds.sin_usinas ?? '—')} SIN</td><th>Escrita em SQL Server</th><td>${sqlBadge}</td></tr>
           <tr><th><code>PERF_ONS_PARAMETROS</code></th><td colspan="3">${esc(paramInfo)}</td></tr>
           <tr><th><code>PERF_ONS_TAXAS</code></th><td colspan="3">${esc(taxasInfo)}</td></tr>
@@ -98,15 +113,14 @@ function render(payload) {
   el.querySelector('#ons-btn-refresh')?.addEventListener('click', () => void loadOnsSyncSettings(true));
 
   clearTimeout(pollTimer);
-  if (running) {
-    pollTimer = setTimeout(() => {
-      if (document.hidden || el.hidden || el.offsetParent === null) return;
-      void loadOnsSyncSettings(true);
-    }, 2500);
-  }
+  pollTimer = setTimeout(() => {
+    if (document.hidden || el.hidden || el.offsetParent === null) return;
+    void loadOnsSyncSettings(true);
+  }, running ? 2500 : 60000);
 }
 
 export function stopOnsSyncPolling() {
+  pollingEnabled = false;
   clearTimeout(pollTimer);
   pollTimer = null;
 }
@@ -131,6 +145,7 @@ async function trigger(action, extra = {}) {
 export async function loadOnsSyncSettings(isAdmin) {
   const el = root();
   if (!el) return;
+  pollingEnabled = Boolean(isAdmin);
   if (!isAdmin) {
     el.textContent = 'Somente administradores podem gerenciar a sincronização ONS.';
     return;

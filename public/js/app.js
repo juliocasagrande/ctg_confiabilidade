@@ -1,3 +1,4 @@
+import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
@@ -333,6 +334,10 @@ async function init() {
       await loadDashboard();
       renderCharts();
       showToast('Dados atualizados.');
+    });
+    startAutoRefresh(async () => {
+      await loadDashboard();
+      renderCharts();
     });
   } catch (error) {
     console.error(error);

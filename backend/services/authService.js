@@ -4,6 +4,7 @@ const {
   findUserByAzureIdentity,
   findUniqueUserByIdentifiers,
   recordSuccessfulSsoLogin,
+  revokeStoredSession,
   findCurrentSessionUser
 } = require('../repositories/authRepository');
 
@@ -11,8 +12,7 @@ let josePromise = null;
 let azureJwks = null;
 let cachedSecretValue = null;
 let cachedSecretKey = null;
-const revokedSessionJtis = new Map();
-const MAX_REVOKED_JTIS = 10000;
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Retorna a chave simétrica codificada em cache para evitar realocação por requisição. */
 function getSessionKey(config) {
@@ -24,34 +24,24 @@ function getSessionKey(config) {
   return cachedSecretKey;
 }
 
-/** Remove entradas expiradas da lista de revogação de sessões em memória. */
-function pruneRevokedSessions(nowMs = Date.now()) {
-  for (const [jti, expiresAt] of revokedSessionJtis) {
-    if (expiresAt <= nowMs) revokedSessionJtis.delete(jti);
-  }
-}
-
-/** Revoga um token de sessão no servidor até a sua expiração natural (logout imediato). */
+/** Persiste o logout até expirar o token, inclusive entre reinícios e instâncias. */
 async function revokeSessionToken(token) {
   if (!token || typeof token !== 'string') return;
   const config = getAuthConfig();
   const { jwtVerify } = await getJose();
+  let payload;
   try {
-    const { payload } = await jwtVerify(token, getSessionKey(config), {
-      algorithms: ['HS256'],
-      issuer: 'ctg-dashboard',
-      audience: 'ctg-dashboard-session'
-    });
-    if (!payload.jti) return;
-    const nowMs = Date.now();
-    pruneRevokedSessions(nowMs);
-    if (revokedSessionJtis.size >= MAX_REVOKED_JTIS) {
-      revokedSessionJtis.delete(revokedSessionJtis.keys().next().value);
-    }
-    const expiresAt = Number(payload.exp) ? Number(payload.exp) * 1000 : nowMs + config.sessionDurationHours * 3600 * 1000;
-    revokedSessionJtis.set(String(payload.jti), expiresAt);
+    ({ payload } = await jwtVerify(token, getSessionKey(config), {
+      algorithms: ['HS256'], issuer: 'ctg-dashboard', audience: 'ctg-dashboard-session'
+    }));
   } catch {
-    // Token já inválido ou expirado: nenhuma revogação necessária.
+    return;
+  }
+  if (!SESSION_ID.test(String(payload.jti || ''))) return;
+  try {
+    await revokeStoredSession(payload.jti, new Date(Number(payload.exp) * 1000));
+  } catch {
+    throw httpError(503, 'Não foi possível confirmar o encerramento da sessão. Tente novamente.');
   }
 }
 
@@ -167,12 +157,9 @@ async function verifySessionToken(token) {
       issuer: 'ctg-dashboard',
       audience: 'ctg-dashboard-session'
     });
-    if (payload.jti) {
-      const revokedUntil = revokedSessionJtis.get(String(payload.jti));
-      if (revokedUntil && revokedUntil > Date.now()) return null;
-    }
+    if (!SESSION_ID.test(String(payload.jti || ''))) return null;
     if (!/^\d+$/.test(String(payload.sub || ''))) return null;
-    const user = await findCurrentSessionUser(payload.sub);
+    const user = await findCurrentSessionUser(payload.sub, payload.jti);
     assertUserCanSignIn(user);
     return toSessionUser(user);
   } catch {

@@ -2,10 +2,11 @@ import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js';
+import { attachGanttDrag, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261203-1';
 
 const state = {
   items: [], plants: [], types: [], states: [], year: new Date().getFullYear(),
-  editingId: null, activeView: 'gantt', toastTimer: null
+  editingId: null, activeView: 'gantt', toastTimer: null, pendingReschedule: null
 };
 
 const statusColors = {
@@ -50,11 +51,193 @@ function formatDate(value) {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));
 }
 
+/** Formata data e hora real (AAAA-MM-DDTHH:mm) em UTC wall-clock sem deslocamento de fuso. */
+function formatDateTime(value) {
+  if (!value) return '—';
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(String(value).trim());
+  if (!match) return formatDate(String(value).slice(0, 10));
+  return `${formatDate(match[1])} ${match[2]}`;
+}
+
 /** Formata durações numéricas com a convenção decimal brasileira. */
 function formatDuration(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return '—';
   return number.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+}
+
+/** Arredonda horas para duas casas decimais evitando -0. */
+function roundHours(value) {
+  const rounded = Math.round(Number(value) * 100) / 100;
+  return Math.abs(rounded) < 1e-9 ? 0 : rounded;
+}
+
+/** Formata horas com até duas casas decimais, evitando -0 por ruído de ponto flutuante. */
+function formatHours(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '—';
+  const clean = Math.abs(number) < 1e-9 ? 0 : number;
+  return `${clean.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} h`;
+}
+
+/** Formata uma quantidade de horas como Xh YYmin. */
+function formatHoursMinutes(hours) {
+  const totalMinutes = Math.round(Number(hours) * 60);
+  if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return '';
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${wholeHours}h ${String(minutes).padStart(2, '0')}min`;
+}
+
+/** Verifica se o ESTADO_ID informado corresponde ao estado Executado. */
+function isExecutedStateId(stateId) {
+  const target = state.states.find((entry) => entry.id === Number(stateId));
+  return Boolean(target && normalize(target.name) === 'executado');
+}
+
+/** Interpreta um valor de input date ou datetime-local como timestamp UTC wall-clock. */
+function parseInputDateTimeMs(value, executionMode) {
+  const text = String(value || '').trim();
+  if (executionMode) {
+    const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?$/.exec(text);
+    if (!match) return NaN;
+    return Date.parse(`${match[1]}T${match[2]}:${match[3] || '00'}Z`);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return NaN;
+  return Date.parse(`${text}T00:00:00Z`);
+}
+
+/** Atualiza o painel de controle e sincroniza horas expurgadas e não expurgadas do modal. */
+function updateHoursControl(form, boxSelector, source = 'period') {
+  const box = document.querySelector(boxSelector);
+  if (!box) return;
+  const executionMode = form.dataset.executionMode === '1';
+  const startValue = form.elements.namedItem('start')?.value || '';
+  const endValue = form.elements.namedItem('end')?.value || '';
+  const expurgoField = form.elements.namedItem('expurgoHoras');
+  const naoExpurgoField = form.elements.namedItem('naoExpurgoHoras');
+  const dailyReturn = form.dataset.dailyReturn === '1';
+  const hoursPerDay = dailyReturn ? 12 : 24;
+
+  const startMs = parseInputDateTimeMs(startValue, executionMode);
+  const endMs = parseInputDateTimeMs(endValue, executionMode);
+  const validPeriod = Number.isFinite(startMs) && Number.isFinite(endMs)
+    && (executionMode ? endMs > startMs : endMs >= startMs);
+
+  let days = null;
+  let elapsedHours = null;
+  let totalHours = null;
+  if (validPeriod) {
+    if (executionMode) {
+      elapsedHours = (endMs - startMs) / 3600000;
+      days = elapsedHours / 24;
+      totalHours = dailyReturn ? elapsedHours / 2 : elapsedHours;
+    } else {
+      days = Math.floor((endMs - startMs) / 86400000) + 1;
+      totalHours = days * hoursPerDay;
+    }
+  }
+
+  let warningMessage = '';
+  if (source === 'nonPurged' && naoExpurgoField && expurgoField && totalHours !== null) {
+    const naoRaw = String(naoExpurgoField.value ?? '').trim().replace(',', '.');
+    if (naoRaw !== '') {
+      const naoParsed = Number(naoRaw);
+      if (Number.isFinite(naoParsed) && naoParsed >= 0) {
+        if (naoParsed > totalHours + 1e-9) {
+          expurgoField.value = '0';
+          warningMessage = `As horas não expurgadas excedem o total do período (${formatHours(totalHours)}).`;
+        } else {
+          expurgoField.value = String(roundHours(Math.max(0, totalHours - naoParsed)));
+        }
+      }
+    }
+  }
+
+  const expurgoRaw = String(expurgoField?.value ?? '').trim().replace(',', '.');
+  const expurgoParsed = expurgoRaw === '' ? 0 : Number(expurgoRaw);
+  const validExpurgo = Number.isFinite(expurgoParsed) && expurgoParsed >= 0;
+  const purgedHours = validExpurgo ? expurgoParsed : null;
+  const nonPurgedHours = totalHours !== null && purgedHours !== null ? totalHours - purgedHours : null;
+  const exceeded = (nonPurgedHours !== null && nonPurgedHours < -1e-9) || Boolean(warningMessage);
+
+  if (source !== 'nonPurged' && naoExpurgoField) {
+    naoExpurgoField.value = nonPurgedHours !== null ? String(roundHours(Math.max(0, nonPurgedHours))) : '';
+  }
+
+  const totalLabelEl = box.querySelector('[data-hours-total-label]');
+  const totalEl = box.querySelector('[data-hours-total]');
+  const metaEl = box.querySelector('[data-hours-meta]');
+  const purgedEl = box.querySelector('[data-hours-purged]');
+  const nonPurgedEl = box.querySelector('[data-hours-non-purged]');
+  const warningEl = box.querySelector('[data-hours-warning]');
+
+  if (totalLabelEl) totalLabelEl.textContent = executionMode ? 'Total real de execução' : 'Total do período';
+  if (totalEl) totalEl.textContent = totalHours !== null ? formatHours(totalHours) : '—';
+  if (metaEl) {
+    if (!validPeriod) {
+      metaEl.textContent = executionMode ? 'Término real deve ser após o início' : 'Período inválido';
+    } else if (executionMode) {
+      metaEl.textContent = `${formatHoursMinutes(elapsedHours)} · ${formatDuration(days)} dia${Math.abs(days - 1) < 1e-6 ? '' : 's'}${dailyReturn ? ' · 12h/dia' : ''}`;
+    } else {
+      metaEl.textContent = `${days} dia${days === 1 ? '' : 's'}${dailyReturn ? ' · 12h/dia' : ''}`;
+    }
+  }
+  if (purgedEl) purgedEl.textContent = purgedHours !== null ? formatHours(purgedHours) : '—';
+  if (nonPurgedEl) nonPurgedEl.textContent = nonPurgedHours !== null ? formatHours(nonPurgedHours) : '—';
+  box.classList.toggle('is-exceeded', exceeded);
+  if (warningEl) {
+    if (!warningMessage && nonPurgedHours !== null && nonPurgedHours < -1e-9) {
+      warningMessage = `As horas expurgadas excedem o total do período em ${formatHours(Math.abs(nonPurgedHours))}.`;
+    }
+    warningEl.hidden = !warningMessage;
+    warningEl.textContent = warningMessage;
+  }
+}
+
+/** Alterna os campos de data entre data civil e data/hora real de execução. */
+function setExecutionMode(form, boxSelector, hintSelector, isExecution, item = null) {
+  const startField = form.elements.namedItem('start');
+  const endField = form.elements.namedItem('end');
+  const startLabel = form.querySelector('[data-start-label]');
+  const endLabel = form.querySelector('[data-end-label]');
+  const hint = document.querySelector(hintSelector);
+  const wasExecution = form.dataset.executionMode === '1';
+
+  form.dataset.executionMode = isExecution ? '1' : '0';
+  if (startLabel) startLabel.textContent = isExecution ? 'Início real (data e hora) *' : 'Início *';
+  if (endLabel) endLabel.textContent = isExecution ? 'Término real (data e hora) *' : 'Término *';
+  if (hint) hint.hidden = !isExecution;
+
+  if (startField && endField) {
+    const prevStart = String(startField.value || '');
+    const prevEnd = String(endField.value || '');
+    if (isExecution) {
+      startField.type = 'datetime-local';
+      endField.type = 'datetime-local';
+      if (item && item.hasRealTime && !wasExecution) {
+        startField.value = item.startDateTime;
+        endField.value = item.endDateTime;
+      } else {
+        const startDate = prevStart.slice(0, 10) || item?.start || '';
+        const endDate = prevEnd.slice(0, 10) || item?.end || '';
+        const startTime = prevStart.length >= 16 ? prevStart.slice(11, 16) : (form.dataset.savedStartTime || '00:00');
+        const endTime = prevEnd.length >= 16 ? prevEnd.slice(11, 16) : (form.dataset.savedEndTime || '23:59');
+        startField.value = startDate ? `${startDate}T${startTime}` : '';
+        endField.value = endDate ? `${endDate}T${endTime}` : '';
+      }
+    } else {
+      if (wasExecution) {
+        if (prevStart.length >= 16) form.dataset.savedStartTime = prevStart.slice(11, 16);
+        if (prevEnd.length >= 16) form.dataset.savedEndTime = prevEnd.slice(11, 16);
+      }
+      startField.type = 'date';
+      endField.type = 'date';
+      startField.value = prevStart.slice(0, 10) || item?.start || '';
+      endField.value = prevEnd.slice(0, 10) || item?.end || '';
+    }
+  }
+  updateHoursControl(form, boxSelector);
 }
 
 /** Exibe uma mensagem temporária e reinicia o temporizador do toast. */
@@ -155,8 +338,6 @@ function dayOffset(date, year) {
 /** Monta as ações de edição, execução e cancelamento permitidas para um item. */
 function actionButtons(item, compact = false) {
   if (!canAccess('PLANEJAMENTO','EDITAR',item.plantId)) return '';
-  const terminal = ['executado', 'cancelado'].includes(normalize(item.status));
-  if (terminal) return '<span title="Planejamento encerrado">—</span>';
   const label = compact ? '' : '<span class="sr-only">Editar</span>';
   return `
     <button class="icon-action" type="button" data-edit="${item.id}" title="Editar e reprogramar"><i data-local-icon="pencil-square"></i>${label}</button>
@@ -166,16 +347,23 @@ function actionButtons(item, compact = false) {
 
 /** Monta o conteúdo detalhado e seguro exibido ao inspecionar uma barra. */
 function ganttTooltipContent(item) {
+  const periodLabel = item.hasRealTime
+    ? `${formatDateTime(item.startDateTime)} a ${formatDateTime(item.endDateTime)}`
+    : `${formatDate(item.start)} a ${formatDate(item.end)}`;
+  const totalHours = Number(item.durationDays) * (item.dailyReturn ? 12 : 24);
+  const showHoursBreakdown = normalize(item.status) === 'executado' || Number(item.expurgoHoras) > 0 || item.hasRealTime;
+  const canDrag = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId) && normalize(item.status) !== 'executado';
   return `<strong>${escapeHtml(item.description)}${item.isAutoGenerated ? ' <span class="mpp-auto-tag">Auto</span>' : ''}</strong>
     <span><b>UHE / UG:</b> ${escapeHtml(item.plant)} / ${escapeHtml(item.unitName)}</span>
     <span><b>Tipo:</b> ${escapeHtml(item.typeCode)} — ${escapeHtml(item.typeName)}</span>
     <span><b>Classificação:</b> ${escapeHtml(item.classification || '—')}</span>
-    <span><b>Período:</b> ${formatDate(item.start)} a ${formatDate(item.end)}</span>
-    <span><b>Duração:</b> ${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}</span>
+    <span><b>${item.hasRealTime ? 'Período real' : 'Período'}:</b> ${periodLabel}</span>
+    <span><b>Duração:</b> ${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}${showHoursBreakdown ? ` (${formatHours(totalHours)})` : ''}</span>
+    ${showHoursBreakdown ? `<span><b>Horas expurgadas:</b> ${formatHours(item.expurgoHoras)} · <b>Não expurgadas:</b> ${formatHours(item.indispHoras)}</span>` : ''}
     <span><b>Status:</b> ${escapeHtml(item.status)}</span>
     ${item.isAutoGenerated ? '<span><b>Origem:</b> Programada automaticamente (MPP)</span>' : ''}
     <span><b>Observação:</b> ${escapeHtml(item.observation || '—')}</span>
-    <small>Clique na barra para abrir o planejamento.</small>`;
+    <small>${canDrag ? 'Clique para editar ou arraste a barra para reprogramar as datas.' : 'Clique na barra para abrir o planejamento.'}</small>`;
 }
 
 /** Liga mouse, foco e rolagem ao tooltip único compartilhado pelo Gantt (sem layout thrashing no mousemove). */
@@ -258,7 +446,8 @@ function bindGanttTooltips(container) {
 function renderGantt() {
   const container = document.querySelector('#gantt-container');
   document.querySelector('#gantt-title').textContent = `Planejamento ${state.year}`;
-  if (!state.items.length) {
+  const ganttItems = state.items.filter((item) => normalize(item.status) !== 'cancelado');
+  if (!ganttItems.length) {
     container.innerHTML = '<div class="view-message">Nenhum planejamento encontrado para os filtros selecionados.</div>';
     return;
   }
@@ -268,7 +457,7 @@ function renderGantt() {
   const todayPercent = now.getUTCFullYear() === state.year
     ? Math.max(0, Math.min(100, (dayOffset(now.toISOString().slice(0, 10), state.year) / daysInYear) * 100))
     : -1;
-  const groups = [...state.items.reduce((map, item) => {
+  const groups = [...ganttItems.reduce((map, item) => {
     const key = `${item.plantId}:${item.unitId}`;
     if (!map.has(key)) map.set(key, { plant: item.plant, unitName: item.unitName, items: [] });
     map.get(key).items.push(item);
@@ -282,8 +471,10 @@ function renderGantt() {
         const endDay = Math.min(daysInYear - 1, dayOffset(item.end, state.year));
         const left = (startDay / daysInYear) * 100;
         const width = ((Math.max(endDay - startDay + 1, 1)) / daysInYear) * 100;
+        const canEdit = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId);
+        const canDrag = canEdit && normalize(item.status) !== 'executado';
         const accessibleLabel = `${item.description}${item.isAutoGenerated ? ' (Automática)' : ''} — ${formatDate(item.start)} a ${formatDate(item.end)} — ${item.status}`;
-        return `<button class="gantt-bar gantt-grouped-bar${item.isAutoGenerated ? ' gantt-bar-auto' : ''}" type="button" ${canAccess('PLANEJAMENTO','EDITAR',item.plantId) ? `data-edit="${escapeHtml(item.id)}"` : ''} data-gantt-item="${escapeHtml(item.id)}" style="--start:${left}%;--width:${width}%;--status-color:${statusColor(item.status)};--type-pattern:${typePattern(item.typeId)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
+        return `<button class="gantt-bar gantt-grouped-bar${item.isAutoGenerated ? ' gantt-bar-auto' : ''}" type="button" ${canEdit ? `data-edit="${escapeHtml(item.id)}"` : ''} ${canDrag ? 'data-gantt-draggable="1"' : ''} data-gantt-item="${escapeHtml(item.id)}" style="--start:${left}%;--width:${width}%;--status-color:${statusColor(item.status)};--type-pattern:${typePattern(item.typeId)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
       }).join('');
       return `<div class="gantt-row gantt-grouped-row">
         <div class="gantt-label"><strong>${escapeHtml(group.unitName)}</strong><span>${escapeHtml(group.plant)} · ${group.items.length} manutenç${group.items.length === 1 ? 'ão' : 'ões'}</span></div>
@@ -291,23 +482,38 @@ function renderGantt() {
       </div>`;
     }).join('')}
   </div>`;
+  const itemsById = new Map(ganttItems.map((entry) => [entry.id, entry]));
   bindItemActions(container);
   bindGanttTooltips(container);
+  attachGanttDrag({
+    container,
+    year: state.year,
+    getItem: (bar) => itemsById.get(Number(bar.dataset.ganttItem)),
+    onDrop: openGanttRescheduleDialog
+  });
 }
 
 /** Renderiza uma linha detalhada para cada planejamento filtrado. */
 function renderTable() {
   const body = document.querySelector('#planning-table-body');
-  body.innerHTML = state.items.length ? state.items.map((item) => `
+  body.innerHTML = state.items.length ? state.items.map((item) => {
+    const startText = item.hasRealTime ? formatDateTime(item.startDateTime) : formatDate(item.start);
+    const endText = item.hasRealTime ? formatDateTime(item.endDateTime) : formatDate(item.end);
+    const totalHours = Number(item.durationDays) * (item.dailyReturn ? 12 : 24);
+    const durationMeta = item.hasRealTime || Number(item.expurgoHoras) > 0
+      ? `<small>${formatHours(totalHours)}</small>`
+      : '';
+    return `
     <tr>
       <td><span class="cell-stack"><strong>${escapeHtml(item.plant)} / ${escapeHtml(item.unitName)}</strong><small>#${escapeHtml(item.id)}</small></span></td>
       <td><span class="cell-stack"><strong>${escapeHtml(item.description)}${item.isAutoGenerated ? '<span class="mpp-auto-tag" title="Programada automaticamente (MPP)">Auto</span>' : ''}</strong><small>${escapeHtml(item.typeCode)} — ${escapeHtml(item.typeName)}</small></span></td>
-      <td>${formatDate(item.start)}<br />${formatDate(item.end)}</td>
-      <td>${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}</td>
+      <td>${startText}<br />${endText}</td>
+      <td><span class="cell-stack"><span>${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}</span>${durationMeta}</span></td>
       <td><span class="status-pill-planning" style="--status-color:${statusColor(item.status)}">${escapeHtml(item.status)}</span></td>
       <td><span class="planning-observation" title="${escapeHtml(item.observation || '—')}">${escapeHtml(item.observation || '—')}</span></td>
       <td><div class="table-actions">${actionButtons(item, true)}</div></td>
-    </tr>`).join('') : '<tr><td colspan="7" class="view-message">Nenhum planejamento encontrado para os filtros selecionados.</td></tr>';
+    </tr>`;
+  }).join('') : '<tr><td colspan="7" class="view-message">Nenhum planejamento encontrado para os filtros selecionados.</td></tr>';
   bindItemActions(body);
 }
 
@@ -526,14 +732,14 @@ async function loadPlanning() {
   if (recalcBtn) recalcBtn.hidden = !canEditAny;
 }
 
-/** Preenche os catálogos do diálogo e limita os estados aceitos na edição. */
+/** Preenche os catálogos do diálogo e lista todos os estados aceitos na edição. */
 function setFormOptions() {
   const form = document.querySelector('#planning-form');
   const plantSelect = form.elements.namedItem('plantId');
   plantSelect.innerHTML = '<option value="">Selecione</option>' + state.plants.filter(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id)).map((plant) => `<option value="${plant.id}">${escapeHtml(plant.acronym)} — ${escapeHtml(plant.name)}</option>`).join('');
   form.elements.namedItem('typeId').innerHTML = '<option value="">Selecione</option>' + state.types.map((type) => `<option value="${type.id}">${escapeHtml(type.code)} — ${escapeHtml(type.name)}</option>`).join('');
   form.elements.namedItem('stateId').innerHTML = state.states
-    .filter((item) => ['programado', 'reprogramado', 'executado', 'cancelado'].includes(normalize(item.name)))
+    .filter((item) => ['planejado', 'programado', 'reprogramado', 'executado', 'cancelado'].includes(normalize(item.name)))
     .map((item) => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join('');
   renderDialogUnits();
 }
@@ -566,8 +772,14 @@ function openNewDialog() {
   setValue(form, 'plantId', canAccess('PLANEJAMENTO','EDITAR',filterPlant || null) && editablePlants.some(plant=>String(plant.id)===filterPlant) ? filterPlant : editablePlants[0].id);
   renderDialogUnits(filterUnit);
   setValue(form, 'classification', 'GUM');
+  delete form.dataset.savedStartTime;
+  delete form.dataset.savedEndTime;
+  form.dataset.dailyReturn = '0';
+  setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', false);
   setValue(form, 'start', `${state.year}-01-01`);
   setValue(form, 'end', `${state.year}-01-01`);
+  setValue(form, 'expurgoHoras', 0);
+  updateHoursControl(form, '#planning-hours-control');
   document.querySelector('.edit-only').hidden = true;
   document.querySelector('#planning-dialog-mode').textContent = 'NOVO PLANEJAMENTO';
   document.querySelector('#planning-dialog-title').textContent = 'Planejar parada';
@@ -576,20 +788,30 @@ function openNewDialog() {
   document.querySelector('#planning-dialog').showModal();
 }
 
-/** Carrega um planejamento editável e sugere Reprogramado como novo estado. */
+/** Carrega um planejamento editável mantendo o estado atual quando encerrado ou sugerindo Reprogramado. */
 function openEditDialog(id) {
   const item = state.items.find((entry) => entry.id === Number(id));
   if (!item || !canAccess('PLANEJAMENTO','EDITAR',item.plantId)) return;
-  if (!item || ['executado', 'cancelado'].includes(normalize(item.status))) return;
   const form = document.querySelector('#planning-form');
   state.editingId = item.id;
   form.reset();
   setFormOptions();
   setValue(form, 'plantId', item.plantId);
   renderDialogUnits(item.unitId);
+  delete form.dataset.savedStartTime;
+  delete form.dataset.savedEndTime;
+  form.elements.namedItem('start').type = 'date';
+  form.elements.namedItem('end').type = 'date';
+  form.dataset.executionMode = '0';
+  form.dataset.dailyReturn = item.dailyReturn ? '1' : '0';
   ['typeId', 'classification', 'description', 'start', 'end', 'legend', 'fullDescription', 'observation'].forEach((name) => setValue(form, name, item[name]));
-  const reprogrammed = state.states.find((entry) => normalize(entry.name) === 'reprogramado');
-  setValue(form, 'stateId', reprogrammed?.id || '');
+  setValue(form, 'expurgoHoras', item.expurgoHoras ?? 0);
+  const currentStatus = normalize(item.status);
+  const preferredState = ['executado', 'cancelado'].includes(currentStatus)
+    ? state.states.find((entry) => normalize(entry.name) === currentStatus)
+    : state.states.find((entry) => normalize(entry.name) === 'reprogramado');
+  setValue(form, 'stateId', preferredState?.id || '');
+  setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', isExecutedStateId(form.elements.namedItem('stateId')?.value), item);
   document.querySelector('.edit-only').hidden = false;
   document.querySelector('#planning-dialog-mode').textContent = 'EDIÇÃO E REPROGRAMAÇÃO';
   document.querySelector('#planning-dialog-title').textContent = `${item.unitName} · ${item.description}`;
@@ -600,7 +822,9 @@ function openEditDialog(id) {
 
 /** Converte os campos do formulário em um objeto simples para a API. */
 function formPayload(form) {
-  return Object.fromEntries(new FormData(form).entries());
+  const payload = Object.fromEntries(new FormData(form).entries());
+  delete payload.naoExpurgoHoras;
+  return payload;
 }
 
 /** Persiste inclusão ou edição e recarrega os dados após a confirmação. */
@@ -631,11 +855,20 @@ function openStateDialog(id, stateName) {
   const target = state.states.find((entry) => normalize(entry.name) === normalize(stateName));
   if (!item || !target) return;
   const form = document.querySelector('#state-form');
+  const isExecution = normalize(stateName) === 'executado';
   form.reset();
+  delete form.dataset.savedStartTime;
+  delete form.dataset.savedEndTime;
   setValue(form, 'planId', item.id);
   setValue(form, 'stateId', target.id);
+  form.dataset.dailyReturn = item.dailyReturn ? '1' : '0';
+  form.elements.namedItem('start').type = 'date';
+  form.elements.namedItem('end').type = 'date';
+  form.dataset.executionMode = '0';
   setValue(form, 'start', item.start);
   setValue(form, 'end', item.end);
+  setValue(form, 'expurgoHoras', item.expurgoHoras ?? 0);
+  setExecutionMode(form, '#state-hours-control', '#state-execution-hint', isExecution, item);
   setValue(form, 'observation', normalize(stateName) === 'cancelado' ? 'Planejamento cancelado.' : 'Atividade executada.');
   document.querySelector('#state-dialog-title').textContent = normalize(stateName) === 'cancelado' ? 'Cancelar planejamento' : 'Confirmar execução';
   document.querySelector('#state-dialog-summary').textContent = `${item.plant} / ${item.unitName} · ${item.description} · ${formatDate(item.start)} a ${formatDate(item.end)}`;
@@ -644,6 +877,102 @@ function openStateDialog(id, stateName) {
   save.textContent = normalize(stateName) === 'cancelado' ? 'Confirmar cancelamento' : 'Confirmar execução';
   save.classList.toggle('danger-action', normalize(stateName) === 'cancelado');
   document.querySelector('#state-dialog').showModal();
+}
+
+/** Atualiza a comparação visual Antes -> Depois no modal de confirmação de arraste. */
+function updateGanttRescheduleCompare() {
+  const drop = state.pendingReschedule;
+  const form = document.querySelector('#gantt-reschedule-form');
+  const box = document.querySelector('#gantt-reschedule-compare');
+  if (!drop || !form || !box) return;
+
+  const newStart = form.elements.namedItem('start').value || drop.newStart;
+  const newEnd = form.elements.namedItem('end').value || drop.newEnd;
+  const origDur = diffIsoDays(drop.origStart, drop.origEnd);
+  const nextDur = diffIsoDays(newStart, newEnd);
+  const shiftDays = Math.round((Date.parse(`${newStart}T00:00:00Z`) - Date.parse(`${drop.origStart}T00:00:00Z`)) / 86400000);
+  const deltaBadge = Number.isFinite(shiftDays) && shiftDays !== 0
+    ? `${shiftDays > 0 ? '+' : ''}${shiftDays} d`
+    : `${nextDur} d`;
+
+  box.innerHTML = `
+    <div class="gantt-confirm-slot">
+      <span>Período atual</span>
+      <strong>${formatDatePtBr(drop.origStart)} a ${formatDatePtBr(drop.origEnd)}</strong>
+      <small>${origDur} dia${origDur === 1 ? '' : 's'}</small>
+    </div>
+    <div class="gantt-confirm-arrow">${escapeHtml(deltaBadge)}</div>
+    <div class="gantt-confirm-slot is-next">
+      <span>Novo período</span>
+      <strong>${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}</strong>
+      <small>${nextDur} dia${nextDur === 1 ? '' : 's'}</small>
+    </div>
+  `;
+}
+
+/** Abre o modal de confirmação antes de persistir a reprogramação feita via arraste no Gantt. */
+function openGanttRescheduleDialog(dropInfo) {
+  state.pendingReschedule = dropInfo;
+  const { item, origStart, origEnd, newStart, newEnd } = dropInfo;
+  const dialog = document.querySelector('#gantt-reschedule-dialog');
+  const form = document.querySelector('#gantt-reschedule-form');
+  form.reset();
+
+  const allowedStates = state.states.filter((entry) => ['planejado', 'programado', 'reprogramado'].includes(normalize(entry.name)));
+  const stateSelect = form.elements.namedItem('stateId');
+  stateSelect.replaceChildren(...allowedStates.map((entry) => new Option(entry.name, String(entry.id))));
+  const reprogramado = allowedStates.find((entry) => normalize(entry.name) === 'reprogramado') || allowedStates[0];
+  if (reprogramado) stateSelect.value = String(reprogramado.id);
+
+  setValue(form, 'start', newStart);
+  setValue(form, 'end', newEnd);
+  setValue(
+    form,
+    'observation',
+    `Reprogramado via Gantt (de ${formatDatePtBr(origStart)} a ${formatDatePtBr(origEnd)} para ${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}).`
+  );
+  document.querySelector('#gantt-reschedule-summary').textContent = `${item.plant} / ${item.unitName} · ${item.description}`;
+  document.querySelector('#gantt-reschedule-status').textContent = '';
+  updateGanttRescheduleCompare();
+  dialog.showModal();
+}
+
+/** Persiste a reprogramação confirmada via arraste no Gantt. */
+async function saveGanttReschedule(event) {
+  event.preventDefault();
+  const drop = state.pendingReschedule;
+  if (!drop) return;
+  const form = event.currentTarget;
+  const status = document.querySelector('#gantt-reschedule-status');
+  const button = document.querySelector('#gantt-reschedule-confirm');
+  const start = form.elements.namedItem('start').value;
+  const end = form.elements.namedItem('end').value;
+  if (!start || !end || end < start) {
+    status.textContent = 'A data final não pode ser anterior à data inicial.';
+    return;
+  }
+
+  status.textContent = '';
+  button.disabled = true;
+  try {
+    await requestJson(`/api/planning/${drop.item.id}/state`, {
+      method: 'POST',
+      body: JSON.stringify({
+        start,
+        end,
+        stateId: form.elements.namedItem('stateId').value,
+        observation: form.elements.namedItem('observation').value.trim()
+      })
+    });
+    state.pendingReschedule = null;
+    document.querySelector('#gantt-reschedule-dialog').close();
+    await loadPlanning();
+    showToast('Planejamento reprogramado com sucesso.');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /** Registra uma transição rápida de estado e atualiza as visualizações. */
@@ -717,13 +1046,56 @@ function bindInteractions() {
   document.querySelector('#planning-unit-filter').addEventListener('change', () => void loadPlanning());
   document.querySelector('#planning-type-filter').addEventListener('change', () => void loadPlanning());
   document.querySelector('#planning-year-filter').addEventListener('change', () => void loadPlanning());
-  document.querySelector('#planning-form').elements.namedItem('plantId').addEventListener('change', () => renderDialogUnits());
-  document.querySelector('#planning-form').addEventListener('submit', savePlanning);
-  document.querySelector('#state-form').addEventListener('submit', saveState);
+  const planningForm = document.querySelector('#planning-form');
+  const stateForm = document.querySelector('#state-form');
+  planningForm.elements.namedItem('plantId').addEventListener('change', () => renderDialogUnits());
+  planningForm.elements.namedItem('stateId')?.addEventListener('change', (event) => {
+    const currentItem = state.items.find((entry) => entry.id === Number(state.editingId)) || null;
+    setExecutionMode(
+      planningForm,
+      '#planning-hours-control',
+      '#planning-execution-hint',
+      isExecutedStateId(event.currentTarget.value),
+      currentItem
+    );
+  });
+  [
+    ['start', 'period'],
+    ['end', 'period'],
+    ['expurgoHoras', 'purged'],
+    ['naoExpurgoHoras', 'nonPurged']
+  ].forEach(([fieldName, source]) => {
+    const planningField = planningForm.elements.namedItem(fieldName);
+    const stateField = stateForm.elements.namedItem(fieldName);
+    if (planningField) {
+      planningField.addEventListener('input', () => updateHoursControl(planningForm, '#planning-hours-control', source));
+      planningField.addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control', source));
+    }
+    if (stateField) {
+      stateField.addEventListener('input', () => updateHoursControl(stateForm, '#state-hours-control', source));
+      stateField.addEventListener('change', () => updateHoursControl(stateForm, '#state-hours-control', source));
+    }
+  });
+  planningForm.addEventListener('submit', savePlanning);
+  stateForm.addEventListener('submit', saveState);
   document.querySelector('#planning-dialog-close').addEventListener('click', () => document.querySelector('#planning-dialog').close());
   document.querySelector('#planning-dialog-cancel').addEventListener('click', () => document.querySelector('#planning-dialog').close());
   document.querySelector('#state-dialog-close').addEventListener('click', () => document.querySelector('#state-dialog').close());
   document.querySelector('#state-dialog-cancel').addEventListener('click', () => document.querySelector('#state-dialog').close());
+
+  const rescheduleDialog = document.querySelector('#gantt-reschedule-dialog');
+  const rescheduleForm = document.querySelector('#gantt-reschedule-form');
+  rescheduleForm.elements.namedItem('start').addEventListener('change', updateGanttRescheduleCompare);
+  rescheduleForm.elements.namedItem('end').addEventListener('change', updateGanttRescheduleCompare);
+  rescheduleForm.addEventListener('submit', saveGanttReschedule);
+  document.querySelector('#gantt-reschedule-close').addEventListener('click', () => rescheduleDialog.close());
+  document.querySelector('#gantt-reschedule-cancel').addEventListener('click', () => rescheduleDialog.close());
+  rescheduleDialog.addEventListener('close', () => {
+    if (state.pendingReschedule) {
+      state.pendingReschedule.revert();
+      state.pendingReschedule = null;
+    }
+  });
 }
 
 /** Valida a sessão, prepara controles e executa a primeira carga da página. */
