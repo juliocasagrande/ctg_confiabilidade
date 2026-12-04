@@ -5,6 +5,7 @@ import { replaceLocalIcons } from './icons.js';
 const complex = document.querySelector('#outages-complex');
 const plant = document.querySelector('#outages-plant');
 const unit = document.querySelector('#outages-unit');
+const state = document.querySelector('#outages-state');
 const validated = document.querySelector('#outages-validated');
 const countedCTG = document.querySelector('#outages-counted-ctg');
 const status = document.querySelector('#outages-status');
@@ -119,7 +120,7 @@ function formatIndicator(value, decimals) {
 
 /** Renderiza ocorrência, indicadores e ROP antes das ações; omite IDs, origem e condição. */
 function render(data) {
-  const fields = ['complexName', 'plantShortName', 'unitName', 'started', 'finished', 'unavailabilit', 'impactToAvailability', 'state', 'countedCTG', 'validated', 'occurrence', 'rootCause', 'equipment', 'ropNumber'];
+  const fields = ['plantShortName', 'unitName', 'started', 'finished', 'unavailabilit', 'impactToAvailability', 'state', 'countedCTG', 'validated', 'occurrence', 'rootCause', 'equipment', 'ropNumber'];
   const rows = data.items.map((item) => {
     const row = document.createElement('tr');
     fields.forEach((field) => {
@@ -149,6 +150,7 @@ function render(data) {
       } else {
         cell.textContent = item[field] ?? '—';
         if (field === 'occurrence') cell.className = 'event-comments';
+        if (field === 'rootCause') cell.className = 'event-root-cause';
       }
       row.append(cell);
     });
@@ -180,7 +182,7 @@ async function loadOutages() {
   const current = ++requestId;
   setLoading(true);
   const query = new URLSearchParams();
-  for (const [name, select] of [['complex', complex], ['plant', plant], ['unit', unit], ['validated', validated], ['countedCTG', countedCTG]]) {
+  for (const [name, select] of [['complex', complex], ['plant', plant], ['unit', unit], ['state', state], ['validated', validated], ['countedCTG', countedCTG]]) {
     if (select.value) query.set(name, select.value);
   }
   status.textContent = 'Carregando paradas forçadas...';
@@ -213,6 +215,7 @@ async function init() {
   complex.addEventListener('change', () => { plant.value = ''; unit.value = ''; void loadOutages(); });
   plant.addEventListener('change', () => { unit.value = ''; void loadOutages(); });
   unit.addEventListener('change', loadOutages);
+  state.addEventListener('change', loadOutages);
   validated.addEventListener('change', loadOutages);
   countedCTG.addEventListener('change', loadOutages);
   document.querySelector('#outages-refresh').addEventListener('click', loadOutages);

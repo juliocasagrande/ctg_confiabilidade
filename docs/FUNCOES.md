@@ -15,7 +15,7 @@
 - `listForcedOutages` também aplica validação e contabilização com AND aos filtros de localização, depois do cálculo do término, sem limitar seus catálogos por essas opções.
 
 - `parseId(value)`: valida IDs opcionais como inteiros positivos até 2147483647; inválidos geram HTTP 400.
-- `listForcedOutages(filters = {})`: recebe `complex`, `plant` e `unit`; consulta eventos DEM/DAU do ano atual em `America/Sao_Paulo`. Calcula término com `LEAD` antes dos filtros, preserva os joins da consulta original e retorna registros e catálogos dependentes. A tabela temporária é removida após a consulta.
+- `listForcedOutages(filters = {})`: recebe `complex`, `plant`, `unit`, `state`, `validated` e `countedCTG`; consulta eventos DEM/DAU/DUR do ano atual em `America/Sao_Paulo`. O filtro `state` aceita DEM, DAU ou DUR e considera o estado inicial da sequência agrupada; vazio inclui todos. Calcula o término pelo próximo LIG/DCO antes dos filtros e retorna registros e catálogos dependentes. A tabela temporária é removida após a consulta.
 
 `dashboardController.js` expõe `GET /api/forced-outages`; `server.js` exige sessão para `/forced-outages.html`.
 
@@ -66,7 +66,7 @@ Atalho sem parâmetros para obter o payload completo de `/api/dashboard`.
 - `formatDate(value)`: apresenta datas em pt-BR usando UTC para preservar o horário SQL serializado, sem deslocamento pelo fuso do navegador.
 - `formatIndicator(value, decimals)`: formata indicadores em pt-BR, com duas casas para indisponibilidade em horas e oito para impacto, sem conversão percentual; preserva zero e usa `—` para valores ausentes ou inválidos.
 - `render(data)`: usa `occurrence` em Comentários, omite origem e condição e inclui `unavailabilit` e `impactToAvailability`. Apresenta Causa Raiz (`rootCause`) e Equipamento (`equipment`) após Comentários. Exibe `ropNumber` antes das ações, como link HTTP/HTTPS de `ropLink` em nova aba quando disponível; sem link válido, mantém o número como texto. Omite IDs, usa `textContent` nos textos, converte contabilização e validação em Sim/Não e atualiza contagem e horário da carga.
-- `loadOutages()`: consulta a API com os filtros, atualiza catálogos e tabela e ignora respostas antigas; informa erros e ausência de dados.
+- `loadOutages()`: consulta a API com os filtros, incluindo `state` (Todos, DEM, DAU ou DUR), atualiza catálogos e tabela e ignora respostas antigas; informa erros e ausência de dados. A tabela omite a coluna Complexo, mantendo o filtro de complexo disponível.
 - `init()`: valida sessão e associa menu, atualização manual e filtros. Mudar complexo limpa UHE e UG; mudar UHE limpa UG.
 
 ### Disponibilidade — `public/js/availability.js`

@@ -18,30 +18,34 @@ test('tabela usa ocorrência, indicadores e ROP seguro antes das ações', () =>
   const source = fs.readFileSync(path.join(__dirname, '../public/js/forced-outages.js'), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
   vm.runInNewContext(source, context);
-  const item = { occurrence: 'Ocorrência registrada', comments: 'Comentário antigo', rootCause: 'Causa registrada', equipment: 'Turbina', unavailabilit: 0,
+  const item = { complexName: 'Complexo oculto', plantShortName: 'Jupiá', occurrence: 'Ocorrência registrada', comments: 'Comentário antigo', rootCause: 'Causa registrada', equipment: 'Turbina', unavailabilit: 0,
     impactToAvailability: 0.00001234, ropNumber: 'ROP-123', ropLink: 'https://example.com/rop/123' };
   context.render({ year: 2026, items: [item, { ...item, ropLink: '' }, { ...item, ropLink: 'javascript:alert(1)' }, {}] });
   const rows = nodes['#outages-body'].children;
   const cells = rows[0].children;
-  assert.equal(cells.length, 15);
-  assert.equal(cells[5].textContent, '0,00');
-  assert.equal(cells[6].textContent, '0,00001234');
-  assert.equal(cells[10].textContent, item.occurrence);
-  assert.equal(cells[11].textContent, item.rootCause);
-  assert.equal(cells[12].textContent, item.equipment);
-  assert.equal(cells[13].children[0].href, item.ropLink);
-  assert.equal(cells[13].children[0].textContent, item.ropNumber);
-  assert.equal(cells[13].children[0].rel, 'noopener noreferrer');
-  assert.equal(cells[14].children[0].textContent, 'Editar');
+  assert.equal(cells.length, 14);
+  assert.equal(cells[0].textContent, item.plantShortName);
+  assert(!cells.some(cell => cell.textContent === item.complexName));
+  assert.equal(cells[4].textContent, '0,00');
+  assert.equal(cells[5].textContent, '0,00001234');
+  assert.equal(cells[9].textContent, item.occurrence);
+  assert.equal(cells[9].className, 'event-comments');
+  assert.equal(cells[10].textContent, item.rootCause);
+  assert.equal(cells[10].className, 'event-root-cause');
+  assert.equal(cells[11].textContent, item.equipment);
+  assert.equal(cells[12].children[0].href, item.ropLink);
+  assert.equal(cells[12].children[0].textContent, item.ropNumber);
+  assert.equal(cells[12].children[0].rel, 'noopener noreferrer');
+  assert.equal(cells[13].children[0].textContent, 'Editar');
   for (const row of rows.slice(1, 3)) {
-    assert.equal(row.children[13].textContent, item.ropNumber);
-    assert.equal(row.children[13].children.length, 0);
+    assert.equal(row.children[12].textContent, item.ropNumber);
+    assert.equal(row.children[12].children.length, 0);
   }
-  assert.equal(rows[3].children[5].textContent, '—');
-  assert.equal(rows[3].children[13].textContent, '—');
+  assert.equal(rows[3].children[4].textContent, '—');
+  assert.equal(rows[3].children[12].textContent, '—');
 });
 
-function repository(result, error) {
+function repository(result, error, filename = 'forcedOutageEditRepository.js') {
   const calls = [];
   const database = {
     sql: { Int: 'Int', Bit: 'Bit', Real: 'Real', MAX: -1, NVarChar: n => n },
@@ -55,9 +59,35 @@ function repository(result, error) {
     } })
   };
   const context = { module: { exports: {} }, require: () => database };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/repositories/forcedOutageEditRepository.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/repositories', filename), 'utf8'), context);
   return { ...context.module.exports, calls };
 }
+
+test('filtro de estado é opcional, combinado com os demais e aplicado após agrupar os eventos', async () => {
+  const repo = repository({ recordsets: [[], [], [], []] }, null, 'forcedOutagesRepository.js');
+  for (const state of [undefined, '', 'DEM', 'DAU', 'DUR']) {
+    await repo.listForcedOutages({ state, plant: '1', unit: '10', validated: '1', countedCTG: '0', allowedPlantIds: [1] });
+    const call = repo.calls.at(-1);
+    assert.equal(call.inputs.state, state || null);
+    assert.equal(call.inputs.plant, 1);
+    assert.equal(call.inputs.unit, 10);
+    assert.equal(call.inputs.validated, 1);
+    assert.equal(call.inputs.countedCTG, 0);
+    assert.equal(call.inputs.allowedPlants, '[1]');
+    const [events, catalogs] = call.query.split('SELECT DISTINCT complexName');
+    assert.match(events, /FROM #Outages O[\s\S]*AND \(@state IS NULL OR state = @state\)/);
+    assert.doesNotMatch(events.split('INTO #Outages')[0], /@state/);
+    assert.doesNotMatch(catalogs, /@state/);
+  }
+});
+
+test('estados inválidos retornam HTTP 400 antes de consultar o banco', async () => {
+  const repo = repository({ recordsets: [[], [], [], []] }, null, 'forcedOutagesRepository.js');
+  for (const state of ['LIG', 'DCO', 'dem', 'DEM,DAU', "DEM' OR 1=1--"]) {
+    await assert.rejects(repo.listForcedOutages({ state }), e => e.statusCode === 400);
+  }
+  assert.equal(repo.calls.length, 0);
+});
 
 test('salva sem número ONS e impõe o vínculo do evento mesmo se o cliente enviar outro', async () => {
   const repo = repository({ recordset: [{ id: 42 }] });
