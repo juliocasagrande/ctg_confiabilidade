@@ -1049,7 +1049,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     '/api/id-ref-projection': () => getIdRefProjectionData({ allowedPlantIds: allowedPlants(access, application) }),
     '/api/availability/analytics': () => listAvailabilityAnalytics({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), scope: url.searchParams.get('scope') }),
     '/api/availability/schedules': () => listAvailabilitySchedules({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
-    '/api/forced-outages': () => listForcedOutages({ allowedPlantIds:allowedPlants(access,application), complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
+    '/api/forced-outages': () => listForcedOutages({ allowedPlantIds:allowedPlants(access,application), complex: url.searchParams.get('complex'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit'), state: url.searchParams.get('state'), validated: url.searchParams.get('validated'), countedCTG: url.searchParams.get('countedCTG') }),
     '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true', includeUnits: url.searchParams.get('includeUnits') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': async () => {

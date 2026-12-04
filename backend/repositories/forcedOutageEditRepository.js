@@ -59,11 +59,12 @@ async function getForcedOutageForm(eventId) {
     SELECT SISTEMA_ID AS id, SISTEMA_PT AS name FROM dbo.PERF_DESLIG_FORCADO_SISTEMAS ORDER BY SISTEMA_PT;
     SELECT ID AS id, EQUIPAMENTO_PT AS name FROM dbo.PERF_DESLIG_FORCADO_EQUIPAMENTOS ORDER BY EQUIPAMENTO_PT;
     SELECT ID AS id, MODO_PT AS name FROM dbo.PERF_DESLIG_FORCADO_MODO_FALHAS ORDER BY MODO_PT;
+    SELECT ID AS id, DESCRICAO AS name FROM dbo.PERF_DESLIG_FORCADO_TIPOS_DEFEITOS ORDER BY ID;
   `);
   if (!result.recordsets[0].length) fail('Evento não encontrado.', 404);
   if (result.recordsets[0].length > 1) fail('Há mais de um registro vinculado ao evento. Corrija a duplicidade antes de editar.', 409);
   return { item: result.recordsets[0][0], catalogs: {
-    states: result.recordsets[1], causes: result.recordsets[2], systems: result.recordsets[3], equipment: result.recordsets[4], failureModes: result.recordsets[5]
+    states: result.recordsets[1], causes: result.recordsets[2], systems: result.recordsets[3], equipment: result.recordsets[4], failureModes: result.recordsets[5], defectTypes: result.recordsets[6]
   } };
 }
 
@@ -76,6 +77,7 @@ async function saveForcedOutage(eventId, payload = {}, allowedPlantIds = null) {
   for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
     request.input(field, sql.Int, id(payload[field], ['CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID'].includes(field)));
   }
+  request.input('TIPO_DEFEITO', sql.Int, id(payload.TIPO_DEFEITO, false, 1));
   if (![true, false, 0, 1, '0', '1'].includes(payload.CONTABILIZADO_CTG)) fail('Contabilizado CTG deve ser Sim ou Não.');
   request.input('CONTABILIZADO_CTG', sql.Bit, [true, 1, '1'].includes(payload.CONTABILIZADO_CTG));
   const hours = payload.CHT_FALHA === '' || payload.CHT_FALHA === null || payload.CHT_FALHA === undefined ? null : Number(payload.CHT_FALHA);
@@ -91,7 +93,7 @@ async function saveForcedOutage(eventId, payload = {}, allowedPlantIds = null) {
     }
     request.input(field, sql.NVarChar(max > 500 ? sql.MAX : max), value || null);
   }
-  const fields = ['ESTADO_ID', 'CONTABILIZADO_CTG', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];
+  const fields = ['ESTADO_ID', 'CONTABILIZADO_CTG', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK', 'TIPO_DEFEITO'];
   try {
     const result = await request.query(`
       SET XACT_ABORT ON;

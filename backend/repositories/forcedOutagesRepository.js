@@ -23,7 +23,7 @@ function parseFlag(value, name) {
 }
 
 /**
- * Lista DEM/DAU do ano atual em America/Sao_Paulo e catálogos dependentes.
+ * Lista DEM/DAU/DUR do ano atual em America/Sao_Paulo e catálogos dependentes.
  * Busca o próximo evento da UG em todos os estados e anos usando OUTER APPLY.
  * IDs são usados pelos filtros; o cliente não os apresenta na tabela.
  */
@@ -32,6 +32,12 @@ async function listForcedOutages(filters = {}) {
   const unit = parseId(filters.unit);
   const validated = parseFlag(filters.validated, 'Validado');
   const countedCTG = parseFlag(filters.countedCTG, 'Contabilizado CTG');
+  const state = filters.state === undefined || filters.state === '' ? null : filters.state;
+  if (state !== null && !['DEM', 'DAU', 'DUR'].includes(state)) {
+    const error = new Error('Filtro de estado inválido. Use DEM, DAU ou DUR.');
+    error.statusCode = 400;
+    throw error;
+  }
   const complex = String(filters.complex || '').trim() || null;
   const year = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric' }).format(new Date()));
   const pool = await getPool();
@@ -43,6 +49,7 @@ async function listForcedOutages(filters = {}) {
     .input('unit', sql.Int, unit)
     .input('validated', sql.Int, validated)
     .input('countedCTG', sql.Bit, countedCTG)
+    .input('state', sql.NVarChar(3), state)
     .query(`
       ;WITH PlantPower AS
       (
@@ -108,7 +115,7 @@ async function listForcedOutages(filters = {}) {
           ) AS finished,
           ORG.ORIGEM AS origin,
           C.CONDICAO AS condition,
-          SG.ESTADO AS state,
+          RTRIM(SG.ESTADO) AS state,
           ISNULL(F.CONTABILIZADO_CTG, 0) AS countedCTG,
           CASE WHEN
             ISNULL(F.SAGER_ID,0) = 0
@@ -184,6 +191,7 @@ async function listForcedOutages(filters = {}) {
         AND (@unit IS NULL OR unitId = @unit)
         AND (@validated IS NULL OR validated = @validated)
         AND (@countedCTG IS NULL OR countedCTG = @countedCTG)
+        AND (@state IS NULL OR state = @state)
       ORDER BY plantShortName, unitName, started;
       SELECT DISTINCT complexName AS name FROM #Outages WHERE complexName IS NOT NULL ORDER BY name;
       SELECT DISTINCT plantId AS id, plantShortName AS name FROM #Outages
