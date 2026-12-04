@@ -56,7 +56,7 @@ function renderCustomPlantSection() {
     <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:12px;">
       <label style="display:grid;gap:4px;min-width:220px;">
         <span style="font-size:12px;opacity:.8;">Usina (UHE) para personalização</span>
-        <select id="mpp-custom-uhe-select" style="padding:7px 10px;border-radius:8px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-lowest);color:inherit;">
+        <select id="mpp-custom-uhe-select" style="padding-block:7px;padding-inline-start:10px;">
           ${plants.map((p) => `<option value="${esc(p.plantId)}" ${String(p.plantId) === String(plant.plantId) ? 'selected' : ''}>${esc(p.plantAcronym)} — ${esc(p.plantName)}${p.hasCustomConfig ? ' (Personalizada)' : ''}</option>`).join('')}
         </select>
       </label>
@@ -126,20 +126,20 @@ function renderCustomPlantSection() {
         mpp2IntervaloH: val('#mpp-c-m2i'),
         mpp2DuracaoDias: val('#mpp-c-m2d')
       });
-      toastFn(`Parâmetros MPP de ${plant.plantName} salvos.`);
+      toastFn(`Parâmetros MPP de ${plant.plantName} salvos.`, 'success');
       await loadMppSettings(true, toastFn);
     } catch (error) {
-      toastFn(error.message);
+      toastFn(error.message, 'error');
     }
   });
 
   container.querySelector('#mpp-btn-reset-uhe')?.addEventListener('click', async () => {
     try {
       await sendJson(`/api/settings/mpp-config/uhe/${plant.plantId}`, 'DELETE');
-      toastFn(`${plant.plantName} restaurada para o padrão global.`);
+      toastFn(`${plant.plantName} restaurada para o padrão global.`, 'success');
       await loadMppSettings(true, toastFn);
     } catch (error) {
-      toastFn(error.message);
+      toastFn(error.message, 'error');
     }
   });
 }
@@ -154,23 +154,31 @@ function renderFactorsTable() {
 
   tbody.innerHTML = filtered.map((u) => {
     const pctVal = Number((u.fatorUtilizacao * 100).toFixed(2));
+    const piLabel = u.fatorPi != null
+      ? `<span title="Sincronizado em ${esc(fmtDate(u.piUpdatedAt))}">${esc(fmtPct(u.fatorPi))}</span>`
+      : '<span style="opacity:.65;">Aguardando PI</span>';
     return `
       <tr data-ug-id="${esc(u.unitId)}">
         <td><strong>${esc(u.plantName)}</strong></td>
         <td>${esc(u.unitName)}</td>
-        <td>${esc(fmtDate(u.ultimaManutencao))}${u.ultimoTipo ? ` <small style="opacity:.7;">(${esc(u.ultimoTipo)})</small>` : ''}</td>
+        <td>${esc(fmtDate([u.mpp2Termino, u.modTermino].filter(Boolean).sort().at(-1)))}</td>
         <td>${fmtPct(u.fatorHorimetro)}</td>
+        <td>${piLabel}</td>
         <td>
-          <select class="mpp-ug-mode" style="padding:4px 8px;border-radius:6px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-lowest);color:inherit;">
+          <select class="mpp-ug-mode" style="padding-block:4px;padding-inline-start:8px;">
             <option value="MANUAL" ${u.modoCalculo === 'MANUAL' ? 'selected' : ''}>Manual</option>
             <option value="AUTO" ${u.modoCalculo === 'AUTO' ? 'selected' : ''}>Automático (Horímetro)</option>
+            <option value="PI" ${u.modoCalculo === 'PI' ? 'selected' : ''}>Automático (PI System)</option>
           </select>
         </td>
         <td>
           <input class="mpp-ug-factor" type="number" min="5" max="100" step="0.5" value="${pctVal}" style="width:92px;padding:4px 8px;border-radius:6px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-lowest);color:inherit;" /> %
         </td>
+        <td>
+          <input class="mpp-ug-pi-tag" type="text" maxlength="200" value="${esc(u.piTag || '')}" placeholder="Tag de estado PI (opcional)" style="min-width:190px;width:100%;padding:4px 8px;border-radius:6px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-lowest);color:inherit;" />
+        </td>
       </tr>`;
-  }).join('') || '<tr><td colspan="6" class="table-message">Nenhuma UG encontrada.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="table-message">Nenhuma UG encontrada.</td></tr>';
 }
 
 function render() {
@@ -180,7 +188,7 @@ function render() {
 
   el.innerHTML = `
     <div class="configuration-heading"><i data-local-icon="wrench"></i><h2>Parâmetros de Cálculo Automático de MPPs</h2></div>
-    <p class="rbac-intro">Configure o fator de utilização das unidades geradoras (padrão <strong>100%</strong>) e, se desejar, personalize intervalos e durações por usina. A <strong>MPP0</strong> usa intervalo fixo de calendário (2,5 anos) e não é afetada pelo fator de utilização; <strong>MPP1</strong> e <strong>MPP2</strong> aplicam <code>Horas = Intervalo ÷ Fator</code>, e a <strong>MPP2</strong> zera todos os contadores.</p>
+    <p class="rbac-intro">Configure o fator de utilização das unidades geradoras (padrão <strong>100%</strong>) e, se desejar, personalize intervalos e durações por usina. A <strong>MPP0</strong> usa intervalo fixo de calendário (2,5 anos) e não é afetada pelo fator de utilização; <strong>MPP1</strong> e <strong>MPP2</strong> aplicam <code>Horas = Intervalo ÷ Fator</code>, e a <strong>MPP2</strong> zera todos os contadores. Informe e salve primeiro o <strong>fator manual inicial</strong>. Ao salvar o modo <strong>Automático (PI System)</strong>, o fator passa a ser calculado por <code>horas em operação ÷ horas totais desde a última MPP2/Modernização</code>. O histórico inicial equivale ao fator manual × horas desde essa referência; somente os novos períodos confirmados pelo PI são acrescentados. Lacunas preservam o último fator e pedem revisão da base. Para reiniciar a base, salve em Manual e depois volte para PI. A tag é associada automaticamente por sigla da UHE e número da UG, ou pode ser informada abaixo. <a href="/ug-status.html">Acompanhar Fator Utilização UGs</a>.</p>
 
     <section style="margin-bottom:24px;padding:var(--card-padding);border-radius:12px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-low);">
       <h3 style="margin:0 0 10px;font-size:15px;">1. Intervalos e Durações (Padrão Fixo com Personalização por Usina)</h3>
@@ -188,16 +196,25 @@ function render() {
     </section>
 
     <section style="padding:var(--card-padding);border-radius:12px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-low);">
-      <h3 style="margin:0 0 10px;font-size:15px;">2. Fator de Utilização por Unidade Geradora</h3>
+      <h3 style="margin:0 0 10px;font-size:15px;">2. Fator de Utilização por Unidade Geradora (Manual / Horímetro / PI System)</h3>
       <div class="uhe-toolbar" style="flex-wrap:wrap;gap:10px;margin-bottom:12px;">
         <label style="display:grid;gap:4px;">
           <span style="font-size:12px;opacity:.8;">Filtrar por UHE</span>
-          <select id="mpp-factor-plant-filter" style="padding:7px 10px;border-radius:8px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-lowest);color:inherit;">
+          <select id="mpp-factor-plant-filter" style="padding-block:7px;padding-inline-start:10px;">
             <option value="">Todas as UHEs (${plants.length})</option>
             ${plants.map((p) => `<option value="${esc(p.plantId)}" ${String(p.plantId) === String(selectedPlantForFactors) ? 'selected' : ''}>${esc(p.plantAcronym)} — ${esc(p.plantName)}</option>`).join('')}
           </select>
         </label>
         <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
+          <label style="display:grid;gap:4px;">
+            <span style="font-size:12px;opacity:.8;">Modo em lote</span>
+            <select id="mpp-bulk-mode" style="padding-block:7px;padding-inline-start:10px;">
+              <option value="">Manter modo</option>
+              <option value="MANUAL">Manual</option>
+              <option value="AUTO">Automático (Horímetro)</option>
+              <option value="PI">Automático (PI System)</option>
+            </select>
+          </label>
           <label style="display:grid;gap:4px;">
             <span style="font-size:12px;opacity:.8;">Aplicar em lote (%)</span>
             <input id="mpp-bulk-factor" type="number" min="5" max="100" step="0.5" value="100" style="width:92px;padding:7px 10px;border-radius:8px;border:1px solid var(--color-outline-variant);background:var(--color-surface-container-lowest);color:inherit;" />
@@ -213,10 +230,12 @@ function render() {
             <tr>
               <th>UHE</th>
               <th>UG</th>
-              <th>Última Manutenção</th>
+              <th>Referência MPP2/Mod.</th>
               <th title="Calculado automaticamente pela view dbo.vPLAN_HORIMETROS">Fator Horímetro (Ref.)</th>
+              <th title="Horas em operação divididas pelas horas totais desde MPP2/Modernização">Fator PI</th>
               <th>Modo</th>
-              <th>Fator Configurado (%)</th>
+              <th>Fator Manual (%)</th>
+              <th>Tag PI (integração)</th>
             </tr>
           </thead>
           <tbody id="mpp-factors-tbody"></tbody>
@@ -238,13 +257,19 @@ function render() {
   el.querySelector('#mpp-btn-apply-bulk')?.addEventListener('click', () => {
     const val = Number(el.querySelector('#mpp-bulk-factor')?.value);
     if (!Number.isFinite(val) || val < 5 || val > 100) {
-      toastFn('Informe um percentual entre 5% e 100%.');
+      toastFn('Informe um percentual entre 5% e 100%.', 'warning');
       return;
     }
+    const bulkMode = el.querySelector('#mpp-bulk-mode')?.value || '';
     el.querySelectorAll('#mpp-factors-tbody .mpp-ug-factor').forEach((input) => {
       input.value = String(val);
     });
-    toastFn(`Fator ${val}% aplicado às UGs visíveis. Clique em "Salvar fatores" para gravar.`);
+    if (bulkMode) {
+      el.querySelectorAll('#mpp-factors-tbody .mpp-ug-mode').forEach((select) => {
+        select.value = bulkMode;
+      });
+    }
+    toastFn(`Fator ${val}%${bulkMode ? ` e modo ${bulkMode}` : ''} aplicados às UGs visíveis. Clique em "Salvar fatores" para gravar.`);
   });
 
   el.querySelector('#mpp-btn-save-factors')?.addEventListener('click', async () => {
@@ -253,16 +278,17 @@ function render() {
     const items = rows.map((tr) => ({
       unitId: Number(tr.dataset.ugId),
       fatorUtilizacao: Number(tr.querySelector('.mpp-ug-factor').value) / 100,
-      modoCalculo: tr.querySelector('.mpp-ug-mode').value
+      modoCalculo: tr.querySelector('.mpp-ug-mode').value,
+      piTag: tr.querySelector('.mpp-ug-pi-tag')?.value?.trim() || ''
     }));
     const btn = el.querySelector('#mpp-btn-save-factors');
     btn.disabled = true;
     try {
       const res = await sendJson('/api/settings/mpp-config/ugs', 'PUT', { items });
-      toastFn(`Fator de utilização salvo para ${res.updated} UG(s).`);
+      toastFn(`Fator de utilização salvo para ${res.updated} UG(s).`, 'success');
       await loadMppSettings(true, toastFn);
     } catch (error) {
-      toastFn(error.message);
+      toastFn(error.message, 'error');
     } finally {
       btn.disabled = false;
     }

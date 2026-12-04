@@ -93,6 +93,7 @@ const {
   applyMppScheduleToPlanning
 } = require('../repositories/mppSchedulerRepository');
 
+const { getRealtimeStatus, invalidateMppConfigCache } = require('../services/ugRealtimeService');
 const { executiveCache, catalogCache } = require('../services/readCache');
 const DEFAULT_JSON_BODY_BYTES = 512 * 1024;
 const MAX_JSON_BODY_BYTES = 14 * 1024 * 1024;
@@ -160,18 +161,24 @@ async function handleSettingsRequest(request, response, url, sendJson) {
       }
       if (url.pathname === '/api/settings/mpp-config/ugs' && request.method === 'PUT') {
         const body = await readJsonBody(request);
-        sendJson(response, 200, await saveMppUgFactors(body.items, request.auth));
+        const saved = await saveMppUgFactors(body.items, request.auth);
+        if (typeof invalidateMppConfigCache === 'function') invalidateMppConfigCache();
+        sendJson(response, 200, saved);
         return true;
       }
       const uheCfgMatch = url.pathname.match(/^\/api\/settings\/mpp-config\/uhe\/(\d+)$/);
       if (uheCfgMatch) {
         if (request.method === 'PUT') {
           const body = await readJsonBody(request);
-          sendJson(response, 200, await saveMppUheConfig(uheCfgMatch[1], body, request.auth));
+          const saved = await saveMppUheConfig(uheCfgMatch[1], body, request.auth);
+          if (typeof invalidateMppConfigCache === 'function') invalidateMppConfigCache();
+          sendJson(response, 200, saved);
           return true;
         }
         if (request.method === 'DELETE') {
-          sendJson(response, 200, await resetMppUheConfig(uheCfgMatch[1]));
+          const saved = await resetMppUheConfig(uheCfgMatch[1]);
+          if (typeof invalidateMppConfigCache === 'function') invalidateMppConfigCache();
+          sendJson(response, 200, saved);
           return true;
         }
       }
@@ -669,7 +676,7 @@ async function getExecutiveDashboard(complexName = '') {
 const FID_MODULE = 'SIMULADOR_FID';
 
 async function handleApiRequest(request, response, url, sendJson) {
-  const application = /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/fid-simulator(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
+  const application = /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/fid-simulator(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)|^\/api\/ug-realtime(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
     : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
       : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
         : (url.pathname === '/api/forecast' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
@@ -742,10 +749,11 @@ async function handleApiRequest(request, response, url, sendJson) {
     if (request.method === 'GET' && !planningMatch[1]) {
       const data = await listPlannings({
         allowedPlantIds: allowedPlants(access,application),
-        plantId: url.searchParams.get('plant'),
-        unitId: url.searchParams.get('unit'),
-        typeId: url.searchParams.get('type'),
-        year: url.searchParams.get('year')
+        plantIds: url.searchParams.getAll('plant'),
+        unitIds: url.searchParams.getAll('unit'),
+        typeIds: url.searchParams.getAll('type'),
+        year: url.searchParams.get('year'),
+        endYear: url.searchParams.get('endYear')
       });
       sendJson(response, 200, data);
       return true;
@@ -1034,6 +1042,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
 
   const routes = {
+    '/api/ug-realtime': () => getRealtimeStatus(allowedPlants(access, application)),
     '/api/risks': () => listRisks({ allowedPlantIds:allowedPlants(access,application), plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status'), specialty: url.searchParams.get('specialty') }),
     '/api/forecast': () => listForecast(url.searchParams.get('year'),allowedPlants(access,application)),
     '/api/fid-simulator/data': () => getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application) }),

@@ -1,13 +1,14 @@
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
+import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
   sliceScenarioMetrics,
   buildOfficialBaselineScenario,
   formatMonthBr
-} from './fid-scenario-model.mjs';
+} from './fid-scenario-model.mjs?v=20261204-5';
 
 const SERIES_COLORS = [
   '#0066b3',
@@ -25,6 +26,7 @@ const state = {
   catalogScenarios: [],
   scenarioDetailsCache: new Map(),
   selectedItems: [],
+  navigationScenarioId: '',
   hiddenKeys: new Set(),
   includeOfficial: false,
   filterPlant: '',
@@ -133,11 +135,23 @@ function removeScenarioByKey(key) {
 
 function syncComparisonUrl() {
   const url = new URL(window.location.href);
-  const ids = state.selectedItems.filter((s) => !s.isOfficialBaseline && s.id).map((s) => s.id);
-  url.searchParams.delete('scenario');
+  const scenarios = state.selectedItems.filter((s) => !s.isOfficialBaseline && s.id);
+  const ids = scenarios.map((s) => String(s.id));
+  if (!ids.includes(state.navigationScenarioId)) state.navigationScenarioId = ids[0] || '';
+  const activeId = state.navigationScenarioId;
+  if (activeId && activeId !== ids[0]) url.searchParams.set('scenario', activeId);
+  else url.searchParams.delete('scenario');
   if (ids.length) url.searchParams.set('scenarios', ids.join(','));
   else url.searchParams.delete('scenarios');
   window.history.replaceState({}, '', url);
+
+  const picker = document.querySelector('#cmp-navigation-scenario');
+  picker.replaceChildren(...scenarios.map((sc) => new Option(sc.nome, String(sc.id))));
+  picker.value = activeId;
+  picker.closest('label').hidden = ids.length === 0;
+  document.querySelectorAll('#cmp-link-simulator, #cmp-link-planning').forEach((link) => {
+    link.href = activeId ? `${link.pathname}?scenario=${activeId}` : link.pathname;
+  });
 }
 
 /** Retorna os cenários após filtro de UHE + eventual Plano Oficial virtual. */
@@ -565,19 +579,41 @@ function renderTrajectoryChart(slicedItems, baselineItem) {
       textStyle: { color: p.legendText, fontSize: 11 }
     },
     tooltip: {
-      trigger: 'axis',
-      backgroundColor: p.bg,
-      borderColor: p.tooltipBorder,
-      textStyle: { color: p.tooltipText, fontSize: 12 },
+      ...tooltipChrome({ trigger: 'axis', confine: true, isDark: p.dark }),
       formatter: (params) => {
         const list = Array.isArray(params) ? params : [params];
         if (!list.length) return '';
-        const head = `<strong>${formatMonthBr(list[0].axisValue)}</strong>`;
-        const lines = list
+        const axisMonth = list[0].axisValue;
+        const basePt = baselineItem ? list.find((pt) => pt.seriesName === baselineItem.sc.nome) : null;
+        const baseVal = basePt?.value != null ? Number(basePt.value) : null;
+        const rows = list
           .filter((pt) => pt.value !== null && pt.value !== undefined)
           .sort((a, b) => Number(b.value) - Number(a.value))
-          .map((pt) => `${pt.marker} ${escapeHtml(pt.seriesName)}: <strong>${fmtNum(pt.value, cfg.decimals)}${cfg.unit}</strong>`);
-        return [head, ...lines].join('<br />');
+          .map((pt) => {
+            const num = Number(pt.value);
+            let delta = '';
+            let deltaTone = '';
+            if (baseVal !== null && pt.seriesName !== baselineItem?.sc?.nome && pt.seriesName !== 'ID Referência' && state.metric !== 'delta') {
+              const diff = num - baseVal;
+              if (Math.abs(diff) >= 1e-9) {
+                delta = `(${diff > 0 ? '+' : ''}${fmtNum(diff, cfg.decimals)})`;
+                deltaTone = diff > 0 ? 'pos' : 'neg';
+              }
+            }
+            return {
+              label: pt.seriesName,
+              value: `${fmtNum(num, cfg.decimals)}${cfg.unit}`,
+              color: pt.color,
+              delta,
+              deltaTone
+            };
+          });
+        return renderTooltipCard({
+          title: formatMonthBr(axisMonth),
+          badge: cfg.title.split('—').pop()?.trim() || '',
+          rows,
+          isDark: p.dark
+        });
       }
     },
     xAxis: {
@@ -656,12 +692,23 @@ function renderHoursChart(slicedItems) {
     grid: { left: 56, right: 16, top: 42, bottom: 32 },
     legend: { top: 4, type: 'scroll', textStyle: { color: p.legendText, fontSize: 11 } },
     tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: p.bg,
-      borderColor: p.tooltipBorder,
-      textStyle: { color: p.tooltipText, fontSize: 12 },
-      valueFormatter: (v) => `${fmtNum(v, 1)} h`
+      ...tooltipChrome({ trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, isDark: p.dark }),
+      formatter: (params) => {
+        const list = (Array.isArray(params) ? params : [params])
+          .slice()
+          .sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0));
+        if (!list.length) return '';
+        return renderTooltipCard({
+          title: String(list[0].axisValue || ''),
+          subtitle: 'Indisponibilidade programada + forçada',
+          rows: list.map((pt) => ({
+            label: pt.seriesName,
+            value: `${fmtNum(pt.value, 1)} h`,
+            color: pt.color
+          })),
+          isDark: p.dark
+        });
+      }
     },
     xAxis: {
       type: 'category',
@@ -693,18 +740,26 @@ function renderHeadroomChart(slicedItems) {
     animationDuration: 260,
     grid: { left: 150, right: 44, top: 20, bottom: 28 },
     tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: p.bg,
-      borderColor: p.tooltipBorder,
-      textStyle: { color: p.tooltipText, fontSize: 12 },
+      ...tooltipChrome({ trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, isDark: p.dark }),
       formatter: (params) => {
         const pt = Array.isArray(params) ? params[0] : params;
         if (!pt) return '';
         const item = ordered[pt.dataIndex];
         const hr = item?.evalRes?.margem;
         if (!hr) return '';
-        return `<strong>${escapeHtml(item.sc.nome)}</strong><br />Margem HDP: <strong>${fmtNum(hr.margem_dias_hdp_ug_media, 1)} dias-UG</strong> (${fmtNum(hr.margem_horas_hdp_ug_media, 0)} h)`;
+        const isPos = hr.margem_dias_hdp_ug_media >= 0;
+        return renderTooltipCard({
+          title: item.sc.nome,
+          subtitle: `Margem regulatória (FID ≥ 1,000) · ${item.sc.uheNome || ''}`,
+          badge: isPos ? 'Folga' : 'Déficit',
+          accentColor: isPos ? p.green : p.red,
+          rows: [
+            { label: 'Margem (dias-UG média)', value: `${isPos ? '+' : ''}${fmtNum(hr.margem_dias_hdp_ug_media, 1)} d`, color: isPos ? p.green : p.red },
+            { label: 'Margem (horas HDP)', value: `${isPos ? '+' : ''}${fmtNum(hr.margem_horas_hdp_ug_media, 0)} h` },
+            { label: 'FID final', value: fmtNum(hr.fid_atual, 4), muted: true }
+          ],
+          isDark: p.dark
+        });
       }
     },
     xAxis: {
@@ -969,6 +1024,7 @@ async function loadInitialData() {
   document.querySelector('#cmp-ons-base').textContent = dados.mes_base || '—';
 
   const params = new URLSearchParams(window.location.search);
+  state.navigationScenarioId = params.get('scenario') || '';
   const rawScenarios = params.get('scenarios') || params.get('scenario') || '';
   const urlIds = rawScenarios
     .split(',')
@@ -996,6 +1052,10 @@ function bindEvents() {
 
   document.querySelector('#btn-cmp-import')?.addEventListener('click', openImportModal);
   document.querySelector('#btn-cmp-empty-import')?.addEventListener('click', openImportModal);
+  document.querySelector('#cmp-navigation-scenario').addEventListener('change', (event) => {
+    state.navigationScenarioId = event.target.value;
+    syncComparisonUrl();
+  });
 
   document.querySelector('#btn-cmp-clear')?.addEventListener('click', () => {
     state.selectedItems = [];

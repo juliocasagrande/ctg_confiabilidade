@@ -15,16 +15,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css" />
-    <link rel="stylesheet" href="/css/index.css" />
-    <link rel="stylesheet" href="/css/planning.css" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261203-1" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css" />
-    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-simulator.js?v=20261203-1"></script>
+    <script type="module" src="/js/fid-simulator.js?v=20261204-9"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -47,8 +47,9 @@
                 <i data-local-icon="trending-up"></i><span>Simulador FID</span><i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
               </a>
               <div class="sim-submenu" id="sim-nav-submenu">
-                <a class="sim-submenu-link" id="sim-link-compare" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
-                <a class="sim-submenu-link" id="sim-link-scenario-planning" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+                <a class="sim-submenu-link" id="sim-link-compare" data-sim-scenario-link href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
+                <a class="sim-submenu-link" id="sim-link-scenario-planning" data-sim-scenario-link href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+                <a class="sim-submenu-link" id="sim-link-plan-simulator" data-sim-scenario-link href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
               </div>
               <div class="sim-sidebar-filters" id="sim-sidebar-filters" role="region" aria-label="Filtros e premissas da simulação">
                 <div class="sim-sb-section">
@@ -100,6 +101,10 @@
             </div>
             <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
           </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Engenharia</span>
+            <a class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
+          </div>
         </nav>
         <div class="sidebar-theme-footer">
           <div class="sidebar-meta-row" title="Base ONS">
@@ -124,7 +129,7 @@
       </aside>
 
       <main class="planning-main">
-        <header class="planning-header">
+        <header class="planning-header fid-nav-header">
           <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
             <span>REGULAÇÃO ANEEL · REN 1.033/2022 · JANELA MÓVEL 60 MESES</span>
@@ -174,6 +179,17 @@
               <span>Cenários</span>
               <span id="sim-scenarios-badge" class="sim-badge-count">0</span>
             </button>
+
+            <nav class="sim-scenario-links" aria-label="Páginas do cenário">
+              <a class="sim-btn sim-btn-icon-label" data-sim-scenario-link href="/fid-compare.html" title="Comparar este cenário com outros">
+                <i data-local-icon="columns-3"></i>
+                <span>Comparar</span>
+              </a>
+              <a class="sim-btn sim-btn-icon-label" data-sim-scenario-link href="/fid-scenario-planning.html" title="Abrir Planejamento do Cenário">
+                <i data-local-icon="chart-gantt"></i>
+                <span>Planejamento</span>
+              </a>
+            </nav>
 
             <div class="sim-split-menu" id="sim-menu-save" hidden>
               <button type="button" class="sim-btn sim-btn-soft-primary sim-split-main" id="btn-open-save" title="Salvar cenário atual">Salvar</button>

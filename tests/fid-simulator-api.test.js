@@ -139,6 +139,13 @@ test('parseScenarioPayload valida campos obrigatorios e limites', () => {
   });
   assert.equal(ok.nome, 'Cenário Teste');
   assert.equal(ok.eventos.length, 1);
+  const ok264 = parseScenarioPayload({
+    nome: 'Cenário 264m',
+    plantId: 3,
+    horizonte_meses: 264
+  });
+  assert.equal(ok264.horizonteMeses, 264);
   assert.throws(() => parseScenarioPayload({ nome: '' }), (e) => e.statusCode === 400);
-  assert.throws(() => parseScenarioPayload({ nome: 'X', horizonte_meses: 999 }), (e) => e.statusCode === 400);
+  assert.throws(() => parseScenarioPayload({ nome: 'X', plantId: 3, horizonte_meses: 265 }), (e) => e.statusCode === 400 && /264/.test(e.message));
+  assert.throws(() => parseScenarioPayload({ nome: 'X', plantId: 3, horizonte_meses: 999 }), (e) => e.statusCode === 400);
 });

@@ -6,6 +6,7 @@ const {
   VALID_MPP_TYPES,
   toIsoDate,
   resolveEffectiveMppParams,
+  resolveEffectiveFactorMeta,
   resolveEffectiveFactor,
   calculateFleetMppSchedule
 } = require('../services/mppSchedulerEngine');
@@ -69,6 +70,7 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
       SELECT
         U.UP_COD AS plantId,
         U.ORDEM AS plantOrder,
+        LTRIM(RTRIM(COALESCE(U.PREFIXO, 'UHE'))) AS plantPrefix,
         LTRIM(RTRIM(COALESCE(U.NOME_CURTO, U.NOME))) AS plantName,
         LTRIM(RTRIM(COALESCE(U.NOME, U.NOME_CURTO))) AS plantFullName,
         LTRIM(RTRIM(COALESCE(U.SIGLA, ''))) AS plantAcronym,
@@ -88,20 +90,42 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
 
       SELECT
         U.UP_COD AS plantId,
+        LTRIM(RTRIM(COALESCE(U.PREFIXO, 'UHE'))) AS plantPrefix,
+        LTRIM(RTRIM(COALESCE(U.POLO_NOME, ''))) AS complexName,
         LTRIM(RTRIM(COALESCE(U.NOME_CURTO, U.NOME))) AS plantName,
         LTRIM(RTRIM(COALESCE(U.SIGLA, ''))) AS plantAcronym,
         A.ATIVO_UHE_ID AS unitId,
         LTRIM(RTRIM(A.NOME)) AS unitName,
         CAST(ISNULL(G.POTENCIA, 0) AS float) AS powerMw,
+        CAST(COALESCE(H.HORIMETRO_ATUAL, G.CHT_ATUAL) AS float) AS horimetroAtual,
         H.ULT_TIPO AS ultimoTipo,
         H.ULTIMA_MANUTENCAO AS ultimaManutencao,
+        CAST(H.HORAS_DESDE_ULTIMA_MPP AS float) AS horasDesdeUltimaMpp,
+        CAST(H.HORIMETRO_DESDE_ULTIMA_MPP AS float) AS horimetroDesdeUltimaMpp,
         H.MPP0_TERMINO AS mpp0Termino,
         H.MPP1_TERMINO AS mpp1Termino,
         H.MPP2_TERMINO AS mpp2Termino,
         H.MOD_TERMINO AS modTermino,
+        CAST(H.HORIMETRO_DESDE_ULTIMA_MPP0 AS float) AS horimetroDesdeMpp0,
+        CAST(H.HORIMETRO_DESDE_ULTIMA_MPP1 AS float) AS horimetroDesdeMpp1,
+        CAST(H.HORIMETRO_DESDE_ULTIMA_MPP2 AS float) AS horimetroDesdeMpp2,
+        CAST(H.HORIMETRO_DESDE_ULTIMA_MOD AS float) AS horimetroDesdeMod,
+        H.EXPECTATIVA_PROXIMA_MPP0 AS expectativaProximaMpp0,
+        H.EXPECTATIVA_PROXIMA_MPP1 AS expectativaProximaMpp1,
+        H.EXPECTATIVA_PROXIMA_MPP2 AS expectativaProximaMpp2,
+        H.PROX_MPP0 AS proxMpp0,
+        H.PROX_MPP1 AS proxMpp1,
+        H.PROX_MPP2 AS proxMpp2,
+        H.PROX_MOD AS proxMod,
         H.FATOR_UTILIZACAO AS fatorHorimetro,
         CAST(ISNULL(CG.FATOR_UTILIZACAO, 1.0000) AS float) AS fatorUtilizacao,
         ISNULL(CG.MODO_CALCULO, 'MANUAL') AS modoCalculo,
+        CG.PI_TAG AS piTag,
+        CAST(CG.FATOR_PI AS float) AS fatorPi,
+        CG.PI_ATUALIZADO_EM AS piUpdatedAt,
+        CG.PI_BASELINE_JSON AS piBaselineJson,
+        CASE WHEN CG.UG_ID IS NOT NULL THEN 1 ELSE 0 END AS hasConfiguredFactor,
+        CONVERT(varchar(33), CG.ALTERADO_EM, 126) AS factorVersion,
         CG.ALTERADO_EM AS factorUpdatedAt
       FROM dbo.ENG_UHES AS U
       INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.UHE_ID = U.UP_COD
@@ -138,6 +162,7 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
     const hasCustomConfig = Object.values(custom).some((v) => v !== null);
     const entry = {
       plantId,
+      plantPrefix: row.plantPrefix || 'UHE',
       plantName: row.plantName,
       plantFullName: row.plantFullName,
       plantAcronym: row.plantAcronym,
@@ -160,9 +185,31 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
       ? Number(Math.min(1, Number(row.fatorHorimetro)).toFixed(4))
       : null;
     const fatorUtilizacao = Number(row.fatorUtilizacao) || 1;
-    const modoCalculo = String(row.modoCalculo || 'MANUAL').toUpperCase() === 'AUTO' ? 'AUTO' : 'MANUAL';
+    const rawModo = String(row.modoCalculo || 'MANUAL').toUpperCase();
+    const modoCalculo = ['MANUAL', 'AUTO', 'PI'].includes(rawModo) ? rawModo : 'MANUAL';
+    const fatorPi = row.fatorPi != null && Number(row.fatorPi) > 0 && Number(row.fatorPi) <= 1
+      ? Number(Number(row.fatorPi).toFixed(4))
+      : null;
+    const piTag = row.piTag ? String(row.piTag).trim() : null;
+    const piUpdatedAt = row.piUpdatedAt ? new Date(row.piUpdatedAt).toISOString() : null;
+    const factorMeta = resolveEffectiveFactorMeta({
+      fatorUtilizacao,
+      modoCalculo,
+      fatorHorimetro,
+      fatorPi,
+      piTag,
+      piUpdatedAt
+    });
+    const toOptionalFloat = (v) => (v != null && Number.isFinite(Number(v)) ? Number(Number(v).toFixed(2)) : null);
+    let piBaseline = null;
+    if (row.piBaselineJson) {
+      try { piBaseline = JSON.parse(row.piBaselineJson); }
+      catch { piBaseline = { invalid: true }; }
+    }
     const item = {
       plantId,
+      plantPrefix: row.plantPrefix || plant?.plantPrefix || 'UHE',
+      complexName: row.complexName || plant?.complexName || '',
       plantName: row.plantName,
       plantAcronym: row.plantAcronym,
       codCeg: plant?.codCeg || null,
@@ -170,16 +217,37 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
       unitName: row.unitName,
       numeroUg: extractUnitNumber(row.unitName),
       powerMw: Number(row.powerMw) || 0,
+      horimetroAtual: toOptionalFloat(row.horimetroAtual),
       ultimoTipo: row.ultimoTipo ? String(row.ultimoTipo).trim() : null,
       ultimaManutencao: toIsoDate(row.ultimaManutencao),
+      horasDesdeUltimaMpp: toOptionalFloat(row.horasDesdeUltimaMpp),
+      horimetroDesdeUltimaMpp: toOptionalFloat(row.horimetroDesdeUltimaMpp),
       mpp0Termino: toIsoDate(row.mpp0Termino),
       mpp1Termino: toIsoDate(row.mpp1Termino),
       mpp2Termino: toIsoDate(row.mpp2Termino),
       modTermino: toIsoDate(row.modTermino),
+      horimetroDesdeMpp0: toOptionalFloat(row.horimetroDesdeMpp0),
+      horimetroDesdeMpp1: toOptionalFloat(row.horimetroDesdeMpp1),
+      horimetroDesdeMpp2: toOptionalFloat(row.horimetroDesdeMpp2),
+      horimetroDesdeMod: toOptionalFloat(row.horimetroDesdeMod),
+      expectativaProximaMpp0: toIsoDate(row.expectativaProximaMpp0),
+      expectativaProximaMpp1: toIsoDate(row.expectativaProximaMpp1),
+      expectativaProximaMpp2: toIsoDate(row.expectativaProximaMpp2),
+      proxMpp0: toIsoDate(row.proxMpp0),
+      proxMpp1: toIsoDate(row.proxMpp1),
+      proxMpp2: toIsoDate(row.proxMpp2),
+      proxMod: toIsoDate(row.proxMod),
       fatorHorimetro,
       fatorUtilizacao,
       modoCalculo,
-      fatorEfetivo: resolveEffectiveFactor({ fatorUtilizacao, modoCalculo, fatorHorimetro }),
+      piTag,
+      fatorPi,
+      piUpdatedAt,
+      factorVersion: row.factorVersion,
+      piBaseline,
+      hasConfiguredFactor: Boolean(row.hasConfiguredFactor),
+      fatorEfetivo: factorMeta.factor,
+      fatorOrigem: factorMeta.source,
       factorUpdatedAt: row.factorUpdatedAt ? new Date(row.factorUpdatedAt).toISOString() : null
     };
     if (plant) plant.units.push(item);
@@ -270,7 +338,7 @@ async function resetMppUheConfig(uheIdValue) {
   return { uheId, reset: true };
 }
 
-/** Salva fator de utilização e modo (MANUAL / AUTO) para uma ou várias UGs. */
+/** Salva fator de utilização, modo (MANUAL / AUTO / PI) e tag PI para uma ou várias UGs. */
 async function saveMppUgFactors(items = [], authUser = null) {
   if (!Array.isArray(items) || !items.length) {
     throw Object.assign(new Error('Informe ao menos uma UG para salvar o fator de utilização.'), { statusCode: 400 });
@@ -283,10 +351,23 @@ async function saveMppUgFactors(items = [], authUser = null) {
     const unitId = asPositiveInt(item.unitId ?? item.ugId, `UG #${idx + 1}`);
     const fator = asFactor(item.fatorUtilizacao, `Fator de utilização da UG #${idx + 1}`);
     const modo = String(item.modoCalculo || 'MANUAL').trim().toUpperCase();
-    if (!['MANUAL', 'AUTO'].includes(modo)) {
+    if (!['MANUAL', 'AUTO', 'PI'].includes(modo)) {
       throw Object.assign(new Error(`Modo de cálculo inválido na UG #${idx + 1}.`), { statusCode: 400 });
     }
-    return { unitId, fator, modo };
+    const rawPiTag = item.piTag !== undefined ? String(item.piTag ?? '').trim() : undefined;
+    if (rawPiTag !== undefined && rawPiTag.length > 200) {
+      throw Object.assign(new Error(`Tag PI da UG #${idx + 1} excede 200 caracteres.`), { statusCode: 400 });
+    }
+    const piTagProvided = rawPiTag !== undefined;
+    const piTag = rawPiTag ? rawPiTag : null;
+
+    // O fator PI é calculado exclusivamente pelo coletor; a tela configura apenas a base manual.
+    if (item.fatorPi !== undefined) throw Object.assign(new Error('O fator PI não pode ser informado manualmente.'), { statusCode: 400 });
+    const hasFatorPi = false;
+    const fatorPi = (item.fatorPi === null || item.fatorPi === undefined || item.fatorPi === '')
+      ? null
+      : asFactor(item.fatorPi, `Fator PI da UG #${idx + 1}`);
+    return { unitId, fator, modo, piTagProvided, piTag, hasFatorPi, fatorPi };
   });
 
   const pool = await getPool();
@@ -299,18 +380,58 @@ async function saveMppUgFactors(items = [], authUser = null) {
       .query(`
         MERGE dbo.PLAN_MPP_CONFIG_UG WITH (HOLDLOCK) AS T
         USING (
-          SELECT unitId AS UG_ID, fator AS FATOR_UTILIZACAO, modo AS MODO_CALCULO
+          SELECT
+            unitId AS UG_ID,
+            fator AS FATOR_UTILIZACAO,
+            modo AS MODO_CALCULO,
+            piTagProvided,
+            piTag AS PI_TAG,
+            hasFatorPi,
+            fatorPi AS FATOR_PI
           FROM OPENJSON(@itemsJson) WITH (
             unitId int '$.unitId',
             fator decimal(6, 4) '$.fator',
-            modo varchar(10) '$.modo'
+            modo varchar(10) '$.modo',
+            piTagProvided bit '$.piTagProvided',
+            piTag nvarchar(200) '$.piTag',
+            hasFatorPi bit '$.hasFatorPi',
+            fatorPi decimal(6, 4) '$.fatorPi'
           )
         ) AS S ON T.UG_ID = S.UG_ID
         WHEN MATCHED THEN
-          UPDATE SET FATOR_UTILIZACAO = S.FATOR_UTILIZACAO, MODO_CALCULO = S.MODO_CALCULO, ALTERADO_POR = @actorId, ALTERADO_EM = SYSUTCDATETIME()
+          UPDATE SET
+            FATOR_UTILIZACAO = S.FATOR_UTILIZACAO,
+            MODO_CALCULO = S.MODO_CALCULO,
+            PI_TAG = CASE WHEN S.piTagProvided = 1 THEN S.PI_TAG ELSE T.PI_TAG END,
+            PI_BASELINE_JSON = CASE
+              WHEN T.MODO_CALCULO <> S.MODO_CALCULO OR T.FATOR_UTILIZACAO <> S.FATOR_UTILIZACAO
+                OR (S.piTagProvided = 1 AND ISNULL(T.PI_TAG, '') <> ISNULL(S.PI_TAG, ''))
+                OR S.MODO_CALCULO <> 'PI' THEN NULL ELSE T.PI_BASELINE_JSON END,
+            FATOR_PI = CASE
+              WHEN T.MODO_CALCULO <> S.MODO_CALCULO OR T.FATOR_UTILIZACAO <> S.FATOR_UTILIZACAO
+                OR (S.piTagProvided = 1 AND ISNULL(T.PI_TAG, '') <> ISNULL(S.PI_TAG, ''))
+                OR S.MODO_CALCULO <> 'PI' THEN NULL ELSE T.FATOR_PI END,
+            PI_ATUALIZADO_EM = CASE
+              WHEN T.MODO_CALCULO <> S.MODO_CALCULO OR T.FATOR_UTILIZACAO <> S.FATOR_UTILIZACAO
+                OR (S.piTagProvided = 1 AND ISNULL(T.PI_TAG, '') <> ISNULL(S.PI_TAG, ''))
+                OR S.MODO_CALCULO <> 'PI' THEN NULL
+              WHEN S.hasFatorPi = 1 AND S.FATOR_PI IS NOT NULL THEN SYSUTCDATETIME()
+              WHEN S.hasFatorPi = 1 AND S.FATOR_PI IS NULL THEN NULL
+              ELSE T.PI_ATUALIZADO_EM
+            END,
+            ALTERADO_POR = @actorId,
+            ALTERADO_EM = SYSUTCDATETIME()
         WHEN NOT MATCHED THEN
-          INSERT (UG_ID, FATOR_UTILIZACAO, MODO_CALCULO, ALTERADO_POR)
-          VALUES (S.UG_ID, S.FATOR_UTILIZACAO, S.MODO_CALCULO, @actorId);
+          INSERT (UG_ID, FATOR_UTILIZACAO, MODO_CALCULO, PI_TAG, FATOR_PI, PI_ATUALIZADO_EM, ALTERADO_POR)
+          VALUES (
+            S.UG_ID,
+            S.FATOR_UTILIZACAO,
+            S.MODO_CALCULO,
+            CASE WHEN S.piTagProvided = 1 THEN S.PI_TAG ELSE NULL END,
+            CASE WHEN S.hasFatorPi = 1 THEN S.FATOR_PI ELSE NULL END,
+            CASE WHEN S.hasFatorPi = 1 AND S.FATOR_PI IS NOT NULL THEN SYSUTCDATETIME() ELSE NULL END,
+            @actorId
+          );
       `);
     await transaction.commit();
     return { updated: normalized.length };
@@ -512,9 +633,13 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
       .query(`
         SELECT
           COUNT(DISTINCT A.ATIVO_UHE_ID) AS foundCount,
-          SUM(CASE WHEN @allowedPlants IS NOT NULL AND A.UHE_ID NOT IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)) THEN 1 ELSE 0 END) AS disallowedCount
+          SUM(CASE WHEN @allowedPlants IS NOT NULL AND AP.uheId IS NULL THEN 1 ELSE 0 END) AS disallowedCount
         FROM dbo.ENG_ATIVOS_UHE AS A WITH (HOLDLOCK)
         INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
+        LEFT JOIN (
+          SELECT DISTINCT CONVERT(int, value) AS uheId
+          FROM OPENJSON(@allowedPlants)
+        ) AS AP ON AP.uheId = A.UHE_ID
         WHERE A.ATIVO_UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds));
       `);
     const foundCount = Number(scopeCheck.recordset[0]?.foundCount || 0);

@@ -8,9 +8,9 @@ const DRAG_THRESHOLD_PX = 5;
 const RESIZE_EDGE_PX = 6;
 const MIN_RESIZE_BAR_WIDTH_PX = 22;
 
-/** Retorna a quantidade de dias no ano civil informado (365 ou 366). */
-export function daysInCalendarYear(year) {
-  return (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
+/** Retorna a quantidade de dias nos anos civis exibidos, incluindo o último ano. */
+export function daysInCalendarYear(year, endYear = year) {
+  return (Date.UTC(endYear + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
 }
 
 /** Calcula o deslocamento em dias inteiros (UTC) de `isoDate` relativo a 01/01/`year`. */
@@ -44,10 +44,10 @@ export function formatDatePtBr(isoDate) {
   return `${d}/${m}/${y}`;
 }
 
-/** Converte deslocamento horizontal em pixels para dias inteiros arredondados na pista anual. */
-export function pixelsToDeltaDays(deltaPx, trackWidthPx, year) {
+/** Converte deslocamento horizontal em pixels para dias inteiros na pista exibida. */
+export function pixelsToDeltaDays(deltaPx, trackWidthPx, year, endYear = year) {
   if (!Number.isFinite(deltaPx) || !Number.isFinite(trackWidthPx) || trackWidthPx <= 0) return 0;
-  const days = daysInCalendarYear(year);
+  const days = daysInCalendarYear(year, endYear);
   return Math.round((deltaPx / trackWidthPx) * days);
 }
 
@@ -84,9 +84,9 @@ export function computeDraggedPeriod({ origStart, origEnd, mode = 'move', deltaD
   };
 }
 
-/** Calcula as porcentagens `--start` e `--width` de uma barra dentro do ano exibido. */
-export function computeBarGeometry(startIso, endIso, year) {
-  const days = daysInCalendarYear(year);
+/** Calcula as porcentagens `--start` e `--width` de uma barra no período exibido. */
+export function computeBarGeometry(startIso, endIso, year, endYear = year) {
+  const days = daysInCalendarYear(year, endYear);
   const startDay = Math.max(0, dayOffsetInYear(startIso, year));
   const endDay = Math.min(days - 1, dayOffsetInYear(endIso, year));
   const leftPct = (startDay / days) * 100;
@@ -94,12 +94,120 @@ export function computeBarGeometry(startIso, endIso, year) {
   return { leftPct, widthPct };
 }
 
-function detectDragMode(bar, clientX) {
+/**
+ * Distribui barras sobrepostas em faixas verticais dentro da altura fixa da linha (`trackHeight = 52px`),
+ * preservando tamanho integral para barras sem colisão e mantendo cada cluster sobreposto legível.
+ */
+export function assignGanttLanes(items, year, { endYear = year, trackHeight = 52, minVisualSpanDays = 2.5 } = {}) {
+  const layout = new Map();
+  if (!Array.isArray(items) || !items.length) return layout;
+
+  const days = daysInCalendarYear(year, endYear);
+  const entries = items.map((item) => {
+    const startIso = item.start ?? item.data_inicio;
+    const endIso = item.end ?? item.data_fim ?? startIso;
+    const rawStart = dayOffsetInYear(startIso, year);
+    const rawEnd = dayOffsetInYear(endIso, year);
+    const startDay = Math.max(0, rawStart);
+    const endDay = Math.min(days - 1, rawEnd);
+    const leftPct = (startDay / days) * 100;
+    const widthPct = (Math.max(endDay - startDay + 1, 1) / days) * 100;
+    const effEnd = Math.max(endDay, startDay + minVisualSpanDays);
+    return { item, startDay, endDay, effEnd, leftPct, widthPct };
+  });
+
+  // Ordena por início crescente e, em empate, barras mais longas primeiro para estabilidade visual
+  entries.sort((a, b) => (
+    a.startDay - b.startDay
+    || (b.endDay - b.startDay) - (a.endDay - a.startDay)
+  ));
+
+  // Agrupa em componentes conectados de sobreposição para isolar clusters sem encolher barras livres
+  const clusters = [];
+  let currentCluster = [];
+  let clusterMaxEnd = -Infinity;
+
+  for (const entry of entries) {
+    if (!currentCluster.length || entry.startDay <= clusterMaxEnd) {
+      currentCluster.push(entry);
+      clusterMaxEnd = Math.max(clusterMaxEnd, entry.effEnd);
+    } else {
+      clusters.push(currentCluster);
+      currentCluster = [entry];
+      clusterMaxEnd = entry.effEnd;
+    }
+  }
+  if (currentCluster.length) clusters.push(currentCluster);
+
+  for (const cluster of clusters) {
+    const laneEnds = [];
+    for (const entry of cluster) {
+      let assigned = -1;
+      for (let laneIdx = 0; laneIdx < laneEnds.length; laneIdx += 1) {
+        if (laneEnds[laneIdx] < entry.startDay) {
+          assigned = laneIdx;
+          laneEnds[laneIdx] = entry.effEnd;
+          break;
+        }
+      }
+      if (assigned === -1) {
+        assigned = laneEnds.length;
+        laneEnds.push(entry.effEnd);
+      }
+      entry.lane = assigned;
+    }
+
+    const clusterLanes = laneEnds.length;
+    let barHeight;
+    let gap;
+    let topStart;
+
+    if (clusterLanes === 1) {
+      barHeight = 18;
+      gap = 0;
+      topStart = Math.round((trackHeight - barHeight) / 2);
+    } else if (clusterLanes === 2) {
+      barHeight = 18;
+      gap = 4;
+      topStart = Math.round((trackHeight - (2 * barHeight + gap)) / 2);
+    } else if (clusterLanes === 3) {
+      barHeight = 12;
+      gap = 3;
+      topStart = Math.round((trackHeight - (3 * barHeight + 2 * gap)) / 2);
+    } else {
+      gap = 2;
+      barHeight = Math.max(7, Math.floor((trackHeight - 6 - gap * (clusterLanes - 1)) / clusterLanes));
+      const totalH = clusterLanes * barHeight + (clusterLanes - 1) * gap;
+      topStart = Math.max(2, Math.round((trackHeight - totalH) / 2));
+    }
+
+    for (const entry of cluster) {
+      const top = topStart + entry.lane * (barHeight + gap);
+      layout.set(entry.item, {
+        lane: entry.lane,
+        clusterLanes,
+        top,
+        height: barHeight,
+        leftPct: entry.leftPct,
+        widthPct: entry.widthPct
+      });
+    }
+  }
+
+  return layout;
+}
+
+function detectDragMode(bar, clientX, item, year, endYear) {
   const rect = bar.getBoundingClientRect();
   if (rect.width < MIN_RESIZE_BAR_WIDTH_PX) return 'move';
   const offsetX = clientX - rect.left;
-  if (offsetX <= RESIZE_EDGE_PX) return 'resize-start';
-  if (rect.width - offsetX <= RESIZE_EDGE_PX) return 'resize-end';
+  const days = daysInCalendarYear(year, endYear);
+  const origStart = item ? String(item.start ?? item.data_inicio ?? '').slice(0, 10) : '';
+  const origEnd = item ? String(item.end ?? item.data_fim ?? origStart).slice(0, 10) : '';
+  const allowResizeStart = !days || !origStart || dayOffsetInYear(origStart, Number(year)) >= 0;
+  const allowResizeEnd = !days || !origEnd || dayOffsetInYear(origEnd, Number(year)) <= days - 1;
+  if (allowResizeStart && offsetX <= RESIZE_EDGE_PX) return 'resize-start';
+  if (allowResizeEnd && rect.width - offsetX <= RESIZE_EDGE_PX) return 'resize-end';
   return 'move';
 }
 
@@ -119,14 +227,20 @@ function formatDragBadgeText(period, mode) {
  * Habilita arraste e redimensionamento nas barras `[data-gantt-draggable="1"]` dentro de `container`.
  * Sempre aciona `onDrop` apenas quando há mudança efetiva de datas; cliques simples permanecem intactos.
  */
-export function attachGanttDrag({ container, year, getItem, onDrop }) {
+export function attachGanttDrag({ container, year, endYear = year, getItem, onDrop }) {
   const root = container?.querySelector('.gantt');
   if (!root || typeof getItem !== 'function' || typeof onDrop !== 'function') return;
+
+  root.addEventListener('dragstart', (event) => {
+    if (event.target.closest?.('[data-gantt-draggable="1"]')) {
+      event.preventDefault();
+    }
+  });
 
   root.addEventListener('pointermove', (event) => {
     const bar = event.target.closest('[data-gantt-draggable="1"]');
     if (!bar || bar.classList.contains('is-dragging')) return;
-    const mode = detectDragMode(bar, event.clientX);
+    const mode = detectDragMode(bar, event.clientX, getItem(bar), year, endYear);
     bar.classList.toggle('is-resize-edge', mode !== 'move');
   });
 
@@ -146,11 +260,14 @@ export function attachGanttDrag({ container, year, getItem, onDrop }) {
     const track = bar.closest('.gantt-track');
     if (!track) return;
 
+    const pointerId = event.pointerId;
     const origStart = String(item.start).slice(0, 10);
     const origEnd = String(item.end).slice(0, 10);
     const origLeft = bar.style.getPropertyValue('--start');
     const origWidth = bar.style.getPropertyValue('--width');
-    const mode = detectDragMode(bar, event.clientX);
+    const origBarTop = bar.style.getPropertyValue('--bar-top');
+    const origBarHeight = bar.style.getPropertyValue('--bar-height');
+    const mode = detectDragMode(bar, event.clientX, item, year, endYear);
     const startX = event.clientX;
     const trackRect = track.getBoundingClientRect();
 
@@ -161,6 +278,12 @@ export function attachGanttDrag({ container, year, getItem, onDrop }) {
 
     const cleanupVisuals = () => {
       bar.classList.remove('is-dragging', 'is-resize-edge');
+      document.body.classList.remove('is-gantt-dragging');
+      try {
+        if (bar.hasPointerCapture?.(pointerId)) bar.releasePointerCapture(pointerId);
+      } catch {
+        // Ignora caso o ponteiro já tenha sido liberado pelo navegador.
+      }
       if (ghost) {
         ghost.remove();
         ghost = null;
@@ -185,11 +308,17 @@ export function attachGanttDrag({ container, year, getItem, onDrop }) {
       container.addEventListener('click', stopper, { capture: true, once: true });
       window.setTimeout(() => {
         container.removeEventListener('click', stopper, { capture: true });
-      }, 150);
+      }, 250);
     };
 
     const startDragVisuals = () => {
       active = true;
+      document.body.classList.add('is-gantt-dragging');
+      try {
+        bar.setPointerCapture(pointerId);
+      } catch {
+        // Segue usando listeners em window se a captura falhar.
+      }
       const tooltip = document.querySelector('#gantt-tooltip');
       if (tooltip) tooltip.classList.remove('visible');
 
@@ -197,6 +326,8 @@ export function attachGanttDrag({ container, year, getItem, onDrop }) {
       ghost.className = 'gantt-bar-ghost';
       ghost.style.setProperty('--start', origLeft);
       ghost.style.setProperty('--width', origWidth);
+      if (origBarTop) ghost.style.setProperty('--bar-top', origBarTop);
+      if (origBarHeight) ghost.style.setProperty('--bar-height', origBarHeight);
       track.appendChild(ghost);
 
       bar.classList.add('is-dragging');
@@ -224,9 +355,9 @@ export function attachGanttDrag({ container, year, getItem, onDrop }) {
         moveEvent.preventDefault();
       }
 
-      const deltaDays = pixelsToDeltaDays(dx, trackRect.width, year);
+      const deltaDays = pixelsToDeltaDays(dx, trackRect.width, year, endYear);
       lastPeriod = computeDraggedPeriod({ origStart, origEnd, mode, deltaDays });
-      const geo = computeBarGeometry(lastPeriod.start, lastPeriod.end, year);
+      const geo = computeBarGeometry(lastPeriod.start, lastPeriod.end, year, endYear);
       bar.style.setProperty('--start', `${geo.leftPct}%`);
       bar.style.setProperty('--width', `${geo.widthPct}%`);
       if (badge) {

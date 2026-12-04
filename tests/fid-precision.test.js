@@ -207,3 +207,63 @@ test('projetar margem_final matches calcularMargemHoras exactly', async () => {
   const legacyMargem = calcularMargemHoras(dados, 'TEST', lastMes, edicoes, 0.9476);
   assert.deepEqual(proj.margem_final, legacyMargem);
 });
+
+test('plan edition builder maps hdf_forcado into HDF without rounding', async () => {
+  const { construirEdicoesPlano } = await engine;
+  const edicoes = construirEdicoesPlano({
+    mes_base: '2026-11',
+    horas: [{ cod_ceg: 'TEST', data: '2026-11-01', ug: 3 }],
+    manutencoes_mensal: [{
+      cod_ceg: 'TEST',
+      ug: 3,
+      mes: '2026-12',
+      hdp_programado: 0,
+      hdf_forcado: 6.607955,
+      hrd_expurgado: 0,
+      hdce_expurgado: 0,
+      tem_mod: false,
+      tem_mpp: false,
+      tipos_manut: 'HDF'
+    }]
+  }, 'TEST', 3, { aplicarExpurgos: true });
+  assert.deepEqual(edicoes['2026-12|3'], { HDF: 6.607955 });
+});
+
+test('construirEdicoesPlano preserves HDP and HRD over HDF when overlapping in a full month', async () => {
+  const { construirEdicoesPlano } = await engine;
+  const baseDados = {
+    mes_base: '2026-11',
+    horas: [
+      { cod_ceg: 'TEST', data: '2026-11-01', ug: 1 },
+      { cod_ceg: 'TEST', data: '2026-11-01', ug: 2 },
+      { cod_ceg: 'TEST', data: '2026-11-01', ug: 3 }
+    ],
+    manutencoes_mensal: [
+      {
+        cod_ceg: 'TEST', ug: 1, mes: '2026-12',
+        hdp_programado: 744, hdf_forcado: 6.607955, hrd_expurgado: 0, hdce_expurgado: 0,
+        tem_mod: false, tem_mpp: true, tipos_manut: 'MPP2'
+      },
+      {
+        cod_ceg: 'TEST', ug: 2, mes: '2026-12',
+        hdp_programado: 0, hdf_forcado: 6.607955, hrd_expurgado: 744, hdce_expurgado: 0,
+        tem_mod: true, tem_mpp: false, tipos_manut: 'MOD'
+      },
+      {
+        cod_ceg: 'TEST', ug: 3, mes: '2026-12',
+        hdp_programado: 240, hdf_forcado: 6.607955, hrd_expurgado: 48, hdce_expurgado: 0,
+        tem_mod: false, tem_mpp: true, tipos_manut: 'MPP1'
+      }
+    ]
+  };
+
+  const withExp = construirEdicoesPlano(baseDados, 'TEST', 3, { aplicarExpurgos: true });
+  assert.deepEqual(withExp['2026-12|1'], { HDP: 744 });
+  assert.deepEqual(withExp['2026-12|2'], { HRD: 744 });
+  assert.deepEqual(withExp['2026-12|3'], { HDP: 240, HDF: 6.607955, HRD: 48 });
+
+  const noExp = construirEdicoesPlano(baseDados, 'TEST', 3, { aplicarExpurgos: false });
+  assert.deepEqual(noExp['2026-12|1'], { HDP: 744 });
+  assert.deepEqual(noExp['2026-12|2'], { HDP: 744 });
+  assert.deepEqual(noExp['2026-12|3'], { HDP: 288, HDF: 6.607955 });
+});

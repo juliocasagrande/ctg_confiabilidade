@@ -71,6 +71,7 @@ function chartContext() {
   const options = [];
   const elements = {};
   const context = {
+    createToast: () => () => {},
     document: {
       documentElement: { dataset: {} },
       querySelector: selector => elements[selector] ||= {}

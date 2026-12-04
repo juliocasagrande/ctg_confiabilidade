@@ -171,3 +171,30 @@ test('calcularAuditoriaFranquias combina SAGER realizado com planejamento futuro
   assert.equal(gisUg1.limite_franquia_horas, null);
   assert.equal(gisUg1.status, 'SEM_LIMITE');
 });
+
+test('normalizarEventoSql e agregarManutencoesMensal preservam horas fracionarias de HDF, zeros explicitos e campo_impacto HDF', () => {
+  const hdfFrac = normalizarEventoSql({
+    PLAN_ID: 901, UHE_ID: 2, UHE: 'ILS', UG_ID: 161, UG: 'UG-03', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GUM', TIPO: 'HDF', STATUS: 'Planejado', PLANO: 'Sim',
+    INICIO: '2026-12-01', TERMINO: '2026-12-01', DURACAO_DIAS: 6.607955 / 24, EXPURGO_HORAS: 0, RETORNO_DIARIO: ''
+  });
+  assert.equal(hdfFrac.campo_impacto, 'HDF');
+  assert.equal(hdfFrac.destino_ons, 'HDF');
+  assert.equal(hdfFrac.horas_brutas, 6.607955);
+  assert.equal(hdfFrac.indisponibilidade_horas, 6.607955);
+
+  const hdfZero = normalizarEventoSql({
+    PLAN_ID: 902, UHE_ID: 2, UHE: 'ILS', UG_ID: 159, UG: 'UG-01', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GUM', TIPO: 'HDF', STATUS: 'Planejado', PLANO: 'Sim',
+    INICIO: '2026-11-01', TERMINO: '2026-11-01', DURACAO_DIAS: 0, EXPURGO_HORAS: 0, RETORNO_DIARIO: ''
+  });
+  assert.equal(hdfZero.campo_impacto, 'HDF');
+  assert.equal(hdfZero.horas_brutas, 0);
+  assert.equal(hdfZero.ativa_no_plano, false);
+
+  const mensal = agregarManutencoesMensal([hdfFrac, hdfZero]);
+  assert.equal(mensal.length, 1);
+  assert.equal(mensal[0].hdf_forcado, 6.607955);
+  assert.equal(mensal[0].hdp_programado, 0);
+  assert.equal(mensal[0].horas_brutas, 6.607955);
+});

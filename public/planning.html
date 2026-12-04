@@ -15,14 +15,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css" />
-    <link rel="stylesheet" href="/css/index.css" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261203-2" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261204-10" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css" />
-    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/planning.js?v=20261203-2"></script>
+    <script type="module" src="/js/planning.js?v=20261204-10"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -48,9 +48,14 @@
               <div class="sim-submenu" id="sim-nav-submenu" hidden>
                 <a class="sim-submenu-link" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
                 <a class="sim-submenu-link" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+                <a class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
               </div>
             </div>
             <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Engenharia</span>
+            <a class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
           </div>
         </nav>
         <div class="sidebar-theme-footer">
@@ -80,10 +85,12 @@
           <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading"><span>GESTÃO DE ATIVOS</span><h1>Planejamento de Paradas</h1><p>Programação anual de manutenções das unidades geradoras</p></div>
           <form class="planning-filters" id="planning-filters">
-            <label>UHE<select id="planning-plant-filter"><option value="">Todas</option></select></label>
-            <label>UG<select id="planning-unit-filter"><option value="">Todas</option></select></label>
-            <label>Tipo de manutenção<select id="planning-type-filter"><option value="">Todos</option></select></label>
-            <label>Ano<select id="planning-year-filter"></select></label>
+            <label>Polo<select id="planning-polo-filter"><option value="">Todos os polos</option></select></label>
+            <div id="planning-plant-filter"></div>
+            <div id="planning-unit-filter"></div>
+            <div id="planning-type-filter"></div>
+            <div id="planning-year-filter"></div>
+            <label class="planning-search">Pesquisar<input type="search" id="planning-search" placeholder="UG, tipo, descrição…" autocomplete="off" /></label>
           </form>
         </header>
 
@@ -101,13 +108,13 @@
             </div>
           </div>
 
-          <section class="planning-panel" id="gantt-view" aria-label="Cronograma anual de paradas">
+          <section class="planning-panel gantt-panel" id="gantt-view" aria-label="Cronograma de paradas">
             <div class="planning-panel-header">
-              <div><span>CRONOGRAMA ANUAL</span><h2 id="gantt-title">Planejamento</h2></div>
-              <div class="status-legend" id="status-legend"></div>
+              <div><span>CRONOGRAMA DE PARADAS</span><h2 id="gantt-title">Planejamento</h2></div>
+              <button class="secondary-action" id="planning-gantt-scale" type="button" aria-controls="gantt-container" hidden>Mostrar meses</button>
             </div>
             <div class="type-legend" id="type-legend"></div>
-            <div class="gantt-scroll" id="gantt-container"><div class="view-message">Carregando planejamentos...</div></div>
+            <div class="gantt-scroll" id="gantt-container" tabindex="0" role="region" aria-label="Linha do tempo das manutenções"><div class="view-message">Carregando planejamentos...</div></div>
           </section>
 
           <section class="planning-panel" id="table-view" aria-label="Tabela de planejamentos" hidden>
@@ -213,6 +220,9 @@
         </header>
         <div class="planning-dialog-body">
           <p class="state-dialog-summary" id="gantt-reschedule-summary"></p>
+          <p class="gantt-executed-notice" id="gantt-reschedule-executed-notice" hidden>
+            Esta manutenção está marcada como <strong>Executado</strong>. Ao confirmar, será registrado um novo período no histórico com o estado selecionado abaixo (ex.: Reprogramado). Para ajustar data e hora real de execução, clique na barra sem arrastar.
+          </p>
           <div class="gantt-confirm-compare" id="gantt-reschedule-compare"></div>
           <div class="form-grid">
             <label><span>Início *</span><input name="start" type="date" required /></label>

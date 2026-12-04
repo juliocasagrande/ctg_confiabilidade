@@ -90,20 +90,61 @@ function resolveEffectiveMppParams(uheOverride = null) {
   };
 }
 
-/** Resolve o fator de utilização efetivo (0.05..1.00), padrão 1.00 (100%). */
-function resolveEffectiveFactor(unit = {}, overrideFactor = null) {
+/**
+ * Resolve o fator de utilização efetivo e sua origem ('PI', 'HORIMETRO', 'MANUAL', 'OVERRIDE', etc.).
+ * Quando o modo é 'PI' mas FATOR_PI ainda não foi sincronizado, faz fallback seguro para MANUAL -> HORIMETRO -> 1.
+ */
+function resolveEffectiveFactorMeta(unit = {}, overrideFactor = null) {
+  const rawMode = String(unit.modoCalculo || unit.MODO_CALCULO || 'MANUAL').toUpperCase();
+  const configuredMode = ['MANUAL', 'AUTO', 'PI'].includes(rawMode) ? rawMode : 'MANUAL';
+  const piTag = unit.piTag ?? unit.PI_TAG ?? null;
+  const piUpdatedAt = unit.piUpdatedAt ?? unit.PI_ATUALIZADO_EM ?? null;
+  const rawPi = Number(unit.fatorPi ?? unit.FATOR_PI);
+  const fatorPi = Number.isFinite(rawPi) && rawPi > 0 && rawPi <= 1 ? Number(rawPi.toFixed(4)) : null;
+  const rawHor = Number(unit.fatorHorimetro ?? unit.FATOR_HORIMETRO);
+  const fatorHorimetro = Number.isFinite(rawHor) && rawHor > 0 && rawHor <= 1 ? Number(rawHor.toFixed(4)) : null;
+  const rawMan = Number(unit.fatorUtilizacao ?? unit.FATOR_UTILIZACAO);
+  const fatorManual = Number.isFinite(rawMan) && rawMan > 0 && rawMan <= 1 ? Number(rawMan.toFixed(4)) : null;
+
   if (overrideFactor !== null && overrideFactor !== undefined && overrideFactor !== '') {
     const n = Number(overrideFactor);
-    if (Number.isFinite(n) && n > 0 && n <= 1) return Number(n.toFixed(4));
+    if (Number.isFinite(n) && n > 0 && n <= 1) {
+      return { factor: Number(n.toFixed(4)), source: 'OVERRIDE', configuredMode, piTag, fatorPi, piUpdatedAt };
+    }
   }
-  const mode = String(unit.modoCalculo || unit.MODO_CALCULO || 'MANUAL').toUpperCase();
-  if (mode === 'AUTO') {
-    const autoF = Number(unit.fatorHorimetro ?? unit.FATOR_HORIMETRO);
-    if (Number.isFinite(autoF) && autoF > 0 && autoF <= 1) return Number(autoF.toFixed(4));
+
+  if (configuredMode === 'PI') {
+    if (fatorPi !== null) {
+      return { factor: fatorPi, source: 'PI', configuredMode, piTag, fatorPi, piUpdatedAt };
+    }
+    if (fatorManual !== null) {
+      return { factor: fatorManual, source: 'MANUAL_FALLBACK_PI', configuredMode, piTag, fatorPi, piUpdatedAt };
+    }
+    if (fatorHorimetro !== null) {
+      return { factor: fatorHorimetro, source: 'HORIMETRO_FALLBACK_PI', configuredMode, piTag, fatorPi, piUpdatedAt };
+    }
+    return { factor: 1, source: 'PADRAO', configuredMode, piTag, fatorPi, piUpdatedAt };
   }
-  const manualF = Number(unit.fatorUtilizacao ?? unit.FATOR_UTILIZACAO);
-  if (Number.isFinite(manualF) && manualF > 0 && manualF <= 1) return Number(manualF.toFixed(4));
-  return 1;
+
+  if (configuredMode === 'AUTO') {
+    if (fatorHorimetro !== null) {
+      return { factor: fatorHorimetro, source: 'HORIMETRO', configuredMode, piTag, fatorPi, piUpdatedAt };
+    }
+    if (fatorManual !== null) {
+      return { factor: fatorManual, source: 'MANUAL', configuredMode, piTag, fatorPi, piUpdatedAt };
+    }
+    return { factor: 1, source: 'PADRAO', configuredMode, piTag, fatorPi, piUpdatedAt };
+  }
+
+  if (fatorManual !== null) {
+    return { factor: fatorManual, source: 'MANUAL', configuredMode, piTag, fatorPi, piUpdatedAt };
+  }
+  return { factor: 1, source: 'PADRAO', configuredMode, piTag, fatorPi, piUpdatedAt };
+}
+
+/** Resolve o fator de utilização efetivo (0.05..1.00), padrão 1.00 (100%). */
+function resolveEffectiveFactor(unit = {}, overrideFactor = null) {
+  return resolveEffectiveFactorMeta(unit, overrideFactor).factor;
 }
 
 /**
@@ -309,6 +350,7 @@ module.exports = {
   VALID_MPP_TYPES,
   toIsoDate,
   resolveEffectiveMppParams,
+  resolveEffectiveFactorMeta,
   resolveEffectiveFactor,
   computeCalendarIntervalDays,
   calculateUnitMppSchedule,

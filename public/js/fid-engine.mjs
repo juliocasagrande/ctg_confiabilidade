@@ -316,25 +316,53 @@ export function construirEdicoesPlano(dados, ceg, horizonte, opcoes = {}) {
 
     const hp = horasMes(m);
     const hdpRaw = Math.max(0, Number(item.hdp_programado) || 0);
+    const hdfRaw = Math.max(0, Number(item.hdf_forcado) || 0);
+    const hedpRaw = Math.max(0, Number(item.hedp_programado) || 0);
+    const hedfRaw = Math.max(0, Number(item.hedf_forcado) || 0);
     const hrdRaw = Math.max(0, Number(item.hrd_expurgado) || 0);
     const hdceRaw = Math.max(0, Number(item.hdce_expurgado) || 0);
 
     if (aplicarExpurgos) {
-      const hdce = Number(Math.min(hp, hdceRaw).toFixed(6));
-      const hrd = Number(Math.min(Math.max(0, hp - hdce), hrdRaw).toFixed(6));
-      const hdp = Number(Math.min(Math.max(0, hp - hdce - hrd), hdpRaw).toFixed(6));
+      let rem = hp;
+      const alloc = (raw) => {
+        const val = Number(Math.min(rem, raw).toFixed(6));
+        rem = Math.max(0, rem - val);
+        return val;
+      };
+      const hdce = alloc(hdceRaw);
+      const hrd = alloc(hrdRaw);
+      const hdp = alloc(hdpRaw);
+      const hedp = alloc(hedpRaw);
+      const hdf = alloc(hdfRaw);
+      const hedf = alloc(hedfRaw);
       const slot = {};
       if (hdp > 0) slot.HDP = hdp;
+      if (hdf > 0) slot.HDF = hdf;
+      if (hedp > 0) slot.HEDP = hedp;
+      if (hedf > 0) slot.HEDF = hedf;
       if (hrd > 0) slot.HRD = hrd;
       if (hdce > 0) slot.HDCE = hdce;
       if (Object.keys(slot).length) {
         edicoes[`${m}|${item.ug}`] = slot;
       }
     } else {
-      const bruto = Math.min(hp, hdpRaw + hrdRaw + hdceRaw);
-      const hdp = Number(bruto.toFixed(6));
-      if (hdp > 0) {
-        edicoes[`${m}|${item.ug}`] = { HDP: hdp };
+      let rem = hp;
+      const alloc = (raw) => {
+        const val = Number(Math.min(rem, raw).toFixed(6));
+        rem = Math.max(0, rem - val);
+        return val;
+      };
+      const hdp = alloc(hdpRaw + hrdRaw + hdceRaw);
+      const hedp = alloc(hedpRaw);
+      const hdf = alloc(hdfRaw);
+      const hedf = alloc(hedfRaw);
+      const slot = {};
+      if (hdp > 0) slot.HDP = hdp;
+      if (hdf > 0) slot.HDF = hdf;
+      if (hedp > 0) slot.HEDP = hedp;
+      if (hedf > 0) slot.HEDF = hedf;
+      if (Object.keys(slot).length) {
+        edicoes[`${m}|${item.ug}`] = slot;
       }
     }
   }

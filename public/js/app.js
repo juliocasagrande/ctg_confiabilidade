@@ -3,9 +3,10 @@ import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
+import { createToast } from './ui-feedback.mjs?v=20261204-9';
 
 let dashboardData = null;
-let toastTimer = null;
+const showToast = createToast('#toast', 2800);
 
 /** Mantém o item selecionado do menu sincronizado com o dashboard exibido. */
 function syncPlantSelector() {
@@ -64,14 +65,6 @@ function escapeHtml(value) {
 }
 
 /** Exibe uma mensagem temporária no canto inferior da tela. */
-function showToast(message) {
-  const toast = document.querySelector('#toast');
-  toast.textContent = message;
-  toast.classList.add('visible');
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.remove('visible'), 2800);
-}
-
 /** Aguarda a carga da biblioteca de gráficos fornecida por CDN. */
 async function waitForLibraries() {
   const deadline = Date.now() + 8000;
@@ -220,7 +213,7 @@ function bindInteractions(reload) {
     } catch (error) {
       window.history.replaceState({}, '', previousUrl);
       document.querySelector('#reference-date-input').value = dashboardData?.meta?.referenceDate || '';
-      showToast(error.message || 'Não foi possível aplicar o período selecionado.');
+      showToast(error.message || 'Não foi possível aplicar o período selecionado.', 'error');
     }
   };
 
@@ -232,7 +225,7 @@ function bindInteractions(reload) {
   }));
   document.querySelector('#refresh-button').addEventListener('click', async () => {
     try { await reload(); }
-    catch (error) { showToast(error.message || 'Não foi possível atualizar os dados.'); }
+    catch (error) { showToast(error.message || 'Não foi possível atualizar os dados.', 'error'); }
   });
   plantToggle.addEventListener('click', () => {
     setPeriodSelectorOpen(false);
@@ -256,7 +249,7 @@ function bindInteractions(reload) {
     } catch (error) {
       window.history.replaceState({}, '', previousUrl);
       syncPlantSelector();
-      showToast(error.message || 'Não foi possível carregar a usina selecionada.');
+      showToast(error.message || 'Não foi possível carregar a usina selecionada.', 'error');
     } finally {
       plantMenu.removeAttribute('aria-busy');
     }
@@ -267,12 +260,12 @@ function bindInteractions(reload) {
   });
   document.querySelector('#period-apply-button').addEventListener('click', async () => {
     if (!periodInput.value) {
-      showToast('Selecione a data final do período.');
+      showToast('Selecione a data final do período.', 'warning');
       periodInput.focus();
       return;
     }
     if (periodInput.value > periodInput.max) {
-      showToast('A data final não pode estar no futuro.');
+      showToast('A data final não pode estar no futuro.', 'warning');
       periodInput.focus();
       return;
     }
@@ -291,7 +284,7 @@ function bindInteractions(reload) {
   });
   window.addEventListener('popstate', async () => {
     try { await reload(); }
-    catch (error) { showToast(error.message || 'Não foi possível carregar a usina selecionada.'); }
+    catch (error) { showToast(error.message || 'Não foi possível carregar a usina selecionada.', 'error'); }
   });
   window.addEventListener('themechange', renderCharts);
   let resizeTimer = null;
@@ -333,7 +326,7 @@ async function init() {
     bindInteractions(async () => {
       await loadDashboard();
       renderCharts();
-      showToast('Dados atualizados.');
+      showToast('Dados atualizados.', 'success');
     });
     startAutoRefresh(async () => {
       await loadDashboard();
@@ -341,7 +334,7 @@ async function init() {
     });
   } catch (error) {
     console.error(error);
-    showToast(error.message || 'Não foi possível carregar o dashboard.');
+    showToast(error.message || 'Não foi possível carregar o dashboard.', 'error');
   }
 }
 

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   DEFAULT_MPP_PARAMS,
   resolveEffectiveMppParams,
+  resolveEffectiveFactorMeta,
   resolveEffectiveFactor,
   computeCalendarIntervalDays,
   calculateUnitMppSchedule
@@ -127,8 +128,28 @@ test('Filtro de tipos retorna apenas os tipos escolhidos respeitando hierarquia'
   assert.ok(onlyMpp1.every((e) => e.tipo === 'MPP1'));
 });
 
-test('resolveEffectiveFactor usa 1.0 por padrão e respeita modo AUTO quando configurado', () => {
+test('resolveEffectiveFactor usa 1.0 por padrão e respeita modo AUTO e PI (com fallback seguro)', () => {
   assert.equal(resolveEffectiveFactor({}), 1);
   assert.equal(resolveEffectiveFactor({ fatorUtilizacao: 0.75, modoCalculo: 'MANUAL', fatorHorimetro: 0.6 }), 0.75);
   assert.equal(resolveEffectiveFactor({ fatorUtilizacao: 0.75, modoCalculo: 'AUTO', fatorHorimetro: 0.62 }), 0.62);
+
+  const piReady = resolveEffectiveFactorMeta({
+    fatorUtilizacao: 0.80,
+    modoCalculo: 'PI',
+    fatorHorimetro: 0.65,
+    fatorPi: 0.7123,
+    piTag: '\\\\PI\\JUR\\UG01\\FATOR'
+  });
+  assert.equal(piReady.factor, 0.7123);
+  assert.equal(piReady.source, 'PI');
+  assert.equal(piReady.piTag, '\\\\PI\\JUR\\UG01\\FATOR');
+
+  const piPending = resolveEffectiveFactorMeta({
+    fatorUtilizacao: 0.80,
+    modoCalculo: 'PI',
+    fatorHorimetro: 0.65,
+    fatorPi: null
+  });
+  assert.equal(piPending.factor, 0.8);
+  assert.equal(piPending.source, 'MANUAL_FALLBACK_PI');
 });

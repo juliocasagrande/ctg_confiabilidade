@@ -1,12 +1,12 @@
-import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchExecutiveDashboard, fetchActiveUhes } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
 import { initializeAuthenticatedPage } from "./auth-session.js";
+import { createToast } from "./ui-feedback.mjs?v=20261204-9";
 
 const charts = [];
 let executiveData = null;
 let uheData = { items: [], complexes: [] };
-let toastTimer = null;
+const showToast = createToast("#toast", 2500);
 let executiveRequestId = 0;
 
 /** Escapa conteúdo recebido pela API antes de montar HTML dinâmico. */
@@ -20,14 +20,6 @@ function escapeHtml(value) {
 }
 
 /** Exibe uma notificação curta sem interromper a navegação. */
-function showToast(message) {
-  const toast = document.querySelector("#toast");
-  toast.textContent = message;
-  toast.classList.add("visible");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove("visible"), 2500);
-}
-
 /** Aguarda a biblioteca de gráficos carregada. */
 async function waitForLibraries() {
   const timeoutAt = Date.now() + 8000;
@@ -49,6 +41,44 @@ function renderHeader(meta) {
 /** Destrói gráficos anteriores antes de uma atualização completa da tela. */
 function disposeCharts() {
   charts.splice(0).forEach((chart) => chart.dispose());
+}
+
+function execTooltipOptions(theme, extra = {}) {
+  const dark = document.documentElement.dataset.theme !== 'light';
+  return {
+    trigger: 'axis',
+    renderMode: 'html',
+    confine: true,
+    padding: 0,
+    backgroundColor: theme.tooltip,
+    borderColor: theme.tooltipBorder,
+    borderWidth: 1,
+    textStyle: { color: theme.tooltipText, fontSize: 12, fontFamily: 'Inter, sans-serif' },
+    extraCssText: 'border-radius:10px;box-shadow:0 12px 28px rgba(6,36,61,0.18);overflow:hidden;min-width:205px;',
+    ...extra
+  };
+}
+
+function renderExecTooltipCard(theme, { title = '', subtitle = '', rows = [] }) {
+  const dark = document.documentElement.dataset.theme !== 'light';
+  const hdr = dark ? 'rgba(62, 180, 228, 0.08)' : '#f4f8fc';
+  const div = dark ? 'rgba(148, 173, 198, 0.2)' : '#e5eef6';
+  const mut = dark ? '#9db4c8' : '#556e83';
+  return `<div style="font-family:Inter,'Segoe UI',sans-serif;">
+    <div style="padding:8px 11px 7px;background:${hdr};border-bottom:1px solid ${div};">
+      <strong style="font-size:12px;font-weight:700;color:${theme.tooltipText};">${escapeHtml(title)}</strong>
+      ${subtitle ? `<div style="margin-top:2px;font-size:11px;color:${mut};">${escapeHtml(subtitle)}</div>` : ''}
+    </div>
+    <div style="padding:7px 11px;display:flex;flex-direction:column;gap:4px;">
+      ${rows.map((r) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11.5px;">
+        <span style="display:inline-flex;align-items:center;gap:6px;color:${r.muted ? mut : theme.tooltipText};">
+          ${r.color ? `<span style="width:8px;height:8px;border-radius:50%;background:${escapeHtml(r.color)};display:inline-block;flex:none;"></span>` : ''}
+          <span>${escapeHtml(r.label)}</span>
+        </span>
+        <strong style="font-weight:700;font-variant-numeric:tabular-nums;color:${r.muted ? mut : theme.tooltipText};">${escapeHtml(r.value)}</strong>
+      </div>`).join('')}
+    </div>
+  </div>`;
 }
 
 /** Centraliza as cores usadas pelo ECharts em cada modo de visualização. */
@@ -199,7 +229,7 @@ async function applyComplexFilter() {
     executiveData = data;
     renderDashboard(executiveData);
   } catch (error) {
-    if (requestId === executiveRequestId) showToast(error.message);
+    if (requestId === executiveRequestId) showToast(error.message, "error");
   } finally {
     if (requestId === executiveRequestId) select.disabled = false;
   }
@@ -276,24 +306,23 @@ function renderAvailabilityProjection(projection) {
 
   chart.setOption({
     animation: false,
-    tooltip: {
-      trigger: "axis",
+    tooltip: execTooltipOptions(theme, {
       axisPointer: { type: "shadow" },
-      backgroundColor: theme.tooltip,
-      borderColor: theme.tooltipBorder,
-      textStyle: { color: theme.tooltipText, fontSize: 12 },
       formatter: (params) => {
         const item = items[params[0]?.dataIndex];
         if (!item) return "";
-        return (
-          `<strong>${escapeHtml(item.name)}</strong><br>` +
-          `ID_DEZ: ${formatPercentage(item.value)}<br>` +
-          `Goal 80: ${formatPercentage(item.goals.goal80)}<br>` +
-          `Goal 100: ${formatPercentage(item.goals.goal100)}<br>` +
-          `Goal 120: ${formatPercentage(item.goals.goal120)}`
-        );
+        return renderExecTooltipCard(theme, {
+          title: item.name,
+          subtitle: "Projeção de disponibilidade vs metas",
+          rows: [
+            { label: "ID_DEZ", value: formatPercentage(item.value), color: theme.blue },
+            { label: "Goal 80", value: formatPercentage(item.goals.goal80), color: theme.attention },
+            { label: "Goal 100", value: formatPercentage(item.goals.goal100), color: theme.green },
+            { label: "Goal 120", value: formatPercentage(item.goals.goal120), color: theme.target }
+          ]
+        });
       },
-    },
+    }),
     legend: {
       top: 3,
       left: "center",
@@ -465,13 +494,22 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
   });
   chart.setOption({
     color: [theme.green, theme.blue, theme.attention, theme.target],
-    tooltip: {
-      trigger: "axis",
-      backgroundColor: theme.tooltip,
-      borderColor: theme.tooltipBorder,
-      textStyle: { color: theme.tooltipText },
+    tooltip: execTooltipOptions(theme, {
       valueFormatter: formatValue,
-    },
+      formatter: (params) => {
+        const list = Array.isArray(params) ? params : [params];
+        if (!list.length) return "";
+        return renderExecTooltipCard(theme, {
+          title: String(list[0].axisValue || ""),
+          subtitle: isFid ? "Evolução anual do FID" : "Evolução anual de disponibilidade",
+          rows: list.map((pt) => ({
+            label: pt.seriesName,
+            value: formatValue(pt.value),
+            color: typeof pt.color === "string" ? pt.color : ""
+          }))
+        });
+      },
+    }),
     legend: {
       top: 8,
       left: "center",
@@ -636,38 +674,25 @@ function renderOutageChart(outageHistory, activeComplex = null) {
       ],
     },
 
-    tooltip: {
-      trigger: "axis",
-      backgroundColor: theme.tooltip,
-      borderColor: theme.tooltipBorder,
-      textStyle: {
-        color: theme.tooltipText,
-      },
-
-      axisPointer: {
-        type: "shadow",
-      },
-
+    tooltip: execTooltipOptions(theme, {
+      axisPointer: { type: "shadow" },
       formatter(params) {
-        const nomeUhe = params[0].axisValue;
+        const nomeUhe = params[0]?.axisValue;
         const d = dadosPorUhe[nomeUhe];
-
-        if (!d) {
-          return "";
-        }
-
-        return `
-                        <strong>${escapeHtml(d.uhe)}</strong><br>
-                        FO ano anterior: ${escapeHtml(d.foAnterior)}<br>
-                        Meta 120%: ${escapeHtml(d.meta120)}<br>
-                        Meta 100%: ${escapeHtml(d.meta100)}<br>
-                        Meta 80%: ${escapeHtml(d.meta80)}<br>
-                        FO atual: ${escapeHtml(d.foAtual ?? "-")}<br>
-                        Referência anterior:
-                        ${escapeHtml(d.referenciaAnterior)}
-                    `;
+        if (!d) return "";
+        return renderExecTooltipCard(theme, {
+          title: d.uhe,
+          subtitle: d.referenciaAnterior ? `Ref. anterior: ${d.referenciaAnterior}` : "",
+          rows: [
+            { label: "FO ano anterior", value: d.foAnterior, color: "#7f9bb3" },
+            { label: "Meta 120%", value: d.meta120, color: theme.green },
+            { label: "Meta 100%", value: d.meta100, color: theme.blue },
+            { label: "Meta 80%", value: d.meta80, color: theme.attention },
+            { label: "FO atual", value: d.foAtual ?? "—", color: theme.danger }
+          ]
+        });
       },
-    },
+    }),
 
     xAxis: grupos.map((grupo, indice) => ({
       type: "category",
@@ -968,9 +993,9 @@ function bindInteractions() {
         ]);
         executiveData = freshExecutive;
         renderDashboard(executiveData);
-        showToast("Painel e lista de UHEs atualizados.");
+        showToast("Painel e lista de UHEs atualizados.", "success");
       } catch (error) {
-        showToast(error.message);
+        showToast(error.message, "error");
       } finally {
         button.style.animation = "";
       }
@@ -1066,12 +1091,9 @@ async function init() {
     executiveData = fetchedExecutive;
     renderDashboard(executiveData);
     bindInteractions();
-    startAutoRefresh(async () => {
-      await applyComplexFilter();
-    });
   } catch (error) {
     console.error(error);
-    showToast(error.message || "Não foi possível carregar o painel executivo.");
+    showToast(error.message || "Não foi possível carregar o painel executivo.", "error");
   }
 }
 

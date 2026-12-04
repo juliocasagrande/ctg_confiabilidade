@@ -1,4 +1,4 @@
-﻿// Runs the real modal and editors against local fixtures; no login, API or database.
+// Runs the real modal and editors against local fixtures; no login, API or database.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -178,7 +178,15 @@ let browser, socket, server;
     key(edit, 'Escape');
     check('Escape restores edit and keeps modal open', rows[0].descricao === 'Todas alteradas' && document.querySelector('#modal-bulk-events').open);
     select(0, 8); key(cell(0, 8), ' ');
-    check('Checkbox can be toggled from the grid', rows[0].retorno_diario === true);
+    check('Checkbox can be toggled from the grid and recalculates gross hours', rows[0].retorno_diario === true && rows[0].horas_brutas === 48 && cell(0, 6).textContent === '48');
+    grid.undo();
+    check('Undo checkbox toggle restores return flag and previous hours together', rows[0].retorno_diario === false && rows[0].horas_brutas === 96);
+    grid.undo(true);
+    check('Redo checkbox toggle restores return flag and recalculated hours together', rows[0].retorno_diario === true && rows[0].horas_brutas === 48);
+    select(0, 8); paste('Não');
+    check('Pasting retorno_diario recalculates gross hours to 24h/day', rows[0].retorno_diario === false && rows[0].horas_brutas === 96);
+    select(0, 8); paste('Sim');
+    check('Pasting retorno_diario Sim recalculates gross hours to 12h/day', rows[0].retorno_diario === true && rows[0].horas_brutas === 48);
     select(0, 8, 2, 9);
     const copied = new DataTransfer();
     cell(0, 8).dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: copied }));
@@ -190,7 +198,7 @@ let browser, socket, server;
     select(0, 9); paste('Somente UG2');
     check('Bulk edit leaves hidden rows unchanged', rows[1].descricao === 'Somente UG2' && rows[0].descricao === 'Todas alteradas' && rows[2].descricao === 'Todas alteradas');
     select(0, 4); paste('08/12/2026');
-    check('Filtered date editing recalculates only the visible row', rows[1].horas_brutas === 96 && rows[0].horas_brutas === 96 && rows[2].horas_brutas === '48');
+    check('Filtered date editing recalculates only the visible row', rows[1].horas_brutas === 96 && rows[0].horas_brutas === 48 && rows[2].horas_brutas === '48');
     document.querySelector('#btn-bulk-apply').click();
     check('Apply moves all draft rows into scenario', !document.querySelector('#modal-bulk-events').open && state.eventosSimulados.length === 3 && state.eventosSimulados.find((r) => r.ug === '2').descricao === 'Somente UG2');
     check('Apply persists the recalculated dates and hours', state.eventosSimulados.find((r) => r.ug === '2').data_fim === '2026-12-08' && state.eventosSimulados.find((r) => r.ug === '2').horas_brutas === 96);

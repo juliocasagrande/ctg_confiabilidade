@@ -755,29 +755,6 @@ button:disabled {
   font-size: 12px;
 }
 
-.toast {
-  position: fixed;
-  z-index: 100;
-  right: 22px;
-  bottom: 22px;
-  max-width: 360px;
-  padding: 11px 16px;
-  border: 1px solid var(--color-primary-container);
-  border-radius: 7px;
-  color: var(--color-on-primary);
-  background: var(--color-primary);
-  box-shadow: 0 8px 24px var(--color-shadow);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(8px);
-  transition: 180ms ease;
-}
-
-.toast.visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
 /* Cadastro de ativos: árvore incremental e detalhe do nó selecionado. */
 .asset-toolbar {
   min-height: 72px;

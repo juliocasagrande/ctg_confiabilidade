@@ -346,8 +346,6 @@ button, select { font: inherit; color: inherit; }
 .ug-events-panel td:nth-child(7) { text-align: right; }
 
 .ug-note { height: 49px; display: flex; align-items: center; padding: 0 9px; color: var(--ug-muted); font-size: 11px; }
-.ug-toast { position: fixed; z-index: 100; right: 18px; bottom: 18px; max-width: 340px; padding: 10px 14px; border: 1px solid var(--ug-blue); border-radius: 4px; color: #fff; background: #12314a; opacity: 0; transform: translateY(10px); pointer-events: none; transition: .18s ease; }
-.ug-toast.visible { opacity: 1; transform: translateY(0); }
 .ug-empty { height: 56px !important; color: var(--ug-muted); text-align: center !important; }
 
 @keyframes ug-spin { to { transform: rotate(360deg); } }

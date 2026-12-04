@@ -1,3 +1,5 @@
+import { tooltipChrome, renderTooltipCard, buildAxisTooltipFormatter, buildItemTooltipFormatter } from './chart-tooltip.mjs?v=20261203-1';
+
 /** Retorna cores adequadas ao tema ativo sem alterar a paleta original do dark. */
 function getChartPalette() {
   const isLight = document.documentElement.dataset.theme === 'light';
@@ -33,11 +35,11 @@ export function renderAvailabilityChart(element, data) {
     animationDuration: 650,
     color: [palette.blue, '#cad5df', palette.green],
     tooltip: {
-      trigger: 'axis',
-      backgroundColor: palette.tooltip,
-      borderColor: palette.tooltipBorder,
-      textStyle: { color: palette.tooltipText, fontFamily: 'Inter', fontSize: 11 },
-      valueFormatter: percent
+      ...tooltipChrome({ trigger: 'axis', confine: true, isDark: document.documentElement.dataset.theme !== 'light' }),
+      formatter: buildAxisTooltipFormatter({
+        formatTitle: (m) => `Competência ${m}`,
+        formatValue: (v) => percent(v)
+      })
     },
     legend: {
       top: 4,
@@ -93,7 +95,13 @@ export function renderSystemsChart(element, systems, total) {
   const chart = window.echarts.init(element);
   chart.setOption({
     color: colors,
-    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)', backgroundColor: palette.tooltip, borderColor: palette.tooltipBorder, textStyle: { color: palette.tooltipText } },
+    tooltip: {
+      ...tooltipChrome({ trigger: 'item', confine: true, isDark: document.documentElement.dataset.theme !== 'light' }),
+      formatter: buildItemTooltipFormatter({
+        valueLabel: 'Ocorrências',
+        formatValue: (pt) => `${pt.value} (${pt.percent != null ? `${Number(pt.percent).toFixed(1).replace('.', ',')}%` : '0%'})`
+      })
+    },
     legend: {
       orient: 'vertical', left: '44%', top: 43, itemWidth: 8, itemHeight: 8, itemGap: 12,
       textStyle: { color: palette.text, fontFamily: 'Barlow Condensed', fontSize: 10 },
@@ -125,7 +133,21 @@ export function renderCausesChart(element, causes, total) {
   const names = displayedCauses.map((item) => item.name);
   const values = displayedCauses.map((item) => item.value);
   chart.setOption({
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: palette.tooltip, borderColor: palette.tooltipBorder, textStyle: { color: palette.tooltipText } },
+    tooltip: {
+      ...tooltipChrome({ trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, isDark: document.documentElement.dataset.theme !== 'light' }),
+      formatter: (params) => {
+        const pt = Array.isArray(params) ? params[0] : params;
+        if (!pt) return '';
+        const val = Number(pt.value) || 0;
+        const pct = total ? `${((val / total) * 100).toFixed(1).replace('.', ',')}%` : '0,0%';
+        return renderTooltipCard({
+          title: pt.name || pt.axisValue || '',
+          badge: pct,
+          rows: [{ label: 'Ocorrências', value: String(val), color: palette.blue }],
+          isDark: document.documentElement.dataset.theme !== 'light'
+        });
+      }
+    },
     grid: { top: 35, right: 43, bottom: 10, left: 128 },
     xAxis: { type: 'value', max: Math.max(4, ...values), show: false },
     yAxis: {

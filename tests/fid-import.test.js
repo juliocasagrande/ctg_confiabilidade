@@ -106,7 +106,7 @@ const event = {
 };
 const payload = {
   nome: 'Catalogo', plantId: 1, mes_base: '2026-10',
-  horizonte_meses: 240, eventos: Array.from({ length: LIMITS.events }, () => ({ ...event }))
+  horizonte_meses: 264, eventos: Array.from({ length: LIMITS.events }, () => ({ ...event }))
 };
 
 test('scenario accepts 10000 events including zero hours and still rejects excess events', () => {
@@ -116,6 +116,58 @@ test('scenario accepts 10000 events including zero hours and still rejects exces
   assert.throws(() => parseScenarioPayload({ ...payload, eventos: [...payload.eventos, event] }), { statusCode: 400 });
   assert.throws(() => parseScenarioPayload({ ...payload, eventos: [{ ...event, horas_brutas: -1 }] }), { statusCode: 400 });
   assert.throws(() => parseScenarioPayload({ ...payload, eventos: [{ ...event, horas_brutas: '' }] }), { statusCode: 400 });
+});
+
+test('parseScenarioPayload enforces 24h/day limit per event period while allowing long multi-month durations', () => {
+  const basePayload = {
+    nome: 'Validação Período',
+    plantId: 1,
+    mes_base: '2026-10',
+    horizonte_meses: 60
+  };
+  assert.throws(
+    () => parseScenarioPayload({
+      ...basePayload,
+      eventos: [{
+        ug: 1,
+        tipo_codigo: 'HDF',
+        campo_impacto: 'HDF',
+        data_inicio: '2027-07-30',
+        data_fim: '2027-07-30',
+        horas_brutas: 48,
+        expurgo_horas: 0
+      }]
+    }),
+    (err) => err.statusCode === 400 && /excedem o limite de 24 h\/dia/i.test(err.message)
+  );
+
+  const ok120 = parseScenarioPayload({
+    ...basePayload,
+    eventos: [{
+      ug: 8,
+      tipo_codigo: 'HDF',
+      campo_impacto: 'HDP',
+      data_inicio: '2027-07-30',
+      data_fim: '2027-11-26',
+      horas_brutas: 2880,
+      expurgo_horas: 0
+    }]
+  });
+  assert.equal(ok120.eventos[0].horasBrutas, 2880);
+
+  const ok366 = parseScenarioPayload({
+    ...basePayload,
+    eventos: [{
+      ug: 1,
+      tipo_codigo: 'MOD',
+      campo_impacto: 'HDP',
+      data_inicio: '2028-01-01',
+      data_fim: '2028-12-31',
+      horas_brutas: 8784,
+      expurgo_horas: 0
+    }]
+  });
+  assert.equal(ok366.eventos[0].horasBrutas, 8784);
 });
 
 // Exercise the HTTP handler and controller while replacing authentication and
@@ -679,4 +731,58 @@ test('POST /api/fid-simulator/export-projection-excel returns styled XLSX attach
   assert.equal(wb.worksheets[0].getRow(7).getCell(12).numFmt, '0.000000');
   assert.equal(wb.worksheets[1].getRow(7).getCell(12).value, 0.98077);
   assert.equal(wb.worksheets[1].getRow(7).getCell(12).numFmt, '0.0#####');
+});
+
+test('SQL repositories do not nest SELECT subqueries inside aggregate functions', () => {
+  const repoFiles = [
+    path.join(__dirname, '..', 'backend', 'repositories', 'fidSimulatorRepository.js'),
+    path.join(__dirname, '..', 'backend', 'repositories', 'mppSchedulerRepository.js')
+  ];
+  for (const filePath of repoFiles) {
+    const source = fs.readFileSync(filePath, 'utf8');
+    const aggregateRe = /\b(?:SUM|COUNT|AVG|MIN|MAX)\s*\(/gi;
+    let match;
+    while ((match = aggregateRe.exec(source))) {
+      let depth = 1;
+      let cursor = match.index + match[0].length;
+      while (cursor < source.length && depth > 0) {
+        if (source[cursor] === '(') depth++;
+        else if (source[cursor] === ')') depth--;
+        cursor++;
+      }
+      const aggregateCall = source.slice(match.index, cursor);
+      assert.equal(
+        /\bSELECT\b/i.test(aggregateCall),
+        false,
+        `Subquery inside SQL aggregate in ${path.basename(filePath)}: ${aggregateCall.replace(/\s+/g, ' ').slice(0, 140)}`
+      );
+    }
+  }
+});
+
+test('commitSimulatedEventsToPlanning validates horasBrutas bounds and preserves exact fractional DIAS', async () => {
+  const baseEvent = {
+    unitId: 1,
+    typeId: 11,
+    start: '2026-12-01',
+    end: '2026-12-01',
+    classification: 'GUM',
+    expurgoHoras: 0,
+    retornoDiario: false,
+    description: 'HDF'
+  };
+
+  await assert.rejects(
+    commitSimulatedEventsToPlanning({ events: [{ ...baseEvent, horasBrutas: 25 }] }, { id: 1 }),
+    (err) => err.statusCode === 400 && /excedem o limite de 24 h\/dia/i.test(err.message)
+  );
+  await assert.rejects(
+    commitSimulatedEventsToPlanning({ events: [{ ...baseEvent, horasBrutas: -1 }] }, { id: 1 }),
+    (err) => err.statusCode === 400 && /Horas brutas inválidas/i.test(err.message)
+  );
+
+  const repoSrc = fs.readFileSync(path.join(__dirname, '..', 'backend', 'repositories', 'fidSimulatorRepository.js'), 'utf8');
+  assert.match(repoSrc, /dias = horasNum \/ \(retornoDiario \? 12 : 24\);/);
+  const simJsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'fid-simulator.js'), 'utf8');
+  assert.match(simJsSrc, /const explicitHoras = optionalHours\(ev\.horas_brutas\);/);
 });

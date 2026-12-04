@@ -401,6 +401,8 @@ getAuthConfig();
 
 server.listen(PORT, HOST, () => {
   console.log(`Dashboard disponível em http://localhost:${PORT}`);
+  const realtime = require('./backend/services/ugRealtimeService');
+  realtime.startRealtimeUpdates();
   try {
     const { startAutoUpdate } = require('./backend/services/onsSyncService');
     startAutoUpdate();
@@ -408,3 +410,21 @@ server.listen(PORT, HOST, () => {
     console.error('Aviso ao iniciar agendamento ONS:', error.message);
   }
 });
+
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const realtime = require('./backend/services/ugRealtimeService');
+  realtime.stopRealtimeUpdates();
+  await Promise.race([
+    realtime.flushRealtimeReadings().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 4000))
+  ]);
+  server.close(() => {
+    process.exit(signal === 'SIGTERM' || signal === 'SIGINT' ? 0 : 1);
+  });
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+process.on('SIGINT', () => { void gracefulShutdown('SIGINT'); });
+process.on('SIGTERM', () => { void gracefulShutdown('SIGTERM'); });

@@ -4,11 +4,14 @@ import {
   buildBulkRowSearchText,
   matchesBulkSearch,
   normalizeBulkSearchText
-} from './bulk-spreadsheet.mjs?v=20261202-2';
+} from './bulk-spreadsheet.mjs?v=20261204-1';
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
-import { openMppSchedulerModal } from './mpp-scheduler-modal.js';
+import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
+import { confirmAction } from './ui-feedback.mjs?v=20261204-9';
+import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
+import { flowTooltipChrome, renderFlowImpactTooltip, buildMonthlyFlowEventsIndex } from './fid-flow-tooltip.mjs?v=20261204-5';
 import {
   CAMPOS,
   mesDe,
@@ -19,7 +22,7 @@ import {
   construirEdicoesPlano,
   resumirManutencaoSimulada,
   ratearManutencaoSimulada
-} from './fid-engine.mjs?v=20261202-4';
+} from './fid-engine.mjs?v=20261204-5';
 
 const CEG_JUPIA = 'UHE.PH.SP.001282-3.01';
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
@@ -659,8 +662,12 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
         const evFim = String(ev.data_fim || evIni).slice(0, 10);
         const etiqueta = formatOfficialEventLabel(ev, ugNum, evIni, evFim);
         try {
+          const tipo = String(ev.tipo_manut || '').trim().toUpperCase();
+          const campoImpacto = ['HDF', 'HEDP', 'HEDF'].includes(ev.campo_impacto)
+            ? ev.campo_impacto
+            : (['HDF', 'HEDP', 'HEDF'].includes(tipo) ? tipo : 'HDP');
           const r = ratearManutencaoSimulada({
-            campo_impacto: 'HDP',
+            campo_impacto: campoImpacto,
             data_inicio: evIni,
             data_fim: evFim,
             retorno_diario: Boolean(ev.retorno_diario),
@@ -704,6 +711,7 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
   const diasBloqueio = new Map();
   const diasHrd = new Map();
   const diasHdce = new Map();
+  const extraPorMes = new Map();
 
   for (const ev of plantOfficialEvents) {
     if (ev.ativa_no_plano === false) continue;
@@ -711,6 +719,9 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
     if (!ugsValidos.has(ugNum)) continue;
 
     const tipo = String(ev.tipo_manut || '').trim().toUpperCase();
+    const campoImpacto = ['HDF', 'HEDP', 'HEDF'].includes(ev.campo_impacto)
+      ? ev.campo_impacto
+      : (['HDF', 'HEDP', 'HEDF'].includes(tipo) ? tipo : 'HDP');
     const estagio = String(ev.estagio || '').trim().toLowerCase();
     const isTerminal = estagio === 'executado' || estagio === 'cancelado';
     const evIni = String(ev.data_inicio || '').slice(0, 10);
@@ -769,18 +780,33 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
         if (mes < mesMin || mes > mesMax) continue;
         diasNoHorizonte += 1;
 
-        const chaveDia = `${ugNum}|${diaIso}`;
-        const bloqD = Math.min(24, expD + indD);
-        const prevBloq = diasBloqueio.get(chaveDia) || 0;
-        if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
+        if (campoImpacto === 'HDP') {
+          const chaveDia = `${ugNum}|${diaIso}`;
+          const bloqD = Math.min(24, expD + indD);
+          const prevBloq = diasBloqueio.get(chaveDia) || 0;
+          if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
 
-        if (aplicarExpurgos && expD > 0) {
-          if (destExp === 'HDCE') {
-            const prev = diasHdce.get(chaveDia) || 0;
-            if (expD > prev) diasHdce.set(chaveDia, Math.min(24, expD));
+          if (aplicarExpurgos && expD > 0) {
+            if (destExp === 'HDCE') {
+              const prev = diasHdce.get(chaveDia) || 0;
+              if (expD > prev) diasHdce.set(chaveDia, Math.min(24, expD));
+            } else {
+              const prev = diasHrd.get(chaveDia) || 0;
+              if (expD > prev) diasHrd.set(chaveDia, Math.min(24, expD));
+            }
+          }
+        } else if (expD + indD > 0) {
+          const mesKey = `${mes}|${ugNum}`;
+          let extra = extraPorMes.get(mesKey);
+          if (!extra) {
+            extra = { HDF: 0, HEDF: 0, HEDP: 0, HRD: 0, HDCE: 0 };
+            extraPorMes.set(mesKey, extra);
+          }
+          if (aplicarExpurgos) {
+            if (expD > 0) extra[destExp] += expD;
+            if (indD > 0) extra[campoImpacto] += indD;
           } else {
-            const prev = diasHrd.get(chaveDia) || 0;
-            if (expD > prev) diasHrd.set(chaveDia, Math.min(24, expD));
+            extra[campoImpacto] += expD + indD;
           }
         }
       }
@@ -818,7 +844,7 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
     const key = `${mes}|${ugStr}`;
     let slot = acumuladoMes.get(key);
     if (!slot) {
-      slot = { HDP: 0, HRD: 0, HDCE: 0 };
+      slot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
       acumuladoMes.set(key, slot);
     }
     if (aplicarExpurgos) {
@@ -834,24 +860,54 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
       slot.HDP += Math.min(24, bloqRaw);
     }
   }
+  for (const [key, extra] of extraPorMes.entries()) {
+    let slot = acumuladoMes.get(key);
+    if (!slot) {
+      slot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
+      acumuladoMes.set(key, slot);
+    }
+    slot.HDF += extra.HDF;
+    slot.HEDF += extra.HEDF;
+    slot.HEDP += extra.HEDP;
+    slot.HRD += extra.HRD;
+    slot.HDCE += extra.HDCE;
+  }
 
   const edicoes = {};
   for (const [key, vals] of acumuladoMes.entries()) {
     const mes = key.split('|')[0];
     const hp = horasMes(mes);
+    let rem = hp;
+    const alloc = (raw) => {
+      const val = Number(Math.min(rem, raw).toFixed(6));
+      rem = Math.max(0, rem - val);
+      return val;
+    };
+    const slot = {};
     if (aplicarExpurgos) {
-      const hdce = Number(Math.min(hp, vals.HDCE).toFixed(6));
-      const hrd = Number(Math.min(Math.max(0, hp - hdce), vals.HRD).toFixed(6));
-      const hdp = Number(Math.min(Math.max(0, hp - hdce - hrd), vals.HDP).toFixed(6));
-      const slot = {};
+      const hdce = alloc(vals.HDCE);
+      const hrd = alloc(vals.HRD);
+      const hdp = alloc(vals.HDP);
+      const hedp = alloc(vals.HEDP);
+      const hdf = alloc(vals.HDF);
+      const hedf = alloc(vals.HEDF);
       if (hdp > 0) slot.HDP = hdp;
+      if (hdf > 0) slot.HDF = hdf;
+      if (hedp > 0) slot.HEDP = hedp;
+      if (hedf > 0) slot.HEDF = hedf;
       if (hrd > 0) slot.HRD = hrd;
       if (hdce > 0) slot.HDCE = hdce;
-      if (Object.keys(slot).length) edicoes[key] = slot;
     } else {
-      const hdp = Number(Math.min(hp, vals.HDP).toFixed(6));
-      if (hdp > 0) edicoes[key] = { HDP: hdp };
+      const hdp = alloc(vals.HDP);
+      const hedp = alloc(vals.HEDP);
+      const hdf = alloc(vals.HDF);
+      const hedf = alloc(vals.HEDF);
+      if (hdp > 0) slot.HDP = hdp;
+      if (hdf > 0) slot.HDF = hdf;
+      if (hedp > 0) slot.HEDP = hedp;
+      if (hedf > 0) slot.HEDF = hedf;
     }
+    if (Object.keys(slot).length) edicoes[key] = slot;
   }
 
   avisos.sort((a, b) => Number(b.noHorizonte) - Number(a.noHorizonte));
@@ -929,12 +985,13 @@ function buildMergedEditions() {
   const avisos = [...filteredPlan.avisos];
   const invalidSimUids = new Set();
 
-  const merged = {};
+  const baseByKey = {};
   for (const [k, slot] of Object.entries(planEditionsForSim)) {
-    merged[k] = { ...slot };
+    baseByKey[k] = { ...slot };
   }
+  const simByKey = {};
   const simHoursByMonth = {};
-  const ordemCampos = ['HDF', 'HEDF', 'HDP', 'HEDP', 'HDCE', 'HRD'];
+  const ordemCampos = ['HDCE', 'HRD', 'HDP', 'HEDP', 'HDF', 'HEDF'];
   const allPlantUgNums = getSelectedUgs().map((g) => g.ug);
 
   for (let idx = 0; idx < state.eventosSimulados.length; idx += 1) {
@@ -961,39 +1018,44 @@ function buildMergedEditions() {
       for (let mIdx = 0; mIdx < rateio.meses.length; mIdx += 1) {
         const m = rateio.meses[mIdx];
         const key = `${m.mes}|${ugNum}`;
-        let slot = merged[key];
-        if (!slot) {
-          slot = {};
-          merged[key] = slot;
+        let simSlot = simByKey[key];
+        if (!simSlot) {
+          simSlot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
+          simByKey[key] = simSlot;
         }
-        const hp = horasMes(m.mes);
-        let somaSlot = (slot.HDP || 0) + (slot.HDF || 0) + (slot.HEDP || 0) + (slot.HEDF || 0) + (slot.HRD || 0) + (slot.HDCE || 0);
         for (let cIdx = 0; cIdx < ordemCampos.length; cIdx += 1) {
           const campo = ordemCampos[cIdx];
           const add = Number(m[campo]) || 0;
-          if (add <= 0) continue;
-          const atualTipo = slot[campo] || 0;
-          const outras = somaSlot - atualTipo;
-          const excesso = atualTipo + add + outras - hp;
-          if (excesso > 0 && campo !== 'HRD' && (slot.HRD || 0) > 0) {
-            const oldHrd = slot.HRD;
-            const newHrd = Number(Math.max(0, oldHrd - excesso).toFixed(6));
-            slot.HRD = newHrd;
-            somaSlot += newHrd - oldHrd;
-          }
-          const outrasPos = somaSlot - atualTipo;
-          const applied = Math.min(Math.max(0, hp - outrasPos), atualTipo + add) - atualTipo;
-          if (applied > 0) {
-            const newVal = Number((atualTipo + applied).toFixed(6));
-            slot[campo] = newVal;
-            somaSlot += newVal - atualTipo;
-            if (campo === 'HDP' || campo === 'HDF' || campo === 'HEDP' || campo === 'HEDF') {
-              simHoursByMonth[m.mes] = (simHoursByMonth[m.mes] || 0) + applied;
-            }
-          }
+          if (add > 0) simSlot[campo] += add;
         }
       }
     }
+  }
+
+  const merged = {};
+  for (const key of new Set([...Object.keys(baseByKey), ...Object.keys(simByKey)])) {
+    const mes = key.split('|')[0];
+    const hp = horasMes(mes);
+    let rem = hp;
+    const baseSlot = baseByKey[key] || {};
+    const simSlot = simByKey[key] || {};
+    const slot = {};
+    for (let cIdx = 0; cIdx < ordemCampos.length; cIdx += 1) {
+      const campo = ordemCampos[cIdx];
+      const baseVal = Math.max(0, Number(baseSlot[campo]) || 0);
+      const simVal = Math.max(0, Number(simSlot[campo]) || 0);
+      if (baseVal <= 0 && simVal <= 0) continue;
+      const appliedBase = Number(Math.min(rem, baseVal).toFixed(6));
+      rem = Math.max(0, rem - appliedBase);
+      const appliedSim = Number(Math.min(rem, simVal).toFixed(6));
+      rem = Math.max(0, rem - appliedSim);
+      const totalField = Number((appliedBase + appliedSim).toFixed(6));
+      if (totalField > 0) slot[campo] = totalField;
+      if (appliedSim > 0 && (campo === 'HDP' || campo === 'HDF' || campo === 'HEDP' || campo === 'HEDF')) {
+        simHoursByMonth[mes] = (simHoursByMonth[mes] || 0) + appliedSim;
+      }
+    }
+    if (Object.keys(slot).length) merged[key] = slot;
   }
 
   // Sobrepõe edições manuais do Editor de Horas por UG
@@ -1151,11 +1213,12 @@ function renderKpis() {
     ? `FID MRA: ${fmtNum(fidMra, 5)} · Pior: ${fmtNum(minFidRes.fid_bruto, 4)} (${fmtMes(minFidRes.mes)})`
     : '—';
 
-  const totalHdp = simProj.plano.reduce((s, r) => s + (r.HDP || 0), 0);
+  const totalHdp = simProj.plano.reduce((s, r) => s + (r.HDP || 0) + (r.HEDP || 0), 0);
+  const totalHdf = simProj.plano.reduce((s, r) => s + (r.HDF || 0) + (r.HEDF || 0), 0);
   const totalExp = simProj.plano.reduce((s, r) => s + (r.HRD || 0) + (r.HDCE || 0), 0);
   document.querySelector('#kpi-taxas').textContent = `${fmtPct(lastRes?.teifa, 2)} / ${fmtPct(lastRes?.teip, 2)}`;
   document.querySelector('#kpi-taxas-sub').textContent =
-    `HDP: ${fmtNum(totalHdp, 0)} h · Expurgo (HRD/HDCE): ${fmtNum(totalExp, 0)} h`;
+    `HDP: ${fmtNum(totalHdp, 0)} h · HDF: ${fmtNum(totalHdf, 0)} h · Expurgo: ${fmtNum(totalExp, 0)} h`;
 
   document.querySelector('#kpi-risk-months').textContent = `${riskMonths} / ${state.horizonte}`;
   document.querySelector('#kpi-risk-sub').textContent = riskMonths
@@ -1262,6 +1325,19 @@ function buildMonthlyFlowSeries(simProj) {
     );
   }
 
+  const eventsByMonth = buildMonthlyFlowEventsIndex({
+    dados: state.dados,
+    codCeg: state.ceg,
+    horizonte: state.horizonte,
+    proj: simProj,
+    incluirPlano: state.incluirPlano,
+    aplicarExpurgos: state.aplicarExpurgos,
+    mppExclusoes: state.mppExclusoes,
+    oficialExclusoes: state.oficialExclusoes,
+    eventosSimulados: state.eventosSimulados,
+    edicoesManuais: state.edicoesManuais
+  });
+
   return simProj.resultados.map((r) => {
     const mesEntrando = mesDe(r.mes);
     const mesSaindo = mesDe(r.mes_excluido || moverMes(r.mes, -60));
@@ -1287,7 +1363,9 @@ function buildMonthlyFlowSeries(simProj) {
       saldoAcumuladoDias: Number.isFinite(r.margem_horas_hdp_ug_media)
         ? Number((r.margem_horas_hdp_ug_media / 24).toFixed(6))
         : null,
-      fidBruto: r.fid_bruto
+      fidBruto: r.fid_bruto,
+      leavingEvents: eventsByMonth.get(mesSaindo) || [],
+      enteringEvents: eventsByMonth.get(mesEntrando) || []
     };
   });
 }
@@ -1512,59 +1590,84 @@ function renderCharts() {
     ];
   }
 
-  state.chartFid.setOption({
-    animationDuration: 300,
-    textStyle: { fontFamily: 'Inter, "Segoe UI", sans-serif' },
-    tooltip: {
-      trigger: 'axis',
-      appendToBody: !mob,
-      confine: mob,
-      backgroundColor: p.bg,
-      borderColor: p.tooltipBorder,
-      textStyle: { color: p.tooltipText, fontSize: 12 },
-      extraCssText: `z-index: 9999; box-shadow: 0 8px 24px rgba(6,36,61,0.16); border-radius: 8px; max-width: ${mob ? '270px' : '400px'}; white-space: normal;`,
-      formatter: (params) => {
-        const items = Array.isArray(params) ? params : [params];
-        if (state.metricaSim === 'fluxo' && flowSeries) {
+  const isFluxoMode = state.metricaSim === 'fluxo' && Boolean(flowSeries);
+  const flowSubtitle = state.cenarioAtivo?.nome
+    ? `Fluxo na janela móvel de 60 meses · ${state.cenarioAtivo.nome}`
+    : 'Fluxo na janela móvel de 60 meses';
+  const tooltipOption = isFluxoMode
+    ? {
+        ...flowTooltipChrome({
+          mob,
+          chartDom: state.chartFid.getDom()
+        }),
+        formatter: (params) => {
+          const items = Array.isArray(params) ? params : [params];
           const idx = items[0]?.dataIndex ?? 0;
           const f = flowSeries[idx];
           if (!f) return '';
-          const markerByName = (name) => items.find((it) => it.seriesName === name)?.marker || '';
-          const deltaPrefix = f.saldoMensal > 0 ? '+' : '';
-          const detSaindo = f.saindoForc > 0 ? ` <span style="opacity:.75">(Prog: ${fmtTooltipNum(f.saindoProg)} · Forç: ${fmtTooltipNum(f.saindoForc)})</span>` : '';
-          const detEntrando = f.entrandoForc > 0 ? ` <span style="opacity:.75">(Prog: ${fmtTooltipNum(f.entrandoProg)} · Forç: ${fmtTooltipNum(f.entrandoForc)})</span>` : '';
-          const acumMarker = markerByName('Saldo acumulado FID = 1 (h·UG)');
-          let acumHtml = `${acumMarker} Saldo acumulado (FID = 1): <strong>—</strong>`;
-          if (f.saldoAcumulado !== null) {
-            const acumPrefix = f.saldoAcumulado > 0 ? '+' : '';
-            const acumTone = f.saldoAcumulado >= 0 ? 'folga até FID = 1' : 'déficit para FID = 1';
-            const fidDet = Number.isFinite(f.fidBruto) ? ` · FID ${fmtTooltipNum(f.fidBruto)}` : '';
-            acumHtml = `${acumMarker} Saldo acumulado (FID = 1): <strong>${acumPrefix}${fmtTooltipNum(f.saldoAcumulado)} h·UG</strong>`
-              + `<br/><span style="opacity:.8;padding-left:14px">${fmtTooltipNum(Math.abs(f.saldoAcumuladoDias))} dias-UG · ${acumTone}${fidDet}</span>`;
-          }
-          const safePlantName = escapeHtml(usina.usina);
-          return `<strong>${safePlantName} · ${escapeHtml(fmtMes(f.mes))}</strong><br/>`
-            + `${markerByName('Saindo (-60m)')} Saindo (${escapeHtml(fmtMes(f.mesSaindo))}, -60m): <strong>+${fmtTooltipNum(f.saindoTotal)} h·UG</strong>${detSaindo}<br/>`
-            + `${markerByName('Entrando (Mês)')} Entrando (${escapeHtml(fmtMes(f.mes))}): <strong>-${fmtTooltipNum(f.entrandoTotal)} h·UG</strong>${detEntrando}<br/>`
-            + `<span style="opacity:.8">Variação no mês: <strong>${deltaPrefix}${fmtTooltipNum(f.saldoMensal)} h·UG</strong></span><br/>`
-            + acumHtml;
+          return renderFlowImpactTooltip({
+            plantName: usina.usina,
+            monthLabel: fmtMes(f.mes),
+            leavingMonthLabel: fmtMes(f.mesSaindo),
+            subtitle: flowSubtitle,
+            saindoTotal: f.saindoTotal,
+            saindoProg: f.saindoProg,
+            saindoForc: f.saindoForc,
+            entrandoTotal: f.entrandoTotal,
+            entrandoProg: f.entrandoProg,
+            entrandoForc: f.entrandoForc,
+            saldoMensal: f.saldoMensal,
+            saldoAcumulado: f.saldoAcumulado,
+            saldoAcumuladoDias: f.saldoAcumuladoDias,
+            fidBruto: f.fidBruto,
+            leavingEvents: f.leavingEvents || [],
+            enteringEvents: f.enteringEvents || [],
+            maxEventsPerSection: mob ? 4 : 6,
+            isDark: p.dark
+          });
         }
-        const header = `<strong>${escapeHtml(usina.usina)} · ${escapeHtml(items[0]?.axisValue || '')}</strong>`;
-        const lines = items.map((item) => {
-          const hasValue = item.value !== null && item.value !== undefined && item.value !== '' && Number.isFinite(Number(item.value));
-          const formatted = !hasValue
-            ? '—'
-            : (state.metricaSim === 'fid'
-              ? fmtTooltipNum(item.value)
-              : `${fmtTooltipNum(item.value)}%`);
-          return `${item.marker} ${escapeHtml(item.seriesName)}: <strong>${formatted}</strong>`;
-        }).join('<br/>');
-        const notaJupia = usina.cod_ceg === CEG_JUPIA && state.metricaSim !== 'taxas'
-          ? '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.3);font-size:11px;line-height:1.35"><strong>Ref. específica (Portaria MME 709/2022):</strong> Jupiá utiliza TEIF/IP individuais (3,190% / 5,923% → 91,076%), diferentes do padrão da Faixa 3 (94,761%).</div>'
-          : '';
-        return `${header}<br/>${lines}${notaJupia}`;
       }
-    },
+    : {
+        ...tooltipChrome({
+          trigger: 'axis',
+          appendToBody: !mob,
+          confine: mob,
+          maxWidth: mob ? 275 : 410,
+          isDark: p.dark
+        }),
+        formatter: (params) => {
+          const items = Array.isArray(params) ? params : [params];
+          const badge = state.metricaSim === 'fid'
+            ? 'FID'
+            : (state.metricaSim === 'taxas' ? 'Taxas 60m' : 'ID Verif.');
+          const rows = items.map((item) => {
+            const hasValue = item.value !== null && item.value !== undefined && item.value !== '' && Number.isFinite(Number(item.value));
+            const formatted = !hasValue
+              ? '—'
+              : (state.metricaSim === 'fid' ? fmtTooltipNum(item.value) : `${fmtTooltipNum(item.value)}%`);
+            return {
+              label: item.seriesName,
+              value: formatted,
+              color: typeof item.color === 'string' ? item.color : ''
+            };
+          });
+          const notaJupia = usina.cod_ceg === CEG_JUPIA && state.metricaSim !== 'taxas'
+            ? 'Ref. específica (Portaria MME 709/2022): Jupiá utiliza TEIF/IP individuais (3,190% / 5,923% → 91,076%), diferentes do padrão da Faixa 3 (94,761%).'
+            : '';
+          return renderTooltipCard({
+            title: `${usina.usina} · ${items[0]?.axisValue || ''}`,
+            badge,
+            rows,
+            note: notaJupia,
+            isDark: p.dark
+          });
+        }
+      };
+
+  state.chartFid.setOption({
+    animationDuration: 300,
+    textStyle: { fontFamily: 'Inter, "Segoe UI", sans-serif' },
+    tooltip: tooltipOption,
     legend: mob
       ? { top: 2, left: 6, right: 6, type: 'scroll', itemWidth: 14, itemHeight: 9, itemGap: 10, textStyle: { color: p.legendText, fontSize: 11 } }
       : { top: 4, left: 'center', textStyle: { color: p.legendText, fontSize: 12 } },
@@ -1691,19 +1794,35 @@ function applyEditorInputClasses(input, campo, val, hp, pPlan, manualSlot) {
   const isPlanHdp = Boolean(
     state.incluirPlano && campo === 'HDP' && pPlan && (pPlan.hdp_programado || 0) > 0 && val > 0
   );
+  const isPlanHdf = Boolean(
+    state.incluirPlano && campo === 'HDF' && pPlan && (pPlan.hdf_forcado || 0) > 0 && val > 0
+  );
+  const isPlanHedp = Boolean(
+    state.incluirPlano && campo === 'HEDP' && pPlan && (pPlan.hedp_programado || 0) > 0 && val > 0
+  );
+  const isPlanHedf = Boolean(
+    state.incluirPlano && campo === 'HEDF' && pPlan && (pPlan.hedf_forcado || 0) > 0 && val > 0
+  );
+  const isPlanNonExp = isPlanHdp || isPlanHdf || isPlanHedp || isPlanHedf;
   const isPlanExp = Boolean(
     state.incluirPlano && state.aplicarExpurgos && pPlan && (
       (campo === 'HRD' && (pPlan.hrd_expurgado || 0) > 0 && val > 0)
       || (campo === 'HDCE' && (pPlan.hdce_expurgado || 0) > 0 && val > 0)
     )
   );
-  input.classList.toggle('has-plan', isPlanHdp);
-  input.classList.toggle('has-expurgo', !isPlanHdp && isPlanExp);
+  input.classList.toggle('has-plan', isPlanNonExp);
+  input.classList.toggle('has-expurgo', !isPlanNonExp && isPlanExp);
   input.classList.toggle('has-manual', Boolean(manualSlot && Object.prototype.hasOwnProperty.call(manualSlot, campo)));
   input.classList.toggle('is-invalid', !Number.isFinite(val) || val < 0 || val > hp + 1e-7);
 
   if (isPlanHdp) {
     input.title = `HDP líquido do plano: ${fmtNum(pPlan.hdp_programado, 1)} h (${pPlan.eventos_resumo || ''})`;
+  } else if (isPlanHdf) {
+    input.title = `HDF do plano: ${fmtNum(pPlan.hdf_forcado, 1)} h (${pPlan.eventos_resumo || ''})`;
+  } else if (isPlanHedp) {
+    input.title = `HEDP do plano: ${fmtNum(pPlan.hedp_programado, 1)} h (${pPlan.eventos_resumo || ''})`;
+  } else if (isPlanHedf) {
+    input.title = `HEDF do plano: ${fmtNum(pPlan.hedf_forcado, 1)} h (${pPlan.eventos_resumo || ''})`;
   } else if (isPlanExp) {
     input.title = `Expurgo ONS (${campo}): ${fmtNum(campo === 'HRD' ? pPlan.hrd_expurgado : pPlan.hdce_expurgado, 1)} h [${pPlan.classificadores || ''}]`;
   } else if (val > hp + 1e-7) {
@@ -1774,9 +1893,15 @@ function renderEditor() {
   if (paradasMes.length) {
     summaryEl.hidden = false;
     const parts = paradasMes.map((p) => {
+      const metrics = [];
+      if ((p.hdp_programado || 0) > 0) metrics.push(`HDP ${fmtNum(p.hdp_programado, 1)} h`);
+      if ((p.hedp_programado || 0) > 0) metrics.push(`HEDP ${fmtNum(p.hedp_programado, 1)} h`);
+      if ((p.hdf_forcado || 0) > 0) metrics.push(`HDF ${fmtNum(p.hdf_forcado, 1)} h`);
+      if ((p.hedf_forcado || 0) > 0) metrics.push(`HEDF ${fmtNum(p.hedf_forcado, 1)} h`);
       const expH = (p.hrd_expurgado || 0) + (p.hdce_expurgado || 0);
-      const detExp = expH > 0 ? ` · Expurgo ONS: ${fmtNum(expH, 1)} h` : '';
-      return `UG${String(p.ug).padStart(2, '0')}: HDP ${fmtNum(p.hdp_programado, 1)} h${detExp} (${p.eventos_resumo || ''})`;
+      if (expH > 0) metrics.push(`Expurgo ONS: ${fmtNum(expH, 1)} h`);
+      if (!metrics.length) metrics.push('HDP 0,0 h');
+      return `UG${String(p.ug).padStart(2, '0')}: ${metrics.join(' · ')} (${p.eventos_resumo || ''})`;
     });
     summaryEl.textContent = `Plano plurianual (${fmtMes(m)}): ${parts.join('  ·  ')}`;
   } else {
@@ -2118,7 +2243,7 @@ function renderProjectionTable() {
       acc = { hdp: 0, exp: 0 };
       planoByMes.set(p.mes, acc);
     }
-    acc.hdp += p.HDP || 0;
+    acc.hdp += (p.HDP || 0) + (p.HEDP || 0);
     acc.exp += (p.HRD || 0) + (p.HDCE || 0);
   }
   const rows = simProj.resultados.map((r) => {
@@ -2197,7 +2322,7 @@ async function exportProjectionExcel(event) {
       acc = { hdp: 0, exp: 0 };
       planoByMes.set(p.mes, acc);
     }
-    acc.hdp += p.HDP || 0;
+    acc.hdp += (p.HDP || 0) + (p.HEDP || 0);
     acc.exp += (p.HRD || 0) + (p.HDCE || 0);
   }
 
@@ -2424,6 +2549,10 @@ function populatePlantSelects({ skipRecalculate = false } = {}) {
 }
 
 function updateHeaderSubtitle() {
+  const scenarioId = state.cenarioAtivo?.id;
+  document.querySelectorAll('[data-sim-scenario-link]').forEach((link) => {
+    link.href = scenarioId ? `${link.pathname}?scenario=${Number(scenarioId)}` : link.pathname;
+  });
   const sub = document.querySelector('#sim-subtitle');
   if (!sub) return;
   const usina = getSelectedUsina();
@@ -2448,15 +2577,6 @@ function updateHeaderSubtitle() {
 function setActiveScenarioSubtitle() {
   updateHeaderSubtitle();
   updateButtonsState();
-  const scId = state.cenarioAtivo?.id ? Number(state.cenarioAtivo.id) : null;
-  const compareLink = document.querySelector('#sim-link-compare');
-  const planLink = document.querySelector('#sim-link-scenario-planning');
-  if (compareLink) {
-    compareLink.href = scId ? `/fid-compare.html?scenario=${scId}` : '/fid-compare.html';
-  }
-  if (planLink) {
-    planLink.href = scId ? `/fid-scenario-planning.html?scenario=${scId}` : '/fid-scenario-planning.html';
-  }
 }
 
 function updateReferenceSummary() {
@@ -2605,7 +2725,11 @@ function openEventModal(existingEv = null) {
   document.querySelector('#ev-expurgo').value = existingEv ? String(existingEv.expurgo_horas >= 99999 ? 0 : (existingEv.expurgo_horas || 0)) : '0';
   document.querySelector('#ev-retorno').checked = Boolean(existingEv?.retorno_diario);
   document.querySelector('#ev-descricao').value = existingEv?.descricao || '';
-  updateEventPreview();
+  if (!existingEv) {
+    updateEventDuration();
+  } else {
+    updateEventPreview();
+  }
   document.querySelector('#modal-sim-event').showModal();
 }
 
@@ -3205,19 +3329,66 @@ function renderBulkRowElement(row, visibleIdx, columns) {
   return tr;
 }
 
+function diffIsoInclusiveDays(startIso, endIso) {
+  const s = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(startIso || '').slice(0, 10));
+  const e = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(endIso || '').slice(0, 10));
+  if (!s || !e) return null;
+  const sDt = new Date(Date.UTC(Number(s[1]), Number(s[2]) - 1, Number(s[3])));
+  const eDt = new Date(Date.UTC(Number(e[1]), Number(e[2]) - 1, Number(e[3])));
+  if (
+    sDt.getUTCFullYear() !== Number(s[1]) || sDt.getUTCMonth() + 1 !== Number(s[2]) || sDt.getUTCDate() !== Number(s[3])
+    || eDt.getUTCFullYear() !== Number(e[1]) || eDt.getUTCMonth() + 1 !== Number(e[2]) || eDt.getUTCDate() !== Number(e[3])
+    || eDt < sDt
+  ) {
+    return null;
+  }
+  return Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1;
+}
+
 function prepareBulkDateChanges(changes, editedKeys) {
   // Explicit hours pasted with the dates take precedence over automatic duration.
   if (editedKeys.has('horas_brutas')) return changes;
-  const dateRows = new Set(changes
-    .filter((change) => change.key === 'data_inicio' || change.key === 'data_fim')
-    .map((change) => change.row));
+  const dateChanges = changes.filter(
+    (change) => change.key === 'data_inicio' || change.key === 'data_fim' || change.key === 'retorno_diario'
+  );
+  const dateRows = new Set(dateChanges.map((change) => change.row));
   const drafts = new Map([...dateRows].map((row) => [row, { ...row }]));
-  for (const change of changes) {
+  const origBounds = new Map([...dateRows].map((row) => [row, { data_inicio: row.data_inicio, data_fim: row.data_fim }]));
+  const retornoChangedRows = new Set();
+
+  for (const change of dateChanges) {
     const draft = drafts.get(change.row);
     if (draft) draft[change.key] = change.after;
+    const orig = origBounds.get(change.row);
+    if (orig && (change.key === 'data_inicio' || change.key === 'data_fim')) {
+      orig[change.key] = change.before;
+    }
+    if (change.key === 'retorno_diario') {
+      retornoChangedRows.add(change.row);
+    }
   }
+
   const result = [...changes];
   for (const [row, draft] of drafts) {
+    const orig = origBounds.get(row);
+    const origDur = diffIsoInclusiveDays(orig?.data_inicio, orig?.data_fim);
+    const nextDur = diffIsoInclusiveDays(draft.data_inicio, draft.data_fim);
+    const rawExisting = row.horas_brutas;
+    const hasExplicitNum = rawExisting !== '' && rawExisting !== null && rawExisting !== undefined;
+    const existingNum = hasExplicitNum ? Number(rawExisting) : NaN;
+    if (
+      !retornoChangedRows.has(row)
+      && origDur !== null
+      && nextDur !== null
+      && origDur === nextDur
+      && hasExplicitNum
+      && Number.isFinite(existingNum)
+      && existingNum >= 0
+      && existingNum <= nextDur * 24 + 1e-7
+    ) {
+      continue;
+    }
+
     let hours = '';
     try {
       hours = resumirManutencaoSimulada({ ...draft, horas_brutas: undefined }).horas_brutas;
@@ -3486,16 +3657,17 @@ function importPlanIntoBulk() {
   const existingKeys = new Set(rows.map((r) => `${r.ug}|${r.data_inicio}|${r.data_fim}|${r.descricao}`));
   let added = 0;
   for (const ev of planEvents) {
+    const tipo = String(ev.tipo_manut || '').trim().toUpperCase();
     const row = {
       _uid: createBulkUid(),
       _isDefaultPlaceholder: false,
       ug: String(ev.numero_ug),
-      tipo_codigo: String(ev.tipo_manut || '').trim().toUpperCase(),
-      campo_impacto: 'HDP',
+      tipo_codigo: tipo,
+      campo_impacto: ['HDF', 'HEDP', 'HEDF'].includes(tipo) ? tipo : 'HDP',
       data_inicio: String(ev.data_inicio).slice(0, 10),
       data_fim: String(ev.data_fim).slice(0, 10),
       classificacao: ev.classificador || 'GUM',
-      horas_brutas: '',
+      horas_brutas: optionalHours(ev.horas_brutas) != null ? String(ev.horas_brutas) : '',
       expurgo_horas: Number(ev.expurgo_planilha_horas) || 0,
       retorno_diario: Boolean(ev.retorno_diario),
       descricao: (ev.descricao_breve || ev.descricao_completa || '').slice(0, 200)
@@ -3558,7 +3730,7 @@ async function exportCombinedMaintenancesExcel() {
       combined.push({
         ug: ugNum,
         tipo_codigo: tipo || 'OUTROS',
-        campo_impacto: 'HDP',
+        campo_impacto: ['HDF', 'HEDP', 'HEDF'].includes(tipo) ? tipo : 'HDP',
         data_inicio: evIni,
         data_fim: evFim,
         classificacao: ev.classificador || 'GUM',
@@ -4305,9 +4477,13 @@ function renderScenariosTable() {
       delBtn.className = 'sim-btn-mini sim-btn-danger';
       delBtn.textContent = 'Excluir';
       delBtn.addEventListener('click', async () => {
-        if (!window.confirm(`Deseja excluir o cenário "${sc.nome}"? Esta ação também remove o acesso de quem tinha compartilhamento.`)) {
-          return;
-        }
+        const confirmed = await confirmAction({
+          title: 'Excluir cenário',
+          message: `Deseja excluir o cenário "${sc.nome}"? Esta ação também remove o acesso de quem tinha compartilhamento.`,
+          confirmLabel: 'Excluir cenário',
+          variant: 'danger'
+        });
+        if (!confirmed) return;
         try {
           await sendJson(`/api/fid-simulator/scenarios/${sc.id}`, 'DELETE');
           if (state.cenarioAtivo?.id && Number(state.cenarioAtivo.id) === Number(sc.id)) {
@@ -5308,9 +5484,18 @@ function bindEvents() {
   document.querySelector('#btn-bulk-apply').addEventListener('click', () => applyBulkEvents({ openSaveAfter: false }));
   document.querySelector('#btn-bulk-apply-save').addEventListener('click', () => applyBulkEvents({ openSaveAfter: true }));
 
+  const syncEventStartAndDuration = () => {
+    const iniEl = document.querySelector('#ev-inicio');
+    const fimEl = document.querySelector('#ev-fim');
+    if (iniEl?.value && fimEl?.value && fimEl.value < iniEl.value) {
+      fimEl.value = iniEl.value;
+    }
+    updateEventDuration();
+  };
   ['#ev-inicio', '#ev-fim', '#ev-retorno'].forEach((sel) => {
-    document.querySelector(sel).addEventListener('input', updateEventDuration);
-    document.querySelector(sel).addEventListener('change', updateEventDuration);
+    const handler = sel === '#ev-inicio' ? syncEventStartAndDuration : updateEventDuration;
+    document.querySelector(sel).addEventListener('input', handler);
+    document.querySelector(sel).addEventListener('change', handler);
   });
   ['#ev-campo', '#ev-classificacao', '#ev-horas-brutas', '#ev-expurgo'].forEach((sel) => {
     document.querySelector(sel).addEventListener('input', updateEventPreview);
@@ -5598,6 +5783,8 @@ function bindEvents() {
           const matchedUg = ugByStr.get(String(ev.ug));
           if (!matchedUg?.unitId) return null;
           const preview = resumirManutencaoSimulada(ev, { aplicarExpurgos: state.aplicarExpurgos });
+          const explicitHoras = optionalHours(ev.horas_brutas);
+          const horasBrutas = explicitHoras !== undefined ? explicitHoras : preview.horas_brutas;
           const resolvedTypeId = tiposByCode.get(String(ev.tipo_codigo || '').trim().toUpperCase()) || typeId;
           const desc = String(ev.descricao || 'Manutenção simulada (FID)').trim() || 'Manutenção simulada (FID)';
           return {
@@ -5606,6 +5793,7 @@ function bindEvents() {
             start: ev.data_inicio,
             end: ev.data_fim,
             classification: ev.classificacao || 'GUM',
+            horasBrutas,
             expurgoHoras: preview.expurgo_horas,
             retornoDiario: Boolean(ev.retorno_diario),
             description: desc.slice(0, 150),

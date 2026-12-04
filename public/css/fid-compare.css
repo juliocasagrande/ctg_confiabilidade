@@ -168,6 +168,18 @@
   font: 500 12px/1.2 Inter, sans-serif;
 }
 
+.cmp-header-actions {
+  align-items: flex-end;
+}
+
+.cmp-navigation-scenario {
+  width: min(220px, 100%);
+}
+
+.cmp-navigation-scenario[hidden] {
+  display: none;
+}
+
 .cmp-filter-baseline {
   margin-left: auto;
   min-width: 210px;

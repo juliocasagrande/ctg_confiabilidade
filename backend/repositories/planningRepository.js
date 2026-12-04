@@ -124,11 +124,19 @@ function bindPeriodFields(request, values) {
     .input('observation', sql.NVarChar(sql.MAX), values.observation);
 }
 
+/** Identifica uma HDF planejada com duração própria, inclusive lançamentos de 0 h. */
+function plannedHdfDurationDays(typeCode, status, durationDays) {
+  if (typeCode !== 'HDF' || status.toLowerCase() === 'executado' || durationDays == null) return null;
+  const days = Number(durationDays);
+  return Number.isFinite(days) && days >= 0 && (days === 0 || !Number.isInteger(days)) ? days : null;
+}
+
 /** Carrega UHEs/UGs, tipos de manutenção e estados usados nos formulários. */
 async function listPlanningCatalogs(pool, allowedPlantIds = null) {
   const result = await pool.request().input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds)).query(`
     SELECT U.UP_COD AS plantId, U.ORDEM AS plantOrder, U.NOME_CURTO AS plantName,
-      U.SIGLA AS plantAcronym, A.ATIVO_UHE_ID AS unitId, A.NOME AS unitName
+      U.SIGLA AS plantAcronym, U.POLO_NOME AS complexName,
+      A.ATIVO_UHE_ID AS unitId, A.NOME AS unitName
     FROM dbo.ENG_UHES AS U
     INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.UHE_ID = U.UP_COD
     INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
@@ -151,6 +159,7 @@ async function listPlanningCatalogs(pool, allowedPlantIds = null) {
         id: plantId,
         name: String(row.plantName || row.plantAcronym).trim(),
         acronym: String(row.plantAcronym || '').trim(),
+        complexName: String(row.complexName || '').trim(),
         units: []
       });
     }
@@ -163,25 +172,26 @@ async function listPlanningCatalogs(pool, allowedPlantIds = null) {
   };
 }
 
-/** Lista planejamentos do ano e aplica filtros de UHE, UG e tipo de manutenção. */
+/** Lista planejamentos que cruzam o intervalo de anos e aplica os demais filtros. */
 async function listPlannings(filters = {}) {
   const year = Number(filters.year) || new Date().getFullYear();
-  if (!Number.isInteger(year) || year < 2000 || year > 2200) {
-    const error = new Error('Ano inválido.');
+  const endYear = filters.endYear == null ? year : Number(filters.endYear);
+  if (!Number.isInteger(year) || !Number.isInteger(endYear) || year < 2000 || endYear > 2200 || endYear < year) {
+    const error = new Error('Intervalo de anos inválido.');
     error.statusCode = 400;
     throw error;
   }
-  const plantId = filters.plantId ? asInteger(filters.plantId, 'UHE') : null;
-  const unitId = filters.unitId ? asInteger(filters.unitId, 'UG') : null;
-  const typeId = filters.typeId ? asInteger(filters.typeId, 'Tipo de manutenção') : null;
+  const plantIds = (filters.plantIds ?? [filters.plantId]).filter(Boolean).map((id) => asInteger(id, 'UHE'));
+  const unitIds = (filters.unitIds ?? [filters.unitId]).filter(Boolean).map((id) => asInteger(id, 'UG'));
+  const typeIds = (filters.typeIds ?? [filters.typeId]).filter(Boolean).map((id) => asInteger(id, 'Tipo de manutenção'));
   const pool = await getPool();
   const request = pool.request()
     .input('allowedPlants',sql.NVarChar(sql.MAX),filters.allowedPlantIds==null ? null : JSON.stringify(filters.allowedPlantIds))
     .input('yearStart', sql.DateTime, new Date(`${year}-01-01T00:00:00.000Z`))
-    .input('yearEnd', sql.DateTime, new Date(`${year + 1}-01-01T00:00:00.000Z`))
-    .input('plantId', sql.Int, plantId)
-    .input('unitId', sql.Int, unitId)
-    .input('typeId', sql.Int, typeId);
+    .input('yearEnd', sql.DateTime, new Date(`${endYear + 1}-01-01T00:00:00.000Z`))
+    .input('plantIds', sql.NVarChar(sql.MAX), plantIds.length ? JSON.stringify(plantIds) : null)
+    .input('unitIds', sql.NVarChar(sql.MAX), unitIds.length ? JSON.stringify(unitIds) : null)
+    .input('typeIds', sql.NVarChar(sql.MAX), typeIds.length ? JSON.stringify(typeIds) : null);
   const [catalogs, result] = await Promise.all([
     listPlanningCatalogs(pool,filters.allowedPlantIds),
     request.query(`
@@ -205,16 +215,17 @@ async function listPlannings(filters = {}) {
       LEFT JOIN dbo.PLAN_MPP_AUTO_ORIGEM AS AO ON AO.PLAN_ID = P.PLAN_ID
       WHERE P.PLANO = 'Sim'
         AND P.INICIO < @yearEnd AND P.TERMINO >= @yearStart
-        AND (@plantId IS NULL OR P.UHE_ID = @plantId)
-        AND (@unitId IS NULL OR P.UG_ID = @unitId)
-        AND (@typeId IS NULL OR P.TIPO_ID = @typeId)
+        AND (@plantIds IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@plantIds)))
+        AND (@unitIds IS NULL OR P.UG_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds)))
+        AND (@typeIds IS NULL OR P.TIPO_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@typeIds)))
         AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
-      ORDER BY P.UG, P.INICIO, P.PLAN_ID;
+      ORDER BY U.ORDEM, P.UHE, P.UG, P.INICIO, P.PLAN_ID;
     `)
   ]);
   return {
     ...catalogs,
     year,
+    endYear,
     items: result.recordset.map((row) => {
       const startIso = row.startDate.toISOString();
       const endIso = row.endDate.toISOString();
@@ -238,6 +249,7 @@ async function listPlannings(filters = {}) {
         startDateTime: startIso.slice(0, 16), endDateTime: endIso.slice(0, 16),
         hasRealTime,
         durationDays, stateIndex: Number(row.stateIndex),
+        plannedHdfDurationDays: plannedHdfDurationDays(row.typeCode, row.status, row.durationDays),
         isAutoGenerated: Boolean(row.autoOrigin),
         autoFactor: row.autoFactor != null ? Number(row.autoFactor) : null,
         autoGeneratedAt: row.autoGeneratedAt ? new Date(row.autoGeneratedAt).toISOString() : null
@@ -289,6 +301,15 @@ async function insertPeriod(transaction, planId, values) {
     SELECT ESTADO_NOME AS stateName FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE ESTADO_ID = @stateId;
     SELECT ISNULL(MAX(IDX), 0) + 1 AS nextIndex FROM dbo.PLAN_MANUTENCAO_PERIODO WITH (UPDLOCK, HOLDLOCK)
     WHERE PLAN_ID = @planId;
+
+    SELECT TOP (1) P.DIAS AS durationDays, LTRIM(RTRIM(T.TIPO)) AS typeCode,
+      LTRIM(RTRIM(E.ESTADO_NOME)) AS status
+    FROM dbo.PLAN_MANUTENCAO_PERIODO P WITH (UPDLOCK, HOLDLOCK)
+    INNER JOIN dbo.PLAN_MANUTENCAO M ON M.PLAN_ID = P.PLAN_ID
+    INNER JOIN dbo.PLAN_MANUTENCAO_TIPOS T ON T.TIPO_ID = M.TIPO_ID
+    INNER JOIN dbo.PLAN_MANUTENCAO_ESTADOS E ON E.ESTADO_ID = P.ESTADO_ID
+    WHERE P.PLAN_ID = @planId
+    ORDER BY P.IDX DESC;
   `);
   if (!state.recordsets[0].length) {
     const error = new Error('Estado de planejamento inexistente.');
@@ -320,7 +341,11 @@ async function insertPeriod(transaction, planId, values) {
       error.statusCode = 400;
       throw error;
     }
-    durationDays = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+    const current = state.recordsets[2][0];
+    const preservedDays = current && !values.typeChanged
+      ? plannedHdfDurationDays(current.typeCode, current.status, current.durationDays)
+      : null;
+    durationDays = preservedDays ?? (Math.floor((end.getTime() - start.getTime()) / 86400000) + 1);
   }
   await bindPeriodFields(new sql.Request(transaction), { ...values, start, end })
     .input('planId', sql.Int, planId)
@@ -389,8 +414,8 @@ async function updatePlanning(planIdValue, payload, allowedPlantIds = null) {
     await assertReferences(transaction, values);
     const prevUnitRes = await new sql.Request(transaction)
       .input('planId', sql.Int, planId)
-      .query('SELECT ATIVO_UHE_ID AS unitId FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK) WHERE PLAN_ID = @planId AND ATIVO = 1;');
-    const prevUnitId = prevUnitRes.recordset[0] ? Number(prevUnitRes.recordset[0].unitId) : null;
+      .query('SELECT ATIVO_UHE_ID AS unitId, TIPO_ID AS typeId FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK) WHERE PLAN_ID = @planId AND ATIVO = 1;');
+    const previous = prevUnitRes.recordset[0];
     const request = bindPlanFields(new sql.Request(transaction), values).input('planId', sql.Int, planId);
     const result = await request.query(`
       UPDATE dbo.PLAN_MANUTENCAO SET ATIVO_UHE_ID = @unitId, DESCRICAO = @description,
@@ -404,9 +429,9 @@ async function updatePlanning(planIdValue, payload, allowedPlantIds = null) {
       error.statusCode = 404;
       throw error;
     }
-    await insertPeriod(transaction, planId, values);
+    await insertPeriod(transaction, planId, { ...values, typeChanged: Number(previous.typeId) !== values.typeId });
     await transaction.commit();
-    await syncKpiProjectionsSafely({ unitIds: [prevUnitId, values.unitId].filter(Boolean) });
+    await syncKpiProjectionsSafely({ unitIds: [Number(previous.unitId), values.unitId] });
     return { id: planId };
   } catch (error) {
     await transaction.rollback().catch(() => {});

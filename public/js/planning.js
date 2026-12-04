@@ -1,13 +1,28 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
-import { openMppSchedulerModal } from './mpp-scheduler-modal.js';
-import { attachGanttDrag, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261203-1';
+import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
+import { createToast } from './ui-feedback.mjs?v=20261204-9';
+import { attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261204-6';
+import {
+  bindGanttScale, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
+  maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
+} from './gantt-controls.mjs?v=20261204-10';
+
+const currentYear = new Date().getFullYear();
 
 const state = {
-  items: [], plants: [], types: [], states: [], year: new Date().getFullYear(),
-  editingId: null, activeView: 'gantt', toastTimer: null, pendingReschedule: null
+  items: [], plants: [], types: [], states: [], year: currentYear, endYear: currentYear,
+  editingId: null, activeView: 'gantt', pendingReschedule: null, searchText: ''
 };
+
+const showToast = createToast('#planning-toast', 3200);
+let yearRange;
+let plantFilter;
+let unitFilter;
+let typeFilter;
+let updateGanttScale;
+let planningRequest = 0;
 
 const statusColors = {
   planejado: '#3eb4e4', programado: '#005bac', reprogramado: '#f59721',
@@ -32,19 +47,6 @@ function statusColor(value) {
   return statusColors[key] || fallbackColors[Math.abs([...key].reduce((sum, char) => sum + char.charCodeAt(0), 0)) % fallbackColors.length];
 }
 
-/** Escolhe um padrão visual estável para distinguir tipos nas barras do Gantt. */
-function typePattern(typeId) {
-  const patterns = [
-    'none',
-    'repeating-linear-gradient(135deg, rgba(255,255,255,.26) 0 3px, transparent 3px 8px)',
-    'repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 2px, transparent 2px 7px)',
-    'radial-gradient(circle at 3px 3px, rgba(255,255,255,.32) 1px, transparent 1.5px)',
-    'repeating-linear-gradient(45deg, transparent 0 5px, rgba(0,0,0,.16) 5px 7px)',
-    'linear-gradient(90deg, rgba(255,255,255,.24) 50%, transparent 50%)'
-  ];
-  return patterns[Math.abs(Number(typeId) || 0) % patterns.length];
-}
-
 /** Formata uma data civil da API sem deslocamento de fuso horário. */
 function formatDate(value) {
   if (!value) return '—';
@@ -66,18 +68,27 @@ function formatDuration(value) {
   return number.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 }
 
-/** Arredonda horas para duas casas decimais evitando -0. */
-function roundHours(value) {
-  const rounded = Math.round(Number(value) * 100) / 100;
+const HDF_HOUR_PRECISION = 6;
+
+/** Arredonda horas na precisão exibida pelo formulário, evitando -0. */
+function roundHours(value, fractionDigits) {
+  const scale = 10 ** fractionDigits;
+  const rounded = Math.round(Number(value) * scale) / scale;
   return Math.abs(rounded) < 1e-9 ? 0 : rounded;
 }
 
-/** Formata horas com até duas casas decimais, evitando -0 por ruído de ponto flutuante. */
-function formatHours(value) {
+/** Formata horas na precisão indicada, evitando -0 por ruído de ponto flutuante. */
+function formatHours(value, fractionDigits = 2) {
   const number = Number(value);
   if (!Number.isFinite(number)) return '—';
   const clean = Math.abs(number) < 1e-9 ? 0 : number;
-  return `${clean.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} h`;
+  return `${clean.toLocaleString('pt-BR', { maximumFractionDigits: fractionDigits })} h`;
+}
+
+function formatPlannedHdfHours(item) {
+  return item.plannedHdfDurationDays == null
+    ? null
+    : formatHours(item.plannedHdfDurationDays * (item.dailyReturn ? 12 : 24), HDF_HOUR_PRECISION);
 }
 
 /** Formata uma quantidade de horas como Xh YYmin. */
@@ -118,6 +129,10 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const naoExpurgoField = form.elements.namedItem('naoExpurgoHoras');
   const dailyReturn = form.dataset.dailyReturn === '1';
   const hoursPerDay = dailyReturn ? 12 : 24;
+  const typeField = form.elements.namedItem('typeId');
+  const usePlannedHdfDuration = !executionMode && form.dataset.plannedHdfDurationDays !== undefined
+    && (!typeField || typeField.value === form.dataset.plannedHdfTypeId);
+  const fractionDigits = usePlannedHdfDuration ? HDF_HOUR_PRECISION : 2;
 
   const startMs = parseInputDateTimeMs(startValue, executionMode);
   const endMs = parseInputDateTimeMs(endValue, executionMode);
@@ -132,6 +147,8 @@ function updateHoursControl(form, boxSelector, source = 'period') {
       elapsedHours = (endMs - startMs) / 3600000;
       days = elapsedHours / 24;
       totalHours = dailyReturn ? elapsedHours / 2 : elapsedHours;
+    } else if (usePlannedHdfDuration) {
+      totalHours = Number(form.dataset.plannedHdfDurationDays) * hoursPerDay;
     } else {
       days = Math.floor((endMs - startMs) / 86400000) + 1;
       totalHours = days * hoursPerDay;
@@ -146,9 +163,9 @@ function updateHoursControl(form, boxSelector, source = 'period') {
       if (Number.isFinite(naoParsed) && naoParsed >= 0) {
         if (naoParsed > totalHours + 1e-9) {
           expurgoField.value = '0';
-          warningMessage = `As horas não expurgadas excedem o total do período (${formatHours(totalHours)}).`;
+          warningMessage = `As horas não expurgadas excedem o total do período (${formatHours(totalHours, fractionDigits)}).`;
         } else {
-          expurgoField.value = String(roundHours(Math.max(0, totalHours - naoParsed)));
+          expurgoField.value = String(roundHours(Math.max(0, totalHours - naoParsed), fractionDigits));
         }
       }
     }
@@ -162,7 +179,7 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const exceeded = (nonPurgedHours !== null && nonPurgedHours < -1e-9) || Boolean(warningMessage);
 
   if (source !== 'nonPurged' && naoExpurgoField) {
-    naoExpurgoField.value = nonPurgedHours !== null ? String(roundHours(Math.max(0, nonPurgedHours))) : '';
+    naoExpurgoField.value = nonPurgedHours !== null ? String(roundHours(Math.max(0, nonPurgedHours), fractionDigits)) : '';
   }
 
   const totalLabelEl = box.querySelector('[data-hours-total-label]');
@@ -173,22 +190,24 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const warningEl = box.querySelector('[data-hours-warning]');
 
   if (totalLabelEl) totalLabelEl.textContent = executionMode ? 'Total real de execução' : 'Total do período';
-  if (totalEl) totalEl.textContent = totalHours !== null ? formatHours(totalHours) : '—';
+  if (totalEl) totalEl.textContent = totalHours !== null ? formatHours(totalHours, fractionDigits) : '—';
   if (metaEl) {
     if (!validPeriod) {
       metaEl.textContent = executionMode ? 'Término real deve ser após o início' : 'Período inválido';
     } else if (executionMode) {
       metaEl.textContent = `${formatHoursMinutes(elapsedHours)} · ${formatDuration(days)} dia${Math.abs(days - 1) < 1e-6 ? '' : 's'}${dailyReturn ? ' · 12h/dia' : ''}`;
+    } else if (usePlannedHdfDuration) {
+      metaEl.textContent = 'HDF planejada';
     } else {
       metaEl.textContent = `${days} dia${days === 1 ? '' : 's'}${dailyReturn ? ' · 12h/dia' : ''}`;
     }
   }
-  if (purgedEl) purgedEl.textContent = purgedHours !== null ? formatHours(purgedHours) : '—';
-  if (nonPurgedEl) nonPurgedEl.textContent = nonPurgedHours !== null ? formatHours(nonPurgedHours) : '—';
+  if (purgedEl) purgedEl.textContent = purgedHours !== null ? formatHours(purgedHours, fractionDigits) : '—';
+  if (nonPurgedEl) nonPurgedEl.textContent = nonPurgedHours !== null ? formatHours(nonPurgedHours, fractionDigits) : '—';
   box.classList.toggle('is-exceeded', exceeded);
   if (warningEl) {
     if (!warningMessage && nonPurgedHours !== null && nonPurgedHours < -1e-9) {
-      warningMessage = `As horas expurgadas excedem o total do período em ${formatHours(Math.abs(nonPurgedHours))}.`;
+      warningMessage = `As horas expurgadas excedem o total do período em ${formatHours(Math.abs(nonPurgedHours), fractionDigits)}.`;
     }
     warningEl.hidden = !warningMessage;
     warningEl.textContent = warningMessage;
@@ -205,6 +224,13 @@ function setExecutionMode(form, boxSelector, hintSelector, isExecution, item = n
   const wasExecution = form.dataset.executionMode === '1';
 
   form.dataset.executionMode = isExecution ? '1' : '0';
+  if (item?.plannedHdfDurationDays == null) {
+    delete form.dataset.plannedHdfDurationDays;
+    delete form.dataset.plannedHdfTypeId;
+  } else {
+    form.dataset.plannedHdfDurationDays = String(item.plannedHdfDurationDays);
+    form.dataset.plannedHdfTypeId = String(item.typeId);
+  }
   if (startLabel) startLabel.textContent = isExecution ? 'Início real (data e hora) *' : 'Início *';
   if (endLabel) endLabel.textContent = isExecution ? 'Término real (data e hora) *' : 'Término *';
   if (hint) hint.hidden = !isExecution;
@@ -240,15 +266,6 @@ function setExecutionMode(form, boxSelector, hintSelector, isExecution, item = n
   updateHoursControl(form, boxSelector);
 }
 
-/** Exibe uma mensagem temporária e reinicia o temporizador do toast. */
-function showToast(message) {
-  const toast = document.querySelector('#planning-toast');
-  toast.textContent = message;
-  toast.classList.add('visible');
-  clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => toast.classList.remove('visible'), 3200);
-}
-
 /** Executa requisições mutáveis, trata expiração da sessão e padroniza erros. */
 async function requestJson(endpoint, options) {
   const response = await fetch(endpoint, {
@@ -265,74 +282,56 @@ async function requestJson(endpoint, options) {
   return data;
 }
 
-/** Preenche o filtro anual, mantendo o ano corrente selecionado por padrão. */
-function populateYears() {
-  const current = new Date().getFullYear();
-  const select = document.querySelector('#planning-year-filter');
-  select.innerHTML = Array.from({ length: 36 }, (_, index) => current - 5 + index)
-    .map((year) => `<option value="${year}"${year === current ? ' selected' : ''}>${year}</option>`).join('');
+function plantsInPolo() {
+  const polo = document.querySelector('#planning-polo-filter').value;
+  return polo ? state.plants.filter((plant) => plant.complexName === polo) : state.plants;
 }
 
-/** Resolve a UHE selecionada dentro do catálogo carregado pela API. */
-function selectedPlant() {
-  const id = Number(document.querySelector('#planning-plant-filter').value);
-  return state.plants.find((plant) => plant.id === id) || null;
-}
-
-/** Reconstrói as opções de UHE sem perder uma seleção ainda válida. */
 function renderPlantOptions() {
-  const select = document.querySelector('#planning-plant-filter');
-  const current = select.value;
-  select.innerHTML = `<option value="">Todas</option>${state.plants.map((plant) =>
-    `<option value="${plant.id}">${escapeHtml(plant.acronym || plant.name)} — ${escapeHtml(plant.name)}</option>`
-  ).join('')}`;
-  if ([...select.options].some((option) => option.value === current)) select.value = current;
+  plantFilter.render(plantsInPolo().map((plant) => ({
+    id: plant.id,
+    label: plant.acronym ? `${plant.acronym} — ${plant.name}` : plant.name
+  })));
 }
 
-/** Limita as UGs à UHE selecionada ou lista todas quando não há filtro. */
+function selectedPlants() {
+  const selected = plantFilter.values();
+  const plants = plantsInPolo();
+  return selected.length ? plants.filter((plant) => selected.includes(String(plant.id))) : plants;
+}
+
+/** Limita as UGs às UHEs selecionadas, identificando a UHE quando houver mais de uma. */
 function renderUnitOptions() {
-  const select = document.querySelector('#planning-unit-filter');
-  const current = select.value;
-  const plant = selectedPlant();
-  const units = plant ? plant.units : state.plants.flatMap((item) => item.units);
-  select.innerHTML = `<option value="">Todas</option>${units.map((unit) =>
-    `<option value="${unit.id}">${escapeHtml(unit.name)}</option>`
-  ).join('')}`;
-  if ([...select.options].some((option) => option.value === current)) select.value = current;
+  const plants = selectedPlants();
+  unitFilter.render(plants.flatMap((plant) =>
+    plant.units.map((unit) => ({
+      id: unit.id,
+      label: plants.length > 1 ? `${plant.acronym || plant.name} — ${unit.name}` : unit.name
+    }))
+  ));
 }
 
 /** Preenche o filtro de tipos de manutenção e preserva a seleção corrente. */
 function renderTypeOptions() {
-  const select = document.querySelector('#planning-type-filter');
-  const current = select.value;
-  select.innerHTML = `<option value="">Todos</option>${state.types.map((type) =>
-    `<option value="${type.id}">${escapeHtml(type.code)} — ${escapeHtml(type.name)}</option>`
-  ).join('')}`;
-  if ([...select.options].some((option) => option.value === current)) select.value = current;
+  typeFilter.render(state.types.map((type) => ({ id: type.id, label: `${type.code} — ${type.name}` })));
 }
 
-/** Renderiza as legendas de estados e padrões de tipos presentes no resultado. */
-function renderLegends() {
-  document.querySelector('#status-legend').innerHTML = state.states.map((item) =>
-    `<span><i class="legend-color" style="--status-color:${statusColor(item.name)}"></i>${escapeHtml(item.name)}</span>`
-  ).join('');
-  const usedTypes = state.types.filter((type) => state.items.some((item) => item.typeId === type.id));
-  document.querySelector('#type-legend').innerHTML = usedTypes.length
-    ? usedTypes.map((type) => `<span title="${escapeHtml(type.name)}"><i class="type-sample" style="--type-pattern:${typePattern(type.id)}"></i>${escapeHtml(type.code)}</span>`).join('')
-    : '<span>Os tipos de manutenção serão identificados por padrões diferentes nas barras.</span>';
+function filteredPlanningItems() {
+  const matches = maintenanceSearch(state.searchText);
+  if (!matches) return state.items;
+  return state.items.filter((item) => matches([
+    item.plant, item.complexName, item.unitName, item.typeCode, item.typeName,
+    item.description, item.fullDescription, item.classification, item.status,
+    item.legend, item.observation
+  ]));
 }
 
-/** Resume a quantidade total e a distribuição dos registros por estado. */
-function renderSummary() {
+/** Resume a quantidade e a distribuição dos registros filtrados por estado. */
+function renderSummary(items) {
   const counts = new Map();
-  state.items.forEach((item) => counts.set(item.status, (counts.get(item.status) || 0) + 1));
+  items.forEach((item) => counts.set(item.status, (counts.get(item.status) || 0) + 1));
   const details = [...counts.entries()].map(([name, count]) => `${escapeHtml(name)}: <strong>${count}</strong>`).join(' · ');
-  document.querySelector('#planning-summary').innerHTML = `<strong>${state.items.length}</strong> planejamento${state.items.length === 1 ? '' : 's'}${details ? ` · ${details}` : ''}`;
-}
-
-/** Calcula o deslocamento, em dias, de uma data em relação ao início do ano. */
-function dayOffset(date, year) {
-  return Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.UTC(year, 0, 1)) / 86400000);
+  document.querySelector('#planning-summary').innerHTML = `<strong>${items.length}</strong> planejamento${items.length === 1 ? '' : 's'}${details ? ` · ${details}` : ''}`;
 }
 
 /** Monta as ações de edição, execução e cancelamento permitidas para um item. */
@@ -351,19 +350,44 @@ function ganttTooltipContent(item) {
     ? `${formatDateTime(item.startDateTime)} a ${formatDateTime(item.endDateTime)}`
     : `${formatDate(item.start)} a ${formatDate(item.end)}`;
   const totalHours = Number(item.durationDays) * (item.dailyReturn ? 12 : 24);
+  const hdfHoursLabel = formatPlannedHdfHours(item);
+  const fractionDigits = hdfHoursLabel === null ? 2 : HDF_HOUR_PRECISION;
   const showHoursBreakdown = normalize(item.status) === 'executado' || Number(item.expurgoHoras) > 0 || item.hasRealTime;
-  const canDrag = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId) && normalize(item.status) !== 'executado';
-  return `<strong>${escapeHtml(item.description)}${item.isAutoGenerated ? ' <span class="mpp-auto-tag">Auto</span>' : ''}</strong>
-    <span><b>UHE / UG:</b> ${escapeHtml(item.plant)} / ${escapeHtml(item.unitName)}</span>
-    <span><b>Tipo:</b> ${escapeHtml(item.typeCode)} — ${escapeHtml(item.typeName)}</span>
-    <span><b>Classificação:</b> ${escapeHtml(item.classification || '—')}</span>
-    <span><b>${item.hasRealTime ? 'Período real' : 'Período'}:</b> ${periodLabel}</span>
-    <span><b>Duração:</b> ${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}${showHoursBreakdown ? ` (${formatHours(totalHours)})` : ''}</span>
-    ${showHoursBreakdown ? `<span><b>Horas expurgadas:</b> ${formatHours(item.expurgoHoras)} · <b>Não expurgadas:</b> ${formatHours(item.indispHoras)}</span>` : ''}
-    <span><b>Status:</b> ${escapeHtml(item.status)}</span>
-    ${item.isAutoGenerated ? '<span><b>Origem:</b> Programada automaticamente (MPP)</span>' : ''}
-    <span><b>Observação:</b> ${escapeHtml(item.observation || '—')}</span>
-    <small>${canDrag ? 'Clique para editar ou arraste a barra para reprogramar as datas.' : 'Clique na barra para abrir o planejamento.'}</small>`;
+  const canDrag = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId);
+  const durationLabel = hdfHoursLabel ?? `${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}${item.dailyReturn ? ' · 12h/dia' : ''}`;
+  return `
+    <div class="gantt-tip-head">
+      <strong class="gantt-tip-title">${escapeHtml(item.description)}${item.isAutoGenerated ? ' <span class="mpp-auto-tag">Auto</span>' : ''}</strong>
+      <span class="gantt-tip-badge">${escapeHtml(item.status)}</span>
+    </div>
+    <div class="gantt-tip-sub">${escapeHtml(item.plant)} / ${escapeHtml(item.unitName)} · ${escapeHtml(item.typeCode)} — ${escapeHtml(item.typeName)}</div>
+    <div class="gantt-tip-grid">
+      <div class="gantt-tip-kv">
+        <span>${item.hasRealTime ? 'Período real' : 'Período'}</span>
+        <strong>${periodLabel}</strong>
+      </div>
+      <div class="gantt-tip-kv">
+        <span>Duração</span>
+        <strong>${durationLabel}</strong>
+      </div>
+      <div class="gantt-tip-kv">
+        <span>Classificação ONS</span>
+        <strong>${escapeHtml(item.classification || '—')}</strong>
+      </div>
+      <div class="gantt-tip-kv">
+        <span>Origem</span>
+        <strong>${item.isAutoGenerated ? 'Automática (MPP)' : 'Manual / Plano'}</strong>
+      </div>
+    </div>
+    ${showHoursBreakdown ? `
+      <div class="gantt-tip-hours">
+        <div class="gantt-tip-hour-pill"><span>Total bruto</span><strong>${formatHours(totalHours, fractionDigits)}</strong></div>
+        <div class="gantt-tip-hour-pill"><span>Expurgado</span><strong>${formatHours(item.expurgoHoras, fractionDigits)}</strong></div>
+        <div class="gantt-tip-hour-pill"><span>Líquido</span><strong>${formatHours(item.indispHoras, fractionDigits)}</strong></div>
+      </div>` : ''}
+    ${item.observation ? `<div class="gantt-tip-obs"><strong>Obs.:</strong> ${escapeHtml(item.observation)}</div>` : ''}
+    <div class="gantt-tip-hint">${canDrag ? 'Clique para editar ou arraste a barra para reprogramar' : 'Clique na barra para visualizar detalhes'}</div>
+  `;
 }
 
 /** Liga mouse, foco e rolagem ao tooltip único compartilhado pelo Gantt (sem layout thrashing no mousemove). */
@@ -417,6 +441,7 @@ function bindGanttTooltips(container) {
   const show = (item, clientX, clientY) => {
     if (activeId !== item.id) {
       activeId = item.id;
+      tooltip.style.setProperty('--tip-accent', statusColor(item.status));
       tooltip.innerHTML = ganttTooltipContent(item);
       tooltip.classList.add('visible');
       const bounds = tooltip.getBoundingClientRect();
@@ -442,43 +467,42 @@ function bindGanttTooltips(container) {
   container.onscroll = hide;
 }
 
-/** Agrupa planejamentos por UHE/UG e desenha uma única faixa anual por máquina. */
-function renderGantt() {
+/** Agrupa planejamentos por UHE/UG e desenha uma faixa por máquina. */
+function renderGantt(items) {
   const container = document.querySelector('#gantt-container');
-  document.querySelector('#gantt-title').textContent = `Planejamento ${state.year}`;
-  const ganttItems = state.items.filter((item) => normalize(item.status) !== 'cancelado');
+  document.querySelector('#gantt-title').textContent = `Planejamento ${formatYearRange(state.year, state.endYear)}`;
+  const ganttItems = items.filter((item) => normalize(item.status) !== 'cancelado');
+  updateGanttScale(ganttItems.length > 0 && state.year < state.endYear);
+  renderMaintenanceLegend(document.querySelector('#type-legend'), ganttItems.map((item) => item.typeCode));
   if (!ganttItems.length) {
     container.innerHTML = '<div class="view-message">Nenhum planejamento encontrado para os filtros selecionados.</div>';
     return;
   }
-  const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  const daysInYear = (Date.UTC(state.year + 1, 0, 1) - Date.UTC(state.year, 0, 1)) / 86400000;
-  const now = new Date();
-  const todayPercent = now.getUTCFullYear() === state.year
-    ? Math.max(0, Math.min(100, (dayOffset(now.toISOString().slice(0, 10), state.year) / daysInYear) * 100))
-    : -1;
+  const calendar = ganttCalendar(state.year, state.endYear);
   const groups = [...ganttItems.reduce((map, item) => {
     const key = `${item.plantId}:${item.unitId}`;
     if (!map.has(key)) map.set(key, { plant: item.plant, unitName: item.unitName, items: [] });
     map.get(key).items.push(item);
     return map;
   }, new Map()).values()];
-  container.innerHTML = `<div class="gantt">
-    <div class="gantt-head"><div class="gantt-label-head">UHE / UG</div><div class="gantt-months">${months.map((month) => `<span>${month}</span>`).join('')}</div></div>
+  container.innerHTML = `<div class="gantt" style="${calendar.style}">
+    <div class="gantt-head">
+      <div class="gantt-label-head">UHE / UG</div>
+      <div class="gantt-months">${calendar.monthLabels}</div>
+      <div class="gantt-years">${calendar.yearLabels}</div>
+    </div>
     ${groups.map((group) => {
+      const lanes = assignGanttLanes(group.items, state.year, { endYear: state.endYear });
       const bars = [...group.items].sort((a, b) => Number(b.durationDays) - Number(a.durationDays)).map((item) => {
-        const startDay = Math.max(0, dayOffset(item.start, state.year));
-        const endDay = Math.min(daysInYear - 1, dayOffset(item.end, state.year));
-        const left = (startDay / daysInYear) * 100;
-        const width = ((Math.max(endDay - startDay + 1, 1)) / daysInYear) * 100;
+        const pos = lanes.get(item) || { top: 17, height: 18, leftPct: 0, widthPct: 1 };
         const canEdit = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId);
-        const canDrag = canEdit && normalize(item.status) !== 'executado';
+        const canDrag = canEdit;
         const accessibleLabel = `${item.description}${item.isAutoGenerated ? ' (Automática)' : ''} — ${formatDate(item.start)} a ${formatDate(item.end)} — ${item.status}`;
-        return `<button class="gantt-bar gantt-grouped-bar${item.isAutoGenerated ? ' gantt-bar-auto' : ''}" type="button" ${canEdit ? `data-edit="${escapeHtml(item.id)}"` : ''} ${canDrag ? 'data-gantt-draggable="1"' : ''} data-gantt-item="${escapeHtml(item.id)}" style="--start:${left}%;--width:${width}%;--status-color:${statusColor(item.status)};--type-pattern:${typePattern(item.typeId)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
+        return `<button class="gantt-bar gantt-grouped-bar${item.isAutoGenerated ? ' gantt-bar-auto' : ''}" type="button" ${canEdit ? `data-edit="${escapeHtml(item.id)}"` : ''} ${canDrag ? 'data-gantt-draggable="1"' : ''} data-gantt-item="${escapeHtml(item.id)}" style="--start:${pos.leftPct}%;--width:${pos.widthPct}%;--bar-top:${pos.top}px;--bar-height:${pos.height}px;--bar-color:${maintenanceBarColor(item.typeCode)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
       }).join('');
       return `<div class="gantt-row gantt-grouped-row">
         <div class="gantt-label"><strong>${escapeHtml(group.unitName)}</strong><span>${escapeHtml(group.plant)} · ${group.items.length} manutenç${group.items.length === 1 ? 'ão' : 'ões'}</span></div>
-        <div class="gantt-track">${todayPercent >= 0 ? `<i class="gantt-today" style="--today:${todayPercent}%" title="Hoje"></i>` : ''}${bars}</div>
+        <div class="gantt-track">${calendar.todayLine}${bars}</div>
       </div>`;
     }).join('')}
   </div>`;
@@ -488,19 +512,22 @@ function renderGantt() {
   attachGanttDrag({
     container,
     year: state.year,
+    endYear: state.endYear,
     getItem: (bar) => itemsById.get(Number(bar.dataset.ganttItem)),
     onDrop: openGanttRescheduleDialog
   });
 }
 
 /** Renderiza uma linha detalhada para cada planejamento filtrado. */
-function renderTable() {
+function renderTable(items) {
   const body = document.querySelector('#planning-table-body');
-  body.innerHTML = state.items.length ? state.items.map((item) => {
+  body.innerHTML = items.length ? items.map((item) => {
     const startText = item.hasRealTime ? formatDateTime(item.startDateTime) : formatDate(item.start);
     const endText = item.hasRealTime ? formatDateTime(item.endDateTime) : formatDate(item.end);
     const totalHours = Number(item.durationDays) * (item.dailyReturn ? 12 : 24);
-    const durationMeta = item.hasRealTime || Number(item.expurgoHoras) > 0
+    const hdfHoursLabel = formatPlannedHdfHours(item);
+    const durationLabel = hdfHoursLabel ?? `${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}`;
+    const durationMeta = hdfHoursLabel === null && (item.hasRealTime || Number(item.expurgoHoras) > 0)
       ? `<small>${formatHours(totalHours)}</small>`
       : '';
     return `
@@ -508,7 +535,7 @@ function renderTable() {
       <td><span class="cell-stack"><strong>${escapeHtml(item.plant)} / ${escapeHtml(item.unitName)}</strong><small>#${escapeHtml(item.id)}</small></span></td>
       <td><span class="cell-stack"><strong>${escapeHtml(item.description)}${item.isAutoGenerated ? '<span class="mpp-auto-tag" title="Programada automaticamente (MPP)">Auto</span>' : ''}</strong><small>${escapeHtml(item.typeCode)} — ${escapeHtml(item.typeName)}</small></span></td>
       <td>${startText}<br />${endText}</td>
-      <td><span class="cell-stack"><span>${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}</span>${durationMeta}</span></td>
+      <td><span class="cell-stack"><span>${durationLabel}</span>${durationMeta}</span></td>
       <td><span class="status-pill-planning" style="--status-color:${statusColor(item.status)}">${escapeHtml(item.status)}</span></td>
       <td><span class="planning-observation" title="${escapeHtml(item.observation || '—')}">${escapeHtml(item.observation || '—')}</span></td>
       <td><div class="table-actions">${actionButtons(item, true)}</div></td>
@@ -517,14 +544,13 @@ function renderTable() {
   bindItemActions(body);
 }
 
-/** Sincroniza as duas visualizações, legendas, resumo, ícones e atualização. */
+/** Sincroniza as visualizações, o resumo e os ícones. */
 function renderAll() {
-  renderLegends();
-  renderSummary();
-  renderGantt();
-  renderTable();
+  const items = filteredPlanningItems();
+  renderSummary(items);
+  renderGantt(items);
+  renderTable(items);
   replaceLocalIcons(document.querySelector('.planning-page'));
-  document.querySelector('#planning-update').textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date());
 }
 
 /** Remove caracteres inválidos e codifica valores destinados aos XMLs do XLSX. */
@@ -557,14 +583,14 @@ function xlsxCell(value, row, column, style = 0) {
 }
 
 /** Gera a planilha com as onze colunas de negócio e apenas os itens filtrados. */
-function buildPlanningSheetXml() {
+function buildPlanningSheetXml(items) {
   const headers = [
     'Polo', 'Unidade', 'Unid. Geradora', 'Tipo de manutenção', 'Descrição da manutenção',
     'Classificação', 'Início', 'Término', 'Duração da manutenção', 'Status da manutenção', 'Observação'
   ];
   const rows = [
     `<row r="1">${headers.map((header, index) => xlsxCell(header, 1, index + 1, 1)).join('')}</row>`,
-    ...state.items.map((item, index) => {
+    ...items.map((item, index) => {
       const row = index + 2;
       const values = [
         item.complexName || '',
@@ -582,7 +608,7 @@ function buildPlanningSheetXml() {
       return `<row r="${row}">${values.map((value, column) => xlsxCell(value, row, column + 1)).join('')}</row>`;
     })
   ].join('');
-  const lastRow = state.items.length + 1;
+  const lastRow = items.length + 1;
   const widths = [18, 18, 18, 28, 38, 18, 13, 13, 24, 24, 45];
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -675,58 +701,70 @@ function createZip(files) {
 }
 
 /** Empacota worksheet, estilos e relacionamentos em um arquivo XLSX real. */
-function buildPlanningWorkbook() {
+function buildPlanningWorkbook(items) {
   return createZip({
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Planejamento" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF005BAC"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-    'xl/worksheets/sheet1.xml': buildPlanningSheetXml()
+    'xl/worksheets/sheet1.xml': buildPlanningSheetXml(items)
   });
 }
 
 /** Baixa os registros filtrados como XLSX ou informa quando não existem dados. */
 function exportPlanningToExcel() {
-  if (!state.items.length) {
-    showToast('Não há planejamentos para exportar com os filtros atuais.');
+  const items = filteredPlanningItems();
+  if (!items.length) {
+    showToast('Não há planejamentos para exportar com os filtros atuais.', 'warning');
     return;
   }
-  const blob = new Blob([buildPlanningWorkbook()], {
+  const blob = new Blob([buildPlanningWorkbook(items)], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `planejamento-${state.year}.xlsx`;
+  link.download = `planejamento-${formatYearRange(state.year, state.endYear)}.xlsx`;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
-  showToast('Dados do planejamento exportados para Excel.');
+  showToast('Dados do planejamento exportados para Excel.', 'success');
 }
 
 /** Consulta os filtros atuais, atualiza catálogos e redesenha toda a página. */
 async function loadPlanning() {
-  const filters = new URLSearchParams({ year: document.querySelector('#planning-year-filter').value });
-  const plant = document.querySelector('#planning-plant-filter').value;
-  const unit = document.querySelector('#planning-unit-filter').value;
-  const type = document.querySelector('#planning-type-filter').value;
-  if (plant) filters.set('plant', plant);
-  if (unit) filters.set('unit', unit);
-  if (type) filters.set('type', type);
-  const data = await getJson(`/api/planning?${filters}`);
+  const requestId = ++planningRequest;
+  const [year, endYear] = yearRange.values();
+  const filters = new URLSearchParams({ year, endYear });
+  const explicitPlants = plantFilter.values();
+  const polo = document.querySelector('#planning-polo-filter').value;
+  const ids = explicitPlants.length ? explicitPlants : polo ? plantsInPolo().map((plant) => plant.id) : [];
+  ids.forEach((id) => filters.append('plant', id));
+  unitFilter.values().forEach((id) => filters.append('unit', id));
+  typeFilter.values().forEach((id) => filters.append('type', id));
+  let data;
+  try {
+    data = await getJson(`/api/planning?${filters}`);
+  } catch (error) {
+    if (requestId === planningRequest) throw error;
+    return;
+  }
+  if (requestId !== planningRequest) return;
   state.items = Array.isArray(data.items) ? data.items : [];
   state.plants = Array.isArray(data.plants) ? data.plants : [];
   state.types = Array.isArray(data.types) ? data.types : [];
   state.states = Array.isArray(data.states) ? data.states : [];
-  state.year = Number(data.year);
+  state.year = year;
+  state.endYear = endYear;
+  renderPoloOptions(document.querySelector('#planning-polo-filter'), state.plants);
   renderPlantOptions();
   renderUnitOptions();
   renderTypeOptions();
   renderAll();
-  const currentPlant = document.querySelector('#planning-plant-filter').value;
-  const canEditAny = currentPlant ? canAccess('PLANEJAMENTO','EDITAR',currentPlant) : state.plants.some(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id));
+  document.querySelector('#planning-update').textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date());
+  const canEditAny = selectedPlants().some((plant) => canAccess('PLANEJAMENTO', 'EDITAR', plant.id));
   document.querySelector('#new-planning-button').hidden = !canEditAny;
   const recalcBtn = document.querySelector('#recalc-mpp-button');
   if (recalcBtn) recalcBtn.hidden = !canEditAny;
@@ -761,16 +799,17 @@ function setValue(form, name, value) {
 
 /** Inicializa e abre o diálogo centralizado para um novo planejamento. */
 function openNewDialog() {
-  const editablePlants = state.plants.filter(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id));
+  const editablePlants = selectedPlants().filter((plant) => canAccess('PLANEJAMENTO', 'EDITAR', plant.id));
   if (!editablePlants.length) return;
   const form = document.querySelector('#planning-form');
   state.editingId = null;
   form.reset();
   setFormOptions();
-  const filterPlant = document.querySelector('#planning-plant-filter').value;
-  const filterUnit = document.querySelector('#planning-unit-filter').value;
-  setValue(form, 'plantId', canAccess('PLANEJAMENTO','EDITAR',filterPlant || null) && editablePlants.some(plant=>String(plant.id)===filterPlant) ? filterPlant : editablePlants[0].id);
-  renderDialogUnits(filterUnit);
+  const units = unitFilter.values();
+  const filterUnit = units.length === 1 ? units[0] : '';
+  const formPlant = editablePlants.find((plant) => plant.units.some((unit) => String(unit.id) === filterUnit)) || editablePlants[0];
+  setValue(form, 'plantId', formPlant.id);
+  renderDialogUnits(formPlant.units.some((unit) => String(unit.id) === filterUnit) ? filterUnit : '');
   setValue(form, 'classification', 'GUM');
   delete form.dataset.savedStartTime;
   delete form.dataset.savedEndTime;
@@ -840,7 +879,7 @@ async function savePlanning(event) {
     await requestJson(endpoint, { method: state.editingId ? 'PUT' : 'POST', body: JSON.stringify(formPayload(form)) });
     document.querySelector('#planning-dialog').close();
     await loadPlanning();
-    showToast(state.editingId ? 'Planejamento atualizado e novo estado registrado.' : 'Planejamento inserido no estado Planejado.');
+    showToast(state.editingId ? 'Planejamento atualizado e novo estado registrado.' : 'Planejamento inserido no estado Planejado.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -890,22 +929,23 @@ function updateGanttRescheduleCompare() {
   const newEnd = form.elements.namedItem('end').value || drop.newEnd;
   const origDur = diffIsoDays(drop.origStart, drop.origEnd);
   const nextDur = diffIsoDays(newStart, newEnd);
+  const hdfHoursLabel = formatPlannedHdfHours(drop.item);
   const shiftDays = Math.round((Date.parse(`${newStart}T00:00:00Z`) - Date.parse(`${drop.origStart}T00:00:00Z`)) / 86400000);
   const deltaBadge = Number.isFinite(shiftDays) && shiftDays !== 0
     ? `${shiftDays > 0 ? '+' : ''}${shiftDays} d`
-    : `${nextDur} d`;
+    : (hdfHoursLabel ?? `${nextDur} d`);
 
   box.innerHTML = `
     <div class="gantt-confirm-slot">
       <span>Período atual</span>
       <strong>${formatDatePtBr(drop.origStart)} a ${formatDatePtBr(drop.origEnd)}</strong>
-      <small>${origDur} dia${origDur === 1 ? '' : 's'}</small>
+      <small>${hdfHoursLabel ?? `${origDur} dia${origDur === 1 ? '' : 's'}`}</small>
     </div>
     <div class="gantt-confirm-arrow">${escapeHtml(deltaBadge)}</div>
     <div class="gantt-confirm-slot is-next">
       <span>Novo período</span>
       <strong>${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}</strong>
-      <small>${nextDur} dia${nextDur === 1 ? '' : 's'}</small>
+      <small>${hdfHoursLabel ?? `${nextDur} dia${nextDur === 1 ? '' : 's'}`}</small>
     </div>
   `;
 }
@@ -932,6 +972,8 @@ function openGanttRescheduleDialog(dropInfo) {
     `Reprogramado via Gantt (de ${formatDatePtBr(origStart)} a ${formatDatePtBr(origEnd)} para ${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}).`
   );
   document.querySelector('#gantt-reschedule-summary').textContent = `${item.plant} / ${item.unitName} · ${item.description}`;
+  const execNotice = document.querySelector('#gantt-reschedule-executed-notice');
+  if (execNotice) execNotice.hidden = normalize(item.status) !== 'executado';
   document.querySelector('#gantt-reschedule-status').textContent = '';
   updateGanttRescheduleCompare();
   dialog.showModal();
@@ -967,7 +1009,7 @@ async function saveGanttReschedule(event) {
     state.pendingReschedule = null;
     document.querySelector('#gantt-reschedule-dialog').close();
     await loadPlanning();
-    showToast('Planejamento reprogramado com sucesso.');
+    showToast('Planejamento reprogramado com sucesso.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -989,7 +1031,7 @@ async function saveState(event) {
     document.querySelector('#state-dialog').close();
     await loadPlanning();
     const target = state.states.find((entry) => entry.id === Number(payload.stateId));
-    showToast(`Planejamento atualizado para ${target?.name || 'o novo estado'}.`);
+    showToast(`Planejamento atualizado para ${target?.name || 'o novo estado'}.`, 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -1017,13 +1059,32 @@ function setView(view) {
 
 /** Registra filtros, diálogos, atualização, exportação e navegação responsiva. */
 function bindInteractions() {
+  const reloadFilters = () => void loadPlanning().catch((error) => showToast(error.message, 'error'));
+  updateGanttScale = bindGanttScale(document.querySelector('#planning-gantt-scale'), document.querySelector('#gantt-container'));
+  document.querySelector('#planning-filters').addEventListener('submit', (event) => event.preventDefault());
+  document.querySelector('#planning-search').addEventListener('input', (event) => {
+    state.searchText = event.target.value;
+    renderAll();
+  });
+  yearRange = createYearRange(document.querySelector('#planning-year-filter'), {
+    currentYear, minYear: currentYear - 5, maxYear: currentYear + 30, onChange: reloadFilters
+  });
+  plantFilter = createMultiSelectFilter(document.querySelector('#planning-plant-filter'), 'plant', () => {
+    renderUnitOptions();
+    reloadFilters();
+  });
+  unitFilter = createMultiSelectFilter(document.querySelector('#planning-unit-filter'), 'unit', reloadFilters);
+  typeFilter = createMultiSelectFilter(document.querySelector('#planning-type-filter'), 'type', reloadFilters);
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   document.querySelector('#new-planning-button').addEventListener('click', openNewDialog);
   document.querySelector('#recalc-mpp-button')?.addEventListener('click', () => {
-    const plantId = Number(document.querySelector('#planning-plant-filter').value) || null;
-    const unitId = Number(document.querySelector('#planning-unit-filter').value) || null;
-    const year = Number(document.querySelector('#planning-year-filter').value) || new Date().getFullYear();
+    const units = unitFilter.values();
+    const unitId = units.length === 1 ? Number(units[0]) : null;
+    const plants = selectedPlants();
+    const plantId = plants.find((plant) => plant.units.some((unit) => unit.id === unitId))?.id
+      ?? (plants.length === 1 ? plants[0].id : null);
+    const [year] = yearRange.values();
     void openMppSchedulerModal({
       context: 'planning',
       activePlantId: plantId,
@@ -1034,21 +1095,23 @@ function bindInteractions() {
       filterPlant: (p) => canAccess('PLANEJAMENTO', 'EDITAR', p.plantId),
       onAppliedToPlanning: async (res) => {
         await loadPlanning();
-        showToast(`${res.createdCount} MPP(s) programada(s)${res.replacedCount ? ` (${res.replacedCount} substituída(s))` : ''}.`);
+        showToast(`${res.createdCount} MPP(s) programada(s)${res.replacedCount ? ` (${res.replacedCount} substituída(s))` : ''}.`, 'success');
       }
     });
   });
   document.querySelector('#export-planning-button').addEventListener('click', exportPlanningToExcel);
   document.querySelector('#planning-refresh').addEventListener('click', async () => {
-    try { await loadPlanning(); showToast('Planejamentos atualizados.'); } catch (error) { showToast(error.message); }
+    try { await loadPlanning(); showToast('Planejamentos atualizados.', 'success'); } catch (error) { showToast(error.message, 'error'); }
   });
-  document.querySelector('#planning-plant-filter').addEventListener('change', async () => { renderUnitOptions(); await loadPlanning(); });
-  document.querySelector('#planning-unit-filter').addEventListener('change', () => void loadPlanning());
-  document.querySelector('#planning-type-filter').addEventListener('change', () => void loadPlanning());
-  document.querySelector('#planning-year-filter').addEventListener('change', () => void loadPlanning());
+  document.querySelector('#planning-polo-filter').addEventListener('change', () => {
+    renderPlantOptions();
+    renderUnitOptions();
+    reloadFilters();
+  });
   const planningForm = document.querySelector('#planning-form');
   const stateForm = document.querySelector('#state-form');
   planningForm.elements.namedItem('plantId').addEventListener('change', () => renderDialogUnits());
+  planningForm.elements.namedItem('typeId').addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control'));
   planningForm.elements.namedItem('stateId')?.addEventListener('change', (event) => {
     const currentItem = state.items.find((entry) => entry.id === Number(state.editingId)) || null;
     setExecutionMode(
@@ -1102,13 +1165,12 @@ function bindInteractions() {
 async function init() {
   try {
     await initializeAuthenticatedPage();
-    populateYears();
     bindInteractions();
     replaceLocalIcons();
     await loadPlanning();
   } catch (error) {
     console.error(error);
-    showToast(error.message || 'Não foi possível carregar o planejamento.');
+    showToast(error.message || 'Não foi possível carregar o planejamento.', 'error');
   }
 }
 

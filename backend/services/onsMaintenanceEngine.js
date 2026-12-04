@@ -288,8 +288,8 @@ function avaliarExpurgoEvento(classificador, horasBrutas, expurgoInformado, ativ
       : `${destExp} + HDP`;
 
   return {
-    expurgo_horas: roundN(expEfetivo, 4),
-    indisponibilidade_horas: roundN(indisp, 4),
+    expurgo_horas: roundN(expEfetivo, 6),
+    indisponibilidade_horas: roundN(indisp, 6),
     expurgo_origem: origem,
     grupo_ons: info.grupo_ons,
     destino_expurgo: destExp,
@@ -342,8 +342,9 @@ function normalizarEventoSql(row) {
     ? (row.NUMERO_UG != null ? Number(row.NUMERO_UG) : extractUgNumber(ugStr))
     : null;
 
-  let duracaoDias = Number(row.DURACAO_DIAS);
-  if (!Number.isFinite(duracaoDias) || duracaoDias <= 0) {
+  const hasExplicitDuration = row.DURACAO_DIAS !== null && row.DURACAO_DIAS !== undefined && row.DURACAO_DIAS !== '';
+  let duracaoDias = hasExplicitDuration ? Number(row.DURACAO_DIAS) : NaN;
+  if (!Number.isFinite(duracaoDias) || duracaoDias < 0) {
     if (dataInicio && dataFim) {
       const d1 = Date.parse(`${dataInicio}T00:00:00Z`);
       const d2 = Date.parse(`${dataFim}T00:00:00Z`);
@@ -355,7 +356,7 @@ function normalizarEventoSql(row) {
 
   const ativaBase = !cancelado && ugPrincipal && entraPlano && duracaoDias > 0 && Boolean(dataInicio && dataFim);
   const taxaDia = retornoDiario ? 12.0 : 24.0;
-  const horasBrutas = ativaBase ? roundN(duracaoDias * taxaDia, 4) : 0;
+  const horasBrutas = ativaBase ? roundN(duracaoDias * taxaDia, 6) : 0;
   const classificador = String(row.CLASSIFICACAO || '').trim().toUpperCase();
   const expurgoInformado = Math.max(0, Number(row.EXPURGO_HORAS) || 0);
   const regra = avaliarExpurgoEvento(classificador, horasBrutas, expurgoInformado, ativaBase);
@@ -364,6 +365,16 @@ function normalizarEventoSql(row) {
   const ativaNoPlano = ativaBase && numeroUg !== null && horasBrutas > 0;
   const ativaParaCalculo = ativaNoPlano && regra.indisponibilidade_horas > 0;
   const tipoManut = String(row.TIPO || 'OUTROS').trim().toUpperCase() || 'OUTROS';
+  const campoImpacto = ['HDF', 'HEDP', 'HEDF'].includes(tipoManut) ? tipoManut : 'HDP';
+  const destinoOns = campoImpacto === 'HDP'
+    ? regra.destino_ons
+    : (!ativaBase || horasBrutas <= 0)
+      ? 'INATIVO'
+      : regra.expurgo_horas <= 1e-6
+        ? campoImpacto
+        : regra.indisponibilidade_horas <= 1e-6
+          ? regra.destino_expurgo
+          : `${regra.destino_expurgo} + ${campoImpacto}`;
   const descricaoCompleta = String(row.DESCRICAO_COMPLETA || row.DESCRICAO || '').trim();
 
   return {
@@ -383,10 +394,11 @@ function normalizarEventoSql(row) {
     classificador,
     grupo_ons: regra.grupo_ons,
     destino_expurgo: regra.destino_expurgo,
-    destino_ons: regra.destino_ons,
+    destino_ons: destinoOns,
+    campo_impacto: campoImpacto,
     tipo_manut: tipoManut,
     horas_brutas: horasBrutas,
-    expurgo_planilha_horas: roundN(expurgoInformado, 4),
+    expurgo_planilha_horas: roundN(expurgoInformado, 6),
     expurgo_horas: regra.expurgo_horas,
     expurgo_origem: regra.expurgo_origem,
     retorno_diario: retornoDiario,
@@ -414,6 +426,7 @@ function agregarManutencoesMensal(eventos) {
   const diasBloqueio = new Map();
   const diasHrd = new Map();
   const diasHdce = new Map();
+  const extraPorMes = new Map();
   const mesEventos = new Map();
 
   for (const ev of (eventos || [])) {
@@ -446,6 +459,8 @@ function agregarManutencoesMensal(eventos) {
     const taxaDia = Math.min(24.0, brutoEv / dur);
     let expRestante = Math.min(brutoEv, expEv);
     const destExp = ev.destino_expurgo || destinoExpurgoPorClassificador(ev.classificador);
+    const tipoUp = String(ev.campo_impacto || ev.tipo_manut || '').trim().toUpperCase();
+    const campoImpacto = ['HDF', 'HEDP', 'HEDF'].includes(tipoUp) ? tipoUp : 'HDP';
     const plantKey = ev.cod_ceg || `UHE:${ev.uhe_id || ev.usina}`;
     const mesesVistos = new Set();
 
@@ -456,25 +471,53 @@ function agregarManutencoesMensal(eventos) {
       const expD = Math.min(taxaDia, expRestante);
       const indD = Math.max(0, taxaDia - expD);
       expRestante = Math.max(0, expRestante - expD);
+      const chaveMes = `${plantKey}|${ev.usina}|${ev.numero_ug}|${mesIso}`;
 
-      const chaveDia = `${plantKey}|${ev.usina}|${ev.numero_ug}|${diaIso}`;
-      const bloqD = Math.min(24.0, expD + indD);
-      const prevBloq = diasBloqueio.get(chaveDia) || 0;
-      if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
+      if (campoImpacto === 'HDP') {
+        const chaveDia = `${plantKey}|${ev.usina}|${ev.numero_ug}|${diaIso}`;
+        const bloqD = Math.min(24.0, expD + indD);
+        const prevBloq = diasBloqueio.get(chaveDia) || 0;
+        if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
 
-      if (expD > 0) {
-        if (destExp === 'HDCE') {
-          const prev = diasHdce.get(chaveDia) || 0;
-          if (expD > prev) diasHdce.set(chaveDia, Math.min(24.0, expD));
-        } else {
-          const prev = diasHrd.get(chaveDia) || 0;
-          if (expD > prev) diasHrd.set(chaveDia, Math.min(24.0, expD));
+        if (expD > 0) {
+          if (destExp === 'HDCE') {
+            const prev = diasHdce.get(chaveDia) || 0;
+            if (expD > prev) diasHdce.set(chaveDia, Math.min(24.0, expD));
+          } else {
+            const prev = diasHrd.get(chaveDia) || 0;
+            if (expD > prev) diasHrd.set(chaveDia, Math.min(24.0, expD));
+          }
         }
+      } else {
+        let exSlot = extraPorMes.get(chaveMes);
+        if (!exSlot) {
+          exSlot = {
+            cod_ceg: plantKey.startsWith('UHE:') ? null : plantKey,
+            usina: ev.usina,
+            ug: Number(ev.numero_ug),
+            mes: mesIso,
+            hdf: 0,
+            hedf: 0,
+            hedp: 0,
+            hrd: 0,
+            hdce: 0,
+            bruto: 0,
+            expurgo: 0,
+            diasSet: new Set()
+          };
+          extraPorMes.set(chaveMes, exSlot);
+        }
+        if (indD > 0) exSlot[campoImpacto.toLowerCase()] += indD;
+        if (expD > 0) {
+          exSlot[destExp === 'HDCE' ? 'hdce' : 'hrd'] += expD;
+          exSlot.expurgo += expD;
+        }
+        exSlot.bruto += expD + indD;
+        if (expD + indD > 1e-6) exSlot.diasSet.add(diaIso);
       }
 
       if (!mesesVistos.has(mesIso)) {
         mesesVistos.add(mesIso);
-        const chaveMes = `${plantKey}|${ev.usina}|${ev.numero_ug}|${mesIso}`;
         if (!mesEventos.has(chaveMes)) mesEventos.set(chaveMes, []);
         mesEventos.get(chaveMes).push(ev);
       }
@@ -500,6 +543,9 @@ function agregarManutencoesMensal(eventos) {
         mes: mesIso,
         bruto: 0,
         hdp: 0,
+        hdf: 0,
+        hedp: 0,
+        hedf: 0,
         hrd: 0,
         hdce: 0,
         expurgo: 0,
@@ -515,6 +561,48 @@ function agregarManutencoesMensal(eventos) {
     slot.expurgo += expD;
     if (bloqD > 1e-6) slot.dias += 1;
     if (hdpD > 1e-6) slot.dias_hdp += 1;
+  }
+
+  for (const [chaveMes, ex] of extraPorMes.entries()) {
+    if (!agregado.has(chaveMes)) {
+      agregado.set(chaveMes, {
+        cod_ceg: ex.cod_ceg,
+        usina: ex.usina,
+        ug: ex.ug,
+        mes: ex.mes,
+        bruto: 0,
+        hdp: 0,
+        hdf: 0,
+        hedp: 0,
+        hedf: 0,
+        hrd: 0,
+        hdce: 0,
+        expurgo: 0,
+        dias: 0,
+        dias_hdp: 0
+      });
+    }
+    const slot = agregado.get(chaveMes);
+    const [yStr, mStr] = ex.mes.slice(0, 7).split('-');
+    const daysInMonth = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate();
+    const hp = daysInMonth * 24;
+    let totalUsed = slot.hdp + slot.hdf + slot.hedp + slot.hedf + slot.hrd + slot.hdce;
+    const addField = (field, rawAdd, isExp = false) => {
+      const add = Math.min(Math.max(0, rawAdd), Math.max(0, hp - totalUsed));
+      if (add <= 0) return;
+      slot[field] += add;
+      totalUsed += add;
+      slot.bruto += add;
+      if (isExp) slot.expurgo += add;
+    };
+    addField('hdce', ex.hdce, true);
+    addField('hrd', ex.hrd, true);
+    addField('hdf', ex.hdf, false);
+    addField('hedf', ex.hedf, false);
+    addField('hedp', ex.hedp, false);
+    if (ex.diasSet.size > 0) {
+      slot.dias = Math.min(daysInMonth, slot.dias + ex.diasSet.size);
+    }
   }
 
   const linhas = [];
@@ -534,13 +622,16 @@ function agregarManutencoesMensal(eventos) {
       usina: vals.usina,
       ug: vals.ug,
       mes: vals.mes,
-      horas_brutas: roundN(vals.bruto, 4),
-      hdp_programado: roundN(vals.hdp, 4),
-      hrd_expurgado: roundN(vals.hrd, 4),
-      hdce_expurgado: roundN(vals.hdce, 4),
+      horas_brutas: roundN(vals.bruto, 6),
+      hdp_programado: roundN(vals.hdp, 6),
+      hdf_forcado: roundN(vals.hdf || 0, 6),
+      hedp_programado: roundN(vals.hedp || 0, 6),
+      hedf_forcado: roundN(vals.hedf || 0, 6),
+      hrd_expurgado: roundN(vals.hrd, 6),
+      hdce_expurgado: roundN(vals.hdce, 6),
       dias_parados: vals.dias,
       dias_hdp: vals.dias_hdp,
-      horas_expurgadas: roundN(vals.expurgo, 4),
+      horas_expurgadas: roundN(vals.expurgo, 6),
       qtd_eventos: evs.length,
       tipos_manut: tipos.join(', '),
       classificadores: classifs.join(', '),

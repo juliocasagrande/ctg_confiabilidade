@@ -1,0 +1,54 @@
+/*
+ * Migration 014: Preparação de integração futura com o PI System para fator de utilização por UG.
+ * - Adiciona PI_TAG, FATOR_PI e PI_ATUALIZADO_EM em dbo.PLAN_MPP_CONFIG_UG.
+ * - Atualiza CK_PLAN_MPP_CONFIG_UG_MODO para permitir 'MANUAL', 'AUTO' e 'PI'.
+ * - Adiciona CK_PLAN_MPP_CONFIG_UG_FATOR_PI garantindo valores em (0, 1].
+ */
+
+IF OBJECT_ID('dbo.PLAN_MPP_CONFIG_UG', 'U') IS NOT NULL
+BEGIN
+  IF COL_LENGTH('dbo.PLAN_MPP_CONFIG_UG', 'PI_TAG') IS NULL
+  BEGIN
+    ALTER TABLE dbo.PLAN_MPP_CONFIG_UG ADD PI_TAG NVARCHAR(200) NULL;
+  END;
+
+  IF COL_LENGTH('dbo.PLAN_MPP_CONFIG_UG', 'FATOR_PI') IS NULL
+  BEGIN
+    ALTER TABLE dbo.PLAN_MPP_CONFIG_UG ADD FATOR_PI DECIMAL(6, 4) NULL;
+  END;
+
+  IF COL_LENGTH('dbo.PLAN_MPP_CONFIG_UG', 'PI_ATUALIZADO_EM') IS NULL
+  BEGIN
+    ALTER TABLE dbo.PLAN_MPP_CONFIG_UG ADD PI_ATUALIZADO_EM DATETIME2 NULL;
+  END;
+END;
+GO
+
+IF OBJECT_ID('dbo.PLAN_MPP_CONFIG_UG', 'U') IS NOT NULL
+BEGIN
+  DECLARE @modoConstraint NVARCHAR(200);
+  SELECT TOP 1 @modoConstraint = cc.name
+  FROM sys.check_constraints AS cc
+  WHERE cc.parent_object_id = OBJECT_ID('dbo.PLAN_MPP_CONFIG_UG')
+    AND (cc.name = 'CK_PLAN_MPP_CONFIG_UG_MODO' OR cc.definition LIKE '%MODO_CALCULO%');
+
+  IF @modoConstraint IS NOT NULL
+  BEGIN
+    EXEC('ALTER TABLE dbo.PLAN_MPP_CONFIG_UG DROP CONSTRAINT [' + @modoConstraint + '];');
+  END;
+
+  ALTER TABLE dbo.PLAN_MPP_CONFIG_UG
+    ADD CONSTRAINT CK_PLAN_MPP_CONFIG_UG_MODO CHECK (MODO_CALCULO IN ('MANUAL', 'AUTO', 'PI'));
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM sys.check_constraints AS cc
+    WHERE cc.parent_object_id = OBJECT_ID('dbo.PLAN_MPP_CONFIG_UG')
+      AND cc.name = 'CK_PLAN_MPP_CONFIG_UG_FATOR_PI'
+  )
+  BEGIN
+    ALTER TABLE dbo.PLAN_MPP_CONFIG_UG
+      ADD CONSTRAINT CK_PLAN_MPP_CONFIG_UG_FATOR_PI CHECK (FATOR_PI IS NULL OR (FATOR_PI > 0 AND FATOR_PI <= 1));
+  END;
+END;
+GO

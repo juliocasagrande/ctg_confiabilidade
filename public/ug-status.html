@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
+    <title>Fator Utilização UGs - CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/ug-status.css?v=20261204-2" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
+    <script type="module" src="/js/ug-status.js?v=20261204-2"></script>
+  </head>
+  <body class="planning-body ug-status-body">
+    <div class="app-shell">
+      <aside class="sidebar executive-sidebar" id="sidebar">
+        <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
+        <nav class="side-nav" aria-label="Navegação principal">
+          <div class="nav-section">
+            <span class="nav-section-title">Visão Geral</span>
+            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
+            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Disponibilidade &amp; FID</span>
+            <a id="planning-link" class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
+            <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
+            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
+            <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
+            <div class="sim-nav-group" data-access-application="PLANEJAMENTO">
+              <div class="sim-nav-row">
+                <a class="nav-item sim-nav-parent" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador FID" aria-label="Expandir páginas do Simulador FID"><i class="sim-nav-chevron" data-local-icon="chevron-down"></i></button>
+              </div>
+              <div class="sim-submenu" id="sim-nav-submenu" hidden>
+                <a class="sim-submenu-link" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
+                <a class="sim-submenu-link" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+                <a class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
+              </div>
+            </div>
+            <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Engenharia</span>
+            <div class="ug-nav-group">
+              <a class="nav-item active ug-nav-link" aria-current="page" href="/ug-status.html" id="ug-nav-toggle" aria-expanded="true" aria-controls="ug-sidebar-filters" title="Alternar filtros de monitoramento">
+                <i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span><i class="ug-nav-chevron" data-local-icon="chevron-down"></i>
+              </a>
+              <div class="ug-sidebar-filters" id="ug-sidebar-filters" role="search" aria-label="Filtrar usinas e unidades geradoras">
+                <div class="ug-sb-section">
+                  <span class="ug-sb-section-title">Localização</span>
+                  <label class="ug-sb-field">
+                    <span>Polo</span>
+                    <select id="ug-complex"><option value="">Todos os polos</option></select>
+                  </label>
+                  <label class="ug-sb-field">
+                    <span>Usina (abrir UGs)</span>
+                    <select id="ug-plant"><option value="">Visão consolidada por UHE</option></select>
+                  </label>
+                </div>
+                <div class="ug-sb-section">
+                  <span class="ug-sb-section-title">Monitoramento PI</span>
+                  <label class="ug-sb-field">
+                    <span>Situação PI</span>
+                    <select id="ug-state">
+                      <option value="">Todas as situações</option>
+                      <option value="operacao">Em operação</option>
+                      <option value="parada">Parada</option>
+                      <option value="indefinido">Indefinida</option>
+                      <option value="invalidos">Dados inválidos</option>
+                      <option value="sem_dados">Sem dados</option>
+                    </select>
+                  </label>
+                  <label class="ug-sb-field">
+                    <span>Buscar UG ou tag PI</span>
+                    <input id="ug-search" type="search" placeholder="Ex.: UG-01, ILS, JUP..." autocomplete="off" />
+                  </label>
+                </div>
+                <div class="ug-sb-actions">
+                  <button type="button" class="ug-sb-btn" id="btn-ug-clear">Limpar filtros</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </nav>
+        <div class="sidebar-theme-footer">
+          <div class="sidebar-meta-row" title="Última atualização">
+            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="ug-update">—</strong></span>
+            <button class="sidebar-icon-btn" id="ug-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
+          </div>
+          <div class="sidebar-user-row">
+            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
+            <span id="username" class="sidebar-user-name">Usuário</span>
+          </div>
+          <div class="sidebar-utility-bar">
+            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
+              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
+              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
+            </button>
+            <div class="sidebar-utility-actions">
+              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
+              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header">
+          <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>ENGENHARIA · MONITORAMENTO PI SYSTEM</span>
+            <h1>Fator Utilização UGs</h1>
+            <p>Consolidação por UHE com horímetros e fatores automáticos em tempo real</p>
+          </div>
+          <div class="ug-source">
+            <span class="ug-connection is-stale" id="ug-connection">Aguardando coleta PI</span>
+            <small id="ug-refresh-note">Consulta a cada 30 s · horários de Brasília</small>
+          </div>
+        </header>
+
+        <section class="ug-page">
+          <p class="ug-feedback" id="ug-feedback" role="status" aria-live="polite" hidden></p>
+
+          <!-- Painel superior com mostradores gerais -->
+          <section class="ug-hero" id="ug-hero" aria-label="Indicadores gerais das usinas"></section>
+
+          <!-- Visão única consolidada por UHE (padrão ao abrir) -->
+          <section class="ug-section-block" aria-label="Mostradores por UHE">
+            <div class="ug-section-bar">
+              <div>
+                <span class="ug-eyebrow">VISÃO CONSOLIDADA POR USINA</span>
+                <h2>Mostradores de Fator de Utilização e Situação por UHE</h2>
+              </div>
+              <span class="ug-count-pill" id="ug-count">—</span>
+            </div>
+            <div id="ug-polos"></div>
+          </section>
+
+          <!-- Detalhe das UGs (exibido somente ao selecionar UHE ou buscar UG) -->
+          <section class="ug-detail-section" id="ug-detail-section" aria-label="Unidades geradoras da usina selecionada" hidden>
+            <div class="ug-detail-header">
+              <div>
+                <span class="ug-eyebrow" id="ug-detail-eyebrow">DETALHAMENTO POR UNIDADE GERADORA</span>
+                <h2 id="ug-detail-title">Unidades Geradoras</h2>
+              </div>
+              <div class="ug-detail-actions">
+                <span class="ug-count-pill" id="ug-detail-count">—</span>
+                <button type="button" class="ug-btn-ghost" id="btn-ug-close-detail">Fechar UGs</button>
+              </div>
+            </div>
+            <div class="ug-units" id="ug-detail-units"></div>
+          </section>
+
+          <!-- Comparação entre usinas -->
+          <section class="ug-comparison" aria-labelledby="ug-compare-title">
+            <div class="ug-section-bar">
+              <div>
+                <span class="ug-eyebrow">COMPARATIVO DE FROTA</span>
+                <h2 id="ug-compare-title">Comparar usinas selecionadas</h2>
+              </div>
+            </div>
+            <p class="ug-compare-desc">Compare o desempenho consolidado das usinas selecionadas (ponderado pelas horas desde a última MPP2/Modernização).</p>
+            <fieldset>
+              <legend>Usinas na comparação</legend>
+              <div class="ug-compare-options" id="ug-compare-options"></div>
+            </fieldset>
+            <div id="ug-compare-result"></div>
+          </section>
+
+          <details class="ug-help-details">
+            <summary>Critérios de cálculo do horímetro e do fator de utilização automático (PI System)</summary>
+            <p class="ug-explanation">As horas desde MPP2/Modernização combinam o fator manual inicial (sincronizado com <code>vPLAN_HORIMETROS</code>) com os novos períodos em operação confirmados pelo PI System. O fator corresponde a <strong>horas em operação ÷ horas totais desde a referência</strong>. Clique em qualquer card de UHE acima para inspecionar individualmente os mostradores, horímetros (<code>CHT_ATUAL</code>) e tags PI de suas unidades geradoras.</p>
+          </details>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

@@ -2,6 +2,58 @@ const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', '
 const hours = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 
+function escapeAvailHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+}
+
+function renderAvailTooltipCard({ title = '', subtitle = '', rows = [], summary = null }) {
+  const dark = typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark';
+  const bg = dark ? '#132231' : '#ffffff';
+  const hdr = dark ? 'rgba(62, 180, 228, 0.08)' : '#f4f8fc';
+  const div = dark ? 'rgba(148, 173, 198, 0.2)' : '#e5eef6';
+  const ttl = dark ? '#eaf2fa' : '#0f2940';
+  const mut = dark ? '#9db4c8' : '#556e83';
+  const val = dark ? '#ffffff' : '#0a2238';
+  return `<div style="font-family:Inter,'Segoe UI',sans-serif;background:${bg};">
+    <div style="padding:8px 11px 7px;background:${hdr};border-bottom:1px solid ${div};">
+      <strong style="font-size:12px;font-weight:700;color:${ttl};">${escapeAvailHtml(title)}</strong>
+      ${subtitle ? `<div style="margin-top:2px;font-size:11px;color:${mut};">${escapeAvailHtml(subtitle)}</div>` : ''}
+    </div>
+    <div style="padding:7px 11px;display:flex;flex-direction:column;gap:4px;">
+      ${rows.map((r) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11.5px;">
+        <span style="display:inline-flex;align-items:center;gap:6px;color:${ttl};">
+          ${r.color ? `<span style="width:8px;height:8px;border-radius:50%;background:${escapeAvailHtml(r.color)};display:inline-block;flex:none;"></span>` : ''}
+          <span>${escapeAvailHtml(r.label)}</span>
+        </span>
+        <strong style="font-weight:700;font-variant-numeric:tabular-nums;color:${val};">${escapeAvailHtml(r.value)}</strong>
+      </div>`).join('')}
+    </div>
+    ${summary ? `<div style="padding:6px 11px;border-top:1px solid ${div};background:${hdr};display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;">
+      <span style="font-weight:600;color:${mut};">${escapeAvailHtml(summary.label)}</span>
+      <strong style="font-weight:700;font-variant-numeric:tabular-nums;color:${ttl};">${escapeAvailHtml(summary.value)}</strong>
+    </div>` : ''}
+  </div>`;
+}
+
+function availTooltipOptions(colors, extra = {}) {
+  const dark = typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark';
+  return {
+    trigger: 'axis',
+    renderMode: 'html',
+    confine: true,
+    padding: 0,
+    axisPointer: { type: 'shadow' },
+    backgroundColor: dark ? '#132231' : colors.background,
+    borderColor: dark ? '#2d465e' : colors.grid,
+    borderWidth: 1,
+    textStyle: { color: colors.text, fontSize: 11.5, fontFamily: 'Inter, sans-serif' },
+    extraCssText: 'border-radius:10px;box-shadow:0 12px 28px rgba(6,36,61,0.16);overflow:hidden;min-width:195px;',
+    ...extra
+  };
+}
+
 function number(value) {
   return Number.isFinite(Number(value)) ? Number(value) : 0;
 }
@@ -83,12 +135,24 @@ export function createAvailabilityCharts() {
       animationDuration: 350,
       textStyle: { fontFamily: 'Inter, sans-serif' },
       color: colors.colors,
-      tooltip: {
-        trigger: 'axis', renderMode: 'richText', confine: true,
-        axisPointer: { type: 'shadow' }, backgroundColor: colors.background,
-        borderColor: colors.grid, textStyle: { color: colors.text, fontSize: 11 },
-        valueFormatter: (value) => `${hours.format(value)} h`
-      },
+      tooltip: availTooltipOptions(colors, {
+        formatter: (params) => {
+          const list = (Array.isArray(params) ? params : [params])
+            .filter((pt) => Number.isFinite(Number(pt.value)));
+          if (!list.length) return '';
+          const total = list.reduce((s, pt) => s + Number(pt.value), 0);
+          return renderAvailTooltipCard({
+            title: String(list[0].axisValue || ''),
+            subtitle: 'Horas programadas',
+            rows: list.map((pt) => ({
+              label: pt.seriesName,
+              value: `${hours.format(Number(pt.value))} h`,
+              color: typeof pt.color === 'string' ? pt.color : ''
+            })),
+            summary: list.length > 1 ? { label: 'Total', value: `${hours.format(total)} h` } : null
+          });
+        }
+      }),
       grid: { top: legend ? 52 : 30, left: 12, right: 18, bottom: labels.length > 16 ? 46 : 12, containLabel: true },
       xAxis: {
         type: 'category', data: labels,
@@ -127,11 +191,20 @@ export function createAvailabilityCharts() {
     const contributions = [...model.contributions, model.total];
     const labels = [...model.labels, model.totalLabel];
     const waterfallOptions = base(labels);
-    waterfallOptions.tooltip.formatter = (params) => {
-      const index = params[0].dataIndex;
-      const accumulated = index === model.contributions.length ? model.total : offsets[index] + Math.max(0, contributions[index]);
-      return `${labels[index]}\nHoras: ${hours.format(contributions[index])} h\nAcumulado: ${hours.format(accumulated)} h`;
-    };
+    waterfallOptions.tooltip = availTooltipOptions(colors, {
+      formatter: (params) => {
+        const index = params[0]?.dataIndex ?? 0;
+        const accumulated = index === model.contributions.length ? model.total : offsets[index] + Math.max(0, contributions[index]);
+        return renderAvailTooltipCard({
+          title: labels[index] || '',
+          subtitle: 'Composição acumulada (cascata)',
+          rows: [
+            { label: 'Horas no período', value: `${hours.format(contributions[index])} h`, color: colors.primary },
+            { label: 'Acumulado até o período', value: `${hours.format(accumulated)} h` }
+          ]
+        });
+      }
+    });
     waterfall.setOption({
       ...waterfallOptions,
       series: [
@@ -246,12 +319,24 @@ export function createAvailabilityAnalyticsCharts() {
       byType.setOption({
         animationDuration: 350,
         textStyle: { fontFamily: 'Inter, sans-serif' },
-        tooltip: {
-          trigger: 'axis', confine: true, axisPointer: { type: 'shadow' },
-          backgroundColor: colors.background, borderColor: colors.grid,
-          textStyle: { color: colors.text, fontSize: 11 },
-          valueFormatter: (v) => `${hours.format(v)} h`
-        },
+        tooltip: availTooltipOptions(colors, {
+          formatter: (params) => {
+            const all = Array.isArray(params) ? params : [params];
+            const nonZero = all.filter((pt) => Number(pt.value) > 0);
+            const rows = (nonZero.length ? nonZero : all).map((pt) => ({
+              label: pt.seriesName,
+              value: `${hours.format(Number(pt.value) || 0)} h`,
+              color: typeof pt.color === 'string' ? pt.color : ''
+            }));
+            const total = all.reduce((s, pt) => s + (Number(pt.value) || 0), 0);
+            return renderAvailTooltipCard({
+              title: String(all[0]?.axisValue || ''),
+              subtitle: 'Distribuição regulatória ONS',
+              rows,
+              summary: { label: 'Total bruto', value: `${hours.format(total)} h` }
+            });
+          }
+        }),
         legend: { top: 2, left: 10, right: 10, type: 'scroll', textStyle: { color: colors.text, fontSize: 10 } },
         grid: { top: 44, left: 12, right: 16, bottom: meses.length > 14 ? 42 : 12, containLabel: true },
         xAxis: {
@@ -283,12 +368,22 @@ export function createAvailabilityAnalyticsCharts() {
       byPlant.setOption({
         animationDuration: 350,
         textStyle: { fontFamily: 'Inter, sans-serif' },
-        tooltip: {
-          trigger: 'axis', confine: true, axisPointer: { type: 'shadow' },
-          backgroundColor: colors.background, borderColor: colors.grid,
-          textStyle: { color: colors.text, fontSize: 11 },
-          valueFormatter: (v) => `${hours.format(v)} h`
-        },
+        tooltip: availTooltipOptions(colors, {
+          formatter: (params) => {
+            const list = Array.isArray(params) ? params : [params];
+            const total = list.reduce((s, pt) => s + (Number(pt.value) || 0), 0);
+            return renderAvailTooltipCard({
+              title: String(list[0]?.axisValue || ''),
+              subtitle: 'HDP líquido vs Expurgo ONS',
+              rows: list.map((pt) => ({
+                label: pt.seriesName,
+                value: `${hours.format(Number(pt.value) || 0)} h`,
+                color: typeof pt.color === 'string' ? pt.color : ''
+              })),
+              summary: { label: 'Total programado', value: `${hours.format(total)} h` }
+            });
+          }
+        }),
         legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
         grid: { top: 40, left: 12, right: 20, bottom: 10, containLabel: true },
         xAxis: {

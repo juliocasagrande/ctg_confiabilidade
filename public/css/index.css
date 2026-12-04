@@ -620,13 +620,6 @@ button {
   color: var(--color-on-surface);
   cursor: pointer;
 }
-.executive-filters select {
-  appearance: auto;
-}
-.executive-filters select option {
-  color: var(--color-on-surface);
-  background: var(--color-surface-container-lowest);
-}
 .date-range button {
   min-width: 82px;
   padding: 0 8px;
@@ -1477,29 +1470,6 @@ button {
 .table-modal-body .summary-row.header {
   min-height: 36px;
   font-size: 13px;
-}
-
-.toast {
-  position: fixed;
-  z-index: 100;
-  right: 22px;
-  bottom: 22px;
-  max-width: 320px;
-  padding: 11px 16px;
-  border: 1px solid var(--color-primary-container);
-  border-radius: var(--radius-xl);
-  color: var(--color-on-primary);
-  background: var(--color-primary);
-  box-shadow: 0 12px 35px var(--color-shadow);
-  transform: translateY(30px);
-  opacity: 0;
-  pointer-events: none;
-  transition: 0.25s ease;
-}
-
-.toast.visible {
-  transform: translateY(0);
-  opacity: 1;
 }
 
 @keyframes spin {

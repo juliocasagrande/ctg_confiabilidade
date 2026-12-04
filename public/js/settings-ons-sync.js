@@ -1,5 +1,6 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
+import { confirmAction } from './ui-feedback.mjs?v=20261204-9';
 
 let pollTimer = null;
 let pollingEnabled = false;
@@ -104,10 +105,13 @@ function render(payload) {
 
   el.querySelector('#ons-btn-sync')?.addEventListener('click', () => void trigger('atualizar_ons'));
   el.querySelector('#ons-btn-recalc')?.addEventListener('click', () => void trigger('recalcular'));
-  el.querySelector('#ons-btn-replace')?.addEventListener('click', () => {
-    const ok = window.confirm(
-      'Esta ação limpará dbo.PERF_ONS_PARAMETROS e repopulará a tabela integralmente a partir dos Parquets oficiais do ONS, atualizando também taxas e KPIs. Deseja continuar?'
-    );
+  el.querySelector('#ons-btn-replace')?.addEventListener('click', async () => {
+    const ok = await confirmAction({
+      title: 'Recriar parâmetros ONS',
+      message: 'Esta ação limpará dbo.PERF_ONS_PARAMETROS e repopulará a tabela integralmente a partir dos Parquets oficiais do ONS, atualizando também taxas e KPIs. Deseja continuar?',
+      confirmLabel: 'Recriar parâmetros',
+      variant: 'danger'
+    });
     if (ok) void trigger('recriar_parametros_sql', { replaceParameters: true });
   });
   el.querySelector('#ons-btn-refresh')?.addEventListener('click', () => void loadOnsSyncSettings(true));

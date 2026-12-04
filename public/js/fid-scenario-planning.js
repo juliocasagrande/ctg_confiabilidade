@@ -1,8 +1,13 @@
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
-import { resumirManutencaoSimulada } from './fid-engine.mjs?v=20261202-4';
-import { attachGanttDrag, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261203-1';
+import { confirmAction, createToast } from './ui-feedback.mjs?v=20261204-9';
+import { resumirManutencaoSimulada } from './fid-engine.mjs?v=20261204-5';
+import { attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261204-6';
+import {
+  bindGanttScale, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
+  maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
+} from './gantt-controls.mjs?v=20261204-10';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
@@ -12,7 +17,9 @@ import {
   findUsinaInData,
   formatDateBr,
   formatMonthBr
-} from './fid-scenario-model.mjs';
+} from './fid-scenario-model.mjs?v=20261204-5';
+
+const currentYear = new Date().getFullYear();
 
 const state = {
   dados: null,
@@ -22,16 +29,21 @@ const state = {
   baselineEval: null,
   currentEval: null,
   activeView: 'gantt',
-  year: new Date().getFullYear(),
-  filterUg: '',
-  filterType: '',
+  year: currentYear,
+  endYear: currentYear,
   filterOrigin: '',
   filterSearch: '',
   editingContext: null,
   pendingReschedule: null,
-  saving: false,
-  toastTimer: null
+  saving: false
 };
+
+const showToast = createToast('#sp-toast', 3000);
+let yearRange;
+let plantFilter;
+let unitFilter;
+let typeFilter;
+let updateGanttScale;
 
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
@@ -47,14 +59,12 @@ const fmtHours = (v) => (Number.isFinite(Number(v))
   ? `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} h`
   : '—');
 
-function showToast(message) {
-  const toast = document.querySelector('#sp-toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.classList.add('visible');
-  clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => toast.classList.remove('visible'), 3000);
-}
+const fmtDurationDays = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  if (Math.abs(n - Math.round(n)) <= 1e-6) return String(Math.round(n));
+  return n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+};
 
 function showBanner(text, variant = 'warning') {
   const el = document.querySelector('#sp-banner');
@@ -128,25 +138,9 @@ function originColor(item) {
 }
 
 function originLabel(item) {
-  if (item.origin === 'official') return 'Plano Oficial';
+  if (item.origin === 'official') return item.cod_ceg === state.scenario.cod_ceg ? 'Plano Oficial' : 'Plano Oficial · consulta';
   if (item.origin === 'auto_mpp') return 'Auto (MPP)';
   return 'Simulado';
-}
-
-function typePattern(code) {
-  const sum = [...String(code || '')].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const patterns = [
-    'none',
-    'repeating-linear-gradient(135deg, rgba(255,255,255,.26) 0 3px, transparent 3px 8px)',
-    'repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 2px, transparent 2px 7px)',
-    'radial-gradient(circle at 3px 3px, rgba(255,255,255,.32) 1px, transparent 1.5px)',
-    'repeating-linear-gradient(45deg, transparent 0 5px, rgba(0,0,0,.16) 5px 7px)'
-  ];
-  return patterns[sum % patterns.length];
-}
-
-function dayOffset(date, year) {
-  return Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.UTC(year, 0, 1)) / 86400000);
 }
 
 function populateScenarioPicker() {
@@ -172,66 +166,93 @@ function populateScenarioPicker() {
   }
 }
 
-function populateFilterOptions(allItems) {
+function scenarioPlants() {
+  const plants = state.dados.usinas || [];
   const sc = state.scenario;
-  if (!sc) return;
+  return plants.some((plant) => plant.cod_ceg === sc.cod_ceg)
+    ? plants
+    : [{ cod_ceg: sc.cod_ceg, usina: sc.uheNome || 'UHE do cenário' }, ...plants];
+}
 
-  // Anos disponíveis (base .. horizonte + anos dos eventos)
-  const years = new Set();
-  const baseYear = Number(String(state.dados?.mes_base || new Date().toISOString().slice(0, 7)).slice(0, 4));
-  const horizYears = Math.ceil((sc.horizonte_meses || 24) / 12) + 1;
-  for (let y = baseYear - 1; y <= baseYear + Math.max(5, horizYears); y += 1) {
-    years.add(y);
+function populatePlantFilters(selected) {
+  const plants = scenarioPlants();
+  const polo = document.querySelector('#sp-filter-polo');
+  renderPoloOptions(polo, plants.map((plant) => ({ complexName: plant.polo })));
+  plantFilter.render(plants.filter((plant) => !polo.value || plant.polo === polo.value).map((plant) => ({
+    id: plant.cod_ceg,
+    label: plant.sigla ? `${plant.sigla} — ${plant.usina}` : plant.usina
+  })), selected);
+}
+
+function selectedPlants() {
+  const polo = document.querySelector('#sp-filter-polo').value;
+  const selected = plantFilter.values();
+  return scenarioPlants().filter((plant) => (
+    (!polo || plant.polo === polo) && (!selected.length || selected.includes(plant.cod_ceg))
+  ));
+}
+
+function showEventPeriod(start, end) {
+  const startYear = Number(start.slice(0, 4));
+  const endYear = Number(end.slice(0, 4));
+  if (endYear < state.year || startYear > state.endYear) {
+    state.year = startYear;
+    state.endYear = startYear;
   }
-  allItems.forEach((it) => {
-    if (it.data_inicio) years.add(Number(it.data_inicio.slice(0, 4)));
-    if (it.data_fim) years.add(Number(it.data_fim.slice(0, 4)));
-  });
-  const sortedYears = [...years].filter(Number.isFinite).sort((a, b) => a - b);
-  if (!sortedYears.includes(state.year)) {
-    state.year = sortedYears.includes(new Date().getFullYear()) ? new Date().getFullYear() : sortedYears[0];
+}
+
+function unitFilterKey(ceg, unit) {
+  return `${ceg}:${unit}`;
+}
+
+function populateFilterOptions(allItems, plants) {
+  const sc = state.scenario;
+  const baseYear = Number(String(sc.mes_base || state.dados.mes_base).slice(0, 4)) || currentYear;
+  const horizonYears = Math.ceil((sc.horizonte_meses || 24) / 12) + 1;
+  let minYear = Math.min(baseYear - 1, currentYear, state.year);
+  let maxYear = Math.max(baseYear + Math.max(5, horizonYears), currentYear, state.endYear);
+  for (const item of allItems) {
+    const first = Number(item.data_inicio?.slice(0, 4));
+    const last = Number(item.data_fim?.slice(0, 4));
+    if (first > 0) minYear = Math.min(minYear, first);
+    if (last > 0) maxYear = Math.max(maxYear, last);
   }
-  const yearSel = document.querySelector('#sp-filter-year');
-  yearSel.replaceChildren(...sortedYears.map((y) => new Option(String(y), String(y))));
-  yearSel.value = String(state.year);
+  yearRange.setBounds(minYear, maxYear);
+  yearRange.setRange(state.year, state.endYear);
 
-  const ugs = getUgsForCeg(state.dados, sc.cod_ceg);
-  const ugSel = document.querySelector('#sp-filter-ug');
-  const prevUg = state.filterUg;
-  ugSel.replaceChildren(
-    new Option('Todas as UGs', ''),
-    new Option('Todas UGs (evento global)', 'ALL'),
-    ...ugs.map((g) => new Option(g.unitName || `UG${String(g.ug).padStart(2, '0')}`, String(g.ug)))
-  );
-  ugSel.value = [...ugSel.options].some((o) => o.value === prevUg) ? prevUg : '';
-  state.filterUg = ugSel.value;
+  unitFilter.render(plants.flatMap((plant) => {
+    const ceg = plant.cod_ceg;
+    const prefix = plants.length > 1 ? `${plant.sigla || plant.usina} — ` : '';
+    const units = getUgsForCeg(state.dados, ceg).map((g) => ({
+      id: unitFilterKey(ceg, g.ug),
+      label: `${prefix}${g.unitName || `UG${String(g.ug).padStart(2, '0')}`}`
+    }));
+    if (ceg === sc.cod_ceg) {
+      units.unshift({ id: unitFilterKey(ceg, 'ALL'), label: `${prefix}Todas UGs (evento global)` });
+    }
+    return units;
+  }));
 
-  const typeSel = document.querySelector('#sp-filter-type');
-  const prevType = state.filterType;
   const distinctTypes = [...new Set(allItems.map((it) => it.tipo_codigo).filter(Boolean))].sort();
-  typeSel.replaceChildren(
-    new Option('Todos os tipos', ''),
-    ...distinctTypes.map((t) => new Option(t, t))
-  );
-  typeSel.value = [...typeSel.options].some((o) => o.value === prevType) ? prevType : '';
-  state.filterType = typeSel.value;
+  typeFilter.render(distinctTypes.map((code) => ({ id: code, label: code })));
 }
 
 function getFilteredMaintenances(allItems) {
   const yearStart = `${state.year}-01-01`;
-  const yearEnd = `${state.year}-12-31`;
-  const term = state.filterSearch.trim().toLowerCase();
+  const yearEnd = `${state.endYear}-12-31`;
+  const matches = maintenanceSearch(state.filterSearch);
+  const selectedUnits = new Set(unitFilter.values());
+  const selectedTypes = new Set(typeFilter.values());
 
   return allItems.filter((item) => {
     if (!item.data_inicio || item.data_fim < yearStart || item.data_inicio > yearEnd) return false;
-    if (state.filterUg && item.ug !== state.filterUg) return false;
-    if (state.filterType && item.tipo_codigo !== state.filterType) return false;
+    if (selectedUnits.size && !selectedUnits.has(unitFilterKey(item.cod_ceg, item.ug))) return false;
+    if (selectedTypes.size && !selectedTypes.has(item.tipo_codigo)) return false;
     if (state.filterOrigin && item.origin !== state.filterOrigin) return false;
-    if (term) {
-      const hay = `${item.ugLabel} ${item.tipo_codigo} ${item.campo_impacto} ${item.classificacao} ${item.descricao} ${originLabel(item)}`.toLowerCase();
-      if (!hay.includes(term)) return false;
-    }
-    return true;
+    return !matches || matches([
+      item.plantLabel, item.ugLabel, item.tipo_codigo, item.campo_impacto,
+      item.classificacao, item.descricao, item.observacao, item.estagio, originLabel(item)
+    ]);
   });
 }
 
@@ -319,38 +340,49 @@ function renderImpactKpis(filteredItems) {
   document.querySelector('#sp-kpi-events-sub').textContent = `${fmtHours(totalBruto)} brutas · ${fmtHours(totalNet)} líquidas`;
 }
 
-function renderLegends(items) {
-  document.querySelector('#sp-origin-legend').innerHTML = [
-    { label: 'Simulado HDP', color: '#005bac' },
-    { label: 'Simulado HDF', color: '#ec4023' },
-    { label: 'Restrição HEDP/HEDF', color: '#f59721' },
-    { label: 'Auto MPP', color: '#2db5ac' },
-    { label: 'Plano Oficial (herdado)', color: '#64748b' }
-  ].map((s) => `<span><i class="legend-color" style="--status-color:${s.color}"></i>${s.label}</span>`).join('');
-
-  const usedTypes = [...new Set(items.map((it) => it.tipo_codigo).filter(Boolean))].sort();
-  document.querySelector('#sp-type-legend').innerHTML = usedTypes.length
-    ? usedTypes.map((t) => `<span><i class="type-sample" style="--type-pattern:${typePattern(t)}"></i>${escapeHtml(t)}</span>`).join('')
-    : '<span>Os tipos de manutenção são diferenciados por textura nas barras.</span>';
-}
-
 function renderSummary(items) {
   const simCount = items.filter((i) => i.origin !== 'official').length;
   const offCount = items.filter((i) => i.origin === 'official').length;
   const totalHours = items.reduce((s, i) => s + (Number(i.horas_brutas) || 0), 0);
   document.querySelector('#sp-summary').innerHTML =
-    `<strong>${items.length}</strong> manutenç${items.length === 1 ? 'ão' : 'ões'} em ${state.year} · Simulado: <strong>${simCount}</strong> · Oficial herdado: <strong>${offCount}</strong> · Total: <strong>${fmtHours(totalHours)}</strong>`;
+    `<strong>${items.length}</strong> manutenç${items.length === 1 ? 'ão' : 'ões'} em ${formatYearRange(state.year, state.endYear)} · Simulado: <strong>${simCount}</strong> · Plano oficial: <strong>${offCount}</strong> · Total: <strong>${fmtHours(totalHours)}</strong>`;
 }
 
 function ganttTooltipContent(item) {
-  return `<strong>${escapeHtml(item.descricao || item.tipo_codigo)}</strong>
-    <span><b>UG:</b> ${escapeHtml(item.ugLabel)}</span>
-    <span><b>Origem:</b> ${escapeHtml(originLabel(item))}</span>
-    <span><b>Tipo / Parâmetro:</b> ${escapeHtml(item.tipo_codigo)} (${escapeHtml(item.campo_impacto)})</span>
-    <span><b>Classificador ONS:</b> ${escapeHtml(item.classificacao || 'GUM')}</span>
-    <span><b>Período:</b> ${formatDateBr(item.data_inicio)} a ${formatDateBr(item.data_fim)} (${item.duracao_dias} d)</span>
-    <span><b>Horas:</b> Brutas ${fmtHours(item.horas_brutas)} · Expurgo ${fmtHours(item.expurgo_horas)} · Líquido ${fmtHours(item.indisponibilidade_horas)}</span>
-    <small>Clique para editar ou arraste a barra para reprogramar as datas neste cenário.</small>`;
+  const durNum = Number(item.duracao_dias);
+  const durationLabel = `${fmtDurationDays(durNum)} dia${durNum === 1 ? '' : 's'}${item.retorno_diario ? ' · 12h/dia' : ''}`;
+  return `
+    <div class="gantt-tip-head">
+      <strong class="gantt-tip-title">${escapeHtml(item.descricao || item.tipo_codigo)}</strong>
+      <span class="gantt-tip-badge">${escapeHtml(originLabel(item))}</span>
+    </div>
+    <div class="gantt-tip-sub">${escapeHtml(item.plantLabel)} / ${escapeHtml(item.ugLabel)} · ${escapeHtml(item.tipo_codigo)} (${escapeHtml(item.campo_impacto)})</div>
+    <div class="gantt-tip-grid">
+      <div class="gantt-tip-kv">
+        <span>Período</span>
+        <strong>${formatDateBr(item.data_inicio)} a ${formatDateBr(item.data_fim)}</strong>
+      </div>
+      <div class="gantt-tip-kv">
+        <span>Duração</span>
+        <strong>${durationLabel}</strong>
+      </div>
+      <div class="gantt-tip-kv">
+        <span>Classificador ONS</span>
+        <strong>${escapeHtml(item.classificacao || 'GUM')}</strong>
+      </div>
+      <div class="gantt-tip-kv">
+        <span>Estágio</span>
+        <strong>${escapeHtml(item.estagio || 'Planejado')}</strong>
+      </div>
+    </div>
+    <div class="gantt-tip-hours">
+      <div class="gantt-tip-hour-pill"><span>Brutas</span><strong>${fmtHours(item.horas_brutas)}</strong></div>
+      <div class="gantt-tip-hour-pill"><span>Expurgo</span><strong>${fmtHours(item.expurgo_horas)}</strong></div>
+      <div class="gantt-tip-hour-pill"><span>Líquido</span><strong>${fmtHours(item.indisponibilidade_horas)}</strong></div>
+    </div>
+    ${item.observacao ? `<div class="gantt-tip-obs"><strong>Obs.:</strong> ${escapeHtml(item.observacao)}</div>` : ''}
+    ${item.cod_ceg === state.scenario.cod_ceg ? '<div class="gantt-tip-hint">Clique para editar ou arraste a barra para reprogramar</div>' : ''}
+  `;
 }
 
 function bindGanttTooltips(container, itemsByKey) {
@@ -382,6 +414,7 @@ function bindGanttTooltips(container, itemsByKey) {
   const show = (item, x, y) => {
     if (activeKey !== item.key) {
       activeKey = item.key;
+      tooltip.style.setProperty('--tip-accent', originColor(item));
       tooltip.innerHTML = ganttTooltipContent(item);
       tooltip.classList.add('visible');
       const rect = tooltip.getBoundingClientRect();
@@ -408,41 +441,42 @@ function bindGanttTooltips(container, itemsByKey) {
 
 function renderGantt(items) {
   const container = document.querySelector('#sp-gantt-container');
-  document.querySelector('#sp-gantt-title').textContent = `${state.scenario.nome} — ${state.year}`;
+  document.querySelector('#sp-gantt-title').textContent = `${state.scenario.nome} — ${formatYearRange(state.year, state.endYear)}`;
+  updateGanttScale(items.length > 0 && state.year < state.endYear);
+  renderMaintenanceLegend(document.querySelector('#sp-type-legend'), items.map((item) => item.tipo_codigo));
 
   if (!items.length) {
-    container.innerHTML = '<div class="view-message">Nenhuma manutenção encontrada para os filtros selecionados neste ano.</div>';
+    container.innerHTML = '<div class="view-message">Nenhuma manutenção encontrada para os filtros selecionados neste período.</div>';
     return;
   }
 
-  const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  const daysInYear = (Date.UTC(state.year + 1, 0, 1) - Date.UTC(state.year, 0, 1)) / 86400000;
-  const now = new Date();
-  const todayPercent = now.getUTCFullYear() === state.year
-    ? Math.max(0, Math.min(100, (dayOffset(now.toISOString().slice(0, 10), state.year) / daysInYear) * 100))
-    : -1;
+  const calendar = ganttCalendar(state.year, state.endYear);
 
   const groups = new Map();
   items.forEach((item) => {
-    const key = item.ug === 'ALL' ? '0:ALL' : `${String(item.ugOrder).padStart(4, '0')}:${item.ug}`;
-    if (!groups.has(key)) groups.set(key, { ugLabel: item.ugLabel, items: [] });
+    const key = unitFilterKey(item.cod_ceg, item.ug);
+    if (!groups.has(key)) groups.set(key, { plantLabel: item.plantLabel, ugLabel: item.ugLabel, ugOrder: item.ugOrder, items: [] });
     groups.get(key).items.push(item);
   });
-  const sortedGroups = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map((e) => e[1]);
+  const sortedGroups = [...groups.values()].sort((a, b) => a.plantLabel.localeCompare(b.plantLabel, 'pt-BR') || a.ugOrder - b.ugOrder);
 
-  container.innerHTML = `<div class="gantt">
-    <div class="gantt-head"><div class="gantt-label-head">Unidade Geradora</div><div class="gantt-months">${months.map((m) => `<span>${m}</span>`).join('')}</div></div>
+  container.innerHTML = `<div class="gantt" style="${calendar.style}">
+    <div class="gantt-head">
+      <div class="gantt-label-head">UHE / UG</div>
+      <div class="gantt-months">${calendar.monthLabels}</div>
+      <div class="gantt-years">${calendar.yearLabels}</div>
+    </div>
     ${sortedGroups.map((group) => {
+      const lanes = assignGanttLanes(group.items, state.year, { endYear: state.endYear });
       const bars = group.items.slice().sort((a, b) => b.duracao_dias - a.duracao_dias).map((item) => {
-        const startDay = Math.max(0, dayOffset(item.data_inicio, state.year));
-        const endDay = Math.min(daysInYear - 1, dayOffset(item.data_fim, state.year));
-        const left = (startDay / daysInYear) * 100;
-        const width = ((Math.max(endDay - startDay + 1, 1)) / daysInYear) * 100;
-        return `<button class="gantt-bar gantt-grouped-bar${item.origin === 'auto_mpp' ? ' gantt-bar-auto' : ''}" type="button" data-sp-edit="${escapeHtml(item.key)}" data-sp-item-key="${escapeHtml(item.key)}" data-gantt-draggable="1" style="--start:${left}%;--width:${width}%;--status-color:${originColor(item)};--type-pattern:${typePattern(item.tipo_codigo)}" aria-label="${escapeHtml(`${item.ugLabel} — ${item.tipo_codigo} — ${formatDateBr(item.data_inicio)} a ${formatDateBr(item.data_fim)}`)}"></button>`;
+        const pos = lanes.get(item) || { top: 17, height: 18, leftPct: 0, widthPct: 1 };
+        const canEdit = item.cod_ceg === state.scenario.cod_ceg;
+        const label = `${item.plantLabel} / ${item.ugLabel} — ${item.tipo_codigo} — ${formatDateBr(item.data_inicio)} a ${formatDateBr(item.data_fim)} — ${originLabel(item)}`;
+        return `<button class="gantt-bar gantt-grouped-bar${item.origin === 'auto_mpp' ? ' gantt-bar-auto' : ''}" type="button" ${canEdit ? `data-sp-edit="${escapeHtml(item.key)}" data-gantt-draggable="1"` : 'aria-disabled="true"'} data-sp-item-key="${escapeHtml(item.key)}" style="--start:${pos.leftPct}%;--width:${pos.widthPct}%;--bar-top:${pos.top}px;--bar-height:${pos.height}px;--bar-color:${maintenanceBarColor(item.tipo_codigo)}" aria-label="${escapeHtml(label)}"></button>`;
       }).join('');
       return `<div class="gantt-row gantt-grouped-row">
-        <div class="gantt-label"><strong>${escapeHtml(group.ugLabel)}</strong><span>${group.items.length} manutenç${group.items.length === 1 ? 'ão' : 'ões'}</span></div>
-        <div class="gantt-track">${todayPercent >= 0 ? `<i class="gantt-today" style="--today:${todayPercent}%" title="Hoje"></i>` : ''}${bars}</div>
+        <div class="gantt-label"><strong>${escapeHtml(group.ugLabel)}</strong><span>${escapeHtml(group.plantLabel)} · ${group.items.length} manutenç${group.items.length === 1 ? 'ão' : 'ões'}</span></div>
+        <div class="gantt-track">${calendar.todayLine}${bars}</div>
       </div>`;
     }).join('')}
   </div>`;
@@ -452,6 +486,7 @@ function renderGantt(items) {
   attachGanttDrag({
     container,
     year: state.year,
+    endYear: state.endYear,
     getItem: (bar) => {
       const it = itemsByKey.get(bar.dataset.spItemKey);
       return it ? { ...it, start: it.data_inicio, end: it.data_fim } : null;
@@ -462,28 +497,28 @@ function renderGantt(items) {
 
 function renderTable(items) {
   const tbody = document.querySelector('#sp-table-body');
-  document.querySelector('#sp-table-title').textContent = `Manutenções de ${state.scenario.nome} em ${state.year}`;
+  document.querySelector('#sp-table-title').textContent = `Manutenções em ${formatYearRange(state.year, state.endYear)}`;
 
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="view-message">Nenhuma manutenção encontrada para os filtros selecionados neste ano.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="view-message">Nenhuma manutenção encontrada para os filtros selecionados neste período.</td></tr>';
     return;
   }
 
   tbody.innerHTML = items.map((item) => `
     <tr>
-      <td><strong>${escapeHtml(item.ugLabel)}</strong></td>
+      <td><strong>${escapeHtml(item.ugLabel)}</strong><br /><small>${escapeHtml(item.plantLabel)}</small></td>
       <td><span class="status-pill-planning" style="--status-color:${originColor(item)}">${escapeHtml(originLabel(item))}</span></td>
       <td><strong>${escapeHtml(item.tipo_codigo)}</strong><br /><small>${escapeHtml(item.campo_impacto)}${item.retorno_diario ? ' · 12h/dia' : ''}</small></td>
       <td>${formatDateBr(item.data_inicio)}<br />${formatDateBr(item.data_fim)}</td>
-      <td><span>${item.duracao_dias} dia${item.duracao_dias === 1 ? '' : 's'}</span><br /><small>${fmtHours(item.horas_brutas)} · Líq. ${fmtHours(item.indisponibilidade_horas)}</small></td>
+      <td><span>${fmtDurationDays(item.duracao_dias)} dia${Number(item.duracao_dias) === 1 ? '' : 's'}</span><br /><small>${fmtHours(item.horas_brutas)} · Líq. ${fmtHours(item.indisponibilidade_horas)}</small></td>
       <td>${escapeHtml(item.classificacao || 'GUM')}${item.expurgo_horas > 0 ? `<br /><small>Exp: ${fmtHours(item.expurgo_horas)}</small>` : ''}</td>
       <td><span class="planning-observation" title="${escapeHtml(item.descricao || '—')}">${escapeHtml(item.descricao || '—')}</span></td>
       <td>
-        <div class="table-actions">
+        ${item.cod_ceg === state.scenario.cod_ceg ? `<div class="table-actions">
           <button class="icon-action" type="button" data-sp-edit="${escapeHtml(item.key)}" title="Editar no cenário"><i data-local-icon="pencil-square"></i></button>
           <button class="icon-action" type="button" data-sp-dup="${escapeHtml(item.key)}" title="Duplicar no cenário"><i data-local-icon="plus"></i></button>
           <button class="icon-action danger" type="button" data-sp-remove="${escapeHtml(item.key)}" title="Remover deste cenário"><i data-local-icon="clock-alert"></i></button>
-        </div>
+        </div>` : ''}
       </td>
     </tr>
   `).join('');
@@ -503,13 +538,18 @@ function renderWorkspace() {
   emptyEl.hidden = true;
   workspaceEl.hidden = false;
 
-  const allItems = listScenarioVisibleMaintenances(state.dados, sc, { includeOfficial: true });
-  populateFilterOptions(allItems);
+  const plants = selectedPlants();
+  const allItems = plants.flatMap((plant) => {
+    const source = plant.cod_ceg === sc.cod_ceg
+      ? sc
+      : { cod_ceg: plant.cod_ceg, incluirPlano: true, aplicarExpurgos: true };
+    return listScenarioVisibleMaintenances(state.dados, source).map((item) => ({ ...item, plantLabel: plant.usina }));
+  }).sort((a, b) => a.data_inicio.localeCompare(b.data_inicio) || a.ugOrder - b.ugOrder);
+  populateFilterOptions(allItems, plants);
   const filteredItems = getFilteredMaintenances(allItems);
 
   updateHeaderAndButtons();
   renderImpactKpis(filteredItems);
-  renderLegends(filteredItems);
   renderSummary(filteredItems);
   renderGantt(filteredItems);
   renderTable(filteredItems);
@@ -573,6 +613,31 @@ function updateModalHoursControl() {
     warnEl.textContent = err?.message || 'Horas inválidas.';
     box.classList.add('is-exceeded');
   }
+}
+
+function updateModalEventDuration() {
+  const form = document.querySelector('#form-sp-event');
+  if (!form) return;
+  const hoursInput = form.elements.namedItem('horas_brutas');
+  const inicio = form.elements.namedItem('data_inicio')?.value || '';
+  const fim = form.elements.namedItem('data_fim')?.value || '';
+  const retorno = Boolean(form.elements.namedItem('retorno_diario')?.checked);
+  const campoImpacto = form.elements.namedItem('campo_impacto')?.value || 'HDP';
+  try {
+    const res = resumirManutencaoSimulada({
+      data_inicio: inicio,
+      data_fim: fim,
+      retorno_diario: retorno,
+      horas_brutas: undefined,
+      expurgada: false,
+      expurgo_horas: 0,
+      campo_impacto: campoImpacto
+    });
+    if (hoursInput) hoursInput.value = String(res.horas_brutas);
+  } catch {
+    if (hoursInput) hoursInput.value = '';
+  }
+  updateModalHoursControl();
 }
 
 function computeRescheduledHours(item, newStart, newEnd) {
@@ -677,7 +742,11 @@ function openEventModal(mode, item = null) {
     removeBtn.hidden = true;
 
     const defaultDate = `${state.year}-01-15`;
-    form.elements.namedItem('ug').value = state.filterUg || (ugs[0] ? String(ugs[0].ug) : 'ALL');
+    const [selectedUg, ...otherUgs] = unitFilter.values();
+    const defaultUg = [...ugs.map((g) => String(g.ug)), 'ALL'].find((ug) => (
+      otherUgs.length === 0 && unitFilterKey(state.scenario.cod_ceg, ug) === selectedUg
+    ));
+    form.elements.namedItem('ug').value = defaultUg ?? (ugs[0] ? String(ugs[0].ug) : 'ALL');
     form.elements.namedItem('tipo_codigo').value = 'MPP1';
     form.elements.namedItem('campo_impacto').value = 'HDP';
     form.elements.namedItem('classificacao').value = 'GUM';
@@ -686,6 +755,7 @@ function openEventModal(mode, item = null) {
     form.elements.namedItem('expurgo_horas').value = '0';
     form.elements.namedItem('destino_expurgo').value = 'HRD';
     form.elements.namedItem('estagio').value = 'Planejado';
+    updateModalEventDuration();
   } else {
     state.editingContext = {
       mode: item.origin === 'official' ? 'override_official' : 'edit_sim',
@@ -806,7 +876,7 @@ async function saveCurrentScenario() {
     state.savedSignature = scenarioSignature(sc);
     state.baselineEval = evaluateScenarioProjection(state.dados, sc);
     renderWorkspace();
-    showToast('Alterações salvas no cenário (Plano Oficial preservado).');
+    showToast('Alterações salvas no cenário (Plano Oficial preservado).', 'success');
   } catch (err) {
     showBanner(err?.message || 'Não foi possível salvar o cenário.', 'error');
   } finally {
@@ -848,7 +918,7 @@ async function exportScenarioExcel() {
     origem: originLabel(it)
   }));
   if (!events.length) {
-    showToast('Não há manutenções neste cenário para exportar.');
+    showToast('Não há manutenções neste cenário para exportar.', 'warning');
     return;
   }
 
@@ -880,7 +950,7 @@ async function exportScenarioExcel() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 0);
-    showToast('Planilha do cenário exportada para Excel.');
+    showToast('Planilha do cenário exportada para Excel.', 'success');
   } catch (err) {
     showBanner(err?.message || 'Erro ao exportar Excel.', 'error');
   } finally {
@@ -888,9 +958,14 @@ async function exportScenarioExcel() {
   }
 }
 
-async function selectScenarioById(id) {
+async function selectScenarioById(id, { discardConfirmed = false } = {}) {
   if (!id) return;
-  if (isDirty() && !window.confirm('Existem alterações não salvas neste cenário. Deseja descartá-las e trocar de cenário?')) {
+  if (!discardConfirmed && isDirty() && !await confirmAction({
+    title: 'Trocar de cenário',
+    message: 'As alterações não salvas do cenário atual serão descartadas.',
+    confirmLabel: 'Trocar de cenário',
+    variant: 'danger'
+  })) {
     document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
     return;
   }
@@ -900,10 +975,12 @@ async function selectScenarioById(id) {
     state.scenario = normalizeScenario(raw, state.dados);
     state.savedSignature = scenarioSignature(state.scenario);
     state.baselineEval = evaluateScenarioProjection(state.dados, state.scenario);
-    state.filterUg = '';
-    state.filterType = '';
+    unitFilter.clear();
+    typeFilter.clear();
     state.filterOrigin = '';
     state.filterSearch = '';
+    document.querySelector('#sp-filter-polo').value = '';
+    populatePlantFilters([state.scenario.cod_ceg]);
     document.querySelector('#sp-filter-origin').value = '';
     document.querySelector('#sp-filter-search').value = '';
 
@@ -918,7 +995,7 @@ async function selectScenarioById(id) {
   }
 }
 
-async function loadInitialData() {
+async function loadInitialData({ discardConfirmed = false } = {}) {
   const [dados, scenariosRes] = await Promise.all([
     getJson('/api/fid-simulator/data'),
     getJson('/api/fid-simulator/scenarios')
@@ -936,51 +1013,44 @@ async function loadInitialData() {
 
   const urlId = Number(new URLSearchParams(window.location.search).get('scenario'));
   const target = state.catalogScenarios.find((s) => Number(s.id) === urlId) || state.catalogScenarios[0];
-  await selectScenarioById(target.id);
+  await selectScenarioById(target.id, { discardConfirmed });
 }
 
 function bindEvents() {
+  updateGanttScale = bindGanttScale(document.querySelector('#sp-gantt-scale'), document.querySelector('#sp-gantt-container'));
+  yearRange = createYearRange(document.querySelector('#sp-filter-year'), {
+    currentYear, minYear: currentYear - 1, maxYear: currentYear + 5,
+    onChange: (year, endYear) => {
+      state.year = year;
+      state.endYear = endYear;
+      renderWorkspace();
+    }
+  });
+  plantFilter = createMultiSelectFilter(document.querySelector('#sp-filter-plant'), 'plant', renderWorkspace);
+  unitFilter = createMultiSelectFilter(document.querySelector('#sp-filter-ug'), 'unit', renderWorkspace);
+  typeFilter = createMultiSelectFilter(document.querySelector('#sp-filter-type'), 'type', renderWorkspace);
+  document.querySelector('#sp-filter-polo').addEventListener('change', () => {
+    populatePlantFilters();
+    renderWorkspace();
+  });
   document.querySelector('#menu-button')?.addEventListener('click', () => {
     document.querySelector('#sidebar')?.classList.toggle('open');
   });
 
-  document.querySelector('#sp-refresh')?.addEventListener('click', () => {
-    if (isDirty() && !window.confirm('Descartar alterações não salvas e recarregar dados?')) return;
-    void loadInitialData();
+  document.querySelector('#sp-refresh')?.addEventListener('click', async () => {
+    if (isDirty() && !await confirmAction({
+      title: 'Recarregar dados',
+      message: 'As alterações não salvas do cenário atual serão descartadas.',
+      confirmLabel: 'Recarregar dados',
+      variant: 'danger'
+    })) return;
+    void loadInitialData({ discardConfirmed: true });
   });
 
   document.querySelector('#sp-scenario-select')?.addEventListener('change', (e) => {
     void selectScenarioById(Number(e.target.value));
   });
 
-  document.querySelector('#sp-filter-year')?.addEventListener('change', (e) => {
-    state.year = Number(e.target.value);
-    renderWorkspace();
-  });
-  document.querySelector('#btn-sp-year-prev')?.addEventListener('click', () => {
-    const sel = document.querySelector('#sp-filter-year');
-    if (sel.selectedIndex > 0) {
-      sel.selectedIndex -= 1;
-      state.year = Number(sel.value);
-      renderWorkspace();
-    }
-  });
-  document.querySelector('#btn-sp-year-next')?.addEventListener('click', () => {
-    const sel = document.querySelector('#sp-filter-year');
-    if (sel.selectedIndex < sel.options.length - 1) {
-      sel.selectedIndex += 1;
-      state.year = Number(sel.value);
-      renderWorkspace();
-    }
-  });
-  document.querySelector('#sp-filter-ug')?.addEventListener('change', (e) => {
-    state.filterUg = e.target.value;
-    renderWorkspace();
-  });
-  document.querySelector('#sp-filter-type')?.addEventListener('change', (e) => {
-    state.filterType = e.target.value;
-    renderWorkspace();
-  });
   document.querySelector('#sp-filter-origin')?.addEventListener('change', (e) => {
     state.filterOrigin = e.target.value;
     renderWorkspace();
@@ -990,12 +1060,14 @@ function bindEvents() {
     renderWorkspace();
   });
   document.querySelector('#btn-sp-clear-filters')?.addEventListener('click', () => {
-    state.filterUg = '';
-    state.filterType = '';
+    state.year = currentYear;
+    state.endYear = currentYear;
+    unitFilter.clear();
+    typeFilter.clear();
     state.filterOrigin = '';
     state.filterSearch = '';
-    document.querySelector('#sp-filter-ug').value = '';
-    document.querySelector('#sp-filter-type').value = '';
+    document.querySelector('#sp-filter-polo').value = '';
+    populatePlantFilters([]);
     document.querySelector('#sp-filter-origin').value = '';
     document.querySelector('#sp-filter-search').value = '';
     renderWorkspace();
@@ -1018,11 +1090,15 @@ function bindEvents() {
   document.querySelector('#btn-sp-export-excel')?.addEventListener('click', () => void exportScenarioExcel());
   document.querySelector('#btn-sp-save')?.addEventListener('click', () => void saveCurrentScenario());
   document.querySelector('#btn-sp-save-as')?.addEventListener('click', openSaveAsModal);
-  document.querySelector('#btn-sp-discard')?.addEventListener('click', () => {
-    if (state.scenario?.id && window.confirm('Descartar todas as alterações não salvas deste cenário?')) {
-      state.savedSignature = '';
-      void selectScenarioById(state.scenario.id);
-    }
+  document.querySelector('#btn-sp-discard')?.addEventListener('click', async () => {
+    const id = state.scenario?.id;
+    if (!id || !await confirmAction({
+      title: 'Descartar alterações',
+      message: 'O cenário será restaurado à última versão salva.',
+      confirmLabel: 'Descartar alterações',
+      variant: 'danger'
+    })) return;
+    void selectScenarioById(id, { discardConfirmed: true });
   });
   document.querySelector('#btn-sp-excluded')?.addEventListener('click', openExcludedModal);
 
@@ -1049,8 +1125,23 @@ function bindEvents() {
   document.querySelector('#sp-table-body')?.addEventListener('click', handleMaintenanceClick);
 
   const eventForm = document.querySelector('#form-sp-event');
-  eventForm?.addEventListener('input', updateModalHoursControl);
-  eventForm?.addEventListener('change', updateModalHoursControl);
+  const handleEventFormChange = (e) => {
+    const fieldName = e?.target?.name;
+    if (fieldName === 'data_inicio') {
+      const iniField = eventForm.elements.namedItem('data_inicio');
+      const fimField = eventForm.elements.namedItem('data_fim');
+      if (iniField?.value && fimField?.value && fimField.value < iniField.value) {
+        fimField.value = iniField.value;
+      }
+    }
+    if (fieldName === 'data_inicio' || fieldName === 'data_fim' || fieldName === 'retorno_diario') {
+      updateModalEventDuration();
+    } else {
+      updateModalHoursControl();
+    }
+  };
+  eventForm?.addEventListener('input', handleEventFormChange);
+  eventForm?.addEventListener('change', handleEventFormChange);
   eventForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const sc = state.scenario;
@@ -1123,7 +1214,7 @@ function bindEvents() {
       showToast('Manutenção adicionada ao cenário.');
     }
 
-    state.year = Number(dataInicio.slice(0, 4)) || state.year;
+    showEventPeriod(dataInicio, dataFim);
     document.querySelector('#modal-sp-event').close();
     renderWorkspace();
   });
@@ -1174,7 +1265,7 @@ function bindEvents() {
       state.catalogScenarios = Array.isArray(scenariosRes?.items) ? scenariosRes.items : [];
       state.savedSignature = '';
       await selectScenarioById(created.id);
-      showToast(`Cópia "${name}" criada com sucesso.`);
+      showToast(`Cópia "${name}" criada com sucesso.`, 'success');
     } catch (err) {
       feedback.textContent = err?.message || 'Não foi possível salvar a cópia.';
     }
@@ -1239,11 +1330,7 @@ function bindEvents() {
       }
     }
 
-    const startYear = Number(newStart.slice(0, 4));
-    const endYear = Number(newEnd.slice(0, 4));
-    if (Number.isFinite(startYear) && state.year !== startYear && state.year !== endYear) {
-      state.year = startYear;
-    }
+    showEventPeriod(newStart, newEnd);
 
     state.pendingReschedule = null;
     spRescheduleDialog.close();

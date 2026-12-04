@@ -1,10 +1,11 @@
 import { getJson } from './api.js';
 import { openUserAccess } from './settings-user-access.js';
 import { loadRbacSettings } from './settings-rbac.js';
-import { loadOnsSyncSettings, stopOnsSyncPolling } from './settings-ons-sync.js';
-import { loadMppSettings } from './settings-mpp.js';
+import { loadOnsSyncSettings, stopOnsSyncPolling } from './settings-ons-sync.js?v=20261204-9';
+import { loadMppSettings } from './settings-mpp.js?v=20261204-9';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
+import { createToast } from './ui-feedback.mjs?v=20261204-9';
 
 const state = {
   uhes: [],
@@ -43,7 +44,6 @@ const state = {
   employeeOriginalPhotoDataUrl: null,
   employeeSelectedPhotoDataUrl: null,
   employeePhotoRequestId: 0,
-  toastTimer: null,
   isAdmin: false
 };
 
@@ -57,6 +57,7 @@ const companyForm = document.querySelector('#company-form');
 const companyDialog = document.querySelector('#company-dialog');
 const assetForm = document.querySelector('#asset-form');
 const assetDialog = document.querySelector('#asset-dialog');
+const showToast = createToast('#settings-toast', 2800);
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -79,14 +80,6 @@ function formatNumber(value, maximumFractionDigits = 3) {
   return Number.isFinite(number)
     ? number.toLocaleString('pt-BR', { maximumFractionDigits })
     : '—';
-}
-
-function showToast(message) {
-  const toast = document.querySelector('#settings-toast');
-  toast.textContent = message;
-  toast.classList.add('visible');
-  clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => toast.classList.remove('visible'), 2800);
 }
 
 /** Retorna somente as UHEs que correspondem ao texto livre da barra de busca. */
@@ -414,7 +407,7 @@ async function saveUhe(event) {
     );
     closeDialog();
     await loadUhes();
-    showToast(isEditing ? 'UHE atualizada com sucesso.' : 'UHE cadastrada com sucesso.');
+    showToast(isEditing ? 'UHE atualizada com sucesso.' : 'UHE cadastrada com sucesso.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -745,7 +738,7 @@ async function saveEmployee(event) {
     );
     closeEmployeeDialog();
     await loadEmployees();
-    showToast(isEditing ? 'Funcionário atualizado com sucesso.' : 'Funcionário cadastrado com sucesso.');
+    showToast(isEditing ? 'Funcionário atualizado com sucesso.' : 'Funcionário cadastrado com sucesso.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -853,7 +846,7 @@ async function saveArea(event) {
     areaDialog.close();
     await loadAreas();
     state.employeesLoaded = false;
-    showToast(editing ? 'Área atualizada com sucesso.' : 'Área cadastrada com sucesso.');
+    showToast(editing ? 'Área atualizada com sucesso.' : 'Área cadastrada com sucesso.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -944,7 +937,7 @@ async function saveCompany(event) {
     } catch {
       // A empresa já foi salva; os catálogos dependentes serão atualizados no próximo acesso.
     }
-    showToast(editing ? 'Empresa atualizada com sucesso.' : 'Empresa cadastrada com sucesso.');
+    showToast(editing ? 'Empresa atualizada com sucesso.' : 'Empresa cadastrada com sucesso.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -1089,7 +1082,7 @@ async function selectAsset(asset) {
     renderAssetChildren(Array.isArray(data.items) ? data.items : []);
   } catch (error) {
     body.innerHTML = `<tr><td colspan="4" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-    showToast(error.message);
+    showToast(error.message, 'error');
   }
 }
 
@@ -1205,7 +1198,7 @@ async function openAssetDialog(id = null, defaultParent = null) {
       const data = await getJson(`/api/settings/ativos/${encodeURIComponent(state.assetEditingId)}`);
       item = data.item;
     } catch (error) {
-      showToast(error.message);
+      showToast(error.message, 'error');
       return;
     }
   }
@@ -1257,7 +1250,7 @@ async function saveAsset(event) {
       hierarchyLevel: data.item.hierarchyLevel,
       hasChildren: false
     });
-    showToast(editing ? 'Ativo atualizado com sucesso.' : 'Ativo cadastrado com sucesso.');
+    showToast(editing ? 'Ativo atualizado com sucesso.' : 'Ativo cadastrado com sucesso.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -1267,7 +1260,7 @@ async function saveAsset(event) {
 
 async function selectConfiguration(configuration) {
   if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'ons-sync', 'mpp-config'].includes(configuration)) {
-    showToast('Este cadastro ainda não está disponível.');
+    showToast('Este cadastro ainda não está disponível.', 'warning');
     return;
   }
   document.querySelectorAll('[data-configuration]').forEach((button) => {
@@ -1291,7 +1284,7 @@ async function selectConfiguration(configuration) {
     } catch (error) {
       document.querySelector('#uhe-table-body').innerHTML =
         `<tr><td colspan="9" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-      showToast(error.message);
+      showToast(error.message, 'error');
     }
   }
   if (configuration === 'perfis') await loadRbacSettings(state.isAdmin);
@@ -1303,7 +1296,7 @@ async function selectConfiguration(configuration) {
     } catch (error) {
       document.querySelector('#employee-table-body').innerHTML =
         `<tr><td colspan="5" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-      showToast(error.message);
+      showToast(error.message, 'error');
     }
   }
   if (configuration === 'areas' && !state.areasLoaded) {
@@ -1311,7 +1304,7 @@ async function selectConfiguration(configuration) {
       await loadAreas();
     } catch (error) {
       document.querySelector('#area-table-body').innerHTML = `<tr><td colspan="4" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-      showToast(error.message);
+      showToast(error.message, 'error');
     }
   }
   if (configuration === 'empresas' && !state.configuredCompaniesLoaded) {
@@ -1319,7 +1312,7 @@ async function selectConfiguration(configuration) {
       await loadCompanies();
     } catch (error) {
       document.querySelector('#company-table-body').innerHTML = `<tr><td colspan="6" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-      showToast(error.message);
+      showToast(error.message, 'error');
     }
   }
   if (configuration === 'ativos' && !state.assetCatalogsLoaded) {
@@ -1327,7 +1320,7 @@ async function selectConfiguration(configuration) {
       await loadAssetCatalogs();
     } catch (error) {
       document.querySelector('#asset-tree').innerHTML = `<li class="asset-empty">${escapeHtml(error.message)}</li>`;
-      showToast(error.message);
+      showToast(error.message, 'error');
     }
   }
 }
@@ -1362,7 +1355,7 @@ function bindInteractions() {
     } catch (error) {
       document.querySelector('#employee-table-body').innerHTML =
         `<tr><td colspan="5" class="table-message">${escapeHtml(error.message)}</td></tr>`;
-      showToast(error.message);
+      showToast(error.message, 'error');
     }
   });
   document.querySelector('#employee-dialog-close-button').addEventListener('click', closeEmployeeDialog);
@@ -1390,8 +1383,8 @@ function bindInteractions() {
   companyForm.addEventListener('submit', saveCompany);
   companyDialog.addEventListener('click', (event) => { if (event.target === companyDialog) companyDialog.close(); });
 
-  document.querySelector('#asset-uhe-select').addEventListener('change', () => void loadAssetRoots().catch((error) => showToast(error.message)));
-  document.querySelector('#refresh-assets-button').addEventListener('click', () => void loadAssetRoots().catch((error) => showToast(error.message)));
+  document.querySelector('#asset-uhe-select').addEventListener('change', () => void loadAssetRoots().catch((error) => showToast(error.message, 'error')));
+  document.querySelector('#refresh-assets-button').addEventListener('click', () => void loadAssetRoots().catch((error) => showToast(error.message, 'error')));
   document.querySelector('#new-asset-button').addEventListener('click', () => void openAssetDialog());
   document.querySelector('#new-child-asset-button').addEventListener('click', () => {
     if (state.selectedAsset) void openAssetDialog(null, state.selectedAsset);

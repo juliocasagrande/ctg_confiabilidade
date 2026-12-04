@@ -276,6 +276,9 @@ async function executeRecalculateKpiProjections({ plantIds = null } = {}) {
     if (!row.uhe_id || !row.ug || !ym) continue;
     maintByKey.set(`${row.uhe_id}|${row.ug}|${ym}`, {
       hdp: Math.max(0, Number(row.hdp_programado) || 0),
+      hedp: Math.max(0, Number(row.hedp_programado) || 0),
+      hdf: Math.max(0, Number(row.hdf_forcado) || 0),
+      hedf: Math.max(0, Number(row.hedf_forcado) || 0),
       hrd: Math.max(0, Number(row.hrd_expurgado) || 0),
       hdce: Math.max(0, Number(row.hdce_expurgado) || 0)
     });
@@ -339,21 +342,25 @@ async function executeRecalculateKpiProjections({ plantIds = null } = {}) {
         const hdce = slot ? Math.min(hp, slot.hdce) : 0;
         const hrd = slot ? Math.min(Math.max(0, hp - hdce), slot.hrd) : 0;
         const hdp = slot ? Math.min(Math.max(0, hp - hdce - hrd), slot.hdp) : 0;
-        const blocked = hdp + hrd + hdce;
+        const hedp = slot ? Math.min(Math.max(0, hp - hdce - hrd - hdp), slot.hedp) : 0;
+        const blocked = hdp + hedp + hrd + hdce;
 
         let hdfRaw;
-        if (hdfAjustTotal !== null) {
+        if (slot && (slot.hdf > 0 || slot.hedf > 0)) {
+          hdfRaw = slot.hdf;
+        } else if (hdfAjustTotal !== null) {
           hdfRaw = Math.max(0, hdfAjustTotal / nrUgsOns);
         } else {
           hdfRaw = blocked >= hp - 1e-6 ? 0 : teifaProj * hp;
         }
         const hdf = Math.min(Math.max(0, hp - blocked), hdfRaw);
-        const hs = Math.max(0, hp - blocked - hdf);
+        const hedf = slot ? Math.min(Math.max(0, hp - blocked - hdf), slot.hedf) : 0;
+        const hs = Math.max(0, hp - blocked - hdf - hedf);
         const p = ug.powerMw > 0 ? ug.powerMw : 1;
 
-        numTeifa += p * hdf;
-        denTeifa += p * (hdf + hs + hdce + hrd);
-        numTeip += p * hdp;
+        numTeifa += p * (hdf + hedf);
+        denTeifa += p * (hdf + hedf + hs + hdce + hrd);
+        numTeip += p * (hdp + hedp);
         denTeip += p * hp;
       }
 

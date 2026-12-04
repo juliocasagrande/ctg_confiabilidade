@@ -51,6 +51,10 @@ Para verificar a sintaxe dos arquivos do back-end:
 npm run check
 ```
 
+## Situação UGs
+
+A página `/ug-status.html` apresenta horímetros e situações das UGs por polo, filtros, KPIs e comparação entre usinas. Os fatores iniciais são configurados manualmente; o modo **Automático (PI System)** passa a usar a base histórica mais as novas horas confirmadas pelo PI. As leituras são compartilhadas a cada 30 segundos. Consulte [a configuração, a fórmula e a operação do coletor](docs/SITUACAO_UGS.md).
+
 ## Estrutura
 
 ```text

@@ -1,6 +1,7 @@
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
+import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import {
   mesDe,
   moverMes,
@@ -8,7 +9,7 @@ import {
   construirEdicoesPlano,
   calcularProjecao2028,
   resolverSinUsinasNoMes
-} from './fid-engine.mjs';
+} from './fid-engine.mjs?v=20261204-5';
 
 const CEG_JUPIA = 'UHE.PH.SP.001282-3.01';
 const POLOS_ORDEM = ['Polo Chavantes', 'Polo Capivara', 'Polo Jupiá', 'Polo Ilha Solteira'];
@@ -196,9 +197,27 @@ function renderCharts() {
     animationDuration: 300,
     textStyle: { fontFamily: 'Inter, sans-serif' },
     tooltip: {
-      trigger: 'axis', confine: true, axisPointer: { type: 'shadow' },
-      backgroundColor: p.bg, borderColor: p.grid, textStyle: { color: p.text, fontSize: 11 },
-      valueFormatter: (v) => (v == null ? '—' : `${fmtNum(v, 3)}%`)
+      ...tooltipChrome({ trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, isDark: p.dark }),
+      formatter: (params) => {
+        const items = Array.isArray(params) ? params : [params];
+        const faixa = faixas[items[0]?.dataIndex];
+        if (!faixa) return '';
+        const delta = faixa.delta_2028_2022_pp;
+        return renderTooltipCard({
+          title: `Faixa ${faixa.faixa} · ${faixa.faixa_label}`,
+          subtitle: `${faixa.usinas_sin} usina(s) · ${faixa.ugs_sin} UG(s)`,
+          rows: items.map((it) => ({
+            label: it.seriesName,
+            value: it.value == null ? '—' : `${fmtNum(it.value, 3)}%`,
+            color: typeof it.color === 'string' ? it.color : ''
+          })),
+          summary: delta != null ? {
+            label: 'Variação (2028 vs 2022)',
+            value: `${delta > 0 ? '+' : ''}${fmtNum(delta, 3)} p.p.`
+          } : null,
+          isDark: p.dark
+        });
+      }
     },
     legend: { top: 2, left: 10, right: 10, textStyle: { color: p.text, fontSize: 11 } },
     grid: { top: 40, left: 14, right: 16, bottom: 20, containLabel: true },
@@ -224,17 +243,24 @@ function renderCharts() {
     animationDuration: 300,
     textStyle: { fontFamily: 'Inter, sans-serif' },
     tooltip: {
-      trigger: 'axis', confine: true, axisPointer: { type: 'shadow' },
-      backgroundColor: p.bg, borderColor: p.grid, textStyle: { color: p.text, fontSize: 11 },
+      ...tooltipChrome({ trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true, isDark: p.dark }),
       formatter: (params) => {
         const items = Array.isArray(params) ? params : [params];
         const row = ordCtg[items[0]?.dataIndex];
-        const head = `<strong>${escapeHtml(row?.usina || items[0]?.axisValue || '')}</strong>`;
-        const body = items.map((it) => `${it.marker} ${escapeHtml(it.seriesName)}: <strong>${it.value == null ? '—' : `${fmtNum(it.value, 2)}%`}</strong>`).join('<br/>');
         const note = row?.cod_ceg === CEG_JUPIA
-          ? '<div style="margin-top:5px;padding-top:5px;border-top:1px solid rgba(154,176,196,.25);font-size:10.5px">Jupiá possui ref. específica MME 709/2022 (91,076%); linha mostra Faixa 3 para referência.</div>'
+          ? 'Jupiá possui ref. específica MME 709/2022 (91,076%); linha mostra Faixa 3 para referência.'
           : '';
-        return `${head}<br/>${body}${note}`;
+        return renderTooltipCard({
+          title: row?.usina || items[0]?.axisValue || '',
+          badge: row?.faixa ? `Faixa ${row.faixa}` : '',
+          rows: items.map((it) => ({
+            label: it.seriesName,
+            value: it.value == null ? '—' : `${fmtNum(it.value, 2)}%`,
+            color: typeof it.color === 'string' ? it.color : ''
+          })),
+          note,
+          isDark: p.dark
+        });
       }
     },
     legend: { top: 2, left: 10, right: 10, type: 'scroll', textStyle: { color: p.text, fontSize: 11 } },

@@ -198,3 +198,52 @@ test('bulk search text covers every column and matches case/accent-insensitively
   assert.equal(matchesBulkSearch(autoAllHay, 'opcional'), false);
 });
 
+test('toggling retorno_diario in BulkSpreadsheet delegates to prepareChanges and undoes/redoes atomically', async () => {
+  const { BulkSpreadsheet, createMaintenanceColumns } = await gridModule;
+  const rows = [row({ data_inicio: '2027-07-30', data_fim: '2027-11-26', horas_brutas: 2880, retorno_diario: false })];
+  let commits = 0;
+  const grid = Object.create(BulkSpreadsheet.prototype);
+  Object.assign(grid, {
+    rows,
+    columns: createMaintenanceColumns(catalog),
+    undoStack: [],
+    redoStack: [],
+    renderedRows: new Map(),
+    paintedCells: new Set(),
+    editing: null,
+    createCellEditor: () => {},
+    ensureRowVisible() {},
+    cell() { return { tagName: 'TD' }; },
+    finishEditing() {},
+    prepareChanges(changes, editedKeys) {
+      if (editedKeys.has('horas_brutas')) return changes;
+      const out = [...changes];
+      for (const change of changes) {
+        if (change.key === 'retorno_diario') {
+          const dias = 120;
+          const nextHours = dias * (change.after ? 12 : 24);
+          out.push({ row: change.row, key: 'horas_brutas', before: change.row.horas_brutas, after: nextHours });
+        }
+      }
+      return out;
+    },
+    sync() {},
+    onCommit() { commits += 1; },
+    paint() {},
+    focus() {}
+  });
+
+  grid.startEditing({ r: 0, c: 8 });
+  assert.equal(commits, 1);
+  assert.equal(rows[0].retorno_diario, true);
+  assert.equal(rows[0].horas_brutas, 1440);
+
+  grid.undo();
+  assert.equal(rows[0].retorno_diario, false);
+  assert.equal(rows[0].horas_brutas, 2880);
+
+  grid.undo(true);
+  assert.equal(rows[0].retorno_diario, true);
+  assert.equal(rows[0].horas_brutas, 1440);
+});
+

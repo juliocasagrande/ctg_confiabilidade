@@ -56,6 +56,15 @@ Desktop.ini
 *.7z
 *.tar.gz
 
+# Estado local do coletor PI (distribuir somente código e inventário).
+Ajustes/pi_ug_realtime/.venv/
+Ajustes/pi_ug_realtime/__pycache__/
+Ajustes/pi_ug_realtime/artifacts/
+Ajustes/pi_ug_realtime/*.sqlite*
+Ajustes/pi_ug_realtime/collector.lock
+Ajustes/pi_ug_realtime/hours.csv
+backend/scripts/__pycache__/
+
 # Arquivos do latex
 *.aux
 *.log

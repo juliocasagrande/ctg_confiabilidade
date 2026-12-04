@@ -156,6 +156,7 @@ async function listAvailabilityAnalytics(filters = {}) {
       FROM dbo.vPLAN_MANUTENCAO_UGS
       WHERE PLANO = 'Sim'
         AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
+        AND UPPER(LTRIM(RTRIM(ISNULL(TIPO, '')))) NOT IN ('HDF', 'HEDF')
         AND UPPER(LTRIM(RTRIM(ISNULL(CLASSIFICACAO, '')))) IN ('GIM', 'GMT', 'GIS', 'GMP')
         AND (@plant IS NULL OR UHE_ID = @plant)
         AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
@@ -175,8 +176,9 @@ async function listAvailabilityAnalytics(filters = {}) {
         FROM dbo.vPLAN_MANUTENCAO_UGS
         WHERE PLANO = 'Sim'
           AND UPPER(LTRIM(RTRIM(ISNULL(STATUS, '')))) NOT LIKE 'CANCELAD%'
+          AND UPPER(LTRIM(RTRIM(ISNULL(TIPO, '')))) NOT IN ('HDF', 'HEDF')
           AND (@onlyBaseline = 0 OR BASELINE = 'Sim')
-          AND (@year IS NULL OR ANO = @year)
+          AND (@year IS NULL OR (INICIO < DATEFROMPARTS(@year + 1, 1, 1) AND TERMINO >= DATEFROMPARTS(@year, 1, 1)))
           AND (@plant IS NULL OR UHE_ID = @plant)
           AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
         ORDER BY INICIO, UHE, UG, PLAN_ID;
@@ -204,6 +206,7 @@ async function listAvailabilityAnalytics(filters = {}) {
 
   for (const row of mensalLinhas) {
     const ym = String(row.mes || '').slice(0, 7);
+    if (year !== null && !ym.startsWith(`${year}-`)) continue;
     if (!porMesMap.has(ym)) {
       const [yy, mm] = ym.split('-').map(Number);
       porMesMap.set(ym, {
@@ -218,9 +221,9 @@ async function listAvailabilityAnalytics(filters = {}) {
       });
     }
     const mAcc = porMesMap.get(ym);
-    const hdp = Number(row.hdp_programado) || 0;
+    const hdp = (Number(row.hdp_programado) || 0) + (Number(row.hedp_programado) || 0);
     const exp = Number(row.horas_expurgadas) || 0;
-    const bruto = Number(row.horas_brutas) || 0;
+    const bruto = hdp + exp;
     if (row.tem_mod) mAcc.mod += hdp;
     else if (row.tem_mpp) mAcc.mpp += hdp;
     else mAcc.outras += hdp;

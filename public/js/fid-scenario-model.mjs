@@ -15,12 +15,12 @@ import {
   construirEdicoesPlano,
   resumirManutencaoSimulada,
   ratearManutencaoSimulada
-} from './fid-engine.mjs?v=20261202-4';
+} from './fid-engine.mjs?v=20261204-5';
 
 export const MPP_ONLY_TYPES = new Set(['MPP0', 'MPP1', 'MPP2']);
 
 const VALID_CAMPOS_IMPACTO = new Set(['HDP', 'HDF', 'HEDP', 'HEDF']);
-const ORDEM_CAMPOS_RATEIO = ['HDF', 'HEDF', 'HDP', 'HEDP', 'HDCE', 'HRD'];
+const ORDEM_CAMPOS_RATEIO = ['HDCE', 'HRD', 'HDP', 'HEDP', 'HDF', 'HEDF'];
 
 /** Converte valores numéricos opcionais preservando zero e tratando vazio como undefined. */
 export function optionalHours(value) {
@@ -243,6 +243,7 @@ export function buildFilteredOfficialEditions(dados, {
   const diasBloqueio = new Map();
   const diasHrd = new Map();
   const diasHdce = new Map();
+  const extraPorMes = new Map();
   const avisos = [];
 
   for (const ev of (dados.manutencoes_eventos || [])) {
@@ -264,7 +265,7 @@ export function buildFilteredOfficialEditions(dados, {
     const horasBrutasRaw = ev.horas_brutas !== undefined && ev.horas_brutas !== null && ev.horas_brutas !== ''
       ? Number(ev.horas_brutas)
       : durOriginal * taxaPadrao;
-    if (!Number.isFinite(horasBrutasRaw) || horasBrutasRaw < 0) continue;
+    if (!Number.isFinite(horasBrutasRaw) || horasBrutasRaw <= 0) continue;
 
     const maxBrutasOriginal = durOriginal * 24;
     const dur = horasBrutasRaw > maxBrutasOriginal + 1e-6
@@ -273,6 +274,8 @@ export function buildFilteredOfficialEditions(dados, {
     const taxaDia = Math.min(24, horasBrutasRaw / dur);
     let expRestante = Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0));
     const destExp = (ev.destino_expurgo === 'HDCE' || ev.destino_ons === 'HDCE') ? 'HDCE' : 'HRD';
+    const tipoUp = String(ev.campo_impacto || ev.tipo_manut || '').trim().toUpperCase();
+    const campoImpacto = ['HDF', 'HEDF', 'HEDP'].includes(tipoUp) ? tipoUp : 'HDP';
 
     for (let i = 0; i < dur; i += 1) {
       const dt = new Date(dIni.getTime() + i * 86400000);
@@ -284,17 +287,32 @@ export function buildFilteredOfficialEditions(dados, {
 
       if (mes < mesMin || mes > mesMax) continue;
 
-      const chaveDia = `${ugNum}|${diaIso}`;
-      const bloqD = Math.min(24, expD + indD);
-      if (bloqD > (diasBloqueio.get(chaveDia) || 0)) {
-        diasBloqueio.set(chaveDia, bloqD);
-      }
+      if (campoImpacto === 'HDP') {
+        const chaveDia = `${ugNum}|${diaIso}`;
+        const bloqD = Math.min(24, expD + indD);
+        if (bloqD > (diasBloqueio.get(chaveDia) || 0)) {
+          diasBloqueio.set(chaveDia, bloqD);
+        }
 
-      if (aplicarExpurgos && expD > 0) {
-        if (destExp === 'HDCE') {
-          if (expD > (diasHdce.get(chaveDia) || 0)) diasHdce.set(chaveDia, Math.min(24, expD));
-        } else if (expD > (diasHrd.get(chaveDia) || 0)) {
-          diasHrd.set(chaveDia, Math.min(24, expD));
+        if (aplicarExpurgos && expD > 0) {
+          if (destExp === 'HDCE') {
+            if (expD > (diasHdce.get(chaveDia) || 0)) diasHdce.set(chaveDia, Math.min(24, expD));
+          } else if (expD > (diasHrd.get(chaveDia) || 0)) {
+            diasHrd.set(chaveDia, Math.min(24, expD));
+          }
+        }
+      } else {
+        const key = `${mes}|${ugNum}`;
+        let ex = extraPorMes.get(key);
+        if (!ex) {
+          ex = { HDF: 0, HEDF: 0, HEDP: 0, HRD: 0, HDCE: 0 };
+          extraPorMes.set(key, ex);
+        }
+        if (aplicarExpurgos) {
+          if (indD > 0) ex[campoImpacto] += indD;
+          if (expD > 0) ex[destExp] += expD;
+        } else {
+          ex[campoImpacto] += expD + indD;
         }
       }
     }
@@ -307,7 +325,7 @@ export function buildFilteredOfficialEditions(dados, {
     const key = `${mes}|${ugStr}`;
     let slot = acumuladoMes.get(key);
     if (!slot) {
-      slot = { HDP: 0, HRD: 0, HDCE: 0 };
+      slot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
       acumuladoMes.set(key, slot);
     }
     if (aplicarExpurgos) {
@@ -323,23 +341,54 @@ export function buildFilteredOfficialEditions(dados, {
     }
   }
 
+  for (const [key, ex] of extraPorMes.entries()) {
+    let slot = acumuladoMes.get(key);
+    if (!slot) {
+      slot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
+      acumuladoMes.set(key, slot);
+    }
+    slot.HDF += ex.HDF;
+    slot.HEDF += ex.HEDF;
+    slot.HEDP += ex.HEDP;
+    slot.HRD += ex.HRD;
+    slot.HDCE += ex.HDCE;
+  }
+
   const edicoes = {};
   for (const [key, vals] of acumuladoMes.entries()) {
     const mes = key.split('|')[0];
     const hp = horasMes(mes);
+    let rem = hp;
+    const alloc = (raw) => {
+      const val = Number(Math.min(rem, raw).toFixed(6));
+      rem = Math.max(0, rem - val);
+      return val;
+    };
+    const slot = {};
     if (aplicarExpurgos) {
-      const hdce = Number(Math.min(hp, vals.HDCE).toFixed(6));
-      const hrd = Number(Math.min(Math.max(0, hp - hdce), vals.HRD).toFixed(6));
-      const hdp = Number(Math.min(Math.max(0, hp - hdce - hrd), vals.HDP).toFixed(6));
-      const slot = {};
+      const hdce = alloc(vals.HDCE);
+      const hrd = alloc(vals.HRD);
+      const hdp = alloc(vals.HDP);
+      const hedp = alloc(vals.HEDP);
+      const hdf = alloc(vals.HDF);
+      const hedf = alloc(vals.HEDF);
       if (hdp > 0) slot.HDP = hdp;
+      if (hdf > 0) slot.HDF = hdf;
+      if (hedp > 0) slot.HEDP = hedp;
+      if (hedf > 0) slot.HEDF = hedf;
       if (hrd > 0) slot.HRD = hrd;
       if (hdce > 0) slot.HDCE = hdce;
-      if (Object.keys(slot).length) edicoes[key] = slot;
     } else {
-      const hdp = Number(Math.min(hp, vals.HDP).toFixed(6));
-      if (hdp > 0) edicoes[key] = { HDP: hdp };
+      const hdp = alloc(vals.HDP);
+      const hedp = alloc(vals.HEDP);
+      const hdf = alloc(vals.HDF);
+      const hedf = alloc(vals.HEDF);
+      if (hdp > 0) slot.HDP = hdp;
+      if (hdf > 0) slot.HDF = hdf;
+      if (hedp > 0) slot.HEDP = hedp;
+      if (hedf > 0) slot.HEDF = hedf;
     }
+    if (Object.keys(slot).length) edicoes[key] = slot;
   }
 
   return { edicoes, avisos };
@@ -363,11 +412,12 @@ export function buildScenarioMergedEditions(dados, scenario, { horizonteOverride
       })
     : { edicoes: {}, avisos: [] };
 
-  const merged = {};
+  const baseByKey = {};
   for (const [k, slot] of Object.entries(filteredPlan.edicoes)) {
-    merged[k] = { ...slot };
+    baseByKey[k] = { ...slot };
   }
 
+  const simByKey = {};
   const avisos = [...filteredPlan.avisos];
   const simHoursByMonth = {};
   const allPlantUgNums = getUgsForCeg(dados, codCeg).map((g) => Number(g.ug));
@@ -395,38 +445,42 @@ export function buildScenarioMergedEditions(dados, scenario, { horizonteOverride
     for (const ugNum of targetUgs) {
       for (const m of rateio.meses) {
         const key = `${m.mes}|${ugNum}`;
-        let slot = merged[key];
-        if (!slot) {
-          slot = {};
-          merged[key] = slot;
+        let simSlot = simByKey[key];
+        if (!simSlot) {
+          simSlot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
+          simByKey[key] = simSlot;
         }
-        const hp = horasMes(m.mes);
-        let somaSlot = CAMPOS.reduce((acc, c) => acc + (slot[c] || 0), 0);
         for (const campo of ORDEM_CAMPOS_RATEIO) {
           const add = Number(m[campo]) || 0;
-          if (add <= 0) continue;
-          const atualTipo = slot[campo] || 0;
-          const outras = somaSlot - atualTipo;
-          const excesso = atualTipo + add + outras - hp;
-          if (excesso > 0 && campo !== 'HRD' && (slot.HRD || 0) > 0) {
-            const oldHrd = slot.HRD;
-            const newHrd = Number(Math.max(0, oldHrd - excesso).toFixed(6));
-            slot.HRD = newHrd;
-            somaSlot += newHrd - oldHrd;
-          }
-          const outrasPos = somaSlot - atualTipo;
-          const applied = Math.min(Math.max(0, hp - outrasPos), atualTipo + add) - atualTipo;
-          if (applied > 0) {
-            const newVal = Number((atualTipo + applied).toFixed(6));
-            slot[campo] = newVal;
-            somaSlot += newVal - atualTipo;
-            if (campo === 'HDP' || campo === 'HDF' || campo === 'HEDP' || campo === 'HEDF') {
-              simHoursByMonth[m.mes] = (simHoursByMonth[m.mes] || 0) + applied;
-            }
-          }
+          if (add > 0) simSlot[campo] += add;
         }
       }
     }
+  }
+
+  const merged = {};
+  for (const key of new Set([...Object.keys(baseByKey), ...Object.keys(simByKey)])) {
+    const mes = key.split('|')[0];
+    const hp = horasMes(mes);
+    let rem = hp;
+    const baseSlot = baseByKey[key] || {};
+    const simSlot = simByKey[key] || {};
+    const slot = {};
+    for (const campo of ORDEM_CAMPOS_RATEIO) {
+      const baseVal = Math.max(0, Number(baseSlot[campo]) || 0);
+      const simVal = Math.max(0, Number(simSlot[campo]) || 0);
+      if (baseVal <= 0 && simVal <= 0) continue;
+      const appliedBase = Number(Math.min(rem, baseVal).toFixed(6));
+      rem = Math.max(0, rem - appliedBase);
+      const appliedSim = Number(Math.min(rem, simVal).toFixed(6));
+      rem = Math.max(0, rem - appliedSim);
+      const totalField = Number((appliedBase + appliedSim).toFixed(6));
+      if (totalField > 0) slot[campo] = totalField;
+      if (appliedSim > 0 && (campo === 'HDP' || campo === 'HDF' || campo === 'HEDP' || campo === 'HEDF')) {
+        simHoursByMonth[mes] = (simHoursByMonth[mes] || 0) + appliedSim;
+      }
+    }
+    if (Object.keys(slot).length) merged[key] = slot;
   }
 
   for (const [key, manualSlot] of Object.entries(scenario.edicoesManuais || {})) {
@@ -600,9 +654,13 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
       const horasBrutas = Math.max(0, Number(ev.horas_brutas) || 0);
       const expurgoHoras = scenario.aplicarExpurgos ? Math.min(horasBrutas, Math.max(0, Number(ev.expurgo_horas) || 0)) : 0;
       const indispHoras = Math.max(0, horasBrutas - expurgoHoras);
-      const duracaoDias = Number(ev.duracao_dias) || (
-        Math.max(1, Math.round((Date.parse(`${dataFim}T00:00:00Z`) - Date.parse(`${dataInicio}T00:00:00Z`)) / 86400000) + 1)
-      );
+      const duracaoDias = ev.duracao_dias !== null && ev.duracao_dias !== undefined && Number.isFinite(Number(ev.duracao_dias))
+        ? Number(ev.duracao_dias)
+        : Math.max(1, Math.round((Date.parse(`${dataFim}T00:00:00Z`) - Date.parse(`${dataInicio}T00:00:00Z`)) / 86400000) + 1);
+      const tipoCodigo = String(ev.tipo_manut || 'OUTROS').trim().toUpperCase();
+      const campoImpacto = VALID_CAMPOS_IMPACTO.has(ev.campo_impacto)
+        ? ev.campo_impacto
+        : (VALID_CAMPOS_IMPACTO.has(tipoCodigo) ? tipoCodigo : 'HDP');
 
       items.push({
         key: `official:${ev.id_evento}`,
@@ -614,8 +672,8 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
         ugLabel: ugMeta?.unitName || ev.ug_str || `UG${String(ugNum).padStart(2, '0')}`,
         ugOrder: ugNum,
         tipo_id: null,
-        tipo_codigo: String(ev.tipo_manut || 'OUTROS').trim().toUpperCase(),
-        campo_impacto: 'HDP',
+        tipo_codigo: tipoCodigo,
+        campo_impacto: campoImpacto,
         data_inicio: dataInicio,
         data_fim: dataFim,
         duracao_dias: duracaoDias,

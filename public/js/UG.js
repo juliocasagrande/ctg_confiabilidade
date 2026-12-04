@@ -2,10 +2,12 @@ import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchUgDashboard } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
+import { createToast } from './ui-feedback.mjs?v=20261204-9';
+import { tooltipChrome, buildAxisTooltipFormatter, buildItemTooltipFormatter } from './chart-tooltip.mjs?v=20261203-1';
 
 let ugData = null;
 let charts = [];
-let toastTimer = null;
+const showToast = createToast('#ug-toast', 2600);
 let ugFilterPlants = [];
 let dashboardRequest = 0;
 
@@ -50,14 +52,6 @@ function getChartPalette() {
 }
 
 /** Exibe uma mensagem não bloqueante no canto da tela. */
-function showToast(message) {
-  const toast = document.querySelector('#ug-toast');
-  toast.textContent = message;
-  toast.classList.add('visible');
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.remove('visible'), 2600);
-}
-
 /** Libera instâncias antes de redesenhar ou trocar o tema. */
 function disposeCharts() {
   charts.splice(0).forEach((chart) => chart.dispose());
@@ -236,7 +230,14 @@ function renderReliabilityChart(data, palette) {
   createChart('#ug-reliability-chart', {
     animationDuration: 500,
     color: [palette.blue, palette.yellow, palette.red],
-    tooltip: { trigger: 'axis', backgroundColor: palette.tooltip, borderColor: palette.axis, textStyle: { color: palette.tooltipText } },
+    tooltip: {
+      ...tooltipChrome({ trigger: 'axis', confine: true }),
+      formatter: buildAxisTooltipFormatter({
+        formatValue: (v, pt) => (pt.seriesName === 'Taxa de Falha'
+          ? `${Number(v).toFixed(3).replace('.', ',')}`
+          : `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`)
+      })
+    },
     legend: { top: 6, left: 34, itemWidth: 18, itemHeight: 5, itemGap: 25, textStyle: { color: palette.text, fontSize: 10 }, data: ['MTBF (h)', 'MTTR (h)', 'Taxa de Falha'] },
     grid: { top: 61, right: 42, bottom: 30, left: 50 },
     xAxis: { type: 'category', boundaryGap: false, data: data.months, axisTick: { show: false }, axisLine: { lineStyle: { color: palette.axis } }, axisLabel: { color: palette.text, fontSize: 10, interval: 1 } },
@@ -257,7 +258,13 @@ function renderReliabilityChart(data, palette) {
 function renderCausesChart(items, palette) {
   createChart('#ug-causes-chart', {
     color: [palette.blueDeep, palette.blue, palette.red, '#4c78a8', palette.yellow, palette.purple],
-    tooltip: { trigger: 'item', formatter: '{b}: {c}%', backgroundColor: palette.tooltip, borderColor: palette.axis, textStyle: { color: palette.tooltipText } },
+    tooltip: {
+      ...tooltipChrome({ trigger: 'item', confine: true }),
+      formatter: buildItemTooltipFormatter({
+        valueLabel: 'Participação',
+        formatValue: (pt) => `${Number(pt.value).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+      })
+    },
     legend: { orient: 'vertical', left: '55%', top: 23, itemWidth: 8, itemHeight: 8, itemGap: 8, textStyle: { color: palette.text, fontSize: 10 } },
     series: [{ type: 'pie', radius: ['38%', '67%'], center: ['27%', '54%'], startAngle: 90, label: { show: true, position: 'inside', color: '#fff', fontSize: 9, formatter: '{c}%' }, labelLine: { show: false }, itemStyle: { borderColor: palette.panel, borderWidth: 1 }, data: items }]
   });
@@ -289,7 +296,15 @@ function renderParetoChart(items, palette) {
     return total ? Number(((accumulated * 100) / total).toFixed(1)) : 0;
   });
   createChart('#ug-pareto-chart', {
-    tooltip: { trigger: 'axis', backgroundColor: palette.tooltip, borderColor: palette.axis, textStyle: { color: palette.tooltipText } },
+    tooltip: {
+      ...tooltipChrome({ trigger: 'axis', axisPointer: { type: 'shadow' }, confine: true }),
+      formatter: buildAxisTooltipFormatter({
+        formatTitle: (name) => String(name || '').replace(/\n/g, ' '),
+        formatValue: (v, pt) => (pt.seriesName === '% Acumulado'
+          ? `${Number(v).toFixed(1).replace('.', ',')}%`
+          : `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`)
+      })
+    },
     legend: { bottom: 0, itemWidth: 18, itemHeight: 6, textStyle: { color: palette.text, fontSize: 10 }, data: ['Horas Indisponíveis', '% Acumulado'] },
     grid: { top: 38, right: 50, bottom: 43, left: 35 },
     xAxis: { type: 'category', data: selected.map((item) => item.system.replace('Sistema de ', 'Sistema de\n').replace(' / ', ' /\n')), axisTick: { show: false }, axisLine: { lineStyle: { color: palette.axis } }, axisLabel: { color: palette.text, fontSize: 9, interval: 0 } },
@@ -378,7 +393,7 @@ function exportReport() {
   link.download = 'relatorio-unidades-geradoras.json';
   link.click();
   URL.revokeObjectURL(url);
-  showToast('Relatório exportado com sucesso.');
+  showToast('Relatório exportado com sucesso.', 'success');
 }
 
 /** Registra filtros, navegação responsiva, tema, atualização e exportação. */
@@ -390,14 +405,14 @@ function bindInteractions() {
     try {
       await reloadDashboard();
     } catch (error) {
-      showToast(error.message || 'Não foi possível aplicar os filtros.');
+      showToast(error.message || 'Não foi possível aplicar os filtros.', 'error');
     }
   });
   document.querySelectorAll('#ug-period-filter, #ug-unit-filter, #ug-system-filter').forEach((select) => select.addEventListener('change', async () => {
     try {
       await reloadDashboard();
     } catch (error) {
-      showToast(error.message || 'Não foi possível aplicar os filtros.');
+      showToast(error.message || 'Não foi possível aplicar os filtros.', 'error');
     }
   }));
   document.querySelector('#ug-clear-button').addEventListener('click', async () => {
@@ -407,7 +422,7 @@ function bindInteractions() {
       await reloadDashboard();
       showToast('Filtros restaurados.');
     } catch (error) {
-      showToast(error.message || 'Não foi possível restaurar os filtros.');
+      showToast(error.message || 'Não foi possível restaurar os filtros.', 'error');
     }
   });
   document.querySelector('#ug-refresh-button').addEventListener('click', async () => {
@@ -415,9 +430,9 @@ function bindInteractions() {
     if (icon) icon.style.animation = 'ug-spin .7s linear infinite';
     try {
       await reloadDashboard();
-      showToast('Dashboard atualizado.');
+      showToast('Dashboard atualizado.', 'success');
     } catch (error) {
-      showToast(error.message || 'Não foi possível atualizar os dados.');
+      showToast(error.message || 'Não foi possível atualizar os dados.', 'error');
     } finally {
       if (icon) icon.style.animation = '';
     }
@@ -448,7 +463,7 @@ async function init() {
     startAutoRefresh(reloadDashboard);
   } catch (error) {
     console.error(error);
-    showToast(error.message || 'Não foi possível carregar o dashboard de unidades geradoras.');
+    showToast(error.message || 'Não foi possível carregar o dashboard de unidades geradoras.', 'error');
   }
 }
 

@@ -11,7 +11,7 @@ export function canAccess(application, permission='VISUALIZAR', plantId=null, mo
     (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId)));
 }
 const NAV_APPLICATIONS = [
-  ['a[href^="/planning.html"],a[href^="/availability.html"],a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]','PLANEJAMENTO'],
+  ['a[href^="/ug-status.html"],a[href^="/planning.html"],a[href^="/availability.html"],a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]','PLANEJAMENTO'],
   ['a[href^="/forced-outages.html"]','FORCED_OUTAGES'],
   ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]','KPIS'],
   ['a[href^="/risks.html"]','CONTROLE_RISCOS'],

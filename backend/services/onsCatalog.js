@@ -17,7 +17,7 @@ const CTG_USINAS_ONS = Object.freeze([
   { cod_ceg: 'UHE.PH.SP.001285-8.01', sigla: 'JUR', usina: 'Jurumirim', polo: 'Polo Chavantes', faixa: 2, quantidade_ugs_escopo: 2, aliases: ['JURUMIRIM', 'UHE JURUMIRIM'] },
   { cod_ceg: 'UHE.PH.SP.002555-0.01', sigla: 'ROS', usina: 'Rosana', polo: 'Polo Capivara', faixa: 3, quantidade_ugs_escopo: 4, aliases: ['ROSANA', 'UHE ROSANA'] },
   { cod_ceg: 'UHE.PH.GO.028758-0.01', sigla: 'STO', usina: 'Salto', polo: 'Polo Jupiá', faixa: 2, quantidade_ugs_escopo: 2, aliases: ['SALTO', 'UHE SALTO'] },
-  { cod_ceg: 'UHE.PH.SP.002648-4.01', sigla: 'SAG', usina: 'Salto Grande SP', polo: 'Polo Chavantes', faixa: 1, quantidade_ugs_escopo: 4, aliases: ['SALTO GRANDE', 'SALTO GRANDE SP', 'UHE SALTO GRANDE'] },
+  { cod_ceg: 'UHE.PH.SP.002648-4.01', sigla: 'SAG', usina: 'Salto Grande', polo: 'Polo Chavantes', faixa: 1, quantidade_ugs_escopo: 4, aliases: ['SALTO GRANDE', 'SALTO GRANDE SP', 'UHE SALTO GRANDE'] },
   { cod_ceg: 'UHE.PH.SP.002821-5.01', sigla: 'TAQ', usina: 'Taquarucu', polo: 'Polo Capivara', faixa: 3, quantidade_ugs_escopo: 5, aliases: ['TAQUARUCU', 'TAQUARUÇU', 'UHE TAQUARUCU', 'UHE TAQUARUÇU'] }
 ]);
 

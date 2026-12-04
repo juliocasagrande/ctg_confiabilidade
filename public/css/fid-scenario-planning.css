@@ -99,6 +99,8 @@
 }
 
 .sp-filters-panel {
+  position: relative;
+  z-index: 2;
   height: auto;
   overflow: visible;
   padding: 12px 16px;
@@ -111,28 +113,20 @@
   gap: 10px 12px;
 }
 
-.sp-year-control {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--color-on-surface-variant);
-  font: 600 11px/1.2 Inter, sans-serif;
+#sp-filter-plant,
+#sp-filter-ug,
+#sp-filter-type {
+  min-width: 170px;
+  max-width: 260px;
 }
 
-.sp-year-stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.sp-year-stepper select {
-  height: 32px;
-  padding: 0 22px 0 8px;
-  border: 1px solid var(--color-outline-variant);
-  border-radius: 7px;
-  background: var(--color-surface-container-lowest);
-  color: var(--color-on-surface);
-  font: 600 12px/1.2 Inter, sans-serif;
+@media (max-width: 540px) {
+  #sp-filter-plant,
+  #sp-filter-ug,
+  #sp-filter-type {
+    flex: 1 1 100%;
+    max-width: none;
+  }
 }
 
 .sp-filter-field {
@@ -174,6 +168,9 @@
 .sp-board-panel {
   height: max(400px, calc(100vh - 300px));
   overflow-y: auto;
+}
+.sp-board-panel.gantt-panel {
+  overflow: hidden;
 }
 
 .sp-table td,

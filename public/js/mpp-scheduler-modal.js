@@ -1,4 +1,5 @@
 import { getJson } from './api.js';
+import { confirmAction } from './ui-feedback.mjs?v=20261204-9';
 
 let dialogEl = null;
 let modalState = {
@@ -482,7 +483,13 @@ async function applyToPlanning(btn) {
   const confirmMsg = mode === 'replace' && conflicts > 0
     ? `Esta ação criará ${selected.length} MPP(s) e cancelará ${conflicts} MPP(s) existente(s) no período selecionado. Deseja confirmar?`
     : `Confirmar a criação de ${selected.length} MPP(s) automática(s) no planejamento oficial?`;
-  if (!window.confirm(confirmMsg)) return;
+  const confirmed = await confirmAction({
+    title: 'Gravar MPPs no Planejamento Oficial',
+    message: confirmMsg,
+    confirmLabel: 'Gravar MPPs',
+    variant: mode === 'replace' && conflicts > 0 ? 'danger' : 'primary'
+  });
+  if (!confirmed) return;
 
   btn.disabled = true;
   setFeedback('Gravando no planejamento oficial...');

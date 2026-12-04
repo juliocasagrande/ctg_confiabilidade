@@ -271,6 +271,11 @@ async function runProductionMigration({
     const b013 = await runSqlFile(pool, '013_create_session_revocations.sql');
     steps.push({ step: '013_create_session_revocations.sql', status: 'ok', batches: b013 });
 
+    for (const filename of ['014_prepare_mpp_pi_utilization_factor.sql', '015_ug_realtime_baseline.sql']) {
+      const batches = await runSqlFile(pool, filename);
+      steps.push({ step: filename, status: 'ok', batches });
+    }
+
     let onsSync = null;
     if (skipOnsSync) {
       console.log('[8/8] Sincronização ONS -> SQL ignorada via --skip-ons-sync.');

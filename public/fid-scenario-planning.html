@@ -15,15 +15,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css" />
-    <link rel="stylesheet" href="/css/index.css" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261203-2" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261203-1" />
-    <link rel="stylesheet" href="/css/fid-scenario-planning.css?v=20261203-2" />
-    <link rel="stylesheet" href="/css/pwa.css" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261204-10" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/fid-scenario-planning.css?v=20261204-10" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/fid-scenario-planning.js?v=20261203-2"></script>
+    <script type="module" src="/js/fid-scenario-planning.js?v=20261204-10"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -49,9 +49,14 @@
               <div class="sim-submenu" id="sim-nav-submenu">
                 <a class="sim-submenu-link" id="sp-nav-compare" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
                 <a class="sim-submenu-link active" aria-current="page" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+                <a class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
               </div>
             </div>
             <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
+          </div>
+          <div class="nav-section">
+            <span class="nav-section-title">Engenharia</span>
+            <a class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
           </div>
         </nav>
         <div class="sidebar-theme-footer">
@@ -139,7 +144,7 @@
                 <small id="sp-kpi-risk-sub">—</small>
               </article>
               <article class="sim-kpi-card">
-                <span>MANUTENÇÕES NO ANO</span>
+                <span>MANUTENÇÕES NO PERÍODO</span>
                 <strong id="sp-kpi-events-val">—</strong>
                 <small id="sp-kpi-events-sub">—</small>
               </article>
@@ -148,29 +153,21 @@
             <!-- Barra de filtros de análise -->
             <section class="planning-panel sp-filters-panel" aria-label="Filtros do planejamento do cenário">
               <div class="sp-filters-grid">
-                <div class="sp-year-control">
-                  <span>Ano</span>
-                  <div class="sp-year-stepper">
-                    <button type="button" class="sim-btn-mini" id="btn-sp-year-prev" title="Ano anterior" aria-label="Ano anterior">◀</button>
-                    <select id="sp-filter-year" aria-label="Ano"></select>
-                    <button type="button" class="sim-btn-mini" id="btn-sp-year-next" title="Próximo ano" aria-label="Próximo ano">▶</button>
-                  </div>
-                </div>
+                <div id="sp-filter-year"></div>
                 <label class="sp-filter-field">
-                  <span>UG</span>
-                  <select id="sp-filter-ug"><option value="">Todas as UGs</option></select>
+                  <span>Polo</span>
+                  <select id="sp-filter-polo"><option value="">Todos os polos</option></select>
                 </label>
-                <label class="sp-filter-field">
-                  <span>Tipo / Parâmetro</span>
-                  <select id="sp-filter-type"><option value="">Todos os tipos</option></select>
-                </label>
+                <div id="sp-filter-plant"></div>
+                <div id="sp-filter-ug"></div>
+                <div id="sp-filter-type"></div>
                 <label class="sp-filter-field">
                   <span>Origem</span>
                   <select id="sp-filter-origin">
                     <option value="">Todas as origens</option>
                     <option value="simulated">Simulado no cenário</option>
                     <option value="auto_mpp">Auto MPP (cenário)</option>
-                    <option value="official">Plano oficial (herdado)</option>
+                    <option value="official">Plano oficial</option>
                   </select>
                 </label>
                 <label class="sp-filter-field sp-filter-search">
@@ -202,25 +199,25 @@
             </div>
 
             <!-- Visualização Gantt -->
-            <section class="planning-panel sp-board-panel" id="sp-gantt-view" aria-label="Cronograma anual do cenário">
+            <section class="planning-panel sp-board-panel gantt-panel" id="sp-gantt-view" aria-label="Cronograma do cenário">
               <div class="planning-panel-header">
                 <div><span>CRONOGRAMA DO CENÁRIO</span><h2 id="sp-gantt-title">Planejamento</h2></div>
-                <div class="status-legend" id="sp-origin-legend"></div>
+                <button class="secondary-action" id="sp-gantt-scale" type="button" aria-controls="sp-gantt-container" hidden>Mostrar meses</button>
               </div>
               <div class="type-legend" id="sp-type-legend"></div>
-              <div class="gantt-scroll" id="sp-gantt-container"><div class="view-message">Carregando manutenções...</div></div>
+              <div class="gantt-scroll" id="sp-gantt-container" tabindex="0" role="region" aria-label="Linha do tempo das manutenções do cenário"><div class="view-message">Carregando manutenções...</div></div>
             </section>
 
             <!-- Visualização Tabela -->
             <section class="planning-panel sp-board-panel" id="sp-table-view" aria-label="Tabela de manutenções do cenário" hidden>
               <div class="planning-panel-header">
-                <div><span>REGISTROS DO CENÁRIO NO ANO</span><h2 id="sp-table-title">Manutenções do Cenário</h2></div>
+                <div><span>REGISTROS DO PERÍODO</span><h2 id="sp-table-title">Manutenções do Cenário</h2></div>
               </div>
               <div class="planning-table-wrap">
                 <table class="planning-table sp-table">
                   <thead>
                     <tr>
-                      <th>UG</th>
+                      <th>UHE / UG</th>
                       <th>Origem</th>
                       <th>Tipo / Parâmetro</th>
                       <th>Período</th>

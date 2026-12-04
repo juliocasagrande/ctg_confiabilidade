@@ -77,8 +77,14 @@ function controller(access) {
 const planning={admin:false,permissions:[row('PLANEJAMENTO',1,'VISUALIZAR'),row('PLANEJAMENTO',1,'EDITAR'),row('PLANEJAMENTO',2,'VISUALIZAR')]};
 test('GET planejamento recebe somente as UHEs com visualizacao',async()=>{
   const c=controller(planning);
-  assert.equal((await c.invoke('GET','/api/planning')).status,200);
-  assert.equal(JSON.stringify(c.calls[0][1].allowedPlantIds),'[1,2]');
+  assert.equal((await c.invoke('GET','/api/planning?plant=1&plant=3&unit=11&unit=12&type=4&type=6&year=2027&endYear=2028')).status,200);
+  const filters = c.calls[0][1];
+  assert.equal(JSON.stringify(filters.allowedPlantIds),'[1,2]');
+  assert.deepEqual(filters.plantIds, ['1', '3']);
+  assert.deepEqual(filters.unitIds, ['11', '12']);
+  assert.deepEqual(filters.typeIds, ['4', '6']);
+  assert.equal(filters.year, '2027');
+  assert.equal(filters.endYear, '2028');
 });
 test('POST/PUT planejamento valida UHE real da UG e origem/destino; mudanca de estado exige edicao',async()=>{
   const c=controller(planning);

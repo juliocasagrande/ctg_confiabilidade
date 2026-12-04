@@ -72,6 +72,175 @@ function extractUnitNumber(unitName) {
   return match ? Number(match[1]) : null;
 }
 
+const SAGER_STAGE_PREFIX_RE = /^(?:Migrado do SAMUG|Novo Evento Inclu[ií]do|Verificado e Disponibilizado|Acordado|Consistido Informado|Solicita[cç][aã]o de Inclus[aã]o|Deferido|Em Processo de Retifica[cç][aã]o|Retificado Informado|N[aã]o Acordado)\s*-\s*[^-\r\n]*(?:-\s*|$)/i;
+const SAGER_BRACKET_TAG_RE = /\[(?:Consistido|Disponibilizado|Deferido|Inserido|N[aã]o Acordado)[^\]]*\]/gi;
+const SAGER_ADMIN_LINE_RE = /^(?:Novo Evento Inclu[ií]do por|Verificado e Disponibilizado por|Em Processo de Retifica[cç][aã]o por|Retificado(?: Informado)? por|Deferido(?: pelo ONS)?\b|De acordo(?:,\s*conforme|\s+com a)?\s+(?:solicita[cç][aã]o|informa[cç][aã]o)|Favor inserir este evento\b)/i;
+const SAGER_SGI_PREFIX_RE = /^SGI(?:\s+Di[aá]rio|\s*\(sem desligamento\))?\s*(?:n[º°o]\.?)?\s*[\d./-]+\s*[-–:\s]*/i;
+
+function truncateTooltipText(text, maxLen = 110) {
+  const clean = String(text || '').replace(/[\u0000-\u001f¢‡]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+const SAGER_EMPTY_EQUIP_RE = /^(?:informa[cç][aã]o\s+n[aã]o\s+dispon[ií]vel|n[aã]o\s+informado|n\/?a|-+)$/i;
+
+/**
+ * Extrai uma descrição técnica concisa e legível a partir dos campos de um evento SAGER/ONS.
+ */
+function extractSagerEventDescription({ ocorrencia = '', equipamento = '', comentarios = '', estado = '', condicao = '' } = {}) {
+  const eqRaw = String(equipamento || '').replace(/\s+/g, ' ').trim();
+  const eq = SAGER_EMPTY_EQUIP_RE.test(eqRaw) ? '' : eqRaw;
+  const oc = String(ocorrencia || '').replace(/\s+/g, ' ').trim();
+  if (oc) {
+    const hasEq = eq && oc.toLowerCase().includes(eq.toLowerCase());
+    return truncateTooltipText(hasEq || !eq ? oc : `${eq}: ${oc}`);
+  }
+
+  const rawLines = String(comentarios || '').split(/\r?\n/);
+  const candidates = [];
+  const seen = new Set();
+  for (const rawLine of rawLines) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    line = line.replace(SAGER_STAGE_PREFIX_RE, '').replace(SAGER_BRACKET_TAG_RE, '').trim();
+    line = line.replace(/^[-–•*\s]+/, '').trim();
+    if (!line || SAGER_ADMIN_LINE_RE.test(line)) continue;
+    const hadSgi = /^SGI\b/i.test(line);
+    if (hadSgi) {
+      line = line.replace(SAGER_SGI_PREFIX_RE, '').replace(/^[-–•*\s]+/, '').trim();
+    }
+    line = line.replace(/\s+/g, ' ').trim();
+    if (!line || SAGER_ADMIN_LINE_RE.test(line) || /^[\d.,;:/-]+$/.test(line)) continue;
+    const normKey = line.toLowerCase();
+    if (seen.has(normKey)) continue;
+    seen.add(normKey);
+    candidates.push({ line, hadSgi });
+  }
+
+  if (candidates.length) {
+    const preferred = candidates.find((c) => c.hadSgi && c.line.length >= 12)
+      || candidates.find((c) => c.line.length >= 12)
+      || candidates[0];
+    return truncateTooltipText(preferred.line);
+  }
+
+  if (eq) return truncateTooltipText(eq);
+
+  const st = String(estado || '').trim().toUpperCase();
+  const cond = String(condicao || '').trim().toUpperCase();
+  if (st === 'DPR') return 'Desligamento programado (DPR)';
+  if (st === 'DUR') return 'Desligamento em urgência (DUR)';
+  if (st === 'DAU') return 'Desligamento automático (DAU)';
+  if (st === 'DEM') return 'Desligamento em emergência (DEM)';
+  if (cond === 'RFO') return 'Restrição forçada (HEDF)';
+  if (cond === 'RPR') return 'Restrição programada (HEDP)';
+  return 'Indisponibilidade registrada (ONS)';
+}
+
+/** Carrega eventos históricos consolidados do SAGER/ONS (2020+) para explicação de saída/entrada na janela de 60m. */
+async function loadSqlHistoricalSagerEvents(allowedPlantIds = null) {
+  const pool = await getPool();
+  const allowedJson = allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds);
+  const result = await pool.request()
+    .input('allowedPlants', sql.NVarChar(sql.MAX), allowedJson)
+    .query(`
+      ;WITH Agg AS (
+        SELECT
+          P.UHE_ID,
+          RTRIM(ISNULL(P.UHE, '')) AS UHE,
+          P.UG_ID,
+          RTRIM(ISNULL(P.UG, '')) AS UG,
+          P.ANO,
+          P.MES,
+          RTRIM(ISNULL(P.ESTADO, '')) AS ESTADO,
+          RTRIM(ISNULL(P.ORIGEM, '')) AS ORIGEM,
+          RTRIM(ISNULL(P.CONDICAO, '')) AS CONDICAO,
+          RTRIM(ISNULL(P.NUMERO_ONS, '')) AS NUMERO_ONS,
+          MIN(P.INICIO) AS INICIO,
+          MAX(P.TERMINO) AS TERMINO,
+          SUM(CAST(ISNULL(P.HDP, 0) AS float)) AS HDP,
+          SUM(CAST(ISNULL(P.HEDP, 0) AS float)) AS HEDP,
+          SUM(CAST(ISNULL(P.HDF, 0) AS float)) AS HDF,
+          SUM(CAST(ISNULL(P.HEDF, 0) AS float)) AS HEDF
+        FROM dbo.vPERF_ONS_SAGER_PARAMETROS P
+        WHERE P.ANO >= 2020
+          AND (ISNULL(P.HDP, 0) + ISNULL(P.HEDP, 0) + ISNULL(P.HDF, 0) + ISNULL(P.HEDF, 0)) > 0
+          AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
+        GROUP BY
+          P.UHE_ID, RTRIM(ISNULL(P.UHE, '')), P.UG_ID, RTRIM(ISNULL(P.UG, '')), P.ANO, P.MES,
+          RTRIM(ISNULL(P.ESTADO, '')), RTRIM(ISNULL(P.ORIGEM, '')),
+          RTRIM(ISNULL(P.CONDICAO, '')), RTRIM(ISNULL(P.NUMERO_ONS, ''))
+        HAVING SUM(CAST(ISNULL(P.HDP, 0) + ISNULL(P.HEDP, 0) + ISNULL(P.HDF, 0) + ISNULL(P.HEDF, 0) AS float)) >= 0.05
+      )
+      SELECT
+        A.UHE_ID, A.UHE, A.UG_ID, A.UG, A.ANO, A.MES,
+        A.ESTADO, A.ORIGEM, A.CONDICAO, A.NUMERO_ONS,
+        A.INICIO, A.TERMINO, A.HDP, A.HEDP, A.HDF, A.HEDF,
+        ISNULL(F.OCORRENCIA, '') AS OCORRENCIA,
+        ISNULL(EQ.EQUIPAMENTO_PT, '') AS EQUIPAMENTO,
+        ISNULL(S.COMENTARIOS, '') AS COMENTARIOS
+      FROM Agg A
+      OUTER APPLY (
+        SELECT TOP 1 SG.ID, SG.COMENTARIOS
+        FROM dbo.PERF_ONS_SAGER SG
+        WHERE SG.UG_ID = A.UG_ID AND SG.NUMERO_ONS = A.NUMERO_ONS
+        ORDER BY SG.DATA_INICIO_VERIFICADA
+      ) S
+      LEFT JOIN dbo.PERF_DESLIG_FORCADO F ON F.SAGER_ID = S.ID
+      LEFT JOIN dbo.PERF_DESLIG_FORCADO_EQUIPAMENTOS EQ ON EQ.ID = F.EQUIPAMENTO_ID
+      ORDER BY A.ANO, A.MES, A.UHE, (A.HDP + A.HEDP + A.HDF + A.HEDF) DESC;
+    `);
+
+  return (result.recordset || []).map((row) => {
+    const hdp = Number(row.HDP) || 0;
+    const hedp = Number(row.HEDP) || 0;
+    const hdf = Number(row.HDF) || 0;
+    const hedf = Number(row.HEDF) || 0;
+    const prog = Number((hdp + hedp).toFixed(4));
+    const forc = Number((hdf + hedf).toFixed(4));
+    const ugStr = String(row.UG || '').trim();
+    const ugNum = extractUnitNumber(ugStr);
+    const mes = `${row.ANO}-${String(row.MES).padStart(2, '0')}`;
+    const toIsoDateOnly = (val) => {
+      if (!val) return null;
+      if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString().slice(0, 10);
+      const m = String(val).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+      return m ? m[1] : null;
+    };
+    const inicio = toIsoDateOnly(row.INICIO);
+    const termino = toIsoDateOnly(row.TERMINO);
+    const estado = String(row.ESTADO || '').trim().toUpperCase();
+    const condicao = String(row.CONDICAO || '').trim().toUpperCase();
+    return {
+      uhe_id: Number(row.UHE_ID) || null,
+      sigla: String(row.UHE || '').trim().toUpperCase(),
+      ug: ugNum,
+      ug_str: ugStr || (ugNum != null ? `UG-${String(ugNum).padStart(2, '0')}` : ''),
+      mes,
+      estado,
+      condicao,
+      origem: String(row.ORIGEM || '').trim().toUpperCase(),
+      numero_ons: String(row.NUMERO_ONS || '').trim(),
+      inicio,
+      termino,
+      hdp: Number(hdp.toFixed(4)),
+      hedp: Number(hedp.toFixed(4)),
+      hdf: Number(hdf.toFixed(4)),
+      hedf: Number(hedf.toFixed(4)),
+      prog,
+      forc,
+      descricao: extractSagerEventDescription({
+        ocorrencia: row.OCORRENCIA,
+        equipamento: row.EQUIPAMENTO,
+        comentarios: row.COMENTARIOS,
+        estado,
+        condicao
+      })
+    };
+  });
+}
+
 /** Carrega catálogo de UHEs/UGs, tipos de manutenção e (opcionalmente) eventos do SQL Server. */
 async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = true } = {}) {
   const pool = await getPool();
@@ -224,11 +393,16 @@ async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
     let sqlCtx = null;
     let sqlWarning = null;
 
-    const [dataset, sqlRes] = await Promise.all([
+    const [dataset, sqlRes, sagerRawEvents] = await Promise.all([
       getOnsDataset(),
       loadSqlPlanningContext(allowedPlantIds, { includeEvents: true })
         .then((value) => ({ ok: true, value }))
-        .catch((error) => ({ ok: false, error }))
+        .catch((error) => ({ ok: false, error })),
+      loadSqlHistoricalSagerEvents(allowedPlantIds)
+        .catch((error) => {
+          console.error('Eventos históricos SAGER indisponíveis no Simulador FID:', error.message);
+          return [];
+        })
     ]);
 
     if (sqlRes.ok) {
@@ -251,6 +425,14 @@ async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
       (ev) => ev.no_escopo_ons && visibleCegs.has(ev.cod_ceg)
     );
     const manutencoesMensal = agregarManutencoesMensal(visibleEvents);
+    const sagerEventos = (sagerRawEvents || [])
+      .map((ev) => {
+        const codCeg = sqlCtx?.plantsById.get(ev.uhe_id)?.cod_ceg
+          || resolveCtgOnsMeta({ sigla: ev.sigla })?.cod_ceg
+          || null;
+        return { ...ev, cod_ceg: codCeg };
+      })
+      .filter((ev) => ev.cod_ceg && visibleCegs.has(ev.cod_ceg));
 
     return {
       mes_base: dataset.mes_base,
@@ -265,6 +447,7 @@ async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
       projecao_faixas: dataset.projecao_faixas || [],
       manutencoes_mensal: manutencoesMensal,
       manutencoes_eventos: visibleEvents,
+      sager_eventos: sagerEventos,
       tipos_manutencao: sqlCtx?.maintenanceTypes || [],
       classificacoes_ons: CLASSIFICADORES_ONS
     };
@@ -281,8 +464,8 @@ function parseScenarioPayload(payload = {}) {
     throw Object.assign(new Error('Mês base inválido (use AAAA-MM).'), { statusCode: 400 });
   }
   const horizonteMeses = Number(payload.horizonte_meses ?? payload.horizonteMeses ?? 60);
-  if (!Number.isInteger(horizonteMeses) || horizonteMeses < 1 || horizonteMeses > 240) {
-    throw Object.assign(new Error('Horizonte de simulação inválido (deve ser entre 1 e 240 meses).'), { statusCode: 400 });
+  if (!Number.isInteger(horizonteMeses) || horizonteMeses < 1 || horizonteMeses > 264) {
+    throw Object.assign(new Error('Horizonte de simulação inválido (deve ser entre 1 e 264 meses).'), { statusCode: 400 });
   }
   const configObj = payload.config && typeof payload.config === 'object' && !Array.isArray(payload.config)
     ? { ...payload.config }
@@ -335,17 +518,25 @@ function parseScenarioPayload(payload = {}) {
   }
 
   const eventos = eventosRaw.map((ev, index) => {
-    const horasRaw = ev.horas_brutas ?? ev.horas;
-    const horasBrutas = Number(horasRaw);
-    if (horasRaw === '' || horasRaw == null || !Number.isFinite(horasBrutas) || horasBrutas < 0 || horasBrutas > 9000) {
-      throw Object.assign(new Error(`Horas brutas inválidas no evento #${index + 1}.`), { statusCode: 400 });
-    }
     const inicioStr = String(ev.data_inicio || ev.inicio || `${mesBase}-01`).slice(0, 10);
     const fimStr = String(ev.data_fim || ev.termino || inicioStr).slice(0, 10);
     const dIni = asIsoDate(inicioStr, `Data inicial do evento #${index + 1}`);
     const dFim = asIsoDate(fimStr, `Data final do evento #${index + 1}`);
     if (dFim < dIni) {
       throw Object.assign(new Error(`Evento #${index + 1}: data final anterior à inicial.`), { statusCode: 400 });
+    }
+    const duracaoDias = Math.round((dFim.getTime() - dIni.getTime()) / 86400000) + 1;
+    const maxHorasPeriodo = duracaoDias * 24;
+    const horasRaw = ev.horas_brutas ?? ev.horas;
+    const horasBrutas = Number(horasRaw);
+    if (horasRaw === '' || horasRaw == null || !Number.isFinite(horasBrutas) || horasBrutas < 0 || horasBrutas > 90000) {
+      throw Object.assign(new Error(`Horas brutas inválidas no evento #${index + 1}.`), { statusCode: 400 });
+    }
+    if (horasBrutas > maxHorasPeriodo + 1e-7) {
+      throw Object.assign(
+        new Error(`Evento #${index + 1}: horas brutas (${horasBrutas}) excedem o limite de 24 h/dia para ${duracaoDias} dia(s) (máx. ${maxHorasPeriodo} h).`),
+        { statusCode: 400 }
+      );
     }
     const campoImpacto = ['HDP', 'HDF', 'HEDP', 'HEDF'].includes(String(ev.campo_impacto || ev.tipo || 'HDP').toUpperCase())
       ? String(ev.campo_impacto || ev.tipo || 'HDP').toUpperCase()
@@ -1250,6 +1441,23 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
     if (end < start) {
       throw Object.assign(new Error(`Evento #${idx + 1}: data final anterior à data inicial.`), { statusCode: 400 });
     }
+    const calendarDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+    const retornoDiario = Boolean(ev.retornoDiario ?? ev.retorno_diario);
+    const rawHoras = ev.horasBrutas ?? ev.horas_brutas;
+    let dias = calendarDays;
+    if (rawHoras !== undefined && rawHoras !== null && rawHoras !== '') {
+      const horasNum = Number(rawHoras);
+      if (!Number.isFinite(horasNum) || horasNum < 0 || horasNum > 100000) {
+        throw Object.assign(new Error(`Horas brutas inválidas no evento #${idx + 1}.`), { statusCode: 400 });
+      }
+      if (horasNum > (calendarDays * 24) + 1e-7) {
+        throw Object.assign(
+          new Error(`Evento #${idx + 1}: horas brutas (${horasNum}) excedem o limite de 24 h/dia para ${calendarDays} dia(s).`),
+          { statusCode: 400 }
+        );
+      }
+      dias = horasNum / (retornoDiario ? 12 : 24);
+    }
     const expurgoHorasRaw = Number(ev.expurgoHoras ?? ev.expurgo_horas ?? 0);
     if (!Number.isFinite(expurgoHorasRaw) || expurgoHorasRaw < 0 || expurgoHorasRaw > 100000) {
       throw Object.assign(new Error(`Horas de expurgo inválidas no evento #${idx + 1}.`), { statusCode: 400 });
@@ -1263,8 +1471,9 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       fullDescription: asText(rawFullDesc.slice(0, 4000), 'Descrição completa', 4000, false),
       classification: asText(ev.classification || ev.classificacao || 'GUM', 'Classificação', 50, true).toUpperCase(),
       legend: asText(ev.legend || ev.legenda || 'SIM-FID', 'Legenda', 150, false),
-      expurgoHoras: Number(expurgoHorasRaw.toFixed(2)),
-      retornoDiario: Boolean(ev.retornoDiario ?? ev.retorno_diario),
+      expurgoHoras: expurgoHorasRaw,
+      retornoDiario,
+      dias,
       start,
       end,
       observation: asText(
@@ -1304,9 +1513,13 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
 
         SELECT
           COUNT(DISTINCT A.ATIVO_UHE_ID) AS validUnitCount,
-          SUM(CASE WHEN @allowedPlants IS NOT NULL AND A.UHE_ID NOT IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)) THEN 1 ELSE 0 END) AS disallowedCount
+          SUM(CASE WHEN @allowedPlants IS NOT NULL AND AP.uheId IS NULL THEN 1 ELSE 0 END) AS disallowedCount
         FROM dbo.ENG_ATIVOS_UHE AS A WITH (HOLDLOCK)
         INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
+        LEFT JOIN (
+          SELECT DISTINCT CONVERT(int, value) AS uheId
+          FROM OPENJSON(@allowedPlants)
+        ) AS AP ON AP.uheId = A.UHE_ID
         WHERE A.ATIVO_UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds));
 
         SELECT COUNT(DISTINCT TIPO_ID) AS validTypeCount
@@ -1337,6 +1550,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       classification: item.classification,
       expurgoHoras: item.expurgoHoras,
       retornoDiario: item.retornoDiario ? 1 : 0,
+      dias: item.dias,
       legend: item.legend,
       startIso: item.start instanceof Date ? item.start.toISOString().slice(0, 19) : `${String(item.start).slice(0, 10)}T00:00:00`,
       endIso: item.end instanceof Date ? item.end.toISOString().slice(0, 19) : `${String(item.end).slice(0, 10)}T00:00:00`,
@@ -1362,6 +1576,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
           classification nvarchar(50) NOT NULL,
           expurgoHoras float NOT NULL,
           retornoDiario bit NOT NULL,
+          dias float NOT NULL,
           legend nvarchar(150) NULL,
           startDate datetime NOT NULL,
           endDate datetime NOT NULL,
@@ -1374,7 +1589,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
         SELECT
           @basePlanId + E.seq,
           E.unitId, E.typeId, E.description, E.fullDescription, E.classification,
-          E.expurgoHoras, E.retornoDiario, E.legend,
+          E.expurgoHoras, E.retornoDiario, E.dias, E.legend,
           CONVERT(datetime, E.startIso, 126),
           CONVERT(datetime, E.endIso, 126),
           E.observation, E.autoGenerated, E.autoFactor
@@ -1387,6 +1602,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
           classification nvarchar(50) '$.classification',
           expurgoHoras float '$.expurgoHoras',
           retornoDiario bit '$.retornoDiario',
+          dias float '$.dias',
           legend nvarchar(150) '$.legend',
           startIso varchar(30) '$.startIso',
           endIso varchar(30) '$.endIso',
@@ -1407,7 +1623,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
         INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO
           (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
         SELECT
-          planId, startDate, endDate, @stateId, DATEDIFF(DAY, startDate, endDate) + 1, observation, 1
+          planId, startDate, endDate, @stateId, dias, observation, 1
         FROM @Batch;
 
         INSERT INTO dbo.PLAN_MPP_AUTO_ORIGEM (PLAN_ID, ORIGEM, FATOR_UTILIZACAO, GERADO_POR)
@@ -1442,5 +1658,6 @@ module.exports = {
   getScenarioShares,
   updateScenarioShares,
   commitSimulatedEventsToPlanning,
-  parseScenarioPayload
+  parseScenarioPayload,
+  extractSagerEventDescription
 };

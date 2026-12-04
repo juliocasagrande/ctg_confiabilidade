@@ -342,10 +342,10 @@ button {
   max-height: min(430px, calc(100vh - 70px));
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid var(--color-outline-variant);
-  border-radius: 7px;
-  background: var(--color-surface-container-lowest);
-  box-shadow: 0 14px 35px var(--color-shadow);
+  border: 1px solid var(--ctg-control-border);
+  border-radius: var(--ctg-control-radius);
+  background: var(--ctg-popup-bg);
+  box-shadow: var(--ctg-popup-shadow);
 }
 .plant-selector-menu[hidden] {
   display: none;
@@ -377,7 +377,7 @@ button {
   outline: none;
 }
 .plant-selector-option.active {
-  color: var(--color-on-primary);
+  color: var(--color-on-primary-container);
   background: var(--color-primary-container);
 }
 .plant-selector-option.active small {
@@ -482,10 +482,10 @@ h1 {
   right: 0;
   width: min(310px, calc(100vw - 24px));
   padding: 14px;
-  border: 1px solid var(--color-outline-variant);
-  border-radius: 7px;
-  background: var(--color-surface-container-lowest);
-  box-shadow: 0 14px 35px var(--color-shadow);
+  border: 1px solid var(--ctg-control-border);
+  border-radius: var(--ctg-control-radius);
+  background: var(--ctg-popup-bg);
+  box-shadow: var(--ctg-popup-shadow);
 }
 .period-selector-menu[hidden] {
   display: none;
@@ -1002,28 +1002,6 @@ tfoot td:first-child {
 .timeline-copy {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.toast {
-  position: fixed;
-  z-index: 100;
-  right: 22px;
-  bottom: 22px;
-  max-width: 320px;
-  padding: 11px 16px;
-  border: 1px solid var(--color-outline);
-  border-radius: 5px;
-  color: var(--color-on-primary);
-  background: var(--color-inverse-surface);
-  box-shadow: 0 12px 35px var(--color-shadow);
-  transform: translateY(30px);
-  opacity: 0;
-  pointer-events: none;
-  transition: 0.25s ease;
-}
-.toast.visible {
-  transform: translateY(0);
-  opacity: 1;
 }
 
 @keyframes spin {

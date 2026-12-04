@@ -17,11 +17,12 @@
   gap: 14px;
   max-width: min(420px, calc(100vw - 32px));
   padding: 12px 14px;
-  border: 1px solid var(--color-outline-variant, #42474e);
-  border-radius: var(--radius-xl, 0.5rem);
-  background: var(--color-surface-container-low, #181c20);
+  border: 1px solid var(--ctg-control-border, #42474e);
+  border-inline-start: 4px solid var(--color-primary, #3eb4e4);
+  border-radius: var(--ctg-control-radius, 0.5rem);
+  background: var(--ctg-popup-bg, #181c20);
   color: var(--color-on-surface, #e0e3e6);
-  box-shadow: 0 12px 28px var(--color-shadow, rgba(0, 0, 0, 0.45));
+  box-shadow: var(--ctg-popup-shadow, 0 12px 28px rgba(0, 0, 0, 0.45));
   font-family: var(--font-body-md, Inter), system-ui, -apple-system, sans-serif;
 }
 

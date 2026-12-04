@@ -561,16 +561,7 @@ export class BulkSpreadsheet {
       if (col.key === 'retorno_diario') {
         const before = Boolean(row.retorno_diario);
         const after = !before;
-        const placeholder = row._isDefaultPlaceholder;
-        row.retorno_diario = after;
-        row._isDefaultPlaceholder = false;
-        this.undoStack.push([{ row, key: col.key, before, after, placeholder }]);
-        this.redoStack = [];
-        if (this.undoStack.length > 100) this.undoStack.shift();
-        const changedRows = new Set([row]);
-        this.sync(changedRows);
-        this.onCommit(changedRows);
-        this.paint();
+        this.commit([{ row, key: col.key, before, after }], new Set([col.key]));
         this.focus();
         return;
       }
