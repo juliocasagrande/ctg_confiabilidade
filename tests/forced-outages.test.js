@@ -4,6 +4,27 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+test('CSV preserva acentos, casas decimais, aspas, ponto e vírgula e quebras de linha', () => {
+  const context = { document: { querySelector: () => ({}) } };
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/forced-outages.js'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
+  vm.runInNewContext(source, context);
+  const csv = context.buildOutagesCsv(['UHE', 'Comentários', 'Impacto'], [
+    ['Jupiá', 'Relé; "falha"\r\nSegunda linha', '0,00001234'],
+    ['Ilha Solteira', null, '0,00']
+  ]);
+  assert.equal(csv, '\uFEFF"UHE";"Comentários";"Impacto"\r\n"Jupiá";"Relé; ""falha""\r\nSegunda linha";"0,00001234"\r\n"Ilha Solteira";"";"0,00"\r\n');
+});
+
+test('CSV trata textos iniciados com fórmulas como texto de planilha', () => {
+  const context = { document: { querySelector: () => ({}) } };
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/forced-outages.js'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
+  vm.runInNewContext(source, context);
+  const csv = context.buildOutagesCsv(['Texto'], [['=1+1'], ['  @SUM(1)'], ['+123'], ['-cmd'], ['\tcomando']]);
+  assert.equal(csv, '\uFEFF"Texto"\r\n"\'=1+1"\r\n"\'  @SUM(1)"\r\n"\'+123"\r\n"\'-cmd"\r\n"\'\tcomando"\r\n');
+});
+
 test('tabela usa ocorrência, indicadores e ROP seguro antes das ações', () => {
   function element() {
     return { children: [], append(...items) { this.children.push(...items); },
@@ -103,11 +124,15 @@ test('salva sem número ONS e impõe o vínculo do evento mesmo se o cliente env
   assert.match(repo.calls[0].query, /unitId, started, finished, sagerId FROM #Event/);
 });
 
-test('formulário aceita evento sem número ONS e sem análise', async () => {
-  const repo = repository({ recordsets: [[{ sagerId: 123, sagerNumber: null, ID: null }], [], [], [], [], []] });
+test('formulário aceita evento sem número ONS e carrega o catálogo de tipos de defeito', async () => {
+  const defectTypes = [{ id: 1, name: 'Maiores Defeitos' }, { id: 2, name: 'Defeitos Significantes' }];
+  const repo = repository({ recordsets: [[{ sagerId: 123, sagerNumber: null, ID: null, TIPO_DEFEITO: null }], [], [], [], [], [], defectTypes] });
   const result = await repo.getForcedOutageForm(123);
   assert.equal(result.item.sagerId, 123);
   assert.equal(result.item.sagerNumber, null);
+  assert.equal(result.item.TIPO_DEFEITO, null);
+  assert.deepEqual(result.catalogs.defectTypes, defectTypes);
+  assert.match(repo.calls[0].query, /DESCRICAO AS name FROM dbo.PERF_DESLIG_FORCADO_TIPOS_DEFEITOS/);
   assert.match(repo.calls[0].query, /F.SAGER_ID = EV.sagerId/);
   assert.match(repo.calls[0].query, /E\.ESTADO IN \('DEM', 'DAU', 'DUR'\)/);
   assert.match(repo.calls[0].query, /estadoAnterior NOT IN \('DEM', 'DAU', 'DUR'\)/);
@@ -116,7 +141,7 @@ test('formulário aceita evento sem número ONS e sem análise', async () => {
 
 test('edição preenche dados da linha durante a consulta e carrega classificações salvas', async () => {
   const controls = {};
-  const names = ['started', 'finished', 'sagerNumber', 'CONTABILIZADO_CTG', 'ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];
+  const names = ['started', 'finished', 'sagerNumber', 'TIPO_DEFEITO', 'CONTABILIZADO_CTG', 'ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];
   for (const name of names) controls[name] = { value: '', replaceChildren(...options) { this.options = options; } };
   const form = { reset() { for (const control of Object.values(controls)) control.value = ''; }, elements: { namedItem: name => controls[name] } };
   const dialog = { open: false, showModal() { this.open = true; } };
@@ -137,15 +162,36 @@ test('edição preenche dados da linha durante a consulta e carrega classificaç
   assert.equal(controls.sagerNumber.value, 'ONS-123');
   assert.equal(controls.CONTABILIZADO_CTG.value, '1');
   assert.equal(nodes['#outage-save'].disabled, true);
-  const catalogs = Object.fromEntries(['states', 'causes', 'systems', 'equipment', 'failureModes'].map(key => [key, [{ id: 7, name: 'Opção salva' }]]));
-  resolve({ item: { ...event, ID: 42, ESTADO_ID: 7, CAUSA_RAIZ_TIPO_ID: 7, SISTEMA_ID: 7, EQUIPAMENTO_ID: 7, MODO_FALHA_ID: 7, CONTABILIZADO_CTG: false }, catalogs });
+  const catalogs = Object.fromEntries(['states', 'causes', 'systems', 'equipment', 'failureModes', 'defectTypes'].map(key => [key, [{ id: 7, name: 'Opção salva' }]]));
+  resolve({ item: { ...event, ID: 42, ESTADO_ID: 7, CAUSA_RAIZ_TIPO_ID: 7, SISTEMA_ID: 7, EQUIPAMENTO_ID: 7, MODO_FALHA_ID: 7, TIPO_DEFEITO: 7, CONTABILIZADO_CTG: false }, catalogs });
   await pending;
-  for (const name of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
+  for (const name of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'TIPO_DEFEITO']) {
     assert.equal(controls[name].value, 7);
-    assert.equal(controls[name].options[1].text, 'Opção salva');
+    assert.equal(controls[name].options[1].text, name === 'TIPO_DEFEITO' ? '7 - Opção salva' : 'Opção salva');
   }
   assert.equal(controls.CONTABILIZADO_CTG.value, '0');
   assert.equal(nodes['#outage-save'].disabled, false);
+});
+
+test('grava tipo de defeito na inclusão/edição e permite limpar a classificação', async () => {
+  const repo = repository({ recordset: [{ id: 42 }] });
+  for (const [value, expected] of [['2', 2], ['', null], [null, null], [undefined, null]]) {
+    await repo.saveForcedOutage(123, { CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0, TIPO_DEFEITO: value });
+    const call = repo.calls.at(-1);
+    assert.equal(call.inputs.TIPO_DEFEITO, expected);
+    assert.match(call.query, /UPDATE F SET[^;]*TIPO_DEFEITO = @TIPO_DEFEITO/);
+    assert.match(call.query, /INSERT INTO dbo.PERF_DESLIG_FORCADO \([^)]*TIPO_DEFEITO[,)]/);
+  }
+});
+
+test('tipo de defeito inválido ou inexistente retorna HTTP 400', async () => {
+  const payload = { CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0 };
+  const repo = repository({ recordset: [{ id: 42 }] });
+  for (const TIPO_DEFEITO of ['abc', '-1', '0', '1.5', '2147483648']) {
+    await assert.rejects(repo.saveForcedOutage(123, { ...payload, TIPO_DEFEITO }), e => e.statusCode === 400);
+  }
+  const invalidReference = repository(null, { number: 547 });
+  await assert.rejects(invalidReference.saveForcedOutage(123, { ...payload, TIPO_DEFEITO: 999 }), e => e.statusCode === 400);
 });
 
 test('duplicidade do vínculo impede edição e gravação com HTTP 409', async () => {

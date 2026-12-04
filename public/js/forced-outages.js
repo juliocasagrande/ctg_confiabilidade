@@ -12,6 +12,7 @@ const status = document.querySelector('#outages-status');
 let requestId = 0;
 let editingEventId = null;
 let openingId = 0;
+let listYear = new Date().getFullYear();
 const dialog = document.querySelector('#outage-dialog');
 const form = document.querySelector('#outage-form');
 
@@ -29,7 +30,7 @@ async function openEdit(event) {
   form.elements.namedItem('sagerNumber').value = event.sagerNumber ?? '';
   form.elements.namedItem('CONTABILIZADO_CTG').value = Number(event.countedCTG) ? '1' : '0';
   document.querySelector('#outage-event-summary').textContent = `${event.plantShortName} · ${event.unitName}`;
-  for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
+  for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'TIPO_DEFEITO']) {
     form.elements.namedItem(field).replaceChildren(new Option('Carregando...', ''));
   }
   feedback.textContent = 'Carregando dados do evento...';
@@ -41,12 +42,16 @@ async function openEdit(event) {
     const item = data.item;
     for (const [field, catalog, required] of [
       ['ESTADO_ID', 'states', false], ['CAUSA_RAIZ_TIPO_ID', 'causes', true],
-      ['SISTEMA_ID', 'systems', true], ['EQUIPAMENTO_ID', 'equipment', false], ['MODO_FALHA_ID', 'failureModes', false]
+      ['SISTEMA_ID', 'systems', true], ['EQUIPAMENTO_ID', 'equipment', false], ['MODO_FALHA_ID', 'failureModes', false],
+      ['TIPO_DEFEITO', 'defectTypes', false]
     ]) {
       const select = form.elements.namedItem(field);
-      select.replaceChildren(new Option(required ? 'Selecione' : 'Não informado', ''), ...data.catalogs[catalog].map(option => new Option(option.name, option.id)));
+      select.replaceChildren(new Option(required ? 'Selecione' : 'Não informado', ''), ...data.catalogs[catalog].map(option => new Option(
+        catalog === 'defectTypes' ? `${option.id} - ${option.name}` : option.name,
+        option.id
+      )));
     }
-    for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK']) {
+    for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'TIPO_DEFEITO', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK']) {
       form.elements.namedItem(field).value = item[field] ?? '';
     }
     form.elements.namedItem('CONTABILIZADO_CTG').value = Number(item.CONTABILIZADO_CTG) ? '1' : '0';
@@ -118,8 +123,38 @@ function formatIndicator(value, decimals) {
     : '—';
 }
 
+/** Gera CSV compatível com Excel em português, preservando acentos e textos multilinha. */
+function buildOutagesCsv(headers, rows) {
+  const cell = (value) => {
+    let text = String(value ?? '');
+    // Evita interpretar textos do cadastro como fórmulas em planilhas.
+    if (/^\s*[=+@-]|^[\t\r\n]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  return '\uFEFF' + [headers, ...rows].map(row => row.map(cell).join(';')).join('\r\n') + '\r\n';
+}
+
+/** Exporta os registros exibidos com os filtros atuais, sem a coluna de ações. */
+function exportOutagesCsv() {
+  if (document.querySelector('#outages-export').disabled) return;
+  const rows = Array.from(document.querySelectorAll('#outages-body tr'), row =>
+    Array.from(row.cells).slice(0, -1).map(cell => cell.textContent));
+  if (!rows.length) return;
+  const headers = Array.from(document.querySelectorAll('.outages-table thead th')).slice(0, -1).map(cell => cell.textContent);
+  const blob = new Blob([buildOutagesCsv(headers, rows)], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `paradas-forcadas-${listYear}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** Renderiza ocorrência, indicadores e ROP antes das ações; omite IDs, origem e condição. */
 function render(data) {
+  listYear = data.year;
   const fields = ['plantShortName', 'unitName', 'started', 'finished', 'unavailabilit', 'impactToAvailability', 'state', 'countedCTG', 'validated', 'occurrence', 'rootCause', 'equipment', 'ropNumber'];
   const rows = data.items.map((item) => {
     const row = document.createElement('tr');
@@ -175,6 +210,7 @@ function render(data) {
 function setLoading(loading) {
   document.querySelector('#outages-skeleton').hidden = !loading;
   document.querySelector('#outages-results').setAttribute('aria-busy', String(loading));
+  document.querySelector('#outages-export').disabled = loading || !document.querySelector('#outages-body').children.length;
 }
 
 /** Consulta filtros dependentes e ignora respostas antigas durante mudanças rápidas. */
@@ -219,6 +255,7 @@ async function init() {
   validated.addEventListener('change', loadOutages);
   countedCTG.addEventListener('change', loadOutages);
   document.querySelector('#outages-refresh').addEventListener('click', loadOutages);
+  document.querySelector('#outages-export').addEventListener('click', exportOutagesCsv);
   try { await Promise.all([initializeAuthenticatedPage(), loadOutages()]); }
   catch (error) { status.textContent = error.message; setLoading(false); }
 }

@@ -74,7 +74,10 @@
             <label>UG<select id="outages-unit"><option value="">Todas</option></select></label>
             <label>Estado<select id="outages-state"><option value="">Todos</option><option value="DEM">DEM</option><option value="DAU">DAU</option><option value="DUR">DUR</option></select></label>
             <label>Validado<select id="outages-validated"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
-            <label>Contabilizado CTG<select id="outages-counted-ctg"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
+            <div class="outages-export-actions">
+              <label>Contabilizado CTG<select id="outages-counted-ctg"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
+              <button class="secondary-action" id="outages-export" type="button" disabled title="Exportar lista em CSV"><i data-local-icon="clipboard-list"></i>Exportar</button>
+            </div>
           </form>
         </header>
         <section class="planning-page">
@@ -106,7 +109,8 @@
           <div class="form-grid">
             <label>Início<input name="started" readonly /></label>
             <label>Fim<input name="finished" readonly /></label>
-            <label class="span-2">Número ONS<input name="sagerNumber" readonly /><small>O vínculo da análise usa o ID do evento SAGER.</small></label>
+            <label>Número ONS<input name="sagerNumber" readonly /><small>O vínculo da análise usa o ID do evento SAGER.</small></label>
+            <label>Tipo de defeito<select name="TIPO_DEFEITO"><option value="">Não informado</option></select></label>
             <label>Contabilizado CTG<select name="CONTABILIZADO_CTG"><option value="0">Não</option><option value="1">Sim</option></select></label>
             <label>Estado da análise<select name="ESTADO_ID"></select></label>
             <label>Tipo de causa raiz *<select name="CAUSA_RAIZ_TIPO_ID" required></select></label>

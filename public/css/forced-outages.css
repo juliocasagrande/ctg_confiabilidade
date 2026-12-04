@@ -408,8 +408,30 @@ button {
   width: 120px;
 }
 
-.planning-filters label:last-child select {
+.planning-filters #outages-counted-ctg {
   width: 92px;
+}
+
+.outages-export-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+#outages-export {
+  flex: none;
+  min-height: 34px;
+  white-space: nowrap;
+}
+
+#outages-export .local-icon {
+  width: 16px;
+  height: 16px;
+}
+
+#outages-export:disabled {
+  opacity: .5;
+  cursor: default;
 }
 
 .planning-page {
@@ -744,8 +766,13 @@ button {
 
   .planning-filters select,
   .planning-filters label:nth-child(2) select,
-  .planning-filters label:last-child select {
+  .planning-filters #outages-counted-ctg {
     width: 100%;
+  }
+
+  .outages-export-actions {
+    flex: 1;
+    min-width: 210px;
   }
 }
 

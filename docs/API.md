@@ -56,9 +56,9 @@ e UHE acima; configurações exigem `ENG_USUARIOS.ADMIN = 1` em qualquer método
 
 ### `GET /api/forced-outages/:eventId` e `PUT /api/forced-outages/:eventId`
 
-Exigem sessão válida. O GET carrega `{ item, catalogs }` para o evento DEM/DAU, com seus dados, registro associado em `PERF_DESLIG_FORCADO` e catálogos `states`, `causes`, `systems`, `equipment` e `failureModes` (`{ id, name }`).
+Exigem sessão válida. O GET carrega `{ item, catalogs }` para o evento DEM/DAU/DUR, com seus dados, registro associado em `PERF_DESLIG_FORCADO` e catálogos `states`, `causes`, `systems`, `equipment`, `failureModes` e `defectTypes` (`{ id, name }`). `defectTypes` consulta `PERF_DESLIG_FORCADO_TIPOS_DEFEITOS` (`ID`, `DESCRICAO`); a classificação salva é retornada em `item.TIPO_DEFEITO`.
 
-O PUT atualiza o registro relacionado por `SAGER_ID` ou o cadastra quando ainda não existe. Aceita `ESTADO_ID`, `CONTABILIZADO_CTG` (0/1), `CHT_FALHA`, `OCORRENCIA`, `CAUSA_RAIZ`, `CAUSA_RAIZ_TIPO_ID`, `SISTEMA_ID`, `EQUIPAMENTO_ID`, `MODO_FALHA_ID`, `FATOR_CONTRIBUINTE`, `ROP_NUMERO` e `ROP_LINK`. Tipo de causa raiz e sistema são obrigatórios; CHT deve ser não negativo. Número ROP tem limite de 50 caracteres, link de 500 e textos de 20000.
+O PUT atualiza o registro relacionado por `SAGER_ID` ou o cadastra quando ainda não existe. Aceita `ESTADO_ID`, `CONTABILIZADO_CTG` (0/1), `CHT_FALHA`, `OCORRENCIA`, `CAUSA_RAIZ`, `CAUSA_RAIZ_TIPO_ID`, `SISTEMA_ID`, `EQUIPAMENTO_ID`, `MODO_FALHA_ID`, `FATOR_CONTRIBUINTE`, `ROP_NUMERO`, `ROP_LINK` e `TIPO_DEFEITO`. Tipo de defeito é opcional: aceita um ID positivo do catálogo; vazio/nulo salva `NULL` (Não informado). Tipo de causa raiz e sistema são obrigatórios; CHT deve ser não negativo. Número ROP tem limite de 50 caracteres, link de 500 e textos de 20000.
 
 O servidor impõe `ATIVO_UHE_ID = SG.UG_ID`, `SAGER_ID = SG.ID`, `DATA_INICIO = started` e `DATA_FINAL = finished`. Considera o início da sequência DEM/DAU e o próximo LIG, com a mesma regra da listagem. Datas e vínculo enviados pelo cliente são ignorados. Número ONS é apenas informativo e não é gravado na análise; eventos sem número ONS podem ser salvos.
 
