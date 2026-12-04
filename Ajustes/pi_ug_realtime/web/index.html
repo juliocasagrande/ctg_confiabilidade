@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>UG · Monitor de operação</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Monitor de operação, início">
+      <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 24V13l7-4v15M12 24V6l8 4v14M20 24V14l7 4v6M3 26h26" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span><strong>UG<span class="brand-divider">/</span></strong> Monitor de operação</span>
+    </a>
+    <div class="connection-area">
+      <span id="connection" class="connection waiting" role="status"><span class="dot"></span><span id="connection-label">Conectando ao painel</span></span>
+      <span id="last-read" class="last-read">Aguardando leitura</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="page-heading">
+      <div><p class="eyebrow">ACOMPANHAMENTO DA GERAÇÃO</p><h1>Operação em tempo real<span class="heading-dot">.</span></h1><p id="fleet-caption" class="subtitle">Situação das unidades geradoras e horas acumuladas.</p></div>
+      <div class="heading-actions">
+        <button id="refresh" class="button button-quiet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg><span>Atualizar</span></button>
+        <button id="export" class="button button-primary" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg>Exportar CSV</button>
+      </div>
+    </section>
+
+    <div id="notice" class="notice" role="status" hidden></div>
+
+    <section class="overview" aria-label="Resumo das unidades exibidas">
+      <div class="surface fleet-panel">
+        <div class="section-caption"><h2>Situação atual</h2><span id="overview-count">— UGs</span></div>
+        <div class="fleet-chart-layout">
+          <div id="fleet-donut" class="fleet-donut" role="img" aria-label="Carregando situação das UGs"></div>
+          <div id="fleet-legend" class="fleet-legend"></div>
+        </div>
+        <p class="panel-note">Distribuição das UGs exibidas por estado atual</p>
+      </div>
+      <div class="hours-overview" id="hours-overview">
+        <article class="surface hour-metric operacao"><div class="metric-label"><span class="dot"></span>Horas em operação</div><strong id="hours-operacao">—</strong><span id="decimal-operacao" class="metric-subtitle">Aguardando dados</span></article>
+        <article class="surface hour-metric parada"><div class="metric-label"><span class="dot"></span>Horas em parada</div><strong id="hours-parada">—</strong><span id="decimal-parada" class="metric-subtitle">Aguardando dados</span></article>
+        <article class="surface hour-metric indefinido"><div class="metric-label"><span class="dot"></span>Horas indefinidas</div><strong id="hours-indefinido">—</strong><span id="decimal-indefinido" class="metric-subtitle">Aguardando dados</span></article>
+        <article class="surface hour-metric invalidos"><div class="metric-label"><span class="dot"></span>Horas com dados inválidos</div><strong id="hours-invalidos">—</strong><span id="decimal-invalidos" class="metric-subtitle">Aguardando dados</span></article>
+      </div>
+    </section>
+
+    <section class="units-section" aria-labelledby="units-title">
+      <div class="units-heading"><div class="units-title"><h2 id="units-title">Unidades geradoras</h2><span id="units-count" class="count-pill">—</span></div><span id="period" class="period">Acumulado durante o monitoramento</span></div>
+      <div class="filters surface">
+        <label class="search-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" type="search" placeholder="Buscar UG ou tag…" aria-label="Buscar unidade geradora ou tag" autocomplete="off"></label>
+        <label class="select-field"><span>Usina</span><select id="site" aria-label="Filtrar por usina"><option value="">Todas as usinas</option></select></label>
+        <label class="select-field"><span>Situação</span><select id="status" aria-label="Filtrar por situação"><option value="">Todas as situações</option><option value="operacao">Em operação</option><option value="parada">Paradas</option><option value="indefinido">Indefinidas</option><option value="invalidos">Dados inválidos</option></select></label>
+        <button id="clear" class="clear-filter" type="button" hidden>Limpar filtros</button>
+      </div>
+      <div class="results-meta"><span id="results-caption">Carregando unidades…</span><span class="auto-refresh"><span class="refresh-indicator"></span>Atualização a cada 2 s</span></div>
+      <div id="units-grid" class="units-grid" aria-busy="true"><div class="empty-state"><span class="loading-spinner" aria-hidden="true"></span><h3>Lendo dados do monitor</h3><p>As unidades aparecerão aqui em instantes.</p></div></div>
+    </section>
+
+    <footer class="footer"><span><span class="footer-mark" aria-hidden="true">◈</span> PI · Monitor de unidades geradoras</span><span>Horários de Brasília · Horas confirmadas pela coleta</span></footer>
+  </main>
+
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <div class="dialog-top"><p class="eyebrow">DETALHES DA UNIDADE</p><button id="close-dialog" class="icon-button" type="button" aria-label="Fechar detalhes"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+    <div id="detail-content"></div>
+  </dialog>
+  <noscript><div class="notice">Ative o JavaScript no navegador para acompanhar as unidades.</div></noscript>
+</body>
+</html>
