@@ -26,7 +26,6 @@
     "git:setup-remotes": "node scripts/setup-git-remotes.js",
     "deploy:prod:dry-run": "node scripts/deploy-production.js --dry-run",
     "deploy:prod": "node scripts/deploy-production.js",
-    "db:inspect:ons": "node backend/scripts/inspectOnsIntegrationSchema.js",
     "check": "node scripts/check-syntax.js",
     "db:migrate:access-audit": "node backend/scripts/runAccessAuditMigration.js",
     "db:migrate:access-modules": "node backend/scripts/runUserAccessModuleMigration.js",
@@ -49,9 +48,8 @@
     "hyparquet": "^1.33.2",
     "hyparquet-compressors": "^1.1.3",
     "jose": "^6.2.12",
-    "leaflet": "^1.9.4",
-    "mssql": "^12.7.0",
     "jszip": "^3.10.1",
+    "mssql": "^12.7.0",
     "saxes": "^5.0.1"
   }
 }
