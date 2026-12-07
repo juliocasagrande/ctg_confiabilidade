@@ -6,7 +6,7 @@ import {
   normalizeBulkSearchText
 } from './bulk-spreadsheet.mjs?v=20261204-1';
 import { getJson } from './api.js';
-import { createFidCollaboration } from './fid-collaboration.mjs?v=20261207-1';
+import { createFidCollaboration } from './fid-collaboration.mjs?v=20261207-2';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';

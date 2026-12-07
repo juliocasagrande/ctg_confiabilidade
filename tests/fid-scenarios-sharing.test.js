@@ -616,3 +616,39 @@ test('FID collaboration rejects outdated writes and keeps the accepted draft thr
   assert.equal(snapshot.rev, saved.collabRev);
   assert.equal(snapshot.savedRev, snapshot.rev);
 });
+
+test('a missing collaboration endpoint only detaches when the scenario is inaccessible', async () => {
+  const { createFidCollaboration } = await import('../public/js/fid-collaboration.mjs');
+  for (const canOpenScenario of [true, false]) {
+    const requests = [];
+    const notices = [];
+    const collaboration = createFidCollaboration({
+      clientId: 'owner',
+      readSignature: () => 'draft',
+      isEditing: () => false,
+      onChange() {},
+      onDetach: (message) => notices.push(message),
+      async request(url) {
+        requests.push(url);
+        if (url.includes('/collab/') || !canOpenScenario) {
+          throw Object.assign(new Error('Endpoint não encontrado.'), { status: 404 });
+        }
+        return { item: { id: 20, isOwner: true } };
+      }
+    });
+    try {
+      collaboration.open({ id: 20, canEdit: true });
+      await new Promise(setImmediate);
+      assert.equal(requests.at(-1), '/api/fid-simulator/scenarios/20');
+      if (canOpenScenario) {
+        assert.equal(notices.length, 0);
+        assert.match(collaboration.getStatus().error, /continua aberto/);
+      } else {
+        assert.equal(notices.length, 1);
+        assert.equal(collaboration.getStatus(), null);
+      }
+    } finally {
+      collaboration.close();
+    }
+  }
+});

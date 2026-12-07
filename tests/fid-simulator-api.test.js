@@ -54,6 +54,25 @@ function loadController(access, overrides = {}) {
   return { invoke, calls };
 }
 
+test('the scenario owner can open both the scenario and its collaborative session', async (t) => {
+  t.after(() => fidCollabService.closeAll());
+  const permissions = ['VISUALIZAR', 'SALVAR_CENARIO'].map((permission) => ({
+    application: 'PLANEJAMENTO', module: 'SIMULADOR_FID', plantId: 1, permission
+  }));
+  permissions.push({ application: 'PLANEJAMENTO', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' });
+  const scenario = { id: 45, plantId: 1, isOwner: true, config: {}, eventos: [] };
+  const controller = loadController({ admin: false, permissions }, {
+    async getScenarioById() { return scenario; },
+    async getScenarioAccess() { return { plantId: 1, role: 'owner', canEdit: true }; }
+  });
+  const url = '/api/fid-simulator/scenarios/45';
+  assert.equal((await controller.invoke('GET', url)).payload.item.isOwner, true);
+  const state = await controller.invoke('GET', url + '/collab/state?clientId=owner');
+  assert.equal(state.status, 200);
+  assert.equal(state.payload.role, 'owner');
+  assert.equal(state.payload.canEdit, true);
+});
+
 test('RBAC protege paginas e APIs do Simulador FID, Projecao ID Ref, Analytics e ONS Sync', async () => {
   const auth = loadAuthService({ listUserPermissions: async () => [] });
   assert.equal(auth.PAGE_APPLICATIONS['/fid-simulator.html'], 'PLANEJAMENTO');

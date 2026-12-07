@@ -71,6 +71,26 @@ export function createFidCollaboration({
     if (readSignature() !== current.signature && current.canEdit) queue();
   }
 
+  function showConnectionIssue(current, message = '') {
+    if (session !== current) return;
+    current.mode = 'reconnecting';
+    current.error = message;
+    onChange();
+  }
+
+  async function verifyScenarioAccess(current) {
+    try {
+      await request(current.scenarioUrl, 'GET');
+      showConnectionIssue(current, 'Colaboração indisponível. O cenário continua aberto.');
+    } catch (error) {
+      if (error.status === 403 || error.status === 404) {
+        detach(current, 'Você perdeu o acesso a este cenário ou ele foi excluído. Suas alterações locais foram mantidas.');
+      } else {
+        showConnectionIssue(current, error.status === 401 ? 'Sessão expirada. Entre novamente para sincronizar.' : '');
+      }
+    }
+  }
+
   async function poll(current) {
     if (session !== current || current.polling) return;
     if (current.writing || current.saving) {
@@ -83,11 +103,10 @@ export function createFidCollaboration({
       receive(current, await request(current.url + '/state?' + query, 'GET'));
     } catch (error) {
       if (session !== current) return;
-      if ([401, 403, 404].includes(error.status)) {
-        detach(current, 'O acesso ao cenário foi encerrado. A sessão colaborativa foi desconectada.');
+      if (error.status === 403 || error.status === 404) {
+        await verifyScenarioAccess(current);
       } else {
-        current.mode = 'reconnecting';
-        onChange();
+        showConnectionIssue(current, error.status === 401 ? 'Sessão expirada. Entre novamente para sincronizar.' : '');
       }
     } finally {
       current.polling = false;
@@ -96,9 +115,11 @@ export function createFidCollaboration({
 
   function open({ id, version, canEdit }) {
     close();
+    const scenarioUrl = '/api/fid-simulator/scenarios/' + Number(id);
     const current = {
       id: Number(id),
-      url: '/api/fid-simulator/scenarios/' + Number(id) + '/collab',
+      scenarioUrl,
+      url: scenarioUrl + '/collab',
       version: String(version ?? ''),
       signature: readSignature(),
       participants: [],
@@ -125,9 +146,10 @@ export function createFidCollaboration({
         current.participants = JSON.parse(event.data).participants || [];
         onChange();
       });
-      for (const name of ['access_revoked', 'scenario_deleted']) {
-        stream.addEventListener(name, () => detach(current, 'O acesso ao cenário foi encerrado. A sessão colaborativa foi desconectada.'));
-      }
+      stream.addEventListener('access_revoked', () => {
+        if (session === current) void verifyScenarioAccess(current);
+      });
+      stream.addEventListener('scenario_deleted', () => detach(current, 'Este cenário foi excluído. Suas alterações locais foram mantidas.'));
       stream.onerror = () => {
         current.streamReady = false;
         void poll(current);
@@ -158,7 +180,8 @@ export function createFidCollaboration({
         if (error.status === 409) {
           detach(current, 'Outra pessoa alterou o cenário. Sua edição foi mantida na tela. Use Salvar como para guardar uma cópia.');
         } else if ([401, 403, 404].includes(error.status)) {
-          detach(current, 'Seu acesso de edição mudou. As alterações locais foram mantidas na tela.');
+          showConnectionIssue(current, error.message);
+          current.refreshAfterWrite = true;
         } else {
           current.error = error.message;
         }
@@ -200,7 +223,7 @@ export function createFidCollaboration({
     }
     current.saving = true;
     try {
-      const result = await request('/api/fid-simulator/scenarios/' + id, 'PUT', {
+      const result = await request(current.scenarioUrl, 'PUT', {
         ...payload(),
         _clientId: clientId,
         _revision: { epoch: current.epoch, rev: current.rev }
