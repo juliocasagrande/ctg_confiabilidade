@@ -1,17 +1,50 @@
-const POLL_MS = 4000;
-const EDIT_DELAY_MS = 350;
+const POLL_FALLBACK_MS = 4000;
+const POLL_LIVE_RECONCILE_MS = 45000;
+const POLL_MAX_BACKOFF_MS = 30000;
+const INIT_FALLBACK_MS = 1500;
+const EDIT_DELAY_MS = 400;
+
+function participantsKey(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  let out = '';
+  for (let i = 0; i < list.length; i += 1) {
+    const p = list[i];
+    out += `${p?.id ?? ''}:${p?.canEdit ? 1 : 0}:${p?.name ?? ''}|`;
+  }
+  return out;
+}
 
 export function createFidCollaboration({
   clientId, request, readDraft, readSignature, isEditing, onSnapshot, onChange, onDetach
 }) {
   let session;
 
+  function schedulePoll(current, delayMs = null) {
+    if (session !== current) return;
+    clearTimeout(current.pollTimer);
+    current.pollTimer = null;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const baseDelay = current.streamReady ? POLL_LIVE_RECONCILE_MS : POLL_FALLBACK_MS;
+    const backoff = current.consecutiveErrors > 0
+      ? Math.min(POLL_MAX_BACKOFF_MS, POLL_FALLBACK_MS * (2 ** Math.min(current.consecutiveErrors, 4)))
+      : baseDelay;
+    const wait = delayMs !== null ? delayMs : backoff;
+    current.pollTimer = setTimeout(() => {
+      if (session !== current) return;
+      void poll(current);
+    }, wait);
+  }
+
   function close() {
     if (!session) return;
     const old = session;
     session = null;
     clearTimeout(old.editTimer);
-    clearInterval(old.pollTimer);
+    clearTimeout(old.pollTimer);
+    clearTimeout(old.initTimer);
+    if (old.visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', old.visibilityHandler);
+    }
     old.stream?.close();
     onChange();
   }
@@ -43,11 +76,32 @@ export function createFidCollaboration({
       return;
     }
     if (data.epoch === current.epoch && data.rev < current.rev) return;
+    const nextParticipants = data.participants || [];
+    const nextParticipantsKey = participantsKey(nextParticipants);
+    const nextVersion = String(data.version ?? '');
+    const nextMode = current.streamReady ? 'live' : 'poll';
+    const isIdleUnchanged = Boolean(
+      data.unchanged
+      && current.epoch === data.epoch
+      && current.rev === data.rev
+      && current.savedRev === data.savedRev
+      && current.version === nextVersion
+      && current.canEdit === data.canEdit
+      && current.participantsKey === nextParticipantsKey
+      && current.mode === nextMode
+      && !current.error
+    );
+    if (isIdleUnchanged) {
+      current.consecutiveErrors = 0;
+      return;
+    }
+
     const changed = data.state && (current.epoch !== data.epoch || current.rev !== data.rev);
-    const localChanges = readSignature() !== current.signature || isEditing();
+    let currentSig = readSignature();
+    const localChanges = currentSig !== current.signature || isEditing();
     const differentBase = current.epoch
       ? changed
-      : String(current.version) !== String(data.version ?? '') || data.rev !== data.savedRev;
+      : current.version !== nextVersion || data.rev !== data.savedRev;
     const replacedUnsavedRoom = current.epoch && current.epoch !== data.epoch && current.rev !== current.savedRev;
     const promotedWithLocalStudy = !current.canEdit && data.canEdit && localChanges;
 
@@ -58,7 +112,8 @@ export function createFidCollaboration({
     }
     if (!localChanges && changed && differentBase) {
       onSnapshot(data, true);
-      current.signature = readSignature();
+      currentSig = readSignature();
+      current.signature = currentSig;
     } else {
       onSnapshot(data, false);
     }
@@ -66,13 +121,15 @@ export function createFidCollaboration({
     current.epoch = data.epoch;
     current.rev = data.rev;
     current.savedRev = data.savedRev;
-    current.version = String(data.version ?? '');
+    current.version = nextVersion;
     current.canEdit = data.canEdit;
-    current.participants = data.participants || [];
-    current.mode = current.streamReady ? 'live' : 'poll';
+    current.participants = nextParticipants;
+    current.participantsKey = nextParticipantsKey;
+    current.mode = nextMode;
     current.error = '';
+    current.consecutiveErrors = 0;
     onChange();
-    if (readSignature() !== current.signature && current.canEdit) queue();
+    if (currentSig !== current.signature && current.canEdit) queue();
   }
 
   function showConnectionIssue(current, message = '') {
@@ -99,6 +156,7 @@ export function createFidCollaboration({
     if (session !== current || current.polling) return;
     if (current.writing || current.saving) {
       current.refreshAfterWrite = true;
+      schedulePoll(current);
       return;
     }
     current.polling = true;
@@ -107,6 +165,7 @@ export function createFidCollaboration({
       receive(current, await request(current.url + '/state?' + query, 'GET'));
     } catch (error) {
       if (session !== current) return;
+      current.consecutiveErrors += 1;
       if (error.status === 403 || error.status === 404) {
         await verifyScenarioAccess(current);
       } else {
@@ -114,6 +173,9 @@ export function createFidCollaboration({
       }
     } finally {
       current.polling = false;
+      if (session === current && current.error !== 'Sessão expirada. Entre novamente para sincronizar.') {
+        schedulePoll(current);
+      }
     }
   }
 
@@ -127,27 +189,61 @@ export function createFidCollaboration({
       version: String(version ?? ''),
       signature: readSignature(),
       participants: [],
+      participantsKey: '',
       canEdit,
       epoch: '',
       rev: 0,
       savedRev: 0,
-      mode: 'reconnecting'
+      mode: 'reconnecting',
+      streamReady: false,
+      consecutiveErrors: 0
     };
     session = current;
-    current.pollTimer = setInterval(() => void poll(current), POLL_MS);
+    if (typeof document !== 'undefined') {
+      current.visibilityHandler = () => {
+        if (session !== current) return;
+        if (document.hidden) {
+          clearTimeout(current.pollTimer);
+          current.pollTimer = null;
+        } else {
+          void poll(current);
+        }
+      };
+      document.addEventListener('visibilitychange', current.visibilityHandler);
+    }
     if (typeof EventSource === 'function') {
       const stream = new EventSource(current.url + '/stream?' + new URLSearchParams({ clientId }));
       current.stream = stream;
       stream.addEventListener('init', (event) => {
+        clearTimeout(current.initTimer);
         current.streamReady = true;
         receive(current, JSON.parse(event.data));
+        schedulePoll(current);
       });
       for (const name of ['patch', 'saved', 'metadata', 'shares_changed', 'permission_changed']) {
-        stream.addEventListener(name, () => void poll(current));
+        stream.addEventListener(name, (event) => {
+          if (session !== current) return;
+          try {
+            const payload = event.data ? JSON.parse(event.data) : null;
+            if (payload && payload.state && payload.epoch !== undefined) {
+              receive(current, {
+                ...payload,
+                canEdit: payload.canEdit ?? current.canEdit,
+                participants: payload.participants ?? current.participants
+              });
+              return;
+            }
+          } catch {}
+          void poll(current);
+        });
       }
       stream.addEventListener('presence', (event) => {
         if (session !== current) return;
-        current.participants = JSON.parse(event.data).participants || [];
+        const nextParticipants = JSON.parse(event.data).participants || [];
+        const nextKey = participantsKey(nextParticipants);
+        if (nextKey === current.participantsKey) return;
+        current.participants = nextParticipants;
+        current.participantsKey = nextKey;
         onChange();
       });
       stream.addEventListener('access_revoked', () => {
@@ -156,10 +252,15 @@ export function createFidCollaboration({
       stream.addEventListener('scenario_deleted', () => detach(current, 'Este cenário foi excluído. Suas alterações locais foram mantidas.'));
       stream.onerror = () => {
         current.streamReady = false;
-        void poll(current);
+        schedulePoll(current, POLL_FALLBACK_MS);
       };
+      // Aguarda brevemente o evento 'init' do SSE antes de disparar o primeiro poll de fallback
+      current.initTimer = setTimeout(() => {
+        if (session === current && !current.streamReady) void poll(current);
+      }, INIT_FALLBACK_MS);
+    } else {
+      void poll(current);
     }
-    void poll(current);
     onChange();
   }
 
@@ -272,13 +373,18 @@ export function renderFidCollaborationPresence(presence, status) {
     : (status.dirty ? 'Alterações pendentes' : (status.canEdit ? 'Colaboração ativa' : 'Somente leitura')));
   if (caption.textContent !== label) caption.textContent = label;
   caption.title = label;
-  const avatars = status.participants.slice(0, 6).map((participant) => {
-    const avatar = document.createElement('span');
-    avatar.className = 'sim-collab-avatar';
-    avatar.classList.toggle('is-editor', participant.canEdit);
-    avatar.textContent = String(participant.name || '?').split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
-    avatar.title = participant.name;
-    return avatar;
-  });
-  presence.querySelector('.sim-collab-avatars').replaceChildren(...avatars);
+  const avatarsWrap = presence.querySelector('.sim-collab-avatars');
+  const nextAvatarsKey = participantsKey(status.participants.slice(0, 6));
+  if (avatarsWrap && avatarsWrap.dataset.participantsKey !== nextAvatarsKey) {
+    avatarsWrap.dataset.participantsKey = nextAvatarsKey;
+    const avatars = status.participants.slice(0, 6).map((participant) => {
+      const avatar = document.createElement('span');
+      avatar.className = 'sim-collab-avatar';
+      avatar.classList.toggle('is-editor', participant.canEdit);
+      avatar.textContent = String(participant.name || '?').split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+      avatar.title = participant.name;
+      return avatar;
+    });
+    avatarsWrap.replaceChildren(...avatars);
+  }
 }

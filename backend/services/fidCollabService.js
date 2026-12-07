@@ -365,14 +365,18 @@ function applyCollabOp(state, rawOp) {
   return { nextState: next, normalizedOp: op };
 }
 
-function writeSseEvent(response, eventName, data) {
+function writeRawSseFrame(response, frame) {
   if (!response || response.destroyed || response.writableEnded) return false;
   try {
-    response.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+    response.write(frame);
     return true;
   } catch {
     return false;
   }
+}
+
+function writeSseEvent(response, eventName, data) {
+  return writeRawSseFrame(response, `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
 function pruneExpiredPollers(room, now = Date.now()) {
@@ -406,9 +410,12 @@ function listParticipants(room) {
 }
 
 function broadcastEvent(room, eventName, data, { excludeClientId = null } = {}) {
-  for (const client of [...room.clients.values()]) {
+  const clients = [...room.clients.values()];
+  if (!clients.length) return;
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of clients) {
     if (excludeClientId && client.clientId === excludeClientId) continue;
-    const ok = writeSseEvent(client.response, eventName, data);
+    const ok = writeRawSseFrame(client.response, frame);
     if (!ok) {
       cleanupClient(room, client);
     }
@@ -614,6 +621,9 @@ async function applyClientPatch(scenarioIdValue, { clientId, user, op, draft, re
     version: room.version,
     rev: room.rev,
     savedRev: room.savedRev,
+    nome: room.nome,
+    descricao: room.descricao,
+    state: room.state,
     op: normalizedOp,
     by: actor,
     at,

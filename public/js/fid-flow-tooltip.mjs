@@ -26,9 +26,29 @@ const GENERIC_SAGER_DESCRIPTIONS = new Set([
   'Indisponibilidade registrada (ONS)'
 ]);
 
+const HOUR_FORMATTERS = new Map();
+function getHourFormatter(decimals) {
+  let fmt = HOUR_FORMATTERS.get(decimals);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    HOUR_FORMATTERS.set(decimals, fmt);
+  }
+  return fmt;
+}
+
 const fmtHourVal = (v, decimals = 1) => (Number.isFinite(Number(v))
-  ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  ? getHourFormatter(decimals).format(Number(v))
   : '—');
+
+const DIAS_MES_FIXO = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function diasNoMes(ano, mes) {
+  if (mes === 2) return (ano % 4 === 0 && (ano % 100 !== 0 || ano % 400 === 0)) ? 29 : 28;
+  return DIAS_MES_FIXO[mes] || 30;
+}
+
+const OFFICIAL_PRORATE_CACHE = new WeakMap();
+const HISTORICAL_FLOW_CACHE = new WeakMap();
+const VALID_FLOW_CAMPOS = new Set(['HDF', 'HEDF', 'HEDP', 'HDP']);
 
 function formatUgLabel(ug) {
   if (ug === null || ug === undefined || ug === '') return 'Usina';
@@ -51,22 +71,45 @@ function sortFlowEventsDesc(list) {
     ));
 }
 
-/** Rateia um evento do plano oficial por mês dentro do intervalo [minMes, maxMes] opcional. */
-function prorateOfficialEventByMonth(ev, { aplicarExpurgos = true, minMes = null, maxMes = null } = {}) {
+/** Rateia um evento do plano oficial por mês em O(meses) com cache por (ev, aplicarExpurgos). */
+function prorateOfficialEventAllMonths(ev, aplicarExpurgos = true) {
+  let byMode = OFFICIAL_PRORATE_CACHE.get(ev);
+  if (!byMode) {
+    byMode = { true: null, false: null };
+    OFFICIAL_PRORATE_CACHE.set(ev, byMode);
+  }
+  const modeKey = aplicarExpurgos ? 'true' : 'false';
+  if (byMode[modeKey]) return byMode[modeKey];
+
   const evIni = String(ev?.data_inicio || '').slice(0, 10);
   const evFim = String(ev?.data_fim || evIni).slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(evIni) || !/^\d{4}-\d{2}-\d{2}$/.test(evFim)) return [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(evIni) || !/^\d{4}-\d{2}-\d{2}$/.test(evFim)) {
+    byMode[modeKey] = [];
+    return byMode[modeKey];
+  }
 
-  const dIni = new Date(`${evIni}T00:00:00Z`);
-  const dFim = new Date(`${evFim}T00:00:00Z`);
-  if (Number.isNaN(dIni.getTime()) || Number.isNaN(dFim.getTime()) || dFim < dIni) return [];
+  const iniY = Number(evIni.slice(0, 4));
+  const iniM = Number(evIni.slice(5, 7));
+  const iniD = Number(evIni.slice(8, 10));
+  const fimY = Number(evFim.slice(0, 4));
+  const fimM = Number(evFim.slice(5, 7));
+  const fimD = Number(evFim.slice(8, 10));
+  const tIni = Date.UTC(iniY, iniM - 1, iniD);
+  const tFim = Date.UTC(fimY, fimM - 1, fimD);
+  if (Number.isNaN(tIni) || Number.isNaN(tFim) || tFim < tIni) {
+    byMode[modeKey] = [];
+    return byMode[modeKey];
+  }
 
-  const durOriginal = Math.round((dFim.getTime() - dIni.getTime()) / 86400000) + 1;
+  const durOriginal = Math.round((tFim - tIni) / 86400000) + 1;
   const taxaPadrao = Boolean(ev.retorno_diario) ? 12 : 24;
   const horasBrutasRaw = ev.horas_brutas !== undefined && ev.horas_brutas !== null && ev.horas_brutas !== ''
     ? Number(ev.horas_brutas)
     : durOriginal * taxaPadrao;
-  if (!Number.isFinite(horasBrutasRaw) || horasBrutasRaw <= 0) return [];
+  if (!Number.isFinite(horasBrutasRaw) || horasBrutasRaw <= 0) {
+    byMode[modeKey] = [];
+    return byMode[modeKey];
+  }
 
   const maxBrutasOriginal = durOriginal * 24;
   const dur = horasBrutasRaw > maxBrutasOriginal + 1e-6
@@ -77,22 +120,45 @@ function prorateOfficialEventByMonth(ev, { aplicarExpurgos = true, minMes = null
     ? Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0))
     : 0;
 
-  const byMonth = new Map();
-  for (let i = 0; i < dur; i += 1) {
-    const dt = new Date(dIni.getTime() + i * 86400000);
-    const mes = dt.toISOString().slice(0, 7);
-    const expD = Math.min(taxaDia, expRestante);
-    const indD = Math.max(0, taxaDia - expD);
-    expRestante = Math.max(0, expRestante - expD);
-
-    if (minMes && mes < minMes) continue;
-    if (maxMes && mes > maxMes) continue;
-    if (indD > 0) {
-      byMonth.set(mes, (byMonth.get(mes) || 0) + indD);
+  const out = [];
+  let ano = iniY;
+  let mesNum = iniM;
+  let dia = iniD;
+  let restantes = dur;
+  while (restantes > 0) {
+    const dim = diasNoMes(ano, mesNum);
+    const diasMes = Math.min(restantes, dim - dia + 1);
+    const totalBloco = diasMes * taxaDia;
+    const expBloco = Math.min(totalBloco, expRestante);
+    const indBloco = Math.max(0, totalBloco - expBloco);
+    expRestante = Math.max(0, expRestante - expBloco);
+    if (indBloco > 0) {
+      out.push({ mes: `${ano}-${mesNum < 10 ? `0${mesNum}` : mesNum}`, horas: indBloco });
+    }
+    restantes -= diasMes;
+    dia = 1;
+    mesNum += 1;
+    if (mesNum > 12) {
+      mesNum = 1;
+      ano += 1;
     }
   }
 
-  return [...byMonth.entries()].map(([mes, horas]) => ({ mes, horas }));
+  byMode[modeKey] = out;
+  return out;
+}
+
+function prorateOfficialEventByMonth(ev, { aplicarExpurgos = true, minMes = null, maxMes = null } = {}) {
+  const all = prorateOfficialEventAllMonths(ev, aplicarExpurgos);
+  if (!minMes && !maxMes) return all;
+  const filtered = [];
+  for (let i = 0; i < all.length; i += 1) {
+    const entry = all[i];
+    if (minMes && entry.mes < minMes) continue;
+    if (maxMes && entry.mes > maxMes) continue;
+    filtered.push(entry);
+  }
+  return filtered;
 }
 
 function resolveSagerEventType(row, categoria) {
@@ -147,210 +213,243 @@ export function buildMonthlyFlowEventsIndex({
   const validUgSet = new Set(allPlantUgNums);
   const oficialExclusoesSet = new Set(normalizeOficialExclusoes(oficialExclusoes));
 
-  // Índice auxiliar de eventos do planejamento para enriquecer descrições históricas ou fallback offline.
-  const officialBestByMonthUg = new Map();
-  const officialListByMonth = new Map();
-  const plantOfficialEvents = (dados.manutencoes_eventos || []).filter(
-    (ev) => ev && ev.cod_ceg === codCeg && ev.ativa_no_plano !== false
-  );
-  for (const ev of plantOfficialEvents) {
-    const ugNum = Number(ev.numero_ug);
-    if (!Number.isFinite(ugNum)) continue;
-    const desc = String(ev.descricao_breve || ev.descricao_completa || ev.tipo_manut || '').trim();
-    const tipo = String(ev.tipo_manut || 'HDP').trim().toUpperCase();
-    for (const { mes, horas } of prorateOfficialEventByMonth(ev, { aplicarExpurgos })) {
-      if (horas < 0.05) continue;
-      const key = `${mes}|${ugNum}`;
-      const prevBest = officialBestByMonthUg.get(key);
-      if (!prevBest || horas > prevBest.horas) {
-        officialBestByMonthUg.set(key, { tipo, desc, horas });
+  // 1) Meses históricos (<= mes_base) + lista de eventos oficiais da usina — cacheados por (dados, codCeg, aplicarExpurgos)
+  let dadosCache = HISTORICAL_FLOW_CACHE.get(dados);
+  if (!dadosCache) {
+    dadosCache = new Map();
+    HISTORICAL_FLOW_CACHE.set(dados, dadosCache);
+  }
+  const sagerLen = Array.isArray(dados.sager_eventos) ? dados.sager_eventos.length : 0;
+  const histCacheKey = `${codCeg}|${aplicarExpurgos ? 1 : 0}|${base}|${sagerLen}`;
+  let cachedHist = dadosCache.get(histCacheKey);
+  if (!cachedHist) {
+    const histEventsByMonth = new Map();
+    const pushHistItem = (mes, item) => {
+      if (!mes || !item || !(Number(item.horas) >= 0.05)) return;
+      let bucket = histEventsByMonth.get(mes);
+      if (!bucket) {
+        bucket = [];
+        histEventsByMonth.set(mes, bucket);
       }
-      if (mes <= base) {
-        let list = officialListByMonth.get(mes);
-        if (!list) {
-          list = [];
-          officialListByMonth.set(mes, list);
-        }
-        list.push({ ugNum, tipo, desc: desc || tipo, horas });
-      }
-    }
-  }
+      bucket.push(item);
+    };
 
-  // 1) Meses históricos (<= mes_base)
-  const histByMonthUg = new Map();
-  const histTotalsByMonth = new Map();
-  for (const h of (dados.horas || [])) {
-    if (!h || h.cod_ceg !== codCeg) continue;
-    const mes = mesDe(h.data);
-    if (mes > base) continue;
-    const prog = (Number(h.HDP) || 0) + (Number(h.HEDP) || 0);
-    const forc = (Number(h.HDF) || 0) + (Number(h.HEDF) || 0);
-    if (prog + forc <= 0) continue;
-
-    let ugMap = histByMonthUg.get(mes);
-    if (!ugMap) {
-      ugMap = new Map();
-      histByMonthUg.set(mes, ugMap);
-    }
-    const ugNum = Number(h.ug);
-    const prevUg = ugMap.get(ugNum) || { prog: 0, forc: 0 };
-    prevUg.prog += prog;
-    prevUg.forc += forc;
-    ugMap.set(ugNum, prevUg);
-
-    const prevTot = histTotalsByMonth.get(mes) || { prog: 0, forc: 0, total: 0 };
-    prevTot.prog += prog;
-    prevTot.forc += forc;
-    prevTot.total = prevTot.prog + prevTot.forc;
-    histTotalsByMonth.set(mes, prevTot);
-  }
-
-  const sagerByMonth = new Map();
-  for (const s of (dados.sager_eventos || [])) {
-    if (!s || s.cod_ceg !== codCeg) continue;
-    const mes = mesDe(s.mes);
-    if (mes > base) continue;
-    let list = sagerByMonth.get(mes);
-    if (!list) {
-      list = [];
-      sagerByMonth.set(mes, list);
-    }
-    list.push(s);
-  }
-
-  const histMonths = new Set([...histTotalsByMonth.keys(), ...sagerByMonth.keys()]);
-  for (const mes of histMonths) {
-    const sagerList = sagerByMonth.get(mes) || [];
-    const histTot = histTotalsByMonth.get(mes);
-    const ugMap = histByMonthUg.get(mes);
-
-    if (sagerList.length) {
-      let sagerSum = 0;
-      let sagerProg = 0;
-      let sagerForc = 0;
-      const sagerByUg = new Map();
-
-      for (const s of sagerList) {
-        const prog = Number(s.prog) || ((Number(s.hdp) || 0) + (Number(s.hedp) || 0));
-        const forc = Number(s.forc) || ((Number(s.hdf) || 0) + (Number(s.hedf) || 0));
-        const horas = prog + forc;
+    const officialBestByMonthUg = new Map();
+    const officialListByMonth = new Map();
+    const plantOfficialEvents = (dados.manutencoes_eventos || []).filter(
+      (ev) => ev && ev.cod_ceg === codCeg && ev.ativa_no_plano !== false
+    );
+    for (const ev of plantOfficialEvents) {
+      const ugNum = Number(ev.numero_ug);
+      if (!Number.isFinite(ugNum)) continue;
+      const desc = String(ev.descricao_breve || ev.descricao_completa || ev.tipo_manut || '').trim();
+      const tipo = String(ev.tipo_manut || 'HDP').trim().toUpperCase();
+      for (const { mes, horas } of prorateOfficialEventAllMonths(ev, aplicarExpurgos)) {
         if (horas < 0.05) continue;
-
-        const categoria = forc >= prog ? 'forc' : 'prog';
-        let tipo = resolveSagerEventType(s, categoria);
-        let descricao = String(s.descricao || '').trim();
-        if (categoria === 'prog' && s.ug != null && (!descricao || GENERIC_SAGER_DESCRIPTIONS.has(descricao))) {
-          const planMatch = officialBestByMonthUg.get(`${mes}|${Number(s.ug)}`);
-          if (planMatch?.desc) {
-            descricao = planMatch.desc;
-            if (planMatch.tipo) tipo = planMatch.tipo;
+        if (mes <= base) {
+          const key = `${mes}|${ugNum}`;
+          const prevBest = officialBestByMonthUg.get(key);
+          if (!prevBest || horas > prevBest.horas) {
+            officialBestByMonthUg.set(key, { tipo, desc, horas });
           }
-        }
-
-        pushItem(mes, {
-          ug: s.ug != null ? formatUgLabel(s.ug) : (s.ug_str || 'Usina'),
-          tipo,
-          categoria,
-          origem: 'ONS/SAGER',
-          descricao: descricao || 'Indisponibilidade registrada (ONS)',
-          horas,
-          prog,
-          forc
-        });
-
-        sagerSum += horas;
-        sagerProg += prog;
-        sagerForc += forc;
-        if (s.ug != null) {
-          const ugNum = Number(s.ug);
-          const prev = sagerByUg.get(ugNum) || { prog: 0, forc: 0 };
-          prev.prog += prog;
-          prev.forc += forc;
-          sagerByUg.set(ugNum, prev);
+          let list = officialListByMonth.get(mes);
+          if (!list) {
+            list = [];
+            officialListByMonth.set(mes, list);
+          }
+          list.push({ ugNum, tipo, desc: desc || tipo, horas });
         }
       }
+    }
 
-      if (histTot && histTot.total - sagerSum >= 0.5) {
-        const residual = histTot.total - sagerSum;
-        const resProg = Math.max(0, histTot.prog - sagerProg);
-        const resForc = Math.max(0, histTot.forc - sagerForc);
-        const categoria = resForc >= resProg ? 'forc' : 'prog';
+    const histByMonthUg = new Map();
+    const histTotalsByMonth = new Map();
+    for (const h of (dados.horas || [])) {
+      if (!h || h.cod_ceg !== codCeg) continue;
+      const mes = mesDe(h.data);
+      if (mes > base) continue;
+      const prog = (Number(h.HDP) || 0) + (Number(h.HEDP) || 0);
+      const forc = (Number(h.HDF) || 0) + (Number(h.HEDF) || 0);
+      if (prog + forc <= 0) continue;
 
-        const ugResiduals = [];
-        if (ugMap) {
-          for (const [ugNum, hv] of ugMap.entries()) {
-            const sv = sagerByUg.get(ugNum) || { prog: 0, forc: 0 };
-            const diff = (hv.prog + hv.forc) - (sv.prog + sv.forc);
-            if (diff >= 0.5) {
-              ugResiduals.push({ ugNum, diff });
+      let ugMap = histByMonthUg.get(mes);
+      if (!ugMap) {
+        ugMap = new Map();
+        histByMonthUg.set(mes, ugMap);
+      }
+      const ugNum = Number(h.ug);
+      const prevUg = ugMap.get(ugNum) || { prog: 0, forc: 0 };
+      prevUg.prog += prog;
+      prevUg.forc += forc;
+      ugMap.set(ugNum, prevUg);
+
+      const prevTot = histTotalsByMonth.get(mes) || { prog: 0, forc: 0, total: 0 };
+      prevTot.prog += prog;
+      prevTot.forc += forc;
+      prevTot.total = prevTot.prog + prevTot.forc;
+      histTotalsByMonth.set(mes, prevTot);
+    }
+
+    const sagerByMonth = new Map();
+    for (const s of (dados.sager_eventos || [])) {
+      if (!s || s.cod_ceg !== codCeg) continue;
+      const mes = mesDe(s.mes);
+      if (mes > base) continue;
+      let list = sagerByMonth.get(mes);
+      if (!list) {
+        list = [];
+        sagerByMonth.set(mes, list);
+      }
+      list.push(s);
+    }
+
+    const histMonths = new Set([...histTotalsByMonth.keys(), ...sagerByMonth.keys()]);
+    for (const mes of histMonths) {
+      const sagerList = sagerByMonth.get(mes) || [];
+      const histTot = histTotalsByMonth.get(mes);
+      const ugMap = histByMonthUg.get(mes);
+
+      if (sagerList.length) {
+        let sagerSum = 0;
+        let sagerProg = 0;
+        let sagerForc = 0;
+        const sagerByUg = new Map();
+
+        for (const s of sagerList) {
+          const prog = Number(s.prog) || ((Number(s.hdp) || 0) + (Number(s.hedp) || 0));
+          const forc = Number(s.forc) || ((Number(s.hdf) || 0) + (Number(s.hedf) || 0));
+          const horas = prog + forc;
+          if (horas < 0.05) continue;
+
+          const categoria = forc >= prog ? 'forc' : 'prog';
+          let tipo = resolveSagerEventType(s, categoria);
+          let descricao = String(s.descricao || '').trim();
+          if (categoria === 'prog' && s.ug != null && (!descricao || GENERIC_SAGER_DESCRIPTIONS.has(descricao))) {
+            const planMatch = officialBestByMonthUg.get(`${mes}|${Number(s.ug)}`);
+            if (planMatch?.desc) {
+              descricao = planMatch.desc;
+              if (planMatch.tipo) tipo = planMatch.tipo;
             }
           }
-        }
-        const singleUg = ugResiduals.length === 1 ? ugResiduals[0] : null;
-        pushItem(mes, {
-          ug: singleUg ? formatUgLabel(singleUg.ugNum) : 'Usina',
-          tipo: singleUg ? (categoria === 'forc' ? 'HDF' : 'HDP') : 'ONS',
-          categoria,
-          origem: 'ONS',
-          descricao: singleUg
-            ? 'Outros registros / ajuste de fechamento ONS'
-            : 'Outros desligamentos / ajustes de fechamento ONS',
-          horas: residual,
-          prog: resProg,
-          forc: resForc
-        });
-      }
-    } else if (ugMap) {
-      // Sem eventos SAGER (SQL offline ou fixture de teste): usa eventos oficiais históricos + saldo de `dados.horas`.
-      const attrProgByUg = new Map();
-      for (const off of (officialListByMonth.get(mes) || [])) {
-        const ugHist = ugMap.get(off.ugNum);
-        const already = attrProgByUg.get(off.ugNum) || 0;
-        const avail = ugHist ? Math.max(0, ugHist.prog - already) : off.horas;
-        const h = Math.min(off.horas, avail);
-        if (h >= 0.05) {
-          pushItem(mes, {
-            ug: formatUgLabel(off.ugNum),
-            tipo: off.tipo,
-            categoria: 'prog',
-            origem: 'Plano Oficial',
-            descricao: off.desc,
-            horas: h,
-            prog: h,
-            forc: 0
+
+          pushHistItem(mes, {
+            ug: s.ug != null ? formatUgLabel(s.ug) : (s.ug_str || 'Usina'),
+            tipo,
+            categoria,
+            origem: 'ONS/SAGER',
+            descricao: descricao || 'Indisponibilidade registrada (ONS)',
+            horas,
+            prog,
+            forc
           });
-          attrProgByUg.set(off.ugNum, already + h);
+
+          sagerSum += horas;
+          sagerProg += prog;
+          sagerForc += forc;
+          if (s.ug != null) {
+            const ugNum = Number(s.ug);
+            const prev = sagerByUg.get(ugNum) || { prog: 0, forc: 0 };
+            prev.prog += prog;
+            prev.forc += forc;
+            sagerByUg.set(ugNum, prev);
+          }
         }
-      }
-      for (const [ugNum, vals] of ugMap.entries()) {
-        const remProg = Math.max(0, vals.prog - (attrProgByUg.get(ugNum) || 0));
-        if (remProg >= 0.05) {
-          pushItem(mes, {
-            ug: formatUgLabel(ugNum),
-            tipo: 'HDP',
-            categoria: 'prog',
-            origem: 'Histórico ONS',
-            descricao: 'Indisponibilidade programada (ONS)',
-            horas: remProg,
-            prog: remProg,
-            forc: 0
+
+        if (histTot && histTot.total - sagerSum >= 0.5) {
+          const residual = histTot.total - sagerSum;
+          const resProg = Math.max(0, histTot.prog - sagerProg);
+          const resForc = Math.max(0, histTot.forc - sagerForc);
+          const categoria = resForc >= resProg ? 'forc' : 'prog';
+
+          const ugResiduals = [];
+          if (ugMap) {
+            for (const [ugNum, hv] of ugMap.entries()) {
+              const sv = sagerByUg.get(ugNum) || { prog: 0, forc: 0 };
+              const diff = (hv.prog + hv.forc) - (sv.prog + sv.forc);
+              if (diff >= 0.5) {
+                ugResiduals.push({ ugNum, diff });
+              }
+            }
+          }
+          const singleUg = ugResiduals.length === 1 ? ugResiduals[0] : null;
+          pushHistItem(mes, {
+            ug: singleUg ? formatUgLabel(singleUg.ugNum) : 'Usina',
+            tipo: singleUg ? (categoria === 'forc' ? 'HDF' : 'HDP') : 'ONS',
+            categoria,
+            origem: 'ONS',
+            descricao: singleUg
+              ? 'Outros registros / ajuste de fechamento ONS'
+              : 'Outros desligamentos / ajustes de fechamento ONS',
+            horas: residual,
+            prog: resProg,
+            forc: resForc
           });
         }
-        if (vals.forc >= 0.05) {
-          pushItem(mes, {
-            ug: formatUgLabel(ugNum),
-            tipo: 'HDF',
-            categoria: 'forc',
-            origem: 'Histórico ONS',
-            descricao: 'Indisponibilidade forçada (ONS)',
-            horas: vals.forc,
-            prog: 0,
-            forc: vals.forc
-          });
+      } else if (ugMap) {
+        const attrProgByUg = new Map();
+        for (const off of (officialListByMonth.get(mes) || [])) {
+          const ugHist = ugMap.get(off.ugNum);
+          const already = attrProgByUg.get(off.ugNum) || 0;
+          const avail = ugHist ? Math.max(0, ugHist.prog - already) : off.horas;
+          const h = Math.min(off.horas, avail);
+          if (h >= 0.05) {
+            pushHistItem(mes, {
+              ug: formatUgLabel(off.ugNum),
+              tipo: off.tipo,
+              categoria: 'prog',
+              origem: 'Plano Oficial',
+              descricao: off.desc,
+              horas: h,
+              prog: h,
+              forc: 0
+            });
+            attrProgByUg.set(off.ugNum, already + h);
+          }
+        }
+        for (const [ugNum, vals] of ugMap.entries()) {
+          const remProg = Math.max(0, vals.prog - (attrProgByUg.get(ugNum) || 0));
+          if (remProg >= 0.05) {
+            pushHistItem(mes, {
+              ug: formatUgLabel(ugNum),
+              tipo: 'HDP',
+              categoria: 'prog',
+              origem: 'Histórico ONS',
+              descricao: 'Indisponibilidade programada (ONS)',
+              horas: remProg,
+              prog: remProg,
+              forc: 0
+            });
+          }
+          if (vals.forc >= 0.05) {
+            pushHistItem(mes, {
+              ug: formatUgLabel(ugNum),
+              tipo: 'HDF',
+              categoria: 'forc',
+              origem: 'Histórico ONS',
+              descricao: 'Indisponibilidade forçada (ONS)',
+              horas: vals.forc,
+              prog: 0,
+              forc: vals.forc
+            });
+          }
         }
       }
     }
+
+    for (const [mes, list] of histEventsByMonth.entries()) {
+      const sorted = sortFlowEventsDesc(list);
+      if (sorted.length) histEventsByMonth.set(mes, sorted);
+      else histEventsByMonth.delete(mes);
+    }
+
+    cachedHist = { histEventsByMonth, plantOfficialEvents };
+    dadosCache.set(histCacheKey, cachedHist);
   }
+
+  for (const [mes, sortedList] of cachedHist.histEventsByMonth.entries()) {
+    eventsByMonth.set(mes, sortedList);
+  }
+  const plantOfficialEvents = cachedHist.plantOfficialEvents;
 
   // 2) Meses projetados (> mes_base)
   const cellSingleItems = new Map();
@@ -378,7 +477,7 @@ export function buildMonthlyFlowEventsIndex({
       const desc = String(ev.descricao_breve || ev.descricao_completa || ev.tipo_manut || 'Manutenção programada').trim();
       const tipo = String(ev.tipo_manut || 'HDP').trim().toUpperCase();
       const campoRaw = String(ev.campo_impacto || tipo).trim().toUpperCase();
-      const campo = ['HDF', 'HEDF', 'HEDP', 'HDP'].includes(campoRaw) ? campoRaw : 'HDP';
+      const campo = VALID_FLOW_CAMPOS.has(campoRaw) ? campoRaw : 'HDP';
       const isForc = campo === 'HDF' || campo === 'HEDF';
       for (const { mes, horas } of prorateOfficialEventByMonth(ev, { aplicarExpurgos, minMes: mesMin, maxMes: mesMax })) {
         if (horas < 0.05) continue;
@@ -530,30 +629,40 @@ export function buildMonthlyFlowEventsIndex({
     const allUg = cellAllUgAttr.get(key) || { prog: 0, forc: 0 };
     const singleItems = cellSingleItems.get(key) || [];
 
-    const singleProgSum = singleItems.reduce((s, it) => s + (it.prog || 0), 0);
+    let singleProgSum = 0;
+    let singleForcSum = 0;
+    for (let sIdx = 0; sIdx < singleItems.length; sIdx += 1) {
+      singleProgSum += singleItems[sIdx].prog || 0;
+      singleForcSum += singleItems[sIdx].forc || 0;
+    }
+
     const targetSingleProg = Math.max(0, actProg - allUg.prog);
     if (singleProgSum > targetSingleProg + 0.05 && singleProgSum > 0) {
       const ratio = targetSingleProg / singleProgSum;
-      for (const it of singleItems) {
+      singleProgSum = 0;
+      for (let sIdx = 0; sIdx < singleItems.length; sIdx += 1) {
+        const it = singleItems[sIdx];
         it.prog = (it.prog || 0) * ratio;
         it.horas = (it.prog || 0) + (it.forc || 0);
+        singleProgSum += it.prog;
       }
     }
 
-    const singleForcSum = singleItems.reduce((s, it) => s + (it.forc || 0), 0);
     const targetSingleForc = Math.max(0, actForc - allUg.forc);
     if (singleForcSum > targetSingleForc + 0.05 && singleForcSum > 0) {
       const ratio = targetSingleForc / singleForcSum;
-      for (const it of singleItems) {
+      singleForcSum = 0;
+      for (let sIdx = 0; sIdx < singleItems.length; sIdx += 1) {
+        const it = singleItems[sIdx];
         it.forc = (it.forc || 0) * ratio;
         it.horas = (it.prog || 0) + (it.forc || 0);
+        singleForcSum += it.forc;
       }
     }
 
     const manualSlot = edicoesManuais?.[key];
     if (manualSlot && manualSlot !== null) {
-      const attrProg = allUg.prog + singleItems.reduce((s, it) => s + (it.prog || 0), 0);
-      const diffProg = actProg - attrProg;
+      const diffProg = actProg - (allUg.prog + singleProgSum);
       if (diffProg >= 0.05) {
         pushItem(mes, {
           ug: formatUgLabel(ugNum),
@@ -567,9 +676,8 @@ export function buildMonthlyFlowEventsIndex({
         });
       }
 
-      const attrForc = allUg.forc + singleItems.reduce((s, it) => s + (it.forc || 0), 0);
       const hasExplicitManualForc = (Number(manualSlot.HDF) || 0) > 0 || (Number(manualSlot.HEDF) || 0) > 0;
-      const diffForc = actForc - attrForc;
+      const diffForc = actForc - (allUg.forc + singleForcSum);
       if (diffForc >= 0.05 && (!usedHdfReserve || hasExplicitManualForc)) {
         pushItem(mes, {
           ug: formatUgLabel(ugNum),
@@ -586,6 +694,7 @@ export function buildMonthlyFlowEventsIndex({
   }
 
   for (const [mes, list] of eventsByMonth.entries()) {
+    if (mes <= base) continue;
     const sorted = sortFlowEventsDesc(list);
     if (sorted.length) {
       eventsByMonth.set(mes, sorted);
@@ -617,15 +726,38 @@ export function flowTooltipChrome({ mob = false, chartDom = null } = {}) {
   };
 
   if (!mob && chartDom) {
+    // Cache leve de geometria no próprio elemento (invalidado em scroll/resize/pointerenter) para evitar forced reflow no mousemove
+    if (!chartDom.__flowTipGeo) {
+      const geo = { box: null, vw: 0, vh: 0, stamp: 0 };
+      chartDom.__flowTipGeo = geo;
+      if (typeof window !== 'undefined') {
+        const invalidateBox = () => { geo.box = null; };
+        if (typeof chartDom.addEventListener === 'function') {
+          chartDom.addEventListener('pointerenter', invalidateBox, { passive: true });
+        }
+        if (typeof window.addEventListener === 'function') {
+          window.addEventListener('resize', invalidateBox, { passive: true });
+          window.addEventListener('scroll', invalidateBox, { passive: true, capture: true });
+        }
+      }
+    }
+    const geo = chartDom.__flowTipGeo;
     cfg.position = (point, _params, dom, _rect, size) => {
       if (typeof window === 'undefined' || !chartDom.getBoundingClientRect) {
         return [Math.round(point[0] + 12), Math.round(point[1] + 12)];
       }
-      const box = chartDom.getBoundingClientRect();
+      const now = performance.now();
+      if (!geo.box || now - geo.stamp > 250) {
+        geo.box = chartDom.getBoundingClientRect();
+        geo.vw = (typeof document !== 'undefined' && document.documentElement?.clientWidth) || window.innerWidth;
+        geo.vh = (typeof document !== 'undefined' && document.documentElement?.clientHeight) || window.innerHeight;
+        geo.stamp = now;
+      }
+      const box = geo.box;
       const clientX = box.left + point[0];
       const clientY = box.top + point[1];
-      const vw = (typeof document !== 'undefined' && document.documentElement?.clientWidth) || window.innerWidth;
-      const vh = (typeof document !== 'undefined' && document.documentElement?.clientHeight) || window.innerHeight;
+      const vw = geo.vw;
+      const vh = geo.vh;
       const contentSize = size?.contentSize || [490, 360];
       const w = Math.max(dom?.offsetWidth || 0, contentSize[0] || 0) || 490;
       const h = Math.max(dom?.offsetHeight || 0, contentSize[1] || 0) || 360;
@@ -660,9 +792,10 @@ function renderEventSection({
   totalHours,
   events,
   limit,
-  emptyMessage
+  emptyMessage,
+  alreadySorted = false
 }) {
-  const sorted = sortFlowEventsDesc(events);
+  const sorted = alreadySorted ? (events || []) : sortFlowEventsDesc(events);
   const visible = sorted.slice(0, limit);
   const hidden = sorted.slice(limit);
   const hiddenSum = hidden.reduce((acc, ev) => acc + (Number(ev.horas) || 0), 0);
@@ -807,7 +940,8 @@ export function renderFlowImpactTooltip({
         totalHours: Number(saindoTotal) || 0,
         events: leavingSorted,
         limit: leavingLimit,
-        emptyMessage: 'Nenhuma indisponibilidade saindo da janela.'
+        emptyMessage: 'Nenhuma indisponibilidade saindo da janela.',
+        alreadySorted: true
       })}
       ${renderEventSection({
         toneClass: 'is-negative',
@@ -816,7 +950,8 @@ export function renderFlowImpactTooltip({
         totalHours: Number(entrandoTotal) || 0,
         events: enteringSorted,
         limit: enteringLimit,
-        emptyMessage: 'Nenhuma indisponibilidade entrando neste mês.'
+        emptyMessage: 'Nenhuma indisponibilidade entrando neste mês.',
+        alreadySorted: true
       })}
       ${hasFoot ? `<div class="flow-tip-foot">${acumHtml}${fidHtml}</div>` : ''}
     </div>

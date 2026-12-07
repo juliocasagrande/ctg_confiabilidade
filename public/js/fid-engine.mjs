@@ -20,17 +20,25 @@ function diasNoMes(ano, mes) {
   return DIAS_MES_FIXO[mes] || 30;
 }
 
+const VALID_IMPACT_FIELDS = new Set(['HDP', 'HDF', 'HEDP', 'HEDF']);
+const round6 = (v) => Math.round(v * 1e6) / 1e6;
+
 export function moverMes(mes, deslocamento) {
-  const [ano, numero] = mesDe(mes).split('-').map(Number);
+  const s = mesDe(mes);
+  const ano = Number(s.slice(0, 4));
+  const numero = Number(s.slice(5, 7));
   const total = ano * 12 + numero - 1 + deslocamento;
-  return `${Math.floor(total / 12)}-${String(((total % 12) + 12) % 12 + 1).padStart(2, '0')}`;
+  const y = Math.floor(total / 12);
+  const m = ((total % 12) + 12) % 12 + 1;
+  return `${y}-${m < 10 ? `0${m}` : m}`;
 }
 
 export function horasMes(mes) {
   const key = mesDe(mes);
   const cached = HORAS_MES_CACHE.get(key);
   if (cached !== undefined) return cached;
-  const [a, m] = key.split('-').map(Number);
+  const a = Number(key.slice(0, 4));
+  const m = Number(key.slice(5, 7));
   const horas = diasNoMes(a, m) * 24;
   HORAS_MES_CACHE.set(key, horas);
   return horas;
@@ -60,22 +68,25 @@ function getUgsAtMonthIndexed(horas, ceg, targetMes) {
   if (!Array.isArray(horas)) return [];
   let entry = HORAS_IDX.get(horas);
   if (!entry || entry.length !== horas.length) {
-    const map = new Map();
+    entry = { length: horas.length, byMonth: new Map() };
+    HORAS_IDX.set(horas, entry);
+  }
+  let monthMap = entry.byMonth.get(targetMes);
+  if (!monthMap) {
+    monthMap = new Map();
     for (let i = 0; i < horas.length; i += 1) {
       const h = horas[i];
-      if (!h) continue;
-      const key = `${h.cod_ceg}|${mesDe(h.data)}`;
-      let list = map.get(key);
+      if (!h || mesDe(h.data) !== targetMes) continue;
+      let list = monthMap.get(h.cod_ceg);
       if (!list) {
         list = [];
-        map.set(key, list);
+        monthMap.set(h.cod_ceg, list);
       }
       list.push({ ug: h.ug, potencia_mw: h.potencia_ug_mw });
     }
-    entry = { length: horas.length, map };
-    HORAS_IDX.set(horas, entry);
+    entry.byMonth.set(targetMes, monthMap);
   }
-  return entry.map.get(`${ceg}|${targetMes}`) || [];
+  return monthMap.get(ceg) || [];
 }
 
 function getMensalIndexed(mensal, ceg) {
@@ -170,7 +181,7 @@ export function referenciaNoMes(mes, idRef, periodos = []) {
   return referencia;
 }
 
-export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined, mesBase = undefined, periodosReferencia = []) {
+export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined, mesBase = undefined, periodosReferencia = [], opcoes = {}) {
   if (!Number.isInteger(horizonte) || horizonte < 1) {
     throw new Error('Informe um horizonte válido (mínimo 1 mês).');
   }
@@ -180,6 +191,9 @@ export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined,
   if (!Number.isFinite(idRef) || idRef <= 0 || idRef > 1) {
     throw new Error('O ID de referência deve ser maior que 0 e até 100%.');
   }
+  const includePlano = opcoes.includePlano !== false;
+  const includeMargemPorMes = opcoes.includeMargemPorMes !== false;
+  const includeMargemFinal = opcoes.includeMargemFinal !== false;
   const periodos = normalizarPeriodosReferencia(periodosReferencia);
   const base = mesBase ? mesDe(mesBase) : dados.mes_base;
   let ugs = getUgsAtMonthIndexed(dados.horas, ceg, base);
@@ -189,12 +203,38 @@ export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined,
   if (!ugs.length || ugs.some((u) => !Number.isFinite(u.potencia_mw) || u.potencia_mw <= 0)) {
     throw new Error('Potência das UGs incompleta.');
   }
-  const potTotal = ugs.reduce((s, u) => s + u.potencia_mw, 0);
-  const potMedia = potTotal / ugs.length;
+  const ugsLen = ugs.length;
+  let potTotal = 0;
+  for (let uIdx = 0; uIdx < ugsLen; uIdx += 1) potTotal += ugs[uIdx].potencia_mw;
+  const potMedia = potTotal / ugsLen;
   const serie = getMensalIndexed(dados.mensal, ceg).filter((m) => m.mes <= base);
-  const resultados = [];
+  const resultados = new Array(horizonte);
   const plano = [];
   let margemFinal = null;
+
+  // Janela deslizante O(1) por mês: mantém a soma dos elementos em [left..right] com mes >= inicio
+  const firstMes = moverMes(base, 1);
+  const firstInicio = moverMes(firstMes, -59);
+  let left = 0;
+  while (left < serie.length && serie[left].mes < firstInicio) left += 1;
+  let winValidos = 0;
+  let winNF = 0;
+  let winDF = 0;
+  let winNP = 0;
+  let winDP = 0;
+  for (let j = left; j < serie.length; j += 1) {
+    const m = serie[j];
+    if (m.valido) winValidos += 1;
+    winNF += m.nf ?? 0;
+    winDF += m.df ?? 0;
+    winNP += m.np ?? 0;
+    winDP += m.dp ?? 0;
+  }
+
+  let periodoIdx = 0;
+  let referenciaAtual = idRef;
+  const hasEdicoes = edicoes && typeof edicoes === 'object' && Object.keys(edicoes).length > 0;
+
   for (let i = 1; i <= horizonte; i += 1) {
     const mes = moverMes(base, i);
     const hp = horasMes(mes);
@@ -202,64 +242,88 @@ export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined,
     let df = 0;
     let np = 0;
     let dp = 0;
-    for (let uIdx = 0; uIdx < ugs.length; uIdx += 1) {
-      const ug = ugs[uIdx];
-      const entrada = edicoes[`${mes}|${ug.ug}`] || {};
-      const HDP = entrada.HDP ?? 0;
-      const HDF = entrada.HDF ?? 0;
-      const HEDP = entrada.HEDP ?? 0;
-      const HEDF = entrada.HEDF ?? 0;
-      const HRD = entrada.HRD ?? 0;
-      const HDCE = entrada.HDCE ?? 0;
-      if (
-        typeof HDP !== 'number' || !Number.isFinite(HDP) || HDP < 0
-        || typeof HDF !== 'number' || !Number.isFinite(HDF) || HDF < 0
-        || typeof HEDP !== 'number' || !Number.isFinite(HEDP) || HEDP < 0
-        || typeof HEDF !== 'number' || !Number.isFinite(HEDF) || HEDF < 0
-        || typeof HRD !== 'number' || !Number.isFinite(HRD) || HRD < 0
-        || typeof HDCE !== 'number' || !Number.isFinite(HDCE) || HDCE < 0
-      ) {
-        for (const campo of CAMPOS) {
-          const valor = entrada[campo] ?? 0;
-          if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0) {
-            throw new Error(`UG ${ug.ug}, ${mes}: ${campo} inválido.`);
+    if (!hasEdicoes && !includePlano) {
+      df = potTotal * hp;
+      dp = df;
+    } else {
+      for (let uIdx = 0; uIdx < ugsLen; uIdx += 1) {
+        const ug = ugs[uIdx];
+        const p = ug.potencia_mw;
+        const entrada = hasEdicoes ? edicoes[`${mes}|${ug.ug}`] : undefined;
+        if (entrada === undefined) {
+          const pHp = p * hp;
+          df += pHp;
+          dp += pHp;
+          if (includePlano) {
+            plano.push({ mes, ug: ug.ug, potencia_ug_mw: p, HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0, HP: hp, HS: hp });
+          }
+          continue;
+        }
+        const HDP = entrada.HDP ?? 0;
+        const HDF = entrada.HDF ?? 0;
+        const HEDP = entrada.HEDP ?? 0;
+        const HEDF = entrada.HEDF ?? 0;
+        const HRD = entrada.HRD ?? 0;
+        const HDCE = entrada.HDCE ?? 0;
+        if (
+          typeof HDP !== 'number' || !Number.isFinite(HDP) || HDP < 0
+          || typeof HDF !== 'number' || !Number.isFinite(HDF) || HDF < 0
+          || typeof HEDP !== 'number' || !Number.isFinite(HEDP) || HEDP < 0
+          || typeof HEDF !== 'number' || !Number.isFinite(HEDF) || HEDF < 0
+          || typeof HRD !== 'number' || !Number.isFinite(HRD) || HRD < 0
+          || typeof HDCE !== 'number' || !Number.isFinite(HDCE) || HDCE < 0
+        ) {
+          for (const campo of CAMPOS) {
+            const valor = entrada[campo] ?? 0;
+            if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0) {
+              throw new Error(`UG ${ug.ug}, ${mes}: ${campo} inválido.`);
+            }
           }
         }
+        const usadas = HDP + HDF + HEDP + HEDF + HRD + HDCE;
+        if (usadas > hp + 1e-7) {
+          throw new Error(`UG ${ug.ug}, ${mes}: a soma das horas supera HP (${hp} h).`);
+        }
+        const hs = Math.max(0, hp - usadas);
+        nf += p * (HDF + HEDF);
+        df += p * (HDF + HEDF + hs + HDCE + HRD);
+        np += p * (HDP + HEDP);
+        dp += p * hp;
+        if (includePlano) {
+          plano.push({ mes, ug: ug.ug, potencia_ug_mw: p, HDP, HDF, HEDP, HEDF, HRD, HDCE, HP: hp, HS: hs });
+        }
       }
-      const usadas = HDP + HDF + HEDP + HEDF + HRD + HDCE;
-      if (usadas > hp + 1e-7) {
-        throw new Error(`UG ${ug.ug}, ${mes}: a soma das horas supera HP (${hp} h).`);
-      }
-      const hs = Math.max(0, hp - usadas);
-      const p = ug.potencia_mw;
-      nf += p * (HDF + HEDF);
-      df += p * (HDF + HEDF + hs + HDCE + HRD);
-      np += p * (HDP + HEDP);
-      dp += p * hp;
-      plano.push({ mes, ug: ug.ug, potencia_ug_mw: p, HDP, HDF, HEDP, HEDF, HRD, HDCE, HP: hp, HS: hs });
     }
-    serie.push({ mes, valido: true, nf, df, np, dp });
+    const curEntry = { mes, valido: true, nf, df, np, dp };
+    serie.push(curEntry);
+    winValidos += 1;
+    winNF += nf;
+    winDF += df;
+    winNP += np;
+    winDP += dp;
+
     const inicio = moverMes(mes, -59);
-    let validos = 0;
-    let NF = 0;
-    let DF = 0;
-    let NP = 0;
-    let DP = 0;
-    for (let j = serie.length - 1; j >= 0; j -= 1) {
-      const m = serie[j];
-      if (m.mes < inicio) break;
-      if (m.mes <= mes) {
-        if (m.valido) validos += 1;
-        NF += m.nf ?? 0;
-        DF += m.df ?? 0;
-        NP += m.np ?? 0;
-        DP += m.dp ?? 0;
-      }
+    while (left < serie.length && serie[left].mes < inicio) {
+      const old = serie[left];
+      if (old.valido) winValidos -= 1;
+      winNF -= old.nf ?? 0;
+      winDF -= old.df ?? 0;
+      winNP -= old.np ?? 0;
+      winDP -= old.dp ?? 0;
+      left += 1;
     }
-    const janelaValida = validos === 60;
-    const referencia = referenciaNoMes(mes, idRef, periodos);
-    const margemJanela = calcularMargemJanela(NF, DF, NP, DP, referencia, potMedia, janelaValida);
-    if (i === horizonte && margemJanela) {
+
+    const janelaValida = winValidos === 60;
+    while (periodoIdx < periodos.length && periodos[periodoIdx].inicio <= mes) {
+      referenciaAtual = periodos[periodoIdx].idRefPct / 100;
+      periodoIdx += 1;
+    }
+    const referencia = referenciaAtual;
+    const needMargem = includeMargemPorMes || (includeMargemFinal && i === horizonte);
+    const margemJanela = needMargem
+      ? calcularMargemJanela(winNF, winDF, winNP, winDP, referencia, potMedia, janelaValida)
+      : null;
+    if (i === horizonte && includeMargemFinal && margemJanela) {
       margemFinal = {
         mes,
         ...margemJanela,
@@ -267,17 +331,25 @@ export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined,
         pot_total_mw: potTotal
       };
     }
-    resultados.push({
+    const teifa = janelaValida && winDF > 0 ? winNF / winDF : null;
+    const teip = janelaValida && winDP > 0 ? winNP / winDP : null;
+    const idVerificado = teifa !== null && teip !== null ? (1 - teifa) * (1 - teip) : null;
+    const fidBruto = idVerificado !== null && referencia > 0 ? idVerificado / referencia : null;
+    resultados[i - 1] = {
       mes,
       mes_inicio_historico: inicio,
       mes_referencia_contabil: moverMes(mes, 1),
       mes_excluido: moverMes(mes, -60),
-      meses_validos: validos,
+      meses_validos: winValidos,
       id_referencia: referencia,
-      ...indicadores(NF, DF, NP, DP, referencia, janelaValida),
+      teifa,
+      teip,
+      id_verificado: idVerificado,
+      fid_bruto: fidBruto,
+      fid_mra: fidBruto === null ? null : Math.min(1, fidBruto),
       margem_horas_hdp_ug_media: margemJanela ? margemJanela.margem_horas_hdp_ug_media : null,
       margem_horas_hdf_ug_media: margemJanela ? margemJanela.margem_horas_hdf_ug_media : null
-    });
+    };
   }
   return { resultados, plano, margem_final: margemFinal };
 }
@@ -305,13 +377,15 @@ export function construirEdicoesPlano(dados, ceg, horizonte, opcoes = {}) {
     if (!ugsValidos.has(item.ug)) continue;
     const m = mesDe(item.mes);
     if (m < mesInicio || m > mesFim) continue;
-    const soMod = item.tem_mod && !item.tem_mpp && String(item.tipos_manut || '').trim() === 'MOD';
-    const soMpp = item.tem_mpp && !item.tem_mod && !String(item.tipos_manut || '').split(',').some((t) => {
-      const s = t.trim();
-      return s && !s.startsWith('MPP');
-    });
-    if (soMod && !incluirMod) continue;
-    if (soMpp && !incluirMpp) continue;
+    if (!incluirMod || !incluirMpp) {
+      const soMod = item.tem_mod && !item.tem_mpp && String(item.tipos_manut || '').trim() === 'MOD';
+      const soMpp = item.tem_mpp && !item.tem_mod && !String(item.tipos_manut || '').split(',').some((t) => {
+        const s = t.trim();
+        return s && !s.startsWith('MPP');
+      });
+      if (soMod && !incluirMod) continue;
+      if (soMpp && !incluirMpp) continue;
+    }
     if (!item.tem_mod && !item.tem_mpp && !incluirOutros) continue;
 
     const hp = horasMes(m);
@@ -325,7 +399,7 @@ export function construirEdicoesPlano(dados, ceg, horizonte, opcoes = {}) {
     if (aplicarExpurgos) {
       let rem = hp;
       const alloc = (raw) => {
-        const val = Number(Math.min(rem, raw).toFixed(6));
+        const val = round6(Math.min(rem, raw));
         rem = Math.max(0, rem - val);
         return val;
       };
@@ -335,20 +409,21 @@ export function construirEdicoesPlano(dados, ceg, horizonte, opcoes = {}) {
       const hedp = alloc(hedpRaw);
       const hdf = alloc(hdfRaw);
       const hedf = alloc(hedfRaw);
+      let hasAny = false;
       const slot = {};
-      if (hdp > 0) slot.HDP = hdp;
-      if (hdf > 0) slot.HDF = hdf;
-      if (hedp > 0) slot.HEDP = hedp;
-      if (hedf > 0) slot.HEDF = hedf;
-      if (hrd > 0) slot.HRD = hrd;
-      if (hdce > 0) slot.HDCE = hdce;
-      if (Object.keys(slot).length) {
+      if (hdp > 0) { slot.HDP = hdp; hasAny = true; }
+      if (hdf > 0) { slot.HDF = hdf; hasAny = true; }
+      if (hedp > 0) { slot.HEDP = hedp; hasAny = true; }
+      if (hedf > 0) { slot.HEDF = hedf; hasAny = true; }
+      if (hrd > 0) { slot.HRD = hrd; hasAny = true; }
+      if (hdce > 0) { slot.HDCE = hdce; hasAny = true; }
+      if (hasAny) {
         edicoes[`${m}|${item.ug}`] = slot;
       }
     } else {
       let rem = hp;
       const alloc = (raw) => {
-        const val = Number(Math.min(rem, raw).toFixed(6));
+        const val = round6(Math.min(rem, raw));
         rem = Math.max(0, rem - val);
         return val;
       };
@@ -356,12 +431,13 @@ export function construirEdicoesPlano(dados, ceg, horizonte, opcoes = {}) {
       const hedp = alloc(hedpRaw);
       const hdf = alloc(hdfRaw);
       const hedf = alloc(hedfRaw);
+      let hasAny = false;
       const slot = {};
-      if (hdp > 0) slot.HDP = hdp;
-      if (hdf > 0) slot.HDF = hdf;
-      if (hedp > 0) slot.HEDP = hedp;
-      if (hedf > 0) slot.HEDF = hedf;
-      if (Object.keys(slot).length) {
+      if (hdp > 0) { slot.HDP = hdp; hasAny = true; }
+      if (hdf > 0) { slot.HDF = hdf; hasAny = true; }
+      if (hedp > 0) { slot.HEDP = hedp; hasAny = true; }
+      if (hedf > 0) { slot.HEDF = hedf; hasAny = true; }
+      if (hasAny) {
         edicoes[`${m}|${item.ug}`] = slot;
       }
     }
@@ -384,15 +460,32 @@ export function calcularMargemJanela(NF, DF, NP, DP, idRef, potMedia, valido = t
 
   let margemMwhHdp = 0;
   if (Math.abs(idAtual - idRef) > 1e-12) {
-    let lo = -NP;
-    let hi = Math.min(DF - NF - 1, DP - NP);
-    for (let it = 0; it < 60; it += 1) {
-      const mid = (lo + hi) / 2;
-      const val = (1 - NF / (DF - mid)) * (1 - (NP + mid) / DP);
-      if (val > idRef) lo = mid;
-      else hi = mid;
+    const lo = -NP;
+    const hi = Math.min(DF - NF - 1, DP - NP);
+    if (lo < hi) {
+      const fLo = (1 - NF / (DF - lo)) * (1 - (NP + lo) / DP);
+      if (fLo <= idRef) {
+        margemMwhHdp = lo;
+      } else {
+        const fHi = (1 - NF / (DF - hi)) * (1 - (NP + hi) / DP);
+        if (fHi >= idRef) {
+          margemMwhHdp = hi;
+        } else {
+          // Solução algébrica exata em O(1) para (DF - NF - x)(DP - NP - x) = idRef * DP * (DF - x)
+          const A = DF - NF;
+          const B = DP - NP;
+          const C = idRef * DP;
+          const b = A + B - C;
+          const c = A * B - C * DF;
+          const disc = b * b - 4 * c;
+          const sqrtD = Math.sqrt(disc > 0 ? disc : 0);
+          const root = b > 0 ? (2 * c) / (b + sqrtD) : (b - sqrtD) / 2;
+          margemMwhHdp = Math.max(lo, Math.min(hi, root));
+        }
+      }
+    } else {
+      margemMwhHdp = (lo + hi) / 2;
     }
-    margemMwhHdp = (lo + hi) / 2;
   }
 
   const teifaMax = 1 - idRef / Math.max(1e-9, 1 - teip);
@@ -591,20 +684,18 @@ function normalizarParametrosManutencao(evento, opcoes = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iniStr) || !/^\d{4}-\d{2}-\d{2}$/.test(fimStr)) {
     throw new Error('Informe datas válidas de início e término.');
   }
-  const dIni = new Date(Date.UTC(
-    Number(iniStr.slice(0, 4)),
-    Number(iniStr.slice(5, 7)) - 1,
-    Number(iniStr.slice(8, 10))
-  ));
-  const dFim = new Date(Date.UTC(
-    Number(fimStr.slice(0, 4)),
-    Number(fimStr.slice(5, 7)) - 1,
-    Number(fimStr.slice(8, 10))
-  ));
-  if (Number.isNaN(dIni.getTime()) || Number.isNaN(dFim.getTime()) || dFim < dIni) {
+  const iniY = Number(iniStr.slice(0, 4));
+  const iniM = Number(iniStr.slice(5, 7));
+  const iniD = Number(iniStr.slice(8, 10));
+  const fimY = Number(fimStr.slice(0, 4));
+  const fimM = Number(fimStr.slice(5, 7));
+  const fimD = Number(fimStr.slice(8, 10));
+  const tIni = Date.UTC(iniY, iniM - 1, iniD);
+  const tFim = Date.UTC(fimY, fimM - 1, fimD);
+  if (Number.isNaN(tIni) || Number.isNaN(tFim) || tFim < tIni) {
     throw new Error('A data de término deve ser igual ou posterior à data de início.');
   }
-  const duracaoOriginalDias = Math.round((dFim.getTime() - dIni.getTime()) / 86400000) + 1;
+  const duracaoOriginalDias = Math.round((tFim - tIni) / 86400000) + 1;
   let duracaoDias = duracaoOriginalDias;
   const retornoDiario = Boolean(evento.retorno_diario);
   const taxaPadrao = retornoDiario ? 12 : 24;
@@ -628,7 +719,7 @@ function normalizarParametrosManutencao(evento, opcoes = {}) {
       mensagem: msg,
       duracao_original_dias: duracaoOriginalDias,
       duracao_ajustada_dias: duracaoDias,
-      horas_brutas: Number(horasBrutasRaw.toFixed(6)),
+      horas_brutas: round6(horasBrutasRaw),
       max_horas_periodo: maxBrutasOriginal
     };
   }
@@ -645,7 +736,7 @@ function normalizarParametrosManutencao(evento, opcoes = {}) {
   const indispTotal = Math.max(0, horasBrutas - expurgoTotal);
 
   const destinoExpurgo = evento.destino_expurgo === 'HDCE' ? 'HDCE' : 'HRD';
-  const campoImpacto = ['HDP', 'HDF', 'HEDP', 'HEDF'].includes(evento.campo_impacto)
+  const campoImpacto = VALID_IMPACT_FIELDS.has(evento.campo_impacto)
     ? evento.campo_impacto
     : 'HDP';
 
@@ -657,7 +748,9 @@ function normalizarParametrosManutencao(evento, opcoes = {}) {
         : `${destinoExpurgo} + ${campoImpacto}`;
 
   return {
-    dIni,
+    iniY,
+    iniM,
+    iniD,
     duracaoOriginalDias,
     duracaoDias,
     horasBrutas,
@@ -680,9 +773,9 @@ export function resumirManutencaoSimulada(evento, opcoes = {}) {
   return {
     duracao_dias: p.duracaoDias,
     duracao_original_dias: p.duracaoOriginalDias,
-    horas_brutas: Number(p.horasBrutas.toFixed(6)),
-    expurgo_horas: Number(p.expurgoTotal.toFixed(6)),
-    indisponibilidade_horas: Number(p.indispTotal.toFixed(6)),
+    horas_brutas: round6(p.horasBrutas),
+    expurgo_horas: round6(p.expurgoTotal),
+    indisponibilidade_horas: round6(p.indispTotal),
     destino_expurgo: p.expurgoTotal > 0 ? p.destinoExpurgo : '',
     destino_ons: p.destinoOns,
     campo_impacto: p.campoImpacto,
@@ -705,9 +798,9 @@ export function ratearManutencaoSimulada(evento, opcoes = {}) {
   let diasNoHorizonte = 0;
   let diasForaHorizonte = 0;
 
-  let ano = p.dIni.getUTCFullYear();
-  let mesNum = p.dIni.getUTCMonth() + 1;
-  let dia = p.dIni.getUTCDate();
+  let ano = p.iniY;
+  let mesNum = p.iniM;
+  let dia = p.iniD;
   let restantes = p.duracaoDias;
 
   while (restantes > 0) {
@@ -734,10 +827,10 @@ export function ratearManutencaoSimulada(evento, opcoes = {}) {
         HDCE: 0
       };
       if (p.aplicarExpurgos) {
-        if (expBloco > 0) out[p.destinoExpurgo] = Number(expBloco.toFixed(6));
-        if (indBloco > 0) out[p.campoImpacto] = Number((out[p.campoImpacto] + indBloco).toFixed(6));
+        if (expBloco > 0) out[p.destinoExpurgo] = round6(expBloco);
+        if (indBloco > 0) out[p.campoImpacto] = round6(out[p.campoImpacto] + indBloco);
       } else {
-        out[p.campoImpacto] = Number(totalBloco.toFixed(6));
+        out[p.campoImpacto] = round6(totalBloco);
       }
       meses.push(out);
     }
@@ -754,9 +847,9 @@ export function ratearManutencaoSimulada(evento, opcoes = {}) {
   return {
     duracao_dias: p.duracaoDias,
     duracao_original_dias: p.duracaoOriginalDias,
-    horas_brutas: Number(p.horasBrutas.toFixed(6)),
-    expurgo_horas: Number(p.expurgoTotal.toFixed(6)),
-    indisponibilidade_horas: Number(p.indispTotal.toFixed(6)),
+    horas_brutas: round6(p.horasBrutas),
+    expurgo_horas: round6(p.expurgoTotal),
+    indisponibilidade_horas: round6(p.indispTotal),
     destino_expurgo: p.expurgoTotal > 0 ? p.destinoExpurgo : '',
     destino_ons: p.destinoOns,
     campo_impacto: p.campoImpacto,

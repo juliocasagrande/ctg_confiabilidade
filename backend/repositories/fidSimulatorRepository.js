@@ -11,13 +11,48 @@ const { getPool, sql } = require('../config/database');
 const { LIMITS } = require('../services/workbookSafety');
 const { getOnsDataset } = require('../services/onsSyncService');
 const { resolveCtgOnsMeta } = require('../services/onsCatalog');
-const { executiveCache, catalogCache } = require('../services/readCache');
+const { catalogCache, fidDataCache, sagerEventsCache, clearFidCaches } = require('../services/readCache');
 const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
 const {
   normalizarEventoSql,
   agregarManutencoesMensal,
   CLASSIFICADORES_ONS
 } = require('../services/onsMaintenanceEngine');
+
+const SLIM_HORAS_CACHE = new WeakMap();
+
+/** Projeta apenas os campos de `horas` realmente consumidos pelo motor FID (-61% de JSON). */
+function getSlimHoras(dataset) {
+  const raw = dataset?.horas;
+  if (!Array.isArray(raw)) return [];
+  const cached = SLIM_HORAS_CACHE.get(raw);
+  if (cached && cached.length === raw.length) return cached;
+  const slim = raw.map((h) => ({
+    cod_ceg: h.cod_ceg,
+    data: h.data,
+    ug: h.ug,
+    potencia_ug_mw: h.potencia_ug_mw,
+    HP: h.HP,
+    HS: h.HS,
+    HDP: h.HDP,
+    HDF: h.HDF,
+    HEDP: h.HEDP,
+    HEDF: h.HEDF,
+    HRD: h.HRD,
+    HDCE: h.HDCE,
+    ...(h.valido !== undefined ? { valido: h.valido } : {})
+  }));
+  SLIM_HORAS_CACHE.set(raw, slim);
+  return slim;
+}
+
+function getHistoricalLowerBoundDate() {
+  const d = new Date();
+  d.setUTCMonth(d.getUTCMonth() - 66);
+  d.setUTCDate(1);
+  d.setUTCHours(0, 0, 0, 0);
+  return d;
+}
 
 function plantScopeCacheKey(prefix, allowedPlantIds) {
   if (allowedPlantIds === null || allowedPlantIds === undefined) return `${prefix}:ALL`;
@@ -138,12 +173,16 @@ function extractSagerEventDescription({ ocorrencia = '', equipamento = '', comen
   return 'Indisponibilidade registrada (ONS)';
 }
 
-/** Carrega eventos históricos consolidados do SAGER/ONS (2020+) para explicação de saída/entrada na janela de 60m. */
-async function loadSqlHistoricalSagerEvents(allowedPlantIds = null) {
+/** Carrega eventos históricos consolidados do SAGER/ONS (últimos 66 meses) para explicação de saída/entrada na janela de 60m. */
+async function loadSqlHistoricalSagerEvents(allowedPlantIds = null, { plantId = null } = {}) {
   const pool = await getPool();
   const allowedJson = allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds);
+  const minDate = getHistoricalLowerBoundDate();
+  const filterPlant = plantId != null ? asOptionalInt(plantId, 'UHE') : null;
   const result = await pool.request()
     .input('allowedPlants', sql.NVarChar(sql.MAX), allowedJson)
+    .input('plantId', sql.Int, filterPlant)
+    .input('minDate', sql.DateTime, minDate)
     .query(`
       ;WITH Agg AS (
         SELECT
@@ -164,8 +203,9 @@ async function loadSqlHistoricalSagerEvents(allowedPlantIds = null) {
           SUM(CAST(ISNULL(P.HDF, 0) AS float)) AS HDF,
           SUM(CAST(ISNULL(P.HEDF, 0) AS float)) AS HEDF
         FROM dbo.vPERF_ONS_SAGER_PARAMETROS P
-        WHERE P.ANO >= 2020
+        WHERE P.INICIO >= @minDate
           AND (ISNULL(P.HDP, 0) + ISNULL(P.HEDP, 0) + ISNULL(P.HDF, 0) + ISNULL(P.HEDF, 0)) > 0
+          AND (@plantId IS NULL OR P.UHE_ID = @plantId)
           AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
         GROUP BY
           P.UHE_ID, RTRIM(ISNULL(P.UHE, '')), P.UG_ID, RTRIM(ISNULL(P.UG, '')), P.ANO, P.MES,
@@ -179,7 +219,10 @@ async function loadSqlHistoricalSagerEvents(allowedPlantIds = null) {
         A.INICIO, A.TERMINO, A.HDP, A.HEDP, A.HDF, A.HEDF,
         ISNULL(F.OCORRENCIA, '') AS OCORRENCIA,
         ISNULL(EQ.EQUIPAMENTO_PT, '') AS EQUIPAMENTO,
-        ISNULL(S.COMENTARIOS, '') AS COMENTARIOS
+        CASE
+          WHEN NULLIF(LTRIM(RTRIM(ISNULL(F.OCORRENCIA, ''))), '') IS NOT NULL THEN N''
+          ELSE LEFT(ISNULL(S.COMENTARIOS, N''), 2000)
+        END AS COMENTARIOS
       FROM Agg A
       OUTER APPLY (
         SELECT TOP 1 SG.ID, SG.COMENTARIOS
@@ -245,16 +288,19 @@ async function loadSqlHistoricalSagerEvents(allowedPlantIds = null) {
 async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = true } = {}) {
   const pool = await getPool();
   const allowedJson = allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds);
+  const minDate = getHistoricalLowerBoundDate();
   const eventsQuery = includeEvents
     ? `
       SELECT P.PLAN_ID, P.POLO, P.UHE_ID, P.UHE, P.UG_ID, P.UG,
         P.[UG PRINCIPAL] AS ugPrincipal,
         P.POTENCIA, P.CLASSIFICACAO, P.RETORNO_DIARIO, P.TIPO_ID, P.TIPO,
-        P.DESCRICAO, P.DESCRICAO_COMPLETA, P.STATUS, P.OBSERVACAO,
+        P.DESCRICAO, LEFT(ISNULL(P.DESCRICAO_COMPLETA, N''), 400) AS DESCRICAO_COMPLETA,
+        P.STATUS, N'' AS OBSERVACAO,
         P.MES, P.ANO, P.INICIO, P.TERMINO, P.DURACAO_DIAS,
         P.EXPURGO_HORAS, P.INDISP_HORAS, P.PLANO, P.BASELINE
       FROM dbo.vPLAN_MANUTENCAO_UGS AS P
       WHERE P.PLANO = 'Sim'
+        AND P.TERMINO >= @minDate
         AND UPPER(LTRIM(RTRIM(ISNULL(P.STATUS, '')))) NOT LIKE 'CANCELAD%'
         AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
       ORDER BY P.INICIO, P.UHE, P.UG, P.PLAN_ID;`
@@ -262,6 +308,7 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
 
   const result = await pool.request()
     .input('allowedPlants', sql.NVarChar(sql.MAX), allowedJson)
+    .input('minDate', sql.DateTime, minDate)
     .query(`
       SELECT U.UP_COD AS plantId, U.ORDEM AS plantOrder,
         LTRIM(RTRIM(COALESCE(U.NOME_CURTO, U.NOME))) AS shortName,
@@ -290,13 +337,14 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
 
   for (const row of result.recordsets[0]) {
     const plantId = Number(row.plantId);
-    const onsMeta = resolveCtgOnsMeta({
-      acronym: row.acronym,
-      shortName: row.shortName,
-      name: row.fullName
-    });
-    if (!plantsById.has(plantId)) {
-      const entry = {
+    let entry = plantsById.get(plantId);
+    if (!entry) {
+      const onsMeta = resolveCtgOnsMeta({
+        acronym: row.acronym,
+        shortName: row.shortName,
+        name: row.fullName
+      });
+      entry = {
         plantId,
         shortName: row.shortName,
         fullName: row.fullName,
@@ -309,7 +357,7 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
       plantsById.set(plantId, entry);
       if (onsMeta) plantsByCeg.set(onsMeta.cod_ceg, entry);
     }
-    plantsById.get(plantId).units.push({
+    entry.units.push({
       unitId: Number(row.unitId),
       unitName: row.unitName,
       numeroUg: extractUnitNumber(row.unitName),
@@ -386,53 +434,97 @@ async function getFidCatalogData({ allowedPlantIds = null } = {}) {
   });
 }
 
-/** Monta o payload completo para o Simulador FID respeitando o escopo RBAC de UHEs. */
-async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
-  const cacheKey = plantScopeCacheKey('fid-data', allowedPlantIds);
-  return executiveCache.get(cacheKey, async () => {
-    let sqlCtx = null;
-    let sqlWarning = null;
-
-    const [dataset, sqlRes, sagerRawEvents] = await Promise.all([
-      getOnsDataset(),
-      loadSqlPlanningContext(allowedPlantIds, { includeEvents: true })
-        .then((value) => ({ ok: true, value }))
-        .catch((error) => ({ ok: false, error })),
-      loadSqlHistoricalSagerEvents(allowedPlantIds)
+/** Carrega eventos históricos SAGER sob demanda para 1 usina (ou escopo permitido), com cache longo. */
+async function getFidSagerEvents({ allowedPlantIds = null, plantId = null } = {}) {
+  const filterPlant = asOptionalInt(plantId, 'UHE');
+  if (filterPlant !== null && allowedPlantIds !== null && !allowedPlantIds.includes(filterPlant)) {
+    throw Object.assign(new Error('Usina não permitida para o seu perfil de acesso.'), { statusCode: 403 });
+  }
+  const cacheKey = filterPlant !== null
+    ? `fid-sager:plant:${filterPlant}`
+    : plantScopeCacheKey('fid-sager', allowedPlantIds);
+  return sagerEventsCache.get(cacheKey, async () => {
+    const [sqlCtx, rawEvents] = await Promise.all([
+      loadSqlPlanningContext(filterPlant !== null ? [filterPlant] : allowedPlantIds, { includeEvents: false }).catch(() => null),
+      loadSqlHistoricalSagerEvents(filterPlant !== null ? [filterPlant] : allowedPlantIds, { plantId: filterPlant })
         .catch((error) => {
           console.error('Eventos históricos SAGER indisponíveis no Simulador FID:', error.message);
           return [];
         })
     ]);
+    const items = [];
+    for (const ev of (rawEvents || [])) {
+      const codCeg = sqlCtx?.plantsById.get(ev.uhe_id)?.cod_ceg
+        || resolveCtgOnsMeta({ sigla: ev.sigla })?.cod_ceg
+        || null;
+      if (!codCeg) continue;
+      ev.cod_ceg = codCeg;
+      items.push(ev);
+    }
+    return { items, total: items.length };
+  });
+}
 
-    if (sqlRes.ok) {
-      sqlCtx = sqlRes.value;
-    } else {
-      // Se RBAC restringir explicitamente a lista de UHEs e o banco estiver inacessível,
-      // nunca amplia visibilidade além do permitido.
+/** Carrega base completa (ALL) de ONS + Planejamento SQL uma única vez e filtra por RBAC em memória. */
+async function getUnfilteredFidBase() {
+  return fidDataCache.get('fid-base:ALL', async () => {
+    const [dataset, sqlRes] = await Promise.all([
+      getOnsDataset(),
+      loadSqlPlanningContext(null, { includeEvents: true })
+        .then((value) => ({ ok: true, value }))
+        .catch((error) => ({ ok: false, error }))
+    ]);
+    const sqlCtx = sqlRes.ok ? sqlRes.value : null;
+    const sqlError = sqlRes.ok ? null : sqlRes.error;
+    const allOnsEvents = (sqlCtx?.normalizedEvents || []).filter((ev) => ev.no_escopo_ons);
+    const allManutMensal = agregarManutencoesMensal(allOnsEvents);
+    const slimHoras = getSlimHoras(dataset);
+    return { dataset, sqlCtx, sqlError, allOnsEvents, allManutMensal, slimHoras };
+  });
+}
+
+/** Monta o payload completo para o Simulador FID respeitando o escopo RBAC de UHEs. */
+async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true } = {}) {
+  const scopeKey = plantScopeCacheKey(includeSager ? 'fid-data' : 'fid-data-lazy', allowedPlantIds);
+  return fidDataCache.get(scopeKey, async () => {
+    const base = await getUnfilteredFidBase();
+    const { dataset, sqlCtx, sqlError, allOnsEvents, allManutMensal, slimHoras } = base;
+    let sqlWarning = null;
+
+    if (!sqlCtx) {
       if (allowedPlantIds !== null) {
-        throw sqlRes.error;
+        throw sqlError || new Error('Planejamento SQL indisponível.');
       }
-      console.error('Planejamento SQL indisponível no Simulador FID:', sqlRes.error.message);
+      console.error('Planejamento SQL indisponível no Simulador FID:', sqlError?.message || 'sem conexão');
       sqlWarning = 'Planejamento SQL indisponível localmente. Exibindo base regulatória ONS.';
     }
 
     const { usinas, ugs, visibleCegs } = buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds);
-    const horas = dataset.horas.filter((h) => visibleCegs.has(h.cod_ceg));
+    const horas = slimHoras.filter((h) => visibleCegs.has(h.cod_ceg));
     const mensal = dataset.mensal.filter((m) => visibleCegs.has(m.cod_ceg));
+    const visibleEvents = allOnsEvents.filter((ev) => visibleCegs.has(ev.cod_ceg));
+    const manutencoesMensal = allManutMensal.filter((m) => visibleCegs.has(m.cod_ceg));
 
-    const visibleEvents = (sqlCtx?.normalizedEvents || []).filter(
-      (ev) => ev.no_escopo_ons && visibleCegs.has(ev.cod_ceg)
-    );
-    const manutencoesMensal = agregarManutencoesMensal(visibleEvents);
-    const sagerEventos = (sagerRawEvents || [])
-      .map((ev) => {
-        const codCeg = sqlCtx?.plantsById.get(ev.uhe_id)?.cod_ceg
-          || resolveCtgOnsMeta({ sigla: ev.sigla })?.cod_ceg
-          || null;
-        return { ...ev, cod_ceg: codCeg };
-      })
-      .filter((ev) => ev.cod_ceg && visibleCegs.has(ev.cod_ceg));
+    let sagerEventos = [];
+    if (includeSager && sqlCtx) {
+      const sagerAll = await sagerEventsCache.get('fid-sager:ALL', async () => {
+        const raw = await loadSqlHistoricalSagerEvents(null).catch((error) => {
+          console.error('Eventos históricos SAGER indisponíveis no Simulador FID:', error.message);
+          return [];
+        });
+        const mapped = [];
+        for (const ev of raw) {
+          const codCeg = sqlCtx.plantsById.get(ev.uhe_id)?.cod_ceg
+            || resolveCtgOnsMeta({ sigla: ev.sigla })?.cod_ceg
+            || null;
+          if (!codCeg) continue;
+          ev.cod_ceg = codCeg;
+          mapped.push(ev);
+        }
+        return mapped;
+      });
+      sagerEventos = sagerAll.filter((ev) => visibleCegs.has(ev.cod_ceg));
+    }
 
     return {
       mes_base: dataset.mes_base,
@@ -448,6 +540,7 @@ async function getFidSimulatorData({ allowedPlantIds = null } = {}) {
       manutencoes_mensal: manutencoesMensal,
       manutencoes_eventos: visibleEvents,
       sager_eventos: sagerEventos,
+      ...(includeSager ? {} : { sager_eventos_lazy: true }),
       tipos_manutencao: sqlCtx?.maintenanceTypes || [],
       classificacoes_ons: CLASSIFICADORES_ONS
     };
@@ -656,7 +749,7 @@ function mapScenarioRow(row, { actorId, sharedWith = [], eventos = null, eventos
     nome: row.nome,
     descricao: row.descricao || '',
     plantId: Number(row.plantId),
-    cod_ceg: meta ? meta.cod_ceg : (config.cod_ceg || null),
+    cod_ceg: meta ? meta.cod_ceg : (config.cod_ceg || row.cod_ceg_json || null),
     uheNome: row.uheNome || meta?.usina || '',
     mes_base: row.mes_base,
     horizonte_meses: Number(row.horizonte_meses) || 60,
@@ -716,42 +809,56 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
         ORDER BY E.CENARIO_ID, E.EVENTO_ID;`
       : '';
 
+    const edicoesCol = includeEvents
+      ? 'C.EDICOES_JSON AS edicoes_json,'
+      : "CAST(NULL AS nvarchar(max)) AS edicoes_json, JSON_VALUE(C.EDICOES_JSON, '$.cod_ceg') AS cod_ceg_json,";
     const result = await pool.request()
       .input('actorId', sql.BigInt, actorId)
       .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
       .input('plantId', sql.Int, filterPlant)
       .query(`
+        ;WITH Accessible AS (
+          SELECT C.CENARIO_ID, CAST(NULL AS datetime2) AS COMPARTILHADO_EM, CAST(NULL AS nvarchar(20)) AS PERMISSAO
+          FROM dbo.PERF_SIMULACAO_CENARIO AS C
+          WHERE C.ATIVO = 1
+            AND C.CRIADO_POR = @actorId
+            AND (@plantId IS NULL OR C.UHE_ID = @plantId)
+          UNION ALL
+          SELECT S.CENARIO_ID, S.COMPARTILHADO_EM, S.PERMISSAO
+          FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+          INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = S.CENARIO_ID
+          WHERE S.FUNCIONARIO_COD = @actorId
+            AND C.ATIVO = 1
+            AND C.CRIADO_POR <> @actorId
+            AND (@plantId IS NULL OR C.UHE_ID = @plantId)
+        )
         SELECT C.CENARIO_ID AS id, C.UHE_ID AS plantId,
           LTRIM(RTRIM(COALESCE(U.NOME_CURTO, U.NOME, ''))) AS uheNome,
           LTRIM(RTRIM(COALESCE(U.SIGLA, ''))) AS uheSigla,
           C.NOME AS nome, C.DESCRICAO AS descricao, C.MES_BASE AS mes_base,
           C.HORIZONTE_MESES AS horizonte_meses, C.ID_REFERENCIA AS id_referencia,
           C.APLICAR_EXPURGOS AS aplicar_expurgos, C.BASE_MODO AS base_modo,
-          C.EDICOES_JSON AS edicoes_json,
+          ${edicoesCol}
           C.CRIADO_POR AS criado_por_id,
           COALESCE(FC.NOME, CAST(C.CRIADO_POR AS nvarchar(50))) AS criado_por,
           C.CRIADO_EM AS criado_em,
           C.ALTERADO_POR AS alterado_por_id,
           COALESCE(FA.NOME, CAST(C.ALTERADO_POR AS nvarchar(50))) AS alterado_por,
           C.ALTERADO_EM AS alterado_em,
-          SME.COMPARTILHADO_EM AS compartilhado_em,
-          SME.PERMISSAO AS compartilhado_permissao,
+          ACC.COMPARTILHADO_EM AS compartilhado_em,
+          ACC.PERMISSAO AS compartilhado_permissao,
           ISNULL(EC.eventosCount, 0) AS eventosCount
-        FROM dbo.PERF_SIMULACAO_CENARIO AS C
+        FROM Accessible AS ACC
+        INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = ACC.CENARIO_ID
         LEFT JOIN dbo.ENG_UHES AS U ON U.UP_COD = C.UHE_ID
         LEFT JOIN dbo.ENG_FUNCIONARIOS AS FC ON FC.FUNCIONARIO_COD = C.CRIADO_POR
         LEFT JOIN dbo.ENG_FUNCIONARIOS AS FA ON FA.FUNCIONARIO_COD = C.ALTERADO_POR
-        LEFT JOIN dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS SME
-          ON SME.CENARIO_ID = C.CENARIO_ID AND SME.FUNCIONARIO_COD = @actorId
         OUTER APPLY (
           SELECT COUNT(*) AS eventosCount
           FROM dbo.PERF_SIMULACAO_CENARIO_EVENTO AS E
           WHERE E.CENARIO_ID = C.CENARIO_ID
         ) AS EC
-        WHERE C.ATIVO = 1
-          AND (@plantId IS NULL OR C.UHE_ID = @plantId)
-          AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
-          AND (C.CRIADO_POR = @actorId OR SME.FUNCIONARIO_COD IS NOT NULL)
+        WHERE (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
         ORDER BY COALESCE(C.ALTERADO_EM, C.CRIADO_EM) DESC, C.CENARIO_ID DESC;
 
         SELECT S.CENARIO_ID AS cenario_id,
@@ -1032,7 +1139,7 @@ async function createScenario(payload, authUser, allowedPlantIds = null) {
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       const inserted = await new sql.Request(transaction)
         .input('plantId', sql.Int, data.plantId)
@@ -1093,7 +1200,7 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
@@ -1204,7 +1311,7 @@ async function updateScenarioMetadata(scenarioIdValue, payload = {}, authUser, a
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
@@ -1273,7 +1380,7 @@ async function deleteScenario(scenarioIdValue, authUser, allowedPlantIds = null)
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
@@ -1316,11 +1423,12 @@ async function listShareableUsers({ authUser = null, plantId = null, allowedPlan
   if (filterPlant !== null && allowedPlantIds !== null && !allowedPlantIds.includes(filterPlant)) {
     throw Object.assign(new Error('Você não possui permissão para compartilhar cenários nesta UHE.'), { statusCode: 403 });
   }
-  const pool = await getPool();
-  const result = await pool.request()
-    .input('actorId', sql.BigInt, actorId)
-    .input('plantId', sql.Int, filterPlant)
-    .query(`
+  const allItems = await catalogCache.get(`fid-share-users:${filterPlant ?? 'ALL'}`, async () => {
+    const pool = await getPool();
+    const result = await pool.request()
+      .input('actorId', sql.BigInt, -1)
+      .input('plantId', sql.Int, filterPlant)
+      .query(`
       SELECT
         U.FUNCIONARIO_COD AS id,
         LTRIM(RTRIM(F.NOME)) AS name,
@@ -1416,14 +1524,16 @@ async function listShareableUsers({ authUser = null, plantId = null, allowedPlan
         )
       ORDER BY F.NOME, U.FUNCIONARIO_COD;
     `);
-  const items = result.recordset.map((row) => ({
-    id: Number(row.id),
-    name: row.name || '',
-    email: row.email || '',
-    area: row.area || '',
-    jobTitle: row.jobTitle || '',
-    canSaveScenario: Boolean(row.canSaveScenario)
-  }));
+    return result.recordset.map((row) => ({
+      id: Number(row.id),
+      name: row.name || '',
+      email: row.email || '',
+      area: row.area || '',
+      jobTitle: row.jobTitle || '',
+      canSaveScenario: Boolean(row.canSaveScenario)
+    }));
+  });
+  const items = allItems.filter((u) => u.id !== actorId);
   return { items, total: items.length };
 }
 
@@ -1535,7 +1645,7 @@ async function updateScenarioShares(scenarioIdValue, payload = {}, authUser, all
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
@@ -1692,7 +1802,7 @@ async function revokeScenarioShare(scenarioIdValue, targetUserIdValue, authUser,
   try {
     const pool = await getPool();
     const transaction = new sql.Transaction(pool);
-    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
@@ -1973,7 +2083,11 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
     const createdIds = insertRes.recordset.map((r) => Number(r.planId));
 
     await transaction.commit();
-    await syncKpiProjectionsSafely({ unitIds: uniqueUnitIds });
+    clearFidCaches();
+    // Recálculo de KPIs em background para não bloquear a resposta HTTP da gravação no planejamento
+    void syncKpiProjectionsSafely({ unitIds: uniqueUnitIds }).catch((err) => {
+      console.error('Falha ao recalcular projeções KPI em background após commit FID:', err?.message || err);
+    });
     return { createdIds, total: createdIds.length };
   } catch (error) {
     await transaction.rollback().catch(() => {});
@@ -1984,6 +2098,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
 module.exports = {
   getFidSimulatorData,
   getFidCatalogData,
+  getFidSagerEvents,
   listScenarios,
   getScenarioById,
   getScenarioAccess,

@@ -5,20 +5,36 @@ import { fetchWithRetry } from './http.js';
  * Mantém toda comunicação com o back-end isolada da camada de interface.
  */
 
-/** Busca um recurso JSON e converte falhas HTTP em erros legíveis. */
-export async function getJson(endpoint) {
-  const response = await fetchWithRetry(endpoint, {
-    headers: { Accept: 'application/json' },
-    credentials: 'same-origin'
-  });
-  const data = await response.json().catch(() => ({}));
-  if (response.status === 401) {
-    const returnTo = `${window.location.pathname}${window.location.search}`;
-    window.location.replace(`/login.html?returnTo=${encodeURIComponent(returnTo)}`);
-    throw new Error('Sessão ausente ou expirada.');
+const inFlightGets = new Map();
+
+/** Busca um recurso JSON e converte falhas HTTP em erros legíveis (com deduplicação de GETs simultâneos). */
+export async function getJson(endpoint, { signal, dedupe = true } = {}) {
+  const canDedupe = dedupe && !signal;
+  if (canDedupe && inFlightGets.has(endpoint)) {
+    return inFlightGets.get(endpoint);
   }
-  if (!response.ok) throw new Error(data.error || `Falha ao consultar ${endpoint}: HTTP ${response.status}`);
-  return data;
+  const reqPromise = (async () => {
+    const response = await fetchWithRetry(endpoint, {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+      ...(signal ? { signal } : {})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      const returnTo = `${window.location.pathname}${window.location.search}`;
+      window.location.replace(`/login.html?returnTo=${encodeURIComponent(returnTo)}`);
+      throw new Error('Sessão ausente ou expirada.');
+    }
+    if (!response.ok) throw new Error(data.error || `Falha ao consultar ${endpoint}: HTTP ${response.status}`);
+    return data;
+  })();
+  if (canDedupe) {
+    inFlightGets.set(endpoint, reqPromise);
+    reqPromise.finally(() => {
+      if (inFlightGets.get(endpoint) === reqPromise) inFlightGets.delete(endpoint);
+    });
+  }
+  return reqPromise;
 }
 
 /** Retorna o conjunto completo de dados exibidos na visão geral. */

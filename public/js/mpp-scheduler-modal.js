@@ -12,8 +12,14 @@ let modalState = {
   options: {}
 };
 
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const CONTEXT_CACHE_TTL_MS = 120000;
+let contextCache = { data: null, fetchedAt: 0 };
+let previewAbortController = null;
+let footerControls = null;
+
 function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 }
 
 function fmtDia(iso) {
@@ -22,12 +28,13 @@ function fmtDia(iso) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : '—';
 }
 
-async function postJson(url, body) {
+async function postJson(url, body, { signal } = {}) {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
@@ -149,8 +156,48 @@ function ensureDialog() {
   `;
   document.body.appendChild(dialogEl);
 
+  dialogEl.addEventListener('close', () => {
+    if (previewAbortController) {
+      previewAbortController.abort();
+      previewAbortController = null;
+    }
+  });
   dialogEl.querySelector('#mpp-btn-close').addEventListener('click', () => dialogEl.close());
   dialogEl.addEventListener('click', (e) => { if (e.target === dialogEl) dialogEl.close(); });
+
+  dialogEl.querySelector('#mpp-plants-list').addEventListener('change', (e) => {
+    const chk = e.target.closest('.mpp-plant-chk');
+    if (!chk) return;
+    const pid = Number(chk.value);
+    const plant = getVisiblePlants().find((p) => p.plantId === pid);
+    if (chk.checked) {
+      modalState.selectedPlantIds.add(pid);
+      plant?.units.forEach((u) => modalState.selectedUnitIds.add(u.unitId));
+    } else {
+      modalState.selectedPlantIds.delete(pid);
+      plant?.units.forEach((u) => modalState.selectedUnitIds.delete(u.unitId));
+    }
+    dialogEl.querySelector('#mpp-plants-count').textContent = String(modalState.selectedPlantIds.size);
+    renderUnitsPicker();
+  });
+
+  dialogEl.querySelector('#mpp-units-list').addEventListener('change', (e) => {
+    const chk = e.target.closest('.mpp-unit-chk');
+    if (!chk) return;
+    const uid = Number(chk.value);
+    if (chk.checked) modalState.selectedUnitIds.add(uid);
+    else modalState.selectedUnitIds.delete(uid);
+    dialogEl.querySelector('#mpp-units-count').textContent = String(modalState.selectedUnitIds.size);
+  });
+
+  dialogEl.querySelector('#mpp-preview-body').addEventListener('change', (e) => {
+    const chk = e.target.closest('.mpp-row-chk');
+    if (!chk) return;
+    const idx = Number(chk.dataset.idx);
+    if (chk.checked) modalState.checkedIndexes.add(idx);
+    else modalState.checkedIndexes.delete(idx);
+    updateFooter();
+  });
 
   dialogEl.querySelector('#mpp-plants-all').addEventListener('click', () => {
     const plants = getVisiblePlants();
@@ -166,11 +213,11 @@ function ensureDialog() {
   dialogEl.querySelector('#mpp-units-all').addEventListener('click', () => {
     const units = getUnitsForSelectedPlants();
     modalState.selectedUnitIds = new Set(units.map((u) => u.unitId));
-    renderPickers();
+    renderUnitsPicker();
   });
   dialogEl.querySelector('#mpp-units-none').addEventListener('click', () => {
     modalState.selectedUnitIds.clear();
-    renderPickers();
+    renderUnitsPicker();
   });
 
   dialogEl.querySelector('#mpp-check-all-rows').addEventListener('change', (e) => {
@@ -200,6 +247,18 @@ function getUnitsForSelectedPlants() {
     .flatMap((p) => p.units);
 }
 
+function renderUnitsPicker() {
+  const visibleUnits = getUnitsForSelectedPlants();
+  const unitsList = dialogEl.querySelector('#mpp-units-list');
+  unitsList.innerHTML = visibleUnits.length ? visibleUnits.map((u) => `
+    <label class="mpp-check-item" title="${esc(u.plantName)} · ${esc(u.unitName)} · Última: ${esc(fmtDia(u.ultimaManutencao))} · Fator: ${Math.round(Number(u.fatorEfetivo || 0) * 100)}%">
+      <input type="checkbox" class="mpp-unit-chk" value="${esc(u.unitId)}" ${modalState.selectedUnitIds.has(u.unitId) ? 'checked' : ''} />
+      <span>${esc(u.plantAcronym)} ${esc(u.unitName)} <small style="opacity:.65;">(${Math.round(Number(u.fatorEfetivo || 0) * 100)}%)</small></span>
+    </label>
+  `).join('') : '<span style="font-size:12px;opacity:.65;">Selecione ao menos uma usina.</span>';
+  dialogEl.querySelector('#mpp-units-count').textContent = String(modalState.selectedUnitIds.size);
+}
+
 function renderPickers() {
   const plants = getVisiblePlants();
   const plantsList = dialogEl.querySelector('#mpp-plants-list');
@@ -210,41 +269,8 @@ function renderPickers() {
     </label>
   `).join('');
 
-  plantsList.querySelectorAll('.mpp-plant-chk').forEach((chk) => {
-    chk.addEventListener('change', () => {
-      const pid = Number(chk.value);
-      const plant = plants.find((p) => p.plantId === pid);
-      if (chk.checked) {
-        modalState.selectedPlantIds.add(pid);
-        plant?.units.forEach((u) => modalState.selectedUnitIds.add(u.unitId));
-      } else {
-        modalState.selectedPlantIds.delete(pid);
-        plant?.units.forEach((u) => modalState.selectedUnitIds.delete(u.unitId));
-      }
-      renderPickers();
-    });
-  });
-
-  const visibleUnits = getUnitsForSelectedPlants();
-  const unitsList = dialogEl.querySelector('#mpp-units-list');
-  unitsList.innerHTML = visibleUnits.length ? visibleUnits.map((u) => `
-    <label class="mpp-check-item" title="${esc(u.plantName)} · ${esc(u.unitName)} · Última: ${esc(fmtDia(u.ultimaManutencao))} · Fator: ${Math.round(Number(u.fatorEfetivo || 0) * 100)}%">
-      <input type="checkbox" class="mpp-unit-chk" value="${esc(u.unitId)}" ${modalState.selectedUnitIds.has(u.unitId) ? 'checked' : ''} />
-      <span>${esc(u.plantAcronym)} ${esc(u.unitName)} <small style="opacity:.65;">(${Math.round(Number(u.fatorEfetivo || 0) * 100)}%)</small></span>
-    </label>
-  `).join('') : '<span style="font-size:12px;opacity:.65;">Selecione ao menos uma usina.</span>';
-
-  unitsList.querySelectorAll('.mpp-unit-chk').forEach((chk) => {
-    chk.addEventListener('change', () => {
-      const uid = Number(chk.value);
-      if (chk.checked) modalState.selectedUnitIds.add(uid);
-      else modalState.selectedUnitIds.delete(uid);
-      dialogEl.querySelector('#mpp-units-count').textContent = String(modalState.selectedUnitIds.size);
-    });
-  });
-
   dialogEl.querySelector('#mpp-plants-count').textContent = String(modalState.selectedPlantIds.size);
-  dialogEl.querySelector('#mpp-units-count').textContent = String(modalState.selectedUnitIds.size);
+  renderUnitsPicker();
 }
 
 function setFeedback(text, kind = '') {
@@ -304,30 +330,12 @@ function renderPreviewTable() {
     </tr>
   `).join('');
 
-  tbody.querySelectorAll('.mpp-row-chk').forEach((chk) => {
-    chk.addEventListener('change', () => {
-      const idx = Number(chk.dataset.idx);
-      if (chk.checked) modalState.checkedIndexes.add(idx);
-      else modalState.checkedIndexes.delete(idx);
-      updateFooter();
-    });
-  });
-
   updateFooter();
 }
 
-function updateFooter() {
-  const summaryEl = dialogEl.querySelector('#mpp-footer-summary');
+function buildFooterControls() {
   const actionsEl = dialogEl.querySelector('#mpp-footer-actions');
-  const selected = getSelectedPreviewEvents();
-  const uniquePlants = [...new Set(selected.map((e) => e.plantId))];
-
-  summaryEl.textContent = selected.length
-    ? `${selected.length} MPP(s) selecionada(s) em ${uniquePlants.length} usina(s)`
-    : 'Nenhuma MPP selecionada';
-
   actionsEl.replaceChildren();
-
   const cancelBtn = document.createElement('button');
   cancelBtn.type = 'button';
   cancelBtn.className = 'mpp-btn';
@@ -339,32 +347,25 @@ function updateFooter() {
     const applyBtn = document.createElement('button');
     applyBtn.type = 'button';
     applyBtn.className = 'mpp-btn mpp-btn-primary';
-    applyBtn.disabled = !selected.length;
     applyBtn.textContent = 'Aplicar no Planejamento';
     applyBtn.addEventListener('click', () => void applyToPlanning(applyBtn));
     actionsEl.append(applyBtn);
+    footerControls = { context: 'planning', applyBtn };
     return;
   }
-
-  // Contexto: Simulador FID
-  const activePlantId = modalState.options.activePlantId;
-  const activePlantEvents = selected.filter((e) => e.plantId === activePlantId);
 
   const applySimBtn = document.createElement('button');
   applySimBtn.type = 'button';
   applySimBtn.className = 'mpp-btn mpp-btn-primary';
-  applySimBtn.disabled = !activePlantEvents.length;
-  applySimBtn.title = activePlantEvents.length
-    ? 'Aplica as MPPs calculadas da usina ativa no Simulador FID para avaliar impacto e salvar cenário'
-    : 'Selecione a usina atualmente aberta no Simulador FID para aplicar ao cenário ativo';
-  applySimBtn.textContent = `Aplicar ao Cenário Ativo (${activePlantEvents.length})`;
   applySimBtn.addEventListener('click', () => {
-    const mode = getSelectedMode();
+    const activePlantId = modalState.options.activePlantId;
+    const activePlantEvents = getSelectedPreviewEvents().filter((e) => e.plantId === activePlantId);
+    if (!activePlantEvents.length) return;
     modalState.options.onApplyToSimulator?.({
       windowStart: modalState.preview.windowStart,
       windowEnd: modalState.preview.windowEnd,
       tipos: modalState.preview.tipos,
-      mode,
+      mode: getSelectedMode(),
       unitIds: [...modalState.selectedUnitIds],
       events: activePlantEvents
     });
@@ -372,27 +373,24 @@ function updateFooter() {
   });
   actionsEl.append(applySimBtn);
 
-  if (modalState.options.canEdit && typeof modalState.options.onSaveScenariosBatch === 'function') {
-    const nameInput = document.createElement('input');
+  const hasBatch = Boolean(modalState.options.canEdit && typeof modalState.options.onSaveScenariosBatch === 'function');
+  let nameInput = null;
+  let saveBatchBtn = null;
+  if (hasBatch) {
+    nameInput = document.createElement('input');
     nameInput.type = 'text';
     nameInput.id = 'mpp-batch-scenario-name';
     nameInput.className = 'mpp-scenario-name-input';
     nameInput.maxLength = 70;
     nameInput.placeholder = 'Nome base do(s) cenário(s)...';
-    nameInput.value = `Recálculo MPP ${String(modalState.preview?.windowStart || '').slice(0, 4)}-${String(modalState.preview?.windowEnd || '').slice(0, 4)}`;
+    nameInput.dataset.userEdited = '';
+    nameInput.addEventListener('input', () => { nameInput.dataset.userEdited = '1'; });
 
-    const canSaveAll = !modalState.options.canSavePlant || uniquePlants.every((pid) => modalState.options.canSavePlant(pid));
-    const saveBatchBtn = document.createElement('button');
+    saveBatchBtn = document.createElement('button');
     saveBatchBtn.type = 'button';
     saveBatchBtn.className = 'mpp-btn mpp-btn-accent';
-    saveBatchBtn.disabled = !selected.length || !canSaveAll;
-    if (selected.length && !canSaveAll) {
-      saveBatchBtn.title = 'Sem permissão para salvar cenários em uma ou mais usinas selecionadas';
-    }
-    saveBatchBtn.textContent = uniquePlants.length > 1
-      ? `Salvar ${uniquePlants.length} Cenários`
-      : 'Salvar Cenário';
     saveBatchBtn.addEventListener('click', async () => {
+      const selected = getSelectedPreviewEvents();
       const baseName = nameInput.value.trim();
       if (!baseName) {
         setFeedback('Informe um nome base para salvar o(s) cenário(s).', 'is-error');
@@ -418,6 +416,50 @@ function updateFooter() {
       }
     });
     actionsEl.append(nameInput, saveBatchBtn);
+  }
+  footerControls = { context: 'fid', hasBatch, applySimBtn, nameInput, saveBatchBtn };
+}
+
+function updateFooter() {
+  const summaryEl = dialogEl.querySelector('#mpp-footer-summary');
+  const selected = getSelectedPreviewEvents();
+  const uniquePlants = [...new Set(selected.map((e) => e.plantId))];
+
+  summaryEl.textContent = selected.length
+    ? `${selected.length} MPP(s) selecionada(s) em ${uniquePlants.length} usina(s)`
+    : 'Nenhuma MPP selecionada';
+
+  const hasBatch = Boolean(modalState.options.canEdit && typeof modalState.options.onSaveScenariosBatch === 'function');
+  if (!footerControls || footerControls.context !== modalState.context || (modalState.context === 'fid' && footerControls.hasBatch !== hasBatch)) {
+    buildFooterControls();
+  }
+
+  if (modalState.context === 'planning') {
+    footerControls.applyBtn.disabled = !selected.length;
+    return;
+  }
+
+  const activePlantId = modalState.options.activePlantId;
+  const activePlantCount = selected.filter((e) => e.plantId === activePlantId).length;
+  const { applySimBtn, nameInput, saveBatchBtn } = footerControls;
+  applySimBtn.disabled = !activePlantCount;
+  applySimBtn.title = activePlantCount
+    ? 'Aplica as MPPs calculadas da usina ativa no Simulador FID para avaliar impacto e salvar cenário'
+    : 'Selecione a usina atualmente aberta no Simulador FID para aplicar ao cenário ativo';
+  applySimBtn.textContent = `Aplicar ao Cenário Ativo (${activePlantCount})`;
+
+  if (nameInput && saveBatchBtn) {
+    if (!nameInput.dataset.userEdited) {
+      nameInput.value = `Recálculo MPP ${String(modalState.preview?.windowStart || '').slice(0, 4)}-${String(modalState.preview?.windowEnd || '').slice(0, 4)}`;
+    }
+    const canSaveAll = !modalState.options.canSavePlant || uniquePlants.every((pid) => modalState.options.canSavePlant(pid));
+    saveBatchBtn.disabled = !selected.length || !canSaveAll;
+    saveBatchBtn.title = selected.length && !canSaveAll
+      ? 'Sem permissão para salvar cenários em uma ou mais usinas selecionadas'
+      : '';
+    saveBatchBtn.textContent = uniquePlants.length > 1
+      ? `Salvar ${uniquePlants.length} Cenários`
+      : 'Salvar Cenário';
   }
 }
 
@@ -451,6 +493,10 @@ async function runPreview() {
     overrideFactor = pct / 100;
   }
 
+  if (previewAbortController) previewAbortController.abort();
+  previewAbortController = new AbortController();
+  const { signal } = previewAbortController;
+
   const btn = dialogEl.querySelector('#mpp-btn-preview');
   btn.disabled = true;
   setFeedback('Calculando datas das MPPs...');
@@ -462,13 +508,15 @@ async function runPreview() {
       plantIds: [...modalState.selectedPlantIds],
       unitIds,
       overrideFactor
-    });
+    }, { signal });
+    if (signal.aborted) return;
     modalState.preview = preview;
     modalState.checkedIndexes = new Set((preview.events || []).map((_, i) => i));
     dialogEl.querySelector('#mpp-check-all-rows').checked = true;
     renderPreviewTable();
     setFeedback(`${preview.events.length} MPP(s) calculada(s) para ${preview.selectedUnitsCount} UG(s).`, 'is-success');
   } catch (err) {
+    if (err?.name === 'AbortError') return;
     setFeedback(err.message, 'is-error');
   } finally {
     btn.disabled = false;
@@ -506,6 +554,7 @@ async function applyToPlanning(btn) {
       `${res.createdCount} MPP(s) criada(s)${res.replacedCount ? ` e ${res.replacedCount} substituída(s)` : ''}.`,
       'is-success'
     );
+    contextCache = { data: null, fetchedAt: 0 };
     await modalState.options.onAppliedToPlanning?.(res);
     setTimeout(() => dialogEl.close(), 700);
   } catch (err) {
@@ -524,6 +573,7 @@ export async function openMppSchedulerModal(options = {}) {
   modalState.options = options;
   modalState.preview = null;
   modalState.checkedIndexes = new Set();
+  footerControls = null;
 
   dlg.querySelector('#mpp-dialog-eyebrow').textContent = modalState.context === 'planning'
     ? 'PLANEJAMENTO OFICIAL · RECÁLCULO AUTOMÁTICO'
@@ -541,7 +591,13 @@ export async function openMppSchedulerModal(options = {}) {
   dlg.showModal();
 
   try {
-    modalState.config = await getJson('/api/mpp-scheduler/context');
+    const now = Date.now();
+    if (contextCache.data && now - contextCache.fetchedAt < CONTEXT_CACHE_TTL_MS) {
+      modalState.config = contextCache.data;
+    } else {
+      modalState.config = await getJson('/api/mpp-scheduler/context');
+      contextCache = { data: modalState.config, fetchedAt: Date.now() };
+    }
     const plants = getVisiblePlants();
     modalState.selectedPlantIds.clear();
     modalState.selectedUnitIds.clear();

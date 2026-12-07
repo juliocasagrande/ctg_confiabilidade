@@ -19,6 +19,7 @@
     "db:migrate:mpp-pi": "node backend/scripts/runMppPiFactorMigration.js",
     "db:migrate:ons-views": "node backend/scripts/runOnsViewsMigration.js",
     "db:migrate:performance": "node backend/scripts/runPerformanceIndexesMigration.js",
+    "db:migrate:fid-performance": "node backend/scripts/runFidPerformanceIndexesMigration.js",
     "db:sync:ons": "node backend/scripts/runOnsSqlSync.js",
     "db:migrate:prod:check": "node backend/scripts/runProductionMigration.js --dry-run",
     "db:migrate:prod": "node backend/scripts/runProductionMigration.js",

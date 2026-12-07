@@ -93,19 +93,29 @@ function normalizeKey(value) {
     .toUpperCase();
 }
 
+const RESOLVE_META_CACHE = new Map();
+
 /** Resolve o cadastro ONS de uma UHE a partir de sigla, nome curto, nome ONS ou CEG. */
 function resolveCtgOnsMeta({ cod_ceg, sigla, acronym, shortName, name, onsName } = {}) {
   const ceg = String(cod_ceg || '').trim();
   if (ceg && CTG_BY_CEG.has(ceg)) return CTG_BY_CEG.get(ceg);
+  const cacheKey = `${ceg}|${sigla || ''}|${acronym || ''}|${shortName || ''}|${name || ''}|${onsName || ''}`;
+  if (RESOLVE_META_CACHE.has(cacheKey)) return RESOLVE_META_CACHE.get(cacheKey);
+  let resolved = null;
   const sig = normalizeKey(sigla || acronym);
-  if (sig && CTG_BY_SIGLA.has(sig)) return CTG_BY_SIGLA.get(sig);
-  const candidates = [shortName, name, onsName].map(normalizeKey).filter(Boolean);
-  for (const item of CTG_USINAS_ONS) {
-    if (candidates.some((cand) => item.aliases.includes(cand) || normalizeKey(item.usina) === cand)) {
-      return item;
+  if (sig && CTG_BY_SIGLA.has(sig)) {
+    resolved = CTG_BY_SIGLA.get(sig);
+  } else {
+    const candidates = [shortName, name, onsName].map(normalizeKey).filter(Boolean);
+    for (const item of CTG_USINAS_ONS) {
+      if (candidates.some((cand) => item.aliases.includes(cand) || normalizeKey(item.usina) === cand)) {
+        resolved = item;
+        break;
+      }
     }
   }
-  return null;
+  if (RESOLVE_META_CACHE.size < 500) RESOLVE_META_CACHE.set(cacheKey, resolved);
+  return resolved;
 }
 
 module.exports = {

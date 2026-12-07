@@ -70,12 +70,19 @@ export function buildBulkRowSearchText(row, meta = {}) {
   return normalizeBulkSearchText(parts.join(' '));
 }
 
-export function matchesBulkSearch(haystack, query) {
+export function prepareBulkSearchTerms(query) {
   const normalizedQuery = normalizeBulkSearchText(query);
-  if (!normalizedQuery) return true;
+  return normalizedQuery ? normalizedQuery.split(/\s+/) : [];
+}
+
+export function matchesBulkSearch(haystack, query) {
+  const terms = Array.isArray(query) ? query : prepareBulkSearchTerms(query);
+  if (!terms.length) return true;
   const hay = String(haystack || '');
-  const terms = normalizedQuery.split(/\s+/);
-  return terms.every((t) => hay.includes(t));
+  for (let i = 0; i < terms.length; i += 1) {
+    if (!hay.includes(terms[i])) return false;
+  }
+  return true;
 }
 
 export function parseClipboard(text) {
@@ -127,8 +134,16 @@ export function createMaintenanceColumns({ ugs, types, classifications }) {
     if (!value) return '';
     const br = value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
     if (br) value = br[3] + '-' + br[2].padStart(2, '0') + '-' + br[1].padStart(2, '0');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + 'T00:00:00Z'))
-        || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new Error('Use uma data válida em DD/MM/AAAA ou AAAA-MM-DD.');
+    }
+    const y = Number(value.slice(0, 4));
+    const m = Number(value.slice(5, 7));
+    const d = Number(value.slice(8, 10));
+    const maxD = m === 2
+      ? ((y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28)
+      : ([0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m] || 0);
+    if (m < 1 || m > 12 || d < 1 || d > maxD) {
       throw new Error('Use uma data válida em DD/MM/AAAA ou AAAA-MM-DD.');
     }
     return value;
@@ -232,7 +247,16 @@ export class BulkSpreadsheet {
       paintedCells: new Set(),
       viewStart: 0,
       viewEnd: -1,
-      scrollRaf: 0
+      scrollRaf: 0,
+      dragRaf: 0,
+      pendingDragPos: null,
+      uiEls: {
+        status: document.querySelector('#bulk-selection-status'),
+        fillSelection: document.querySelector('#btn-bulk-fill-selection'),
+        fillDown: document.querySelector('#btn-bulk-fill-down'),
+        undo: document.querySelector('#btn-bulk-undo'),
+        redo: document.querySelector('#btn-bulk-redo')
+      }
     });
     table.setAttribute('role', 'grid');
     table.setAttribute('aria-multiselectable', 'true');
@@ -244,7 +268,16 @@ export class BulkSpreadsheet {
       if (!cell) return;
       const pos = this.position(cell);
       if (this.end && pos.r === this.end.r && pos.c === this.end.c) return;
-      this.select(pos, true);
+      this.pendingDragPos = pos;
+      if (!this.dragRaf) {
+        this.dragRaf = window.requestAnimationFrame(() => {
+          this.dragRaf = 0;
+          if (!this.pendingDragPos) return;
+          const next = this.pendingDragPos;
+          this.pendingDragPos = null;
+          this.select(next, true);
+        });
+      }
     });
     document.addEventListener('mouseup', () => { this.dragging = false; });
     window.addEventListener('blur', () => { this.dragging = false; });
@@ -300,17 +333,18 @@ export class BulkSpreadsheet {
 
   computeWindowRange() {
     const total = this.rows.length;
-    if (!total) return { start: 0, end: -1 };
-    if (!this.isVirtualized()) return { start: 0, end: total - 1 };
+    if (!total) return { start: 0, end: -1, first: 0, last: -1 };
+    if (!this.isVirtualized()) return { start: 0, end: total - 1, first: 0, last: total - 1 };
     const scrollTop = Math.max(0, this.scrollContainer.scrollTop || 0);
     const viewportH = this.scrollContainer.clientHeight || 520;
     const headerH = this.table.tHead?.offsetHeight || 38;
     const visibleTop = Math.max(0, scrollTop - headerH);
     const first = Math.floor(visibleTop / this.rowHeight);
     const visibleCount = Math.max(12, Math.ceil(viewportH / this.rowHeight));
+    const last = Math.min(total - 1, first + visibleCount);
     const start = Math.max(0, first - this.overscan);
-    const end = Math.min(total - 1, first + visibleCount + this.overscan);
-    return { start, end };
+    const end = Math.min(total - 1, last + this.overscan);
+    return { start, end, first, last };
   }
 
   renderVirtualWindow(force = false) {
@@ -325,8 +359,14 @@ export class BulkSpreadsheet {
       this.viewEnd = -1;
       return;
     }
-    const { start, end } = this.computeWindowRange();
-    if (!force && start === this.viewStart && end === this.viewEnd) return;
+    const { start, end, first, last } = this.computeWindowRange();
+    if (!force && this.renderedRows.size) {
+      // Histerese de overscan: evita destruir/recriar todo o DOM a cada 1 linha de scroll
+      const margin = Math.max(2, Math.floor(this.overscan / 2));
+      const topSafe = this.viewStart === 0 || first >= this.viewStart + margin;
+      const bottomSafe = this.viewEnd >= total - 1 || last <= this.viewEnd - margin;
+      if (topSafe && bottomSafe) return;
+    }
     if (this.editing && (this.editing.pos.r < start || this.editing.pos.r > end)) {
       this.finishEditing();
     }
@@ -386,8 +426,10 @@ export class BulkSpreadsheet {
       cell.setAttribute('role', 'gridcell');
       cell.setAttribute('aria-label', this.columns[c].label + ', linha ' + (r + 1));
       cell.tabIndex = -1;
-      const ctrl = cell.querySelector('input, select');
-      if (ctrl) ctrl.tabIndex = -1;
+      if (!this.createCellEditor) {
+        const ctrl = cell.querySelector('input, select');
+        if (ctrl) ctrl.tabIndex = -1;
+      }
     }
   }
 
@@ -471,62 +513,80 @@ export class BulkSpreadsheet {
   }
 
   paint() {
-    for (const prevCell of this.paintedCells) {
-      prevCell.classList.remove('is-selected', 'is-active');
-      prevCell.setAttribute('aria-selected', 'false');
-      prevCell.tabIndex = -1;
-    }
-    this.paintedCells.clear();
-
+    const nextPainted = new Set();
     const range = this.range();
+    let activeCell = null;
+    let tabTarget = null;
+
     if (range && this.renderedRows.size) {
       const rStart = Math.max(range.top, this.viewStart);
       const rEnd = Math.min(range.bottom, this.viewEnd);
-      let tabTarget = null;
       for (let r = rStart; r <= rEnd; r += 1) {
         const tr = this.renderedRows.get(r);
         if (!tr) continue;
         for (let c = range.left; c <= range.right; c += 1) {
           const cell = tr.cells[c + 1];
           if (!cell) continue;
-          cell.classList.add('is-selected');
-          cell.setAttribute('aria-selected', 'true');
+          nextPainted.add(cell);
+          if (!this.paintedCells.has(cell)) {
+            cell.classList.add('is-selected');
+            cell.setAttribute('aria-selected', 'true');
+          }
           if (this.anchor && r === this.anchor.r && c === this.anchor.c) {
-            cell.classList.add('is-active');
+            activeCell = cell;
           }
           if (this.end && r === this.end.r && c === this.end.c) {
             tabTarget = cell;
           }
-          this.paintedCells.add(cell);
         }
       }
       if (!tabTarget && this.anchor) tabTarget = this.cell(this.anchor);
       if (!tabTarget && rStart <= rEnd) tabTarget = this.renderedRows.get(rStart)?.cells[range.left + 1] || null;
-      if (tabTarget) {
-        tabTarget.tabIndex = 0;
-        this.paintedCells.add(tabTarget);
-      }
+      if (tabTarget) nextPainted.add(tabTarget);
     } else if (!this.anchor) {
       const firstTr = this.renderedRows.get(this.viewStart);
       const firstCell = firstTr?.cells[1];
       if (firstCell) {
-        firstCell.tabIndex = 0;
-        this.paintedCells.add(firstCell);
+        tabTarget = firstCell;
+        nextPainted.add(firstCell);
       }
     }
 
+    for (const prevCell of this.paintedCells) {
+      if (!nextPainted.has(prevCell)) {
+        prevCell.classList.remove('is-selected', 'is-active');
+        prevCell.setAttribute('aria-selected', 'false');
+        prevCell.tabIndex = -1;
+      } else {
+        if (prevCell !== activeCell && prevCell.classList.contains('is-active')) {
+          prevCell.classList.remove('is-active');
+        }
+        if (prevCell !== tabTarget && prevCell.tabIndex !== -1) {
+          prevCell.tabIndex = -1;
+        }
+      }
+    }
+    if (activeCell && !activeCell.classList.contains('is-active')) {
+      activeCell.classList.add('is-active');
+    }
+    if (tabTarget && tabTarget.tabIndex !== 0) {
+      tabTarget.tabIndex = 0;
+    }
+    this.paintedCells = nextPainted;
+
     const count = range ? (range.bottom - range.top + 1) * (range.right - range.left + 1) : 0;
-    const statusEl = document.querySelector('#bulk-selection-status');
+    const statusEl = this.uiEls?.status || document.querySelector('#bulk-selection-status');
     if (statusEl) {
-      statusEl.textContent = count ? count + ' célula(s) selecionada(s)' : 'Selecione células para editar em massa';
+      const nextText = count ? count + ' célula(s) selecionada(s)' : 'Selecione células para editar em massa';
+      if (statusEl.textContent !== nextText) statusEl.textContent = nextText;
     }
-    for (const id of ['#btn-bulk-fill-selection', '#btn-bulk-fill-down']) {
-      const btn = document.querySelector(id);
-      if (btn) btn.disabled = !count;
-    }
-    const undoBtn = document.querySelector('#btn-bulk-undo');
+    const fillBtn = this.uiEls?.fillSelection || document.querySelector('#btn-bulk-fill-selection');
+    if (fillBtn) fillBtn.disabled = !count;
+    const fillDownBtn = this.uiEls?.fillDown || document.querySelector('#btn-bulk-fill-down');
+    if (fillDownBtn) fillDownBtn.disabled = !count;
+    const undoBtn = this.uiEls?.undo || document.querySelector('#btn-bulk-undo');
     if (undoBtn) undoBtn.disabled = !this.undoStack.length;
-    const redoBtn = document.querySelector('#btn-bulk-redo');
+    const redoBtn = this.uiEls?.redo || document.querySelector('#btn-bulk-redo');
     if (redoBtn) redoBtn.disabled = !this.redoStack.length;
   }
 

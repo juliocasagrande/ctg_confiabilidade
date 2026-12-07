@@ -79,6 +79,7 @@
   display: none;
 }
 .sim-collab-dot {
+  position: relative;
   width: 8px;
   height: 8px;
   border-radius: 999px;
@@ -87,12 +88,22 @@
 }
 .sim-collab-dot.is-live {
   background: #0b7a4b;
-  box-shadow: 0 0 0 0 rgba(11, 122, 75, 0.45);
+}
+.sim-collab-dot.is-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(11, 122, 75, 0.45);
   animation: sim-collab-pulse 2s infinite;
+  will-change: transform, opacity;
+  pointer-events: none;
 }
 [data-theme="dark"] .sim-collab-dot.is-live {
   background: #6ebe44;
-  box-shadow: 0 0 0 0 rgba(110, 190, 68, 0.45);
+}
+[data-theme="dark"] .sim-collab-dot.is-live::after {
+  background: rgba(110, 190, 68, 0.45);
 }
 .sim-collab-dot.is-reconnecting {
   background: #d97706;
@@ -101,9 +112,15 @@
   background: var(--color-primary);
 }
 @keyframes sim-collab-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(11, 122, 75, 0.45); }
-  70% { box-shadow: 0 0 0 5px rgba(11, 122, 75, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(11, 122, 75, 0); }
+  0% { transform: scale(1); opacity: 0.7; }
+  70% { transform: scale(2.25); opacity: 0; }
+  100% { transform: scale(2.25); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-collab-dot.is-live::after {
+    animation: none;
+    opacity: 0;
+  }
 }
 .sim-collab-avatars {
   display: inline-flex;
@@ -862,14 +879,15 @@
   width: 100%;
   height: 360px;
   padding: 10px 14px 14px;
+  contain: layout style paint;
 }
 .sim-chart-tall {
   height: 410px;
 }
 .sim-chart.chart-yscale-hover,
-.sim-chart.chart-yscale-hover *,
+.sim-chart.chart-yscale-hover canvas,
 .sim-chart.chart-yscale-dragging,
-.sim-chart.chart-yscale-dragging * {
+.sim-chart.chart-yscale-dragging canvas {
   cursor: ns-resize !important;
   user-select: none;
 }
@@ -982,6 +1000,7 @@
 }
 .sim-table-scroll {
   max-height: 460px;
+  contain: layout style paint;
 }
 .sim-table {
   width: 100%;
@@ -1031,6 +1050,15 @@
 }
 .sim-table tbody tr {
   transition: background 0.12s ease;
+}
+.sim-bulk-table tbody tr,
+.sim-events-table tbody tr {
+  transition: none;
+}
+.sim-projection-table tbody tr,
+.sim-scenarios-table tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
 }
 .sim-table tbody tr:hover {
   background: color-mix(in srgb, var(--color-primary) 5%, transparent);
@@ -1400,6 +1428,7 @@
   max-height: none;
   border: 1px solid var(--color-outline-variant);
   border-radius: 10px;
+  contain: layout style paint;
 }
 .sim-bulk-table th,
 .sim-bulk-table td {
@@ -1501,7 +1530,6 @@
 }
 .sim-dialog::backdrop {
   background: var(--color-scrim);
-  backdrop-filter: blur(2px);
 }
 .sim-dialog-form {
   display: flex;
@@ -2173,8 +2201,8 @@
   background: var(--color-surface-container-high);
   box-shadow: 0 14px 32px var(--color-shadow);
   font: 13px/1.42 Inter, "Segoe UI", sans-serif;
-  text-rendering: optimizeLegibility;
   box-sizing: border-box;
+  contain: layout style paint;
 }
 [data-theme="dark"] .flow-tooltip,
 .flow-tooltip.is-dark {

@@ -1,6 +1,7 @@
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { negotiateEncoding, compressBuffer } = require('./backend/services/httpCompression');
 const { createRateLimiter } = require('./backend/services/requestRateLimiter');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
@@ -9,7 +10,9 @@ const { handleAuthRequest, authenticateRequest, assertSameOrigin } = require('./
 const { getAuthConfig } = require('./backend/config/auth');
 const { authorizePage } = require('./backend/services/authorizationService');
 
-const { executiveCache, catalogCache } = require('./backend/services/readCache');
+const { executiveCache, catalogCache, clearFidCaches } = require('./backend/services/readCache');
+const SERIALIZED_PAYLOAD_CACHE = new WeakMap();
+const FID_INVALIDATING_ROUTE_PATTERN = /^\/api\/(?:planning|forced-outages|fid-simulator\/commit-planning|mpp-scheduler\/apply-planning|settings\/(?:uhes|ons-sync))/;
 
 const PORT = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
 const HOST = String(process.env.HOST || '0.0.0.0');
@@ -77,8 +80,57 @@ function checkRateLimit(request, pathname) {
   return rateLimiter(request, rule);
 }
 
-/** Envia uma resposta JSON padronizada, comprimida quando benéfico. */
-function sendJson(response, statusCode, payload, request = null) {
+/** Envia uma resposta JSON padronizada, comprimida quando benéfico (com cache/ETag opcional). */
+function sendJson(response, statusCode, payload, request = null, options = null) {
+  const cacheable = Boolean(options?.cacheable && statusCode === 200 && payload && typeof payload === 'object');
+  let entry = cacheable ? SERIALIZED_PAYLOAD_CACHE.get(payload) : null;
+  if (cacheable && !entry) {
+    const json = JSON.stringify(payload);
+    const raw = Buffer.from(json, 'utf8');
+    const etag = `W/"${raw.length.toString(16)}-${crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 14)}"`;
+    entry = { raw, etag, encoded: new Map() };
+    SERIALIZED_PAYLOAD_CACHE.set(payload, entry);
+  }
+
+  if (entry) {
+    const headers = {
+      'Content-Type': MIME_TYPES['.json'],
+      'Cache-Control': 'private, no-cache',
+      ETag: entry.etag,
+      Vary: 'Accept-Encoding'
+    };
+    const ifNoneMatch = request?.headers?.['if-none-match'];
+    if (ifNoneMatch && ifNoneMatch.trim() === entry.etag) {
+      response.writeHead(304, headers);
+      response.end();
+      return;
+    }
+    const encoding = entry.raw.length >= MIN_COMPRESS_BYTES ? negotiateEncoding(request) : null;
+    if (encoding) {
+      const preCompressed = entry.encoded.get(encoding);
+      if (preCompressed) {
+        headers['Content-Encoding'] = encoding;
+        headers['Content-Length'] = preCompressed.length;
+        response.writeHead(statusCode, headers);
+        response.end(preCompressed);
+        return;
+      }
+      return compressBuffer(entry.raw, encoding, false).then(compressed => {
+        if (compressed) entry.encoded.set(encoding, compressed);
+        if (response.destroyed || response.writableEnded) return;
+        if (compressed) headers['Content-Encoding'] = encoding;
+        const body = compressed || entry.raw;
+        headers['Content-Length'] = body.length;
+        response.writeHead(statusCode, headers);
+        response.end(body);
+      }).catch(() => { if (typeof response.destroy === 'function') response.destroy(); });
+    }
+    headers['Content-Length'] = entry.raw.length;
+    response.writeHead(statusCode, headers);
+    response.end(entry.raw);
+    return;
+  }
+
   const json = JSON.stringify(payload);
   const headers = {
     'Content-Type': MIME_TYPES['.json'],
@@ -281,7 +333,7 @@ async function handleRequest(request, response) {
     response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
 
-  const respondJson = (res, statusCode, payload) => sendJson(res, statusCode, payload, request);
+  const respondJson = (res, statusCode, payload, options) => sendJson(res, statusCode, payload, request, options);
 
   let url;
   try {
@@ -342,7 +394,12 @@ async function handleRequest(request, response) {
         && !READ_ONLY_POST_ROUTES.has(url.pathname)
         && !url.pathname.startsWith('/api/fid-simulator/scenarios');
       if (invalidatesExecutive) {
-        const clearReadCaches = () => { executiveCache.clear(); if (catalogCache) catalogCache.clear(); };
+        const invalidatesFid = FID_INVALIDATING_ROUTE_PATTERN.test(url.pathname);
+        const clearReadCaches = () => {
+          executiveCache.clear();
+          if (catalogCache) catalogCache.clear();
+          if (invalidatesFid && typeof clearFidCaches === 'function') clearFidCaches();
+        };
         clearReadCaches();
         if (typeof response.once === 'function') response.once('finish', clearReadCaches);
       }

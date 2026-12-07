@@ -66,6 +66,7 @@ const { getForcedOutageForm, saveForcedOutage } = require('../repositories/force
 const {
   getFidSimulatorData,
   getFidCatalogData,
+  getFidSagerEvents,
   listScenarios,
   getScenarioById,
   getScenarioAccess,
@@ -836,6 +837,33 @@ async function handleApiRequest(request, response, url, sendJson) {
     return true;
   }
 
+  if (url.pathname === '/api/fid-simulator/data') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta do Simulador FID aceita apenas GET.' });
+      return true;
+    }
+    const lazySager = url.searchParams.get('lazySager') === '1';
+    const opts = lazySager
+      ? { allowedPlantIds: allowedPlants(access, application), includeSager: false }
+      : { allowedPlantIds: allowedPlants(access, application) };
+    const data = await getFidSimulatorData(opts);
+    sendJson(response, 200, data, { cacheable: true });
+    return true;
+  }
+
+  if (url.pathname === '/api/fid-simulator/sager-events') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta de eventos SAGER aceita apenas GET.' });
+      return true;
+    }
+    const data = await getFidSagerEvents({
+      allowedPlantIds: allowedPlants(access, application),
+      plantId: url.searchParams.get('plant')
+    });
+    sendJson(response, 200, data, { cacheable: true });
+    return true;
+  }
+
   if (url.pathname === '/api/fid-simulator/export-excel') {
     if (request.method !== 'POST') {
       sendJson(response, 405, { error: 'A exportação Excel aceita apenas POST.' });
@@ -1206,7 +1234,6 @@ async function handleApiRequest(request, response, url, sendJson) {
     '/api/ug-realtime': () => getRealtimeStatus(allowedPlants(access, application)),
     '/api/risks': () => listRisks({ allowedPlantIds:allowedPlants(access,application), plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status'), specialty: url.searchParams.get('specialty') }),
     '/api/forecast': () => listForecast(url.searchParams.get('year'),allowedPlants(access,application)),
-    '/api/fid-simulator/data': () => getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application) }),
     '/api/id-ref-projection': () => getIdRefProjectionData({ allowedPlantIds: allowedPlants(access, application) }),
     '/api/availability/analytics': () => listAvailabilityAnalytics({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), scope: url.searchParams.get('scope') }),
     '/api/availability/schedules': () => listAvailabilitySchedules({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),

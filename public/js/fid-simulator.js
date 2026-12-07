@@ -9,7 +9,6 @@ import { getJson } from './api.js';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
-import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
 import { confirmAction } from './ui-feedback.mjs?v=20261207-3';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { flowTooltipChrome, renderFlowImpactTooltip, buildMonthlyFlowEventsIndex } from './fid-flow-tooltip.mjs?v=20261204-5';
@@ -65,8 +64,20 @@ const state = {
   lastProjection: null,
   latestMerged: null,
   editorViolations: [],
-  editorRecalcTimer: null
+  editorRecalcTimer: null,
+  draftVersion: 0,
+  lastRenderedMetric: null,
+  projectionTableDirty: false,
+  sagerLoadedCegs: new Set(),
+  sagerLoadingCegs: new Set()
 };
+
+let cachedCollabSigVersion = -1;
+let cachedCollabSigValue = '';
+
+function bumpDraftVersion() {
+  state.draftVersion += 1;
+}
 
 const shareState = {
   scenario: null,
@@ -97,11 +108,16 @@ const collaboration = createFidCollaboration({
 });
 
 function collaborationSignature() {
-  return JSON.stringify([
+  if (cachedCollabSigVersion === state.draftVersion && cachedCollabSigValue) {
+    return cachedCollabSigValue;
+  }
+  cachedCollabSigValue = JSON.stringify([
     state.ceg, state.horizonte, state.idRefPct, state.periodosReferencia, state.incluirPlano,
     state.aplicarExpurgos, state.edicoesManuais, state.eventosSimulados.filter((event) => !event.cod_ceg || event.cod_ceg === state.ceg),
     state.mppExclusoes.filter((item) => item.cod_ceg === state.ceg), state.oficialExclusoes
   ]);
+  cachedCollabSigVersion = state.draftVersion;
+  return cachedCollabSigValue;
 }
 
 function connectScenario(sc) {
@@ -164,41 +180,63 @@ function canEditActiveScenario(sc = state.cenarioAtivo) {
   return Boolean(sc?.id && (isScenarioOwner(sc) || isSharedEditorScenario(sc)));
 }
 
-const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-));
+const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
+
+const NUM_FMT_CACHE = new Map();
+function getNumFmt(minD, maxD) {
+  const key = `${minD}|${maxD}`;
+  let fmt = NUM_FMT_CACHE.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: minD, maximumFractionDigits: maxD });
+    NUM_FMT_CACHE.set(key, fmt);
+  }
+  return fmt;
+}
+const FMT_HOURS_6 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 6 });
+const FMT_SHORT_DT = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit'
+});
 
 const fmtNum = (v, d = 2) => (Number.isFinite(Number(v))
-  ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+  ? getNumFmt(d, d).format(Number(v))
   : '—');
 const fmtHours = (v) => (Number.isFinite(Number(v))
-  ? Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+  ? FMT_HOURS_6.format(Number(v))
   : '—');
 const fmtHoursMin = (v, minDecimals = 2) => (Number.isFinite(Number(v))
-  ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: minDecimals, maximumFractionDigits: 6 })
+  ? getNumFmt(minDecimals, 6).format(Number(v))
   : '—');
 const fmtTooltipNum = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))
-  ? Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 6 })
+  ? FMT_HOURS_6.format(Number(v))
   : '—');
 const optionalHours = (value) => (value === '' || value == null ? undefined : Number(value));
 const fmtPct = (v, d = 2) => (Number.isFinite(Number(v)) ? `${fmtNum(Number(v) * 100, d)}%` : '—');
 const fmtMes = (ym) => {
   if (!ym) return '—';
-  const [y, m] = mesDe(ym).split('-');
-  return `${m}/${y}`;
+  const s = mesDe(ym);
+  return `${s.slice(5, 7)}/${s.slice(0, 4)}`;
 };
 const fmtDia = (iso) => {
   if (!iso) return '—';
-  const [y, m, d] = String(iso).slice(0, 10).split('-');
-  return `${d}/${m}/${y}`;
+  const s = String(iso);
+  return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 };
 
-async function sendJson(url, method, body) {
+async function sendJson(url, method, body, { timeoutMs = 30000 } = {}) {
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
   const response = await fetch(url, {
     method,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     credentials: 'same-origin',
-    body: body !== undefined ? JSON.stringify(body) : undefined
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.error || `Falha HTTP ${response.status}`), { status: response.status });
@@ -221,11 +259,13 @@ const bulkSearchCache = new WeakMap();
 let dataIndexCache = {
   dadosRef: null,
   usinasByCeg: new Map(),
+  usinasByPlantId: new Map(),
   ugsByCeg: new Map(),
   clsByCode: new Map(),
   clsUhe: [],
   planEventsByCeg: new Map(),
   planMensalByCeg: new Map(),
+  planMensalByCegMesUg: new Map(),
   horasByCeg: new Map()
 };
 
@@ -233,8 +273,11 @@ function getDataIndex() {
   const dados = state.dados;
   if (dataIndexCache.dadosRef === dados) return dataIndexCache;
   const usinasByCeg = new Map();
+  const usinasByPlantId = new Map();
   for (const u of (dados?.usinas || [])) {
-    if (u && !usinasByCeg.has(u.cod_ceg)) usinasByCeg.set(u.cod_ceg, u);
+    if (!u) continue;
+    if (!usinasByCeg.has(u.cod_ceg)) usinasByCeg.set(u.cod_ceg, u);
+    if (u.plantId != null && !usinasByPlantId.has(Number(u.plantId))) usinasByPlantId.set(Number(u.plantId), u);
   }
   const ugsByCeg = new Map();
   for (const g of (dados?.ugs || [])) {
@@ -261,11 +304,13 @@ function getDataIndex() {
     list.push(ev);
   }
   const planMensalByCeg = new Map();
+  const planMensalByCegMesUg = new Map();
   for (const item of (dados?.manutencoes_mensal || [])) {
     if (!item) continue;
     let list = planMensalByCeg.get(item.cod_ceg);
     if (!list) { list = []; planMensalByCeg.set(item.cod_ceg, list); }
     list.push(item);
+    planMensalByCegMesUg.set(`${item.cod_ceg}|${mesDe(item.mes)}|${Number(item.ug)}`, item);
   }
   const horasByCeg = new Map();
   for (const h of (dados?.horas || [])) {
@@ -277,11 +322,13 @@ function getDataIndex() {
   dataIndexCache = {
     dadosRef: dados,
     usinasByCeg,
+    usinasByPlantId,
     ugsByCeg,
     clsByCode,
     clsUhe,
     planEventsByCeg,
     planMensalByCeg,
+    planMensalByCegMesUg,
     horasByCeg
   };
   return dataIndexCache;
@@ -395,11 +442,13 @@ function isDarkTheme() {
   return document.documentElement.getAttribute('data-theme') === 'dark';
 }
 
+let paletteCache = { dark: null, value: null };
 function palette() {
+  const dark = isDarkTheme();
+  if (paletteCache.dark === dark && paletteCache.value) return paletteCache.value;
   const style = getComputedStyle(document.documentElement);
   const c = (name) => style.getPropertyValue(`--color-${name}`).trim();
-  const dark = isDarkTheme();
-  return {
+  const value = {
     dark,
     text: dark ? (c('on-surface-variant') || '#b6c6d6') : '#5a7184',
     legendText: dark ? (c('on-surface') || '#dce7f2') : '#3c566b',
@@ -418,6 +467,8 @@ function palette() {
     zoomBorder: dark ? 'rgba(148, 173, 198, 0.35)' : '#cbd8e6',
     zoomBg: dark ? 'rgba(255, 255, 255, 0.04)' : '#f4f7fb'
   };
+  paletteCache = { dark, value };
+  return value;
 }
 
 function arredondarEscalaY(valor, span) {
@@ -509,12 +560,29 @@ function anexarAjusteEixoY(instance, dom, origSetOption) {
   }
   estado.resetar = resetarEscalaY;
 
-  function estaNaFaixaY(ev) {
+  let cachedCanvasBox = null;
+  let cachedGeo = null;
+  let isHoveringY = false;
+  let dragRaf = 0;
+  let pendingDragRange = null;
+  const invalidateYCache = () => {
+    cachedCanvasBox = null;
+    cachedGeo = null;
+  };
+  dom.addEventListener('pointerenter', invalidateYCache, { passive: true });
+  window.addEventListener('resize', invalidateYCache, { passive: true });
+  window.addEventListener('scroll', invalidateYCache, { passive: true, capture: true });
+
+  function estaNaFaixaY(ev, { fresh = false } = {}) {
     if (!estado.habilitado) return null;
-    const geo = obterGeometriaY();
+    const geo = (!fresh && cachedGeo) ? cachedGeo : obterGeometriaY();
     if (!geo) return null;
-    const alvoBox = dom.querySelector('canvas') || dom;
-    const box = alvoBox.getBoundingClientRect();
+    cachedGeo = geo;
+    if (fresh || !cachedCanvasBox) {
+      const alvoBox = dom.querySelector('canvas') || dom;
+      cachedCanvasBox = alvoBox.getBoundingClientRect();
+    }
+    const box = cachedCanvasBox;
     const relX = ev.clientX - box.left;
     const relY = ev.clientY - box.top;
     const { rect } = geo;
@@ -550,15 +618,29 @@ function anexarAjusteEixoY(instance, dom, origSetOption) {
         novoMin = meio - meiaLarg;
         novoMax = meio + meiaLarg;
       }
-      aplicarEscalaY(novoMin, novoMax, true);
+      pendingDragRange = [novoMin, novoMax];
+      if (!dragRaf) {
+        dragRaf = window.requestAnimationFrame(() => {
+          dragRaf = 0;
+          if (!pendingDragRange) return;
+          const [mn, mx] = pendingDragRange;
+          pendingDragRange = null;
+          aplicarEscalaY(mn, mx, true);
+          cachedGeo = null;
+        });
+      }
       return;
     }
-    dom.classList.toggle('chart-yscale-hover', Boolean(estaNaFaixaY(ev)));
+    const nextHover = Boolean(estaNaFaixaY(ev));
+    if (nextHover !== isHoveringY) {
+      isHoveringY = nextHover;
+      dom.classList.toggle('chart-yscale-hover', nextHover);
+    }
   });
 
   dom.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
-    const hit = estaNaFaixaY(ev);
+    const hit = estaNaFaixaY(ev, { fresh: true });
     if (!hit) return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -852,49 +934,55 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
         inconsistenciaMsg = `Horas brutas (${horasBrutasRaw.toFixed(1)} h) excedem o limite de 24 h/dia para ${durOriginal} dia(s) (máx. ${maxBrutasOriginal} h).`;
       }
 
-      const taxaDia = Math.min(24, horasBrutasRaw / dur);
-      let expRestante = Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0));
-      const destExp = (ev.destino_expurgo === 'HDCE' || ev.destino_ons === 'HDCE') ? 'HDCE' : 'HRD';
+      const dFimEfetivaIso = dur === durOriginal
+        ? evFim
+        : new Date(dIni.getTime() + (dur - 1) * 86400000).toISOString().slice(0, 10);
+      const intersectsHorizon = dFimEfetivaIso >= `${mesMin}-01` && evIni <= `${mesMax}-31`;
       let diasNoHorizonte = 0;
+      if (intersectsHorizon) {
+        const taxaDia = Math.min(24, horasBrutasRaw / dur);
+        let expRestante = Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0));
+        const destExp = (ev.destino_expurgo === 'HDCE' || ev.destino_ons === 'HDCE') ? 'HDCE' : 'HRD';
 
-      for (let i = 0; i < dur; i += 1) {
-        const dt = new Date(dIni.getTime() + i * 86400000);
-        const diaIso = dt.toISOString().slice(0, 10);
-        const mes = diaIso.slice(0, 7);
-        const expD = Math.min(taxaDia, expRestante);
-        const indD = Math.max(0, taxaDia - expD);
-        expRestante = Math.max(0, expRestante - expD);
+        for (let i = 0; i < dur; i += 1) {
+          const dt = new Date(dIni.getTime() + i * 86400000);
+          const diaIso = dt.toISOString().slice(0, 10);
+          const mes = diaIso.slice(0, 7);
+          const expD = Math.min(taxaDia, expRestante);
+          const indD = Math.max(0, taxaDia - expD);
+          expRestante = Math.max(0, expRestante - expD);
 
-        if (mes < mesMin || mes > mesMax) continue;
-        diasNoHorizonte += 1;
+          if (mes < mesMin || mes > mesMax) continue;
+          diasNoHorizonte += 1;
 
-        if (campoImpacto === 'HDP') {
-          const chaveDia = `${ugNum}|${diaIso}`;
-          const bloqD = Math.min(24, expD + indD);
-          const prevBloq = diasBloqueio.get(chaveDia) || 0;
-          if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
+          if (campoImpacto === 'HDP') {
+            const chaveDia = `${ugNum}|${diaIso}`;
+            const bloqD = Math.min(24, expD + indD);
+            const prevBloq = diasBloqueio.get(chaveDia) || 0;
+            if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
 
-          if (aplicarExpurgos && expD > 0) {
-            if (destExp === 'HDCE') {
-              const prev = diasHdce.get(chaveDia) || 0;
-              if (expD > prev) diasHdce.set(chaveDia, Math.min(24, expD));
-            } else {
-              const prev = diasHrd.get(chaveDia) || 0;
-              if (expD > prev) diasHrd.set(chaveDia, Math.min(24, expD));
+            if (aplicarExpurgos && expD > 0) {
+              if (destExp === 'HDCE') {
+                const prev = diasHdce.get(chaveDia) || 0;
+                if (expD > prev) diasHdce.set(chaveDia, Math.min(24, expD));
+              } else {
+                const prev = diasHrd.get(chaveDia) || 0;
+                if (expD > prev) diasHrd.set(chaveDia, Math.min(24, expD));
+              }
             }
-          }
-        } else if (expD + indD > 0) {
-          const mesKey = `${mes}|${ugNum}`;
-          let extra = extraPorMes.get(mesKey);
-          if (!extra) {
-            extra = { HDF: 0, HEDF: 0, HEDP: 0, HRD: 0, HDCE: 0 };
-            extraPorMes.set(mesKey, extra);
-          }
-          if (aplicarExpurgos) {
-            if (expD > 0) extra[destExp] += expD;
-            if (indD > 0) extra[campoImpacto] += indD;
-          } else {
-            extra[campoImpacto] += expD + indD;
+          } else if (expD + indD > 0) {
+            const mesKey = `${mes}|${ugNum}`;
+            let extra = extraPorMes.get(mesKey);
+            if (!extra) {
+              extra = { HDF: 0, HEDF: 0, HEDP: 0, HRD: 0, HDCE: 0 };
+              extraPorMes.set(mesKey, extra);
+            }
+            if (aplicarExpurgos) {
+              if (expD > 0) extra[destExp] += expD;
+              if (indD > 0) extra[campoImpacto] += indD;
+            } else {
+              extra[campoImpacto] += expD + indD;
+            }
           }
         }
       }
@@ -1042,18 +1130,20 @@ function getMemoizedPlanBundle() {
   return bundle;
 }
 
+const STATIC_PROJ_OPTS = { includePlano: false, includeMargemPorMes: false, includeMargemFinal: false };
+
 function getMemoizedStaticProjections(idRef, planEditions, planEditionsNoExp) {
   const key = `${state.ceg}|${state.horizonte}|${idRef}|${JSON.stringify(state.periodosReferencia)}|${state.incluirPlano ? 1 : 0}|${state.aplicarExpurgos ? 1 : 0}`;
   if (staticProjMemoCache.dadosRef === state.dados && staticProjMemoCache.key === key && staticProjMemoCache.value) {
     return staticProjMemoCache.value;
   }
-  const baselineProj = projetar(state.dados, state.ceg, state.horizonte, {}, idRef, undefined, state.periodosReferencia);
+  const baselineProj = projetar(state.dados, state.ceg, state.horizonte, {}, idRef, undefined, state.periodosReferencia, STATIC_PROJ_OPTS);
   const planProj = state.incluirPlano
-    ? projetar(state.dados, state.ceg, state.horizonte, planEditions, idRef, undefined, state.periodosReferencia)
+    ? projetar(state.dados, state.ceg, state.horizonte, planEditions, idRef, undefined, state.periodosReferencia, STATIC_PROJ_OPTS)
     : baselineProj;
   const planNoExpProj = state.incluirPlano
     ? (state.aplicarExpurgos
-        ? projetar(state.dados, state.ceg, state.horizonte, planEditionsNoExp, idRef, undefined, state.periodosReferencia)
+        ? projetar(state.dados, state.ceg, state.horizonte, planEditionsNoExp, idRef, undefined, state.periodosReferencia, STATIC_PROJ_OPTS)
         : planProj)
     : baselineProj;
   const value = { baselineProj, planProj, planNoExpProj };
@@ -1206,6 +1296,7 @@ function recalculateAndRender(statusNotice = '', { forceEventsTable = false } = 
   if (!usina) return;
   const idRef = Number(state.idRefPct) / 100;
   if (!Number.isFinite(idRef) || idRef <= 0 || idRef > 1) return;
+  bumpDraftVersion();
   collaboration.queue();
 
   try {
@@ -1459,15 +1550,59 @@ function buildMonthlyFlowSeries(simProj) {
   });
 }
 
+let flowSeriesCache = { simProj: null, ceg: null, sagerCount: -1, value: null };
+
+async function ensureSagerEventsForPlant(codCeg) {
+  if (!codCeg || !state.dados?.sager_eventos_lazy) return;
+  if (state.sagerLoadedCegs.has(codCeg) || state.sagerLoadingCegs.has(codCeg)) return;
+  const usina = getUsinaByCeg(codCeg);
+  if (!usina?.plantId) return;
+  state.sagerLoadingCegs.add(codCeg);
+  try {
+    const res = await getJson(`/api/fid-simulator/sager-events?plant=${encodeURIComponent(usina.plantId)}`);
+    const items = Array.isArray(res?.items) ? res.items : [];
+    if (!Array.isArray(state.dados.sager_eventos)) state.dados.sager_eventos = [];
+    if (items.length) state.dados.sager_eventos.push(...items);
+    state.sagerLoadedCegs.add(codCeg);
+    if (state.ceg === codCeg && state.metricaSim === 'fluxo') {
+      flowSeriesCache.simProj = null;
+      renderCharts();
+    }
+  } catch {
+    // Fallback offline continua funcionando com dados.horas + plano oficial
+  } finally {
+    state.sagerLoadingCegs.delete(codCeg);
+  }
+}
+
+function getCachedFlowSeries(simProj) {
+  const sagerCount = Array.isArray(state.dados?.sager_eventos) ? state.dados.sager_eventos.length : 0;
+  if (
+    flowSeriesCache.simProj === simProj
+    && flowSeriesCache.ceg === state.ceg
+    && flowSeriesCache.sagerCount === sagerCount
+    && flowSeriesCache.value
+  ) {
+    return flowSeriesCache.value;
+  }
+  const value = buildMonthlyFlowSeries(simProj);
+  flowSeriesCache = { simProj, ceg: state.ceg, sagerCount, value };
+  return value;
+}
+
 function renderCharts() {
   if (!state.lastProjection || !state.chartFid) return;
+  if (state.metricaSim === 'fluxo' && state.dados?.sager_eventos_lazy && !state.sagerLoadedCegs.has(state.ceg)) {
+    void ensureSagerEventsForPlant(state.ceg);
+  }
   const p = palette();
   const { usina, baselineProj, planProj, simProj } = state.lastProjection;
   const labels = simProj.resultados.map((r) => fmtMes(r.mes));
   const referencias = simProj.resultados.map((r) => Number((r.id_referencia * 100).toFixed(4)));
   const refPct = referencias[0];
   const mob = window.innerWidth <= 860;
-  const flowSeries = state.metricaSim === 'fluxo' ? buildMonthlyFlowSeries(simProj) : null;
+  const flowSeries = state.metricaSim === 'fluxo' ? getCachedFlowSeries(simProj) : null;
+  const tooltipHtmlCache = new Map();
 
   let series = [];
   let yAxis = {
@@ -1692,9 +1827,11 @@ function renderCharts() {
         formatter: (params) => {
           const items = Array.isArray(params) ? params : [params];
           const idx = items[0]?.dataIndex ?? 0;
+          const cached = tooltipHtmlCache.get(idx);
+          if (cached !== undefined) return cached;
           const f = flowSeries[idx];
           if (!f) return '';
-          return renderFlowImpactTooltip({
+          const html = renderFlowImpactTooltip({
             plantName: usina.usina,
             monthLabel: fmtMes(f.mes),
             leavingMonthLabel: fmtMes(f.mesSaindo),
@@ -1714,6 +1851,8 @@ function renderCharts() {
             maxEventsPerSection: mob ? 4 : 6,
             isDark: p.dark
           });
+          tooltipHtmlCache.set(idx, html);
+          return html;
         }
       }
     : {
@@ -1726,6 +1865,10 @@ function renderCharts() {
         }),
         formatter: (params) => {
           const items = Array.isArray(params) ? params : [params];
+          const idx = items[0]?.dataIndex;
+          const cacheKey = `${idx}|${items.length}`;
+          const cached = tooltipHtmlCache.get(cacheKey);
+          if (cached !== undefined) return cached;
           const badge = state.metricaSim === 'fid'
             ? 'FID'
             : (state.metricaSim === 'taxas' ? 'Taxas 60m' : 'ID Verif.');
@@ -1743,18 +1886,24 @@ function renderCharts() {
           const notaJupia = usina.cod_ceg === CEG_JUPIA && state.metricaSim !== 'taxas'
             ? 'Ref. específica (Portaria MME 709/2022): Jupiá utiliza TEIF/IP individuais (3,190% / 5,923% → 91,076%), diferentes do padrão da Faixa 3 (94,761%).'
             : '';
-          return renderTooltipCard({
+          const html = renderTooltipCard({
             title: `${usina.usina} · ${items[0]?.axisValue || ''}`,
             badge,
             rows,
             note: notaJupia,
             isDark: p.dark
           });
+          tooltipHtmlCache.set(cacheKey, html);
+          return html;
         }
       };
 
-  state.chartFid.setOption({
-    animationDuration: 300,
+  const metricChanged = state.lastRenderedMetric !== state.metricaSim;
+  state.lastRenderedMetric = state.metricaSim;
+
+  const option = {
+    animationDuration: metricChanged ? 240 : 120,
+    animationDurationUpdate: 120,
     textStyle: { fontFamily: 'Inter, "Segoe UI", sans-serif' },
     tooltip: tooltipOption,
     legend: mob
@@ -1791,7 +1940,10 @@ function renderCharts() {
       axisLabel: { color: p.text, fontSize: 11 }
     },
     yAxis,
-    dataZoom: [
+    series
+  };
+  if (metricChanged) {
+    option.dataZoom = [
       { type: 'inside' },
       {
         type: 'slider',
@@ -1802,9 +1954,9 @@ function renderCharts() {
         fillerColor: p.zoomFiller,
         textStyle: { color: p.text, fontSize: 10 }
       }
-    ],
-    series
-  }, true);
+    ];
+  }
+  state.chartFid.setOption(option, metricChanged ? { notMerge: true } : { notMerge: false, replaceMerge: ['series'] });
 }
 
 function populateEditMonthSelect() {
@@ -1946,16 +2098,23 @@ function commitManualEditorCell(ugNum, campo, val, { immediate = false } = {}) {
   } else {
     currentSlot = { ...(currentMerged[key] || {}), ...(state.edicoesManuais[key] || {}) };
   }
-  currentSlot[campo] = Number(val.toFixed(6));
+  const normalized = Number(val.toFixed(6));
+  const prevVal = currentSlot[campo] ?? 0;
+  const changed = prevVal !== normalized;
+  currentSlot[campo] = normalized;
   state.edicoesManuais[key] = currentSlot;
   if (state.latestMerged) {
     state.latestMerged[key] = { ...currentSlot };
+  }
+  if (!changed && !state.editorRecalcTimer) {
+    return;
   }
 
   if (state.editorRecalcTimer) {
     clearTimeout(state.editorRecalcTimer);
     state.editorRecalcTimer = null;
   }
+  bumpDraftVersion();
   collaboration.queue();
   if (immediate) {
     recalculateAndRender();
@@ -2015,7 +2174,7 @@ function renderEditor() {
       let usadas = 0;
 
       CAMPOS.forEach((campo) => {
-        const input = tr.querySelector(`input[data-campo="${campo}"]`);
+        const input = tr._campoInputs?.[campo] || tr.querySelector(`input[data-campo="${campo}"]`);
         if (!input) return;
         const storedVal = Number(ent[campo]) || 0;
         let displayVal = storedVal;
@@ -2045,6 +2204,8 @@ function renderEditor() {
 
     const tr = document.createElement('tr');
     tr.dataset.ug = String(ug.ug);
+    const campoInputs = {};
+    tr._campoInputs = campoInputs;
     const tdUg = document.createElement('td');
     tdUg.textContent = `UG${String(ug.ug).padStart(2, '0')}`;
     const tdPot = document.createElement('td');
@@ -2052,6 +2213,17 @@ function renderEditor() {
     const tdHp = document.createElement('td');
     tdHp.textContent = String(hp);
     tr.append(tdUg, tdPot, tdHp);
+
+    const readRowSum = () => {
+      let sum = 0;
+      for (let i = 0; i < CAMPOS.length; i += 1) {
+        const el = campoInputs[CAMPOS[i]];
+        if (!el || el.validity?.badInput) continue;
+        const n = el.value === '' ? 0 : Number(el.value);
+        if (Number.isFinite(n) && n >= 0) sum += n;
+      }
+      return sum;
+    };
 
     CAMPOS.forEach((campo) => {
       const td = document.createElement('td');
@@ -2064,18 +2236,9 @@ function renderEditor() {
       input.dataset.campo = campo;
       input.value = String(ent[campo] ?? 0);
       input.setAttribute('aria-label', `${campo} UG ${ug.ug}`);
+      campoInputs[campo] = input;
 
       applyEditorInputClasses(input, campo, Number(ent[campo]) || 0, hp, pPlan, manualSlot);
-
-      const readRowSum = () => {
-        let sum = 0;
-        tr.querySelectorAll('input[data-campo]').forEach((el) => {
-          if (el.validity?.badInput) return;
-          const n = el.value === '' ? 0 : Number(el.value);
-          if (Number.isFinite(n) && n >= 0) sum += n;
-        });
-        return sum;
-      };
 
       input.addEventListener('input', () => {
         if (input.validity?.badInput) return;
@@ -2087,9 +2250,7 @@ function renderEditor() {
         const curM = state.mesEdicao;
         const curHp = horasMes(curM);
         const curKey = `${curM}|${ug.ug}`;
-        const curPlan = (getDataIndex().planMensalByCeg.get(state.ceg) || []).find(
-          (p) => mesDe(p.mes) === curM && Number(p.ug) === Number(ug.ug)
-        );
+        const curPlan = getDataIndex().planMensalByCegMesUg.get(`${state.ceg}|${curM}|${Number(ug.ug)}`);
         const manualPreview = { ...(state.edicoesManuais[curKey] || {}), [campo]: val };
         applyEditorInputClasses(input, campo, val, curHp, curPlan, manualPreview);
         updateEditorRowSaldo(tr, curHp, readRowSum());
@@ -2105,9 +2266,7 @@ function renderEditor() {
         if (input.validity?.badInput || !Number.isFinite(val) || val < 0) {
           const fallback = curMerged[curKey]?.[campo] ?? 0;
           input.value = String(fallback);
-          const curPlan = (getDataIndex().planMensalByCeg.get(state.ceg) || []).find(
-            (p) => mesDe(p.mes) === curM && Number(p.ug) === Number(ug.ug)
-          );
+          const curPlan = getDataIndex().planMensalByCegMesUg.get(`${state.ceg}|${curM}|${Number(ug.ug)}`);
           applyEditorInputClasses(input, campo, Number(fallback) || 0, curHp, curPlan, state.edicoesManuais[curKey]);
           updateEditorRowSaldo(tr, curHp, readRowSum());
           return;
@@ -2322,9 +2481,16 @@ function renderEventsTable({ force = false } = {}) {
   renderEventsVirtualWindow(true);
 }
 
-function renderProjectionTable() {
+function renderProjectionTable({ force = false } = {}) {
+  if (!state.lastProjection) return;
   const { simProj, simHoursByMonth } = state.lastProjection;
   document.querySelector('#sim-table-count').textContent = `${simProj.resultados.length} ${simProj.resultados.length === 1 ? 'mês' : 'meses'}`;
+  const panel = document.querySelector('.sim-projection-panel');
+  if (!force && panel && !panel.open) {
+    state.projectionTableDirty = true;
+    return;
+  }
+  state.projectionTableDirty = false;
   const tbody = document.querySelector('#sim-projection-body');
   const planoByMes = new Map();
   for (const p of simProj.plano) {
@@ -3101,7 +3267,8 @@ function getVisibleBulkRows(codCeg = bulkState.ceg) {
   const all = getBulkRows(codCeg);
   const tipoNorm = String(bulkState.tipoFiltro || '').trim().toUpperCase();
   const searchQuery = normalizeBulkSearchText(bulkState.searchFiltro);
-  const lookups = searchQuery ? getBulkRowSearchLookups(codCeg) : null;
+  const searchTerms = searchQuery ? searchQuery.split(/\s+/) : null;
+  const lookups = searchTerms ? getBulkRowSearchLookups(codCeg) : null;
   const result = [];
   for (let i = 0; i < all.length; i += 1) {
     const r = all[i];
@@ -3114,9 +3281,9 @@ function getVisibleBulkRows(codCeg = bulkState.ceg) {
       && (!bulkState.dataInicioFiltro || r.data_fim >= bulkState.dataInicioFiltro)
       && (!bulkState.dataFimFiltro || r.data_inicio <= bulkState.dataFimFiltro);
     if (!matchesFilters) continue;
-    if (searchQuery) {
+    if (searchTerms) {
       const hay = getBulkRowSearchHaystack(r, i, codCeg, lookups);
-      if (!matchesBulkSearch(hay, searchQuery)) continue;
+      if (!matchesBulkSearch(hay, searchTerms)) continue;
     }
     result.push(r);
   }
@@ -4136,13 +4303,7 @@ function fmtShortDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
+  return FMT_SHORT_DT.format(d);
 }
 
 function suggestSaveAsName(baseName) {
@@ -4433,12 +4594,18 @@ function renderScenariosTable() {
   const items = state.cenariosCache || [];
   updateScenarioTabCounts(items);
 
+  const idxData = getDataIndex();
+  const findUsinaForScenario = (sc) => (
+    (sc.cod_ceg ? idxData.usinasByCeg.get(sc.cod_ceg) : null)
+    || (sc.plantId != null ? idxData.usinasByPlantId.get(Number(sc.plantId)) : null)
+    || null
+  );
   const term = normalizeSearchText(state.scenariosSearch);
   const filtered = items.filter((sc) => {
     if (state.scenariosScope === 'mine' && sc.isOwner === false) return false;
     if (state.scenariosScope === 'shared' && sc.isOwner !== false) return false;
     if (!term) return true;
-    const usina = state.dados?.usinas?.find((u) => u.cod_ceg === sc.cod_ceg || u.plantId === sc.plantId);
+    const usina = findUsinaForScenario(sc);
     const haystack = normalizeSearchText([
       sc.nome,
       sc.descricao,
@@ -4467,7 +4634,7 @@ function renderScenariosTable() {
     const tr = document.createElement('tr');
     const isActive = Boolean(state.cenarioAtivo?.id && Number(state.cenarioAtivo.id) === Number(sc.id));
     if (isActive) tr.classList.add('is-active-scenario');
-    const usina = state.dados?.usinas?.find((u) => u.cod_ceg === sc.cod_ceg || u.plantId === sc.plantId);
+    const usina = findUsinaForScenario(sc);
     const isOwner = sc.isOwner !== false;
     const sharedCount = Number(sc.compartilhado_com_count ?? sc.compartilhado_com?.length ?? 0);
 
@@ -5016,10 +5183,13 @@ function computePlanHorizonInfo(dados) {
   return { planHorizonte: monthsUntilEndOfMaxYear, maxPlanYear: maxYear };
 }
 
-async function loadData(prefetched = null) {
+async function loadData(prefetched = null, { prefetchedScenarios = null, prefetchedUrlScenario = null } = {}) {
   if (!prefetched) showBanner('Carregando base regulatória ONS e planejamento...');
-  const dados = prefetched || await getJson('/api/fid-simulator/data');
+  const dados = prefetched || await getJson('/api/fid-simulator/data?lazySager=1');
   state.dados = dados;
+  state.sagerLoadedCegs.clear();
+  state.sagerLoadingCegs.clear();
+  flowSeriesCache.simProj = null;
   const { planHorizonte, maxPlanYear } = computePlanHorizonInfo(dados);
   state.maxHorizonte = planHorizonte;
   state.maxPlanYear = maxPlanYear;
@@ -5046,23 +5216,47 @@ async function loadData(prefetched = null) {
       .filter((c) => c.aplica_uhe)
       .map((c) => new Option(`${c.codigo} — ${c.nome}`, c.codigo))
   );
-  populatePoloAndPlantSelects();
-  const scenarios = await refreshScenarioCount();
+  const hasPendingUrlScenario = Boolean(state.pendingScenarioUrlId);
+  const poloSel = document.querySelector('#sim-polo');
+  const polos = [...new Set((state.dados.usinas || []).map((u) => u.polo).filter(Boolean))].sort();
+  poloSel.replaceChildren(
+    new Option('Todos os polos', ''),
+    ...polos.map((p) => new Option(p, p))
+  );
+  if (!polos.includes(state.polo)) state.polo = '';
+  poloSel.value = state.polo;
+  populatePlantSelects({ skipRecalculate: hasPendingUrlScenario });
+
+  let scenarios;
+  if (prefetchedScenarios) {
+    const items = prefetchedScenarios.items || [];
+    state.cenariosCache = items;
+    state.cenariosCount = Number(prefetchedScenarios.total ?? items.length ?? 0);
+    document.querySelector('#sim-scenarios-badge').textContent = String(state.cenariosCount);
+    scenarios = items;
+  } else {
+    scenarios = await refreshScenarioCount();
+  }
   if (state.pendingScenarioUrlId) {
     const targetId = Number(state.pendingScenarioUrlId);
     state.pendingScenarioUrlId = null;
     const found = scenarios.find((sc) => Number(sc.id) === targetId);
     if (found) {
       try {
-        const fullScenario = await fetchScenarioDetailsIfNeeded(found);
+        const prefetchedItem = prefetchedUrlScenario?.item || prefetchedUrlScenario;
+        const fullScenario = prefetchedItem && Number(prefetchedItem.id) === targetId && Array.isArray(prefetchedItem.eventos)
+          ? Object.assign(found, prefetchedItem)
+          : await fetchScenarioDetailsIfNeeded(found);
         loadScenarioIntoState(fullScenario);
         if (!canEditActiveScenario(fullScenario)) {
           showBanner(`Cenário compartilhado por ${fullScenario.criado_por || 'colega'}: "${fullScenario.nome}" (somente leitura — use "Salvar como" para criar sua cópia).`);
         }
       } catch (err) {
+        recalculateAndRender();
         showBanner(err.message || 'Não foi possível carregar o cenário solicitado.', 'error');
       }
     } else {
+      recalculateAndRender();
       showBanner('Cenário não encontrado ou sem permissão de acesso (somente cenários próprios ou compartilhados com você podem ser abertos).', 'error');
     }
   }
@@ -5347,8 +5541,15 @@ function bindEvents() {
     renderBulkTable({ preserveScroll: true });
   });
 
-  document.querySelector('#btn-open-mpp-scheduler')?.addEventListener('click', () => {
+  document.querySelector('#btn-open-mpp-scheduler')?.addEventListener('click', async () => {
     closeAllHeaderMenus();
+    if (!document.querySelector('link[href*="/css/mpp-scheduler.css"]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/css/mpp-scheduler.css';
+      document.head.append(link);
+    }
+    const { openMppSchedulerModal } = await import('./mpp-scheduler-modal.js?v=20261204-9');
     const usina = getSelectedUsina();
     const base = state.dados?.mes_base || new Date().toISOString().slice(0, 7);
     const defaultStart = `${moverMes(base, 1)}-01`;
@@ -5712,9 +5913,11 @@ function bindEvents() {
     renderScenariosTable();
   });
 
+  let scSearchTimer = null;
   document.querySelector('#sc-search')?.addEventListener('input', (e) => {
     state.scenariosSearch = e.target.value;
-    renderScenariosTable();
+    clearTimeout(scSearchTimer);
+    scSearchTimer = setTimeout(() => renderScenariosTable(), 120);
   });
 
   document.querySelector('#btn-open-save').addEventListener('click', () => {
@@ -5821,14 +6024,13 @@ function bindEvents() {
     feedback.className = 'sim-feedback';
     feedback.textContent = 'Salvando cenário...';
     try {
-      const payload = buildCurrentScenarioPayload(
-        document.querySelector('#sc-nome').value,
-        document.querySelector('#sc-descricao').value
-      );
       const isUpdate = state.saveModalMode === 'update' && canEditActiveScenario();
       const expectedId = isUpdate ? state.cenarioAtivo.id : null;
+      const nomeVal = document.querySelector('#sc-nome').value;
+      const descVal = document.querySelector('#sc-descricao').value;
+      const payload = isUpdate ? null : buildCurrentScenarioPayload(nomeVal, descVal);
       const res = isUpdate
-        ? await collaboration.save(expectedId, () => buildCurrentScenarioPayload(payload.nome, payload.descricao))
+        ? await collaboration.save(expectedId, () => buildCurrentScenarioPayload(nomeVal, descVal))
         : await sendJson('/api/fid-simulator/scenarios', 'POST', payload);
       const savedItem = assertScenarioPersisted(res, expectedId);
       if (isUpdate) {
@@ -5845,7 +6047,7 @@ function bindEvents() {
         };
         connectScenario(state.cenarioAtivo);
       }
-      setActiveScenarioSubtitle(payload.nome);
+      setActiveScenarioSubtitle(isUpdate ? nomeVal.trim() : payload.nome);
       if (state.saveErrorBannerActive) showBanner('');
       feedback.className = 'sim-feedback is-success';
       feedback.textContent = isUpdate
@@ -5865,9 +6067,11 @@ function bindEvents() {
     }
   });
 
+  let shareSearchTimer = null;
   document.querySelector('#share-user-search')?.addEventListener('input', (e) => {
     shareState.search = e.target.value;
-    renderShareModalBody();
+    clearTimeout(shareSearchTimer);
+    shareSearchTimer = setTimeout(() => renderShareModalBody(), 120);
   });
   document.querySelector('#btn-share-select-visible')?.addEventListener('click', () => {
     for (const user of getFilteredShareUsers()) {
@@ -5994,7 +6198,17 @@ function bindEvents() {
     }
   });
 
-  window.addEventListener('themechange', renderCharts);
+  document.querySelector('.sim-projection-panel')?.addEventListener('toggle', (e) => {
+    if (e.currentTarget?.open && state.projectionTableDirty) {
+      renderProjectionTable({ force: true });
+    }
+  });
+
+  window.addEventListener('themechange', () => {
+    paletteCache = { dark: null, value: null };
+    state.lastRenderedMetric = null;
+    renderCharts();
+  });
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
@@ -6011,16 +6225,24 @@ async function init() {
   state.chartFid = initEnhancedChart('#sim-chart-fid');
   bindEvents();
   try {
-    const dataPrefetch = getJson('/api/fid-simulator/data').catch(() => null);
+    const dataPrefetch = getJson('/api/fid-simulator/data?lazySager=1').catch(() => null);
+    const scenariosPrefetch = getJson('/api/fid-simulator/scenarios').catch(() => null);
+    const urlScenarioPrefetch = state.pendingScenarioUrlId
+      ? getJson(`/api/fid-simulator/scenarios/${state.pendingScenarioUrlId}`).catch(() => null)
+      : Promise.resolve(null);
     await initializeAuthenticatedPage();
     state.canSaveScenario = canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', null, 'SIMULADOR_FID');
     state.canCommitProduction = canAccess('PLANEJAMENTO', 'GRAVAR_PRODUCAO', null, 'SIMULADOR_FID');
-    const prefetched = await dataPrefetch;
+    const [prefetched, prefetchedScenarios, prefetchedUrlScenario] = await Promise.all([
+      dataPrefetch,
+      scenariosPrefetch,
+      urlScenarioPrefetch
+    ]);
     if (prefetched) {
       state.dados = prefetched;
-      await loadData(prefetched);
+      await loadData(prefetched, { prefetchedScenarios, prefetchedUrlScenario });
     } else {
-      await loadData();
+      await loadData(null, { prefetchedScenarios, prefetchedUrlScenario });
     }
   } catch (error) {
     showBanner(error.message || 'Não foi possível carregar o Simulador FID.', 'error');

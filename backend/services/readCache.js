@@ -32,9 +32,25 @@ const safeTtl = Number.isFinite(configuredTtl) ? Math.min(60000, Math.max(0, con
 const executiveCache = createReadCache({ ttlMs: safeTtl, maxEntries: 32 });
 const catalogCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 30000) : 0, maxEntries: 32 });
 const sagerFranchiseCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 60000) : 0, maxEntries: 8 });
+const fidDataCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 120000) : 0, maxEntries: 16 });
+const sagerEventsCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 300000) : 0, maxEntries: 16 });
+function clearFidCaches() {
+  fidDataCache.clear();
+  sagerEventsCache.clear();
+}
 function clearAllCaches() {
   executiveCache.clear();
   catalogCache.clear();
   sagerFranchiseCache.clear();
+  clearFidCaches();
 }
-module.exports = { createReadCache, executiveCache, catalogCache, sagerFranchiseCache, clearAllCaches };
+module.exports = {
+  createReadCache,
+  executiveCache,
+  catalogCache,
+  sagerFranchiseCache,
+  fidDataCache,
+  sagerEventsCache,
+  clearFidCaches,
+  clearAllCaches
+};
