@@ -1,10 +1,10 @@
 const { getPool, sql } = require('../config/database');
 
 /** Valida IDs opcionais dos filtros; filtros inválidos geram HTTP 400. */
-function parseId(value) {
+function parseId(value, name = 'UHE ou UG') {
   if (value === null || value === undefined || value === '') return null;
   if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 2147483647) {
-    const error = new Error('Filtro de UHE ou UG inválido.');
+    const error = new Error(`Filtro de ${name} inválido.`);
     error.statusCode = 400;
     throw error;
   }
@@ -30,6 +30,7 @@ function parseFlag(value, name) {
 async function listForcedOutages(filters = {}) {
   const plant = parseId(filters.plant);
   const unit = parseId(filters.unit);
+  const defectType = parseId(filters.defectType, 'tipo de defeito');
   const validated = parseFlag(filters.validated, 'Validado');
   const countedCTG = parseFlag(filters.countedCTG, 'Contabilizado CTG');
   const state = filters.state === undefined || filters.state === '' ? null : filters.state;
@@ -47,6 +48,7 @@ async function listForcedOutages(filters = {}) {
     .input('complex', sql.NVarChar(255), complex)
     .input('plant', sql.Int, plant)
     .input('unit', sql.Int, unit)
+    .input('defectType', sql.Int, defectType)
     .input('validated', sql.Int, validated)
     .input('countedCTG', sql.Bit, countedCTG)
     .input('state', sql.NVarChar(3), state)
@@ -134,6 +136,7 @@ async function listForcedOutages(filters = {}) {
           ISNULL(F.ROP_LINK,'') AS ropLink,
           ISNULL(CR.CAUSA_RAIZ_TIPO_PT,'') AS rootCause,
           ISNULL(EQ.EQUIPAMENTO_PT,'') AS equipment,
+          F.TIPO_DEFEITO AS defectTypeId,
           CAST(ISNULL(U.POTENCIA, 0) AS float) AS unitPower,
           ISNULL(PP.plantPower, 0) AS plantPower
       INTO #Outages
@@ -192,6 +195,7 @@ async function listForcedOutages(filters = {}) {
         AND (@validated IS NULL OR validated = @validated)
         AND (@countedCTG IS NULL OR countedCTG = @countedCTG)
         AND (@state IS NULL OR state = @state)
+        AND (@defectType IS NULL OR defectTypeId = @defectType)
       ORDER BY plantShortName, unitName, started;
       SELECT DISTINCT complexName AS name FROM #Outages WHERE complexName IS NOT NULL ORDER BY name;
       SELECT DISTINCT plantId AS id, plantShortName AS name FROM #Outages
@@ -200,8 +204,9 @@ async function listForcedOutages(filters = {}) {
       WHERE (@complex IS NULL OR complexName = @complex)
         AND (@plant IS NULL OR plantId = @plant) ORDER BY plantShortName, name, id;
       DROP TABLE #Outages;
+      SELECT ID AS id, DESCRICAO AS name FROM dbo.PERF_DESLIG_FORCADO_TIPOS_DEFEITOS ORDER BY ID;
     `);
-  return { year, items: result.recordsets[0], complexes: result.recordsets[1], plants: result.recordsets[2], units: result.recordsets[3] };
+  return { year, items: result.recordsets[0], complexes: result.recordsets[1], plants: result.recordsets[2], units: result.recordsets[3], defectTypes: result.recordsets[4] };
 }
 
 module.exports = { listForcedOutages };

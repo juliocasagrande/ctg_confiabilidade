@@ -6,6 +6,7 @@ const complex = document.querySelector('#outages-complex');
 const plant = document.querySelector('#outages-plant');
 const unit = document.querySelector('#outages-unit');
 const state = document.querySelector('#outages-state');
+const defectType = document.querySelector('#outages-defect-type');
 const validated = document.querySelector('#outages-validated');
 const countedCTG = document.querySelector('#outages-counted-ctg');
 const status = document.querySelector('#outages-status');
@@ -155,7 +156,7 @@ function exportOutagesCsv() {
 /** Renderiza ocorrência, indicadores e ROP antes das ações; omite IDs, origem e condição. */
 function render(data) {
   listYear = data.year;
-  const fields = ['plantShortName', 'unitName', 'started', 'finished', 'unavailabilit', 'impactToAvailability', 'state', 'countedCTG', 'validated', 'occurrence', 'rootCause', 'equipment', 'ropNumber'];
+  const fields = ['plantShortName', 'unitName', 'started', 'finished', 'unavailabilit', 'impactToAvailability', 'state', 'countedCTG', 'validated', 'occurrence', 'rootCause', 'equipment', 'defectTypeId', 'ropNumber'];
   const rows = data.items.map((item) => {
     const row = document.createElement('tr');
     fields.forEach((field) => {
@@ -218,7 +219,7 @@ async function loadOutages() {
   const current = ++requestId;
   setLoading(true);
   const query = new URLSearchParams();
-  for (const [name, select] of [['complex', complex], ['plant', plant], ['unit', unit], ['state', state], ['validated', validated], ['countedCTG', countedCTG]]) {
+  for (const [name, select] of [['complex', complex], ['plant', plant], ['unit', unit], ['state', state], ['defectType', defectType], ['validated', validated], ['countedCTG', countedCTG]]) {
     if (select.value) query.set(name, select.value);
   }
   status.textContent = 'Carregando paradas forçadas...';
@@ -230,6 +231,7 @@ async function loadOutages() {
     setOptions(complex, data.complexes, 'Todos');
     setOptions(plant, data.plants, 'Todas');
     setOptions(unit, data.units, 'Todas');
+    setOptions(defectType, data.defectTypes.map(item => ({ id: item.id, name: `${item.id} - ${item.name}` })), 'Todos');
     render(data);
   } catch (error) {
     if (current === requestId) status.textContent = error.message;
@@ -252,6 +254,7 @@ async function init() {
   plant.addEventListener('change', () => { unit.value = ''; void loadOutages(); });
   unit.addEventListener('change', loadOutages);
   state.addEventListener('change', loadOutages);
+  defectType.addEventListener('change', loadOutages);
   validated.addEventListener('change', loadOutages);
   countedCTG.addEventListener('change', loadOutages);
   document.querySelector('#outages-refresh').addEventListener('click', loadOutages);

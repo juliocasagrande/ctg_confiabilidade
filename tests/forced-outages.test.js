@@ -39,12 +39,12 @@ test('tabela usa ocorrência, indicadores e ROP seguro antes das ações', () =>
   const source = fs.readFileSync(path.join(__dirname, '../public/js/forced-outages.js'), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
   vm.runInNewContext(source, context);
-  const item = { complexName: 'Complexo oculto', plantShortName: 'Jupiá', occurrence: 'Ocorrência registrada', comments: 'Comentário antigo', rootCause: 'Causa registrada', equipment: 'Turbina', unavailabilit: 0,
+  const item = { complexName: 'Complexo oculto', plantShortName: 'Jupiá', occurrence: 'Ocorrência registrada', comments: 'Comentário antigo', rootCause: 'Causa registrada', equipment: 'Turbina', defectTypeId: 2, unavailabilit: 0,
     impactToAvailability: 0.00001234, ropNumber: 'ROP-123', ropLink: 'https://example.com/rop/123' };
   context.render({ year: 2026, items: [item, { ...item, ropLink: '' }, { ...item, ropLink: 'javascript:alert(1)' }, {}] });
   const rows = nodes['#outages-body'].children;
   const cells = rows[0].children;
-  assert.equal(cells.length, 14);
+  assert.equal(cells.length, 15);
   assert.equal(cells[0].textContent, item.plantShortName);
   assert(!cells.some(cell => cell.textContent === item.complexName));
   assert.equal(cells[4].textContent, '0,00');
@@ -54,16 +54,18 @@ test('tabela usa ocorrência, indicadores e ROP seguro antes das ações', () =>
   assert.equal(cells[10].textContent, item.rootCause);
   assert.equal(cells[10].className, 'event-root-cause');
   assert.equal(cells[11].textContent, item.equipment);
-  assert.equal(cells[12].children[0].href, item.ropLink);
-  assert.equal(cells[12].children[0].textContent, item.ropNumber);
-  assert.equal(cells[12].children[0].rel, 'noopener noreferrer');
-  assert.equal(cells[13].children[0].textContent, 'Editar');
+  assert.equal(cells[12].textContent, item.defectTypeId);
+  assert.equal(cells[13].children[0].href, item.ropLink);
+  assert.equal(cells[13].children[0].textContent, item.ropNumber);
+  assert.equal(cells[13].children[0].rel, 'noopener noreferrer');
+  assert.equal(cells[14].children[0].textContent, 'Editar');
   for (const row of rows.slice(1, 3)) {
-    assert.equal(row.children[12].textContent, item.ropNumber);
-    assert.equal(row.children[12].children.length, 0);
+    assert.equal(row.children[13].textContent, item.ropNumber);
+    assert.equal(row.children[13].children.length, 0);
   }
   assert.equal(rows[3].children[4].textContent, '—');
   assert.equal(rows[3].children[12].textContent, '—');
+  assert.equal(rows[3].children[13].textContent, '—');
 });
 
 function repository(result, error, filename = 'forcedOutageEditRepository.js') {
@@ -106,6 +108,32 @@ test('estados inválidos retornam HTTP 400 antes de consultar o banco', async ()
   const repo = repository({ recordsets: [[], [], [], []] }, null, 'forcedOutagesRepository.js');
   for (const state of ['LIG', 'DCO', 'dem', 'DEM,DAU', "DEM' OR 1=1--"]) {
     await assert.rejects(repo.listForcedOutages({ state }), e => e.statusCode === 400);
+  }
+  assert.equal(repo.calls.length, 0);
+});
+
+test('filtro de tipo de defeito é opcional e retorna o catálogo completo junto à lista filtrada', async () => {
+  const types = [{ id: 1, name: 'Maiores Defeitos' }, { id: 2, name: 'Defeitos Significantes' }];
+  const repo = repository({ recordsets: [[], [], [], [], types] }, null, 'forcedOutagesRepository.js');
+  for (const value of [undefined, null, '', '1', '2']) {
+    const data = await repo.listForcedOutages({ defectType: value, state: 'DEM', plant: '1', validated: '1', allowedPlantIds: [1] });
+    assert.deepEqual(data.defectTypes, types);
+    const call = repo.calls.at(-1);
+    assert.equal(call.inputs.defectType, value ? Number(value) : null);
+    assert.equal(call.inputs.state, 'DEM');
+    assert.equal(call.inputs.plant, 1);
+    assert.equal(call.inputs.validated, 1);
+    const [events, catalogs] = call.query.split('SELECT DISTINCT complexName');
+    assert.match(events, /FROM #Outages O[\s\S]*AND \(@defectType IS NULL OR defectTypeId = @defectType\)/);
+    assert.doesNotMatch(events.split('INTO #Outages')[0], /@defectType/);
+    assert.doesNotMatch(catalogs, /@defectType/);
+  }
+});
+
+test('tipo de defeito inválido no filtro retorna HTTP 400 antes da consulta', async () => {
+  const repo = repository({ recordsets: [[], [], [], [], []] }, null, 'forcedOutagesRepository.js');
+  for (const defectType of ['0', '-1', '1.5', 'abc', '2147483648', '1 OR 1=1']) {
+    await assert.rejects(repo.listForcedOutages({ defectType }), e => e.statusCode === 400 && /tipo de defeito/.test(e.message));
   }
   assert.equal(repo.calls.length, 0);
 });

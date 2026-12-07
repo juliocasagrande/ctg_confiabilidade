@@ -74,6 +74,7 @@ Exige sessão válida e retorna eventos `DEM`, `DAU` e `DUR` do ano atual em `Am
 | `plant` | ID inteiro positivo da UHE. |
 | `unit` | ID inteiro positivo da UG. |
 | `state` | `DEM`, `DAU` ou `DUR`. Ausente ou vazio inclui todos; outros valores retornam HTTP 400. |
+| `defectType` | ID inteiro positivo de `PERF_DESLIG_FORCADO_TIPOS_DEFEITOS`. Ausente ou vazio inclui todos, inclusive eventos sem classificação. |
 | `validated` | `1` para somente validados; `0` para somente não validados. Ausente ou vazio inclui todos. |
 | `countedCTG` | `1` para somente contabilizados CTG; `0` para somente não contabilizados. Ausente ou vazio inclui todos. |
 
@@ -81,11 +82,13 @@ Os filtros são combinados por AND. Exemplo: `/api/forced-outages?validated=1&co
 
 O filtro `state` considera o estado inicial da sequência DEM/DAU/DUR já agrupada, sem alterar o início ou o término do evento nem restringir os catálogos. Exemplo: `/api/forced-outages?state=DUR&validated=1`.
 
+O filtro Tipo de defeito aparece logo após Estado e apresenta `ID - Descrição`. O catálogo completo é retornado em `defectTypes` (`{ id, name }`), independentemente dos filtros e da existência de eventos classificados. `defectType` combina com os demais filtros e também restringe os registros exportados. Exemplo: `/api/forced-outages?state=DEM&defectType=2`.
+
 IDs inválidos retornam HTTP 400; métodos diferentes de GET retornam HTTP 405. Sem filtros, inclui todos os eventos do ano. Exemplo: `/api/forced-outages?plant=1&unit=10`.
 
 A resposta contém `year`, `items`, `complexes`, `plants` e `units`. `items` mantém os aliases da consulta: `Id`, `complexName`, `plantId`, `plantShortName`, `unitId`, `unitName`, `started`, `finished`, `origin`, `condition`, `state`, `countedCTG`, `validated`, `comments`, `sagerNumber`, `unitNumbers`, `occurrence`, `ropNumber`, `ropLink`, `rootCause`, `equipment`, `unavailabilit` e `impactToAvailability`. Os IDs são internos e não aparecem na tabela. Os catálogos incluem somente entidades com eventos no ano: complexos `{ name }`; UHEs `{ id, name }` limitadas ao complexo; UGs `{ id, name, plantShortName }` limitadas ao complexo e à UHE.
 
-Na tabela, Causa Raiz apresenta `rootCause` e Equipamento apresenta `equipment`, após Comentários e antes de ROP. Comentários apresenta `occurrence`; complexo, origem e condição são omitidos. O filtro de complexo continua disponível. Indisponibilidade apresenta `unavailabilit` em horas com duas casas decimais. Impacto na disponibilidade apresenta `impactToAvailability` com oito casas decimais, sem conversão percentual. Valores ausentes aparecem como `—`. ROP é a última coluna antes das ações e apresenta `ropNumber` como hiperlink para `ropLink` (HTTP/HTTPS), aberto em nova aba. Sem link válido, o número permanece como texto.
+Na tabela, Causa Raiz apresenta `rootCause` e Equipamento apresenta `equipment`, após Comentários. Logo após Equipamento, Tipo de defeito apresenta somente `defectTypeId` (`PERF_DESLIG_FORCADO.TIPO_DEFEITO`), também incluído no CSV. Comentários apresenta `occurrence`; complexo, origem e condição são omitidos. O filtro de complexo continua disponível. Indisponibilidade apresenta `unavailabilit` em horas com duas casas decimais. Impacto na disponibilidade apresenta `impactToAvailability` com oito casas decimais, sem conversão percentual. Valores ausentes aparecem como `—`. ROP é a última coluna antes das ações e apresenta `ropNumber` como hiperlink para `ropLink` (HTTP/HTTPS), aberto em nova aba. Sem link válido, o número permanece como texto.
 
 `finished` busca o primeiro LIG da mesma UG posterior ao evento, considerando todos os anos. Sem LIG posterior, usa o primeiro dia do mes seguinte. A lista inclui apenas o inicio de cada sequencia DEM/DAU do ano selecionado. `countedCTG` usa zero na ausencia de valor; `validated` indica uma analise vinculada por `SAGER_ID`.
 
