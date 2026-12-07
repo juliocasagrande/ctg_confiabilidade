@@ -34,7 +34,7 @@ const MIME_TYPES = {
 
 const COMPRESSIBLE_EXTENSIONS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg']);
 const PUBLIC_HTML_PAGES = new Set(['/login.html', '/blank.html', '/offline.html']);
-const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|commit-planning|scenarios(?:\/\d+)?))$/;
+const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|commit-planning|scenarios(?:\/\d+(?:\/collab\/patch)?)?))$/;
 const READ_ONLY_POST_ROUTES = new Set([
   '/api/mpp-scheduler/preview',
   '/api/fid-simulator/export-excel',
@@ -415,6 +415,9 @@ let shuttingDown = false;
 async function gracefulShutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  try {
+    require('./backend/services/fidCollabService').closeAll();
+  } catch { /* ignore */ }
   const realtime = require('./backend/services/ugRealtimeService');
   realtime.stopRealtimeUpdates();
   await Promise.race([

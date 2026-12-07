@@ -1,5 +1,107 @@
 import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261207-4';
 
+export function bindScrollableGanttTooltip(container, selector, getDetails) {
+  let tooltip = document.querySelector('#gantt-tooltip');
+  if (!tooltip) {
+    tooltip = document.createElement('div');
+    tooltip.id = 'gantt-tooltip';
+    tooltip.className = 'gantt-tooltip';
+    tooltip.tabIndex = -1;
+    tooltip.setAttribute('role', 'tooltip');
+    document.body.appendChild(tooltip);
+  }
+  let activeBar = null;
+  let closeTimer;
+  let returningFocus = false;
+  const cancelClose = () => clearTimeout(closeTimer);
+  const hide = () => {
+    cancelClose();
+    activeBar?.removeAttribute('aria-describedby');
+    activeBar = null;
+    tooltip.classList.remove('visible');
+  };
+  const closeSoon = () => {
+    cancelClose();
+    closeTimer = setTimeout(hide, 220);
+  };
+  const returnFocus = () => {
+    returningFocus = true;
+    activeBar?.focus({ preventScroll: true });
+    returningFocus = false;
+    hide();
+  };
+  const show = (bar, details) => {
+    cancelClose();
+    if (activeBar !== bar) {
+      hide();
+      activeBar = bar;
+      bar.setAttribute('aria-describedby', tooltip.id);
+      tooltip.innerHTML = details.content();
+      tooltip.style.setProperty('--tip-accent', details.accent);
+      tooltip.scrollTop = 0;
+    }
+    const anchor = bar.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const leftEdge = viewport?.offsetLeft ?? 0;
+    const topEdge = viewport?.offsetTop ?? 0;
+    const right = leftEdge + (viewport?.width ?? window.innerWidth);
+    const bottom = topEdge + (viewport?.height ?? window.innerHeight);
+    const gap = 8;
+    tooltip.style.maxHeight = `${Math.max(1, bottom - topEdge - 2 * gap)}px`;
+    const below = Math.max(0, bottom - anchor.bottom - 2 * gap);
+    const above = Math.max(0, anchor.top - topEdge - 2 * gap);
+    const fitsBelow = tooltip.getBoundingClientRect().height <= below || below >= above;
+    tooltip.style.maxHeight = `${Math.max(1, fitsBelow ? below : above)}px`;
+    const { width, height } = tooltip.getBoundingClientRect();
+    const left = Math.max(leftEdge + gap, Math.min(anchor.left, right - width - gap));
+    const y = fitsBelow ? anchor.bottom + gap : anchor.top - height - gap;
+    const top = Math.max(topEdge + gap, Math.min(y, bottom - height - gap));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+    tooltip.classList.add('visible');
+  };
+  tooltip.ontouchstart = cancelClose;
+  tooltip.onmouseenter = cancelClose;
+  tooltip.onmouseleave = () => {
+    if (document.activeElement !== tooltip) closeSoon();
+  };
+  tooltip.onblur = closeSoon;
+  tooltip.onkeydown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      returnFocus();
+    } else if (event.key === 'Tab') {
+      returnFocus();
+    }
+  };
+  hide();
+  container.querySelectorAll(selector).forEach((bar) => {
+    const details = getDetails(bar);
+    if (!details) return;
+    bar.addEventListener('mouseenter', () => show(bar, details));
+    bar.addEventListener('mouseleave', () => {
+      if (document.activeElement !== bar) closeSoon();
+    });
+    bar.addEventListener('focus', () => {
+      if (!returningFocus) show(bar, details);
+    });
+    bar.addEventListener('blur', (event) => {
+      if (event.relatedTarget !== tooltip) closeSoon();
+    });
+    bar.addEventListener('keydown', (event) => {
+      if (activeBar !== bar) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        hide();
+      } else if (event.key === 'Tab' && !event.shiftKey && tooltip.scrollHeight > tooltip.clientHeight) {
+        event.preventDefault();
+        tooltip.focus({ preventScroll: true });
+      }
+    });
+  });
+  container.onscroll = hide;
+}
+
 const maintenanceTypes = new Map([
   ['MOD', ['Modernização', '#808080']],
   ['MPP2', ['MPP2', '#FF0000']],

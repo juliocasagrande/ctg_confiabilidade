@@ -5,9 +5,9 @@ import { confirmAction, createToast } from './ui-feedback.mjs?v=20261207-3';
 import { resumirManutencaoSimulada } from './fid-engine.mjs?v=20261204-5';
 import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261207-4';
 import {
-  bindGanttScale, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
+  bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
   maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
-} from './gantt-controls.mjs?v=20261207-5';
+} from './gantt-controls.mjs?v=20261207-6';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
@@ -17,7 +17,7 @@ import {
   findUsinaInData,
   formatDateBr,
   formatMonthBr
-} from './fid-scenario-model.mjs?v=20261204-5';
+} from './fid-scenario-model.mjs?v=20261207-2';
 
 const currentYear = new Date().getFullYear();
 
@@ -254,7 +254,8 @@ function getFilteredMaintenances(allItems) {
     if (state.filterOrigin && item.origin !== state.filterOrigin) return false;
     return !matches || matches([
       item.plantLabel, item.ugLabel, item.tipo_codigo, item.campo_impacto,
-      item.classificacao, item.descricao, item.observacao, item.estagio, originLabel(item)
+      item.classificacao, item.descricao, item.descricao_breve, item.descricao_completa,
+      item.observacao, item.estagio, originLabel(item)
     ]);
   });
 }
@@ -354,9 +355,12 @@ function renderSummary(items) {
 function ganttTooltipContent(item) {
   const durNum = Number(item.duracao_dias);
   const durationLabel = `${fmtDurationDays(durNum)} dia${durNum === 1 ? '' : 's'}${item.retorno_diario ? ' · 12h/dia' : ''}`;
+  const title = String(item.descricao_breve || item.descricao || item.tipo_codigo || '').trim();
+  const fullDescription = String(item.descricao_completa || '').trim();
+  const showFullDescription = Boolean(fullDescription && fullDescription !== title);
   return `
     <div class="gantt-tip-head">
-      <strong class="gantt-tip-title">${escapeHtml(item.descricao || item.tipo_codigo)}</strong>
+      <strong class="gantt-tip-title">${escapeHtml(title || item.tipo_codigo)}</strong>
       <span class="gantt-tip-badge">${escapeHtml(originLabel(item))}</span>
     </div>
     <div class="gantt-tip-sub">${escapeHtml(item.plantLabel)} / ${escapeHtml(item.ugLabel)} · ${escapeHtml(item.tipo_codigo)} (${escapeHtml(item.campo_impacto)})</div>
@@ -383,63 +387,17 @@ function ganttTooltipContent(item) {
       <div class="gantt-tip-hour-pill"><span>Expurgo</span><strong>${fmtHours(item.expurgo_horas)}</strong></div>
       <div class="gantt-tip-hour-pill"><span>Líquido</span><strong>${fmtHours(item.indisponibilidade_horas)}</strong></div>
     </div>
+    ${showFullDescription ? `<div class="gantt-tip-desc"><strong>Descrição completa:</strong> ${escapeHtml(fullDescription)}</div>` : ''}
     ${item.observacao ? `<div class="gantt-tip-obs"><strong>Obs.:</strong> ${escapeHtml(item.observacao)}</div>` : ''}
     ${item.cod_ceg === state.scenario.cod_ceg ? '<div class="gantt-tip-hint">Clique para editar · arraste para reprogramar/trocar UG · Ctrl+C/X/V · Del · Ctrl+Z · Ctrl+S</div>' : ''}
   `;
 }
 
 function bindGanttTooltips(container, itemsByKey) {
-  let tooltip = document.querySelector('#gantt-tooltip');
-  if (!tooltip) {
-    tooltip = document.createElement('div');
-    tooltip.id = 'gantt-tooltip';
-    tooltip.className = 'gantt-tooltip';
-    tooltip.setAttribute('role', 'tooltip');
-    document.body.appendChild(tooltip);
-  }
-  let activeKey = null;
-  let cachedW = 0;
-  let cachedH = 0;
-
-  const position = (x, y) => {
-    const gap = 12;
-    const left = x + gap + cachedW > window.innerWidth ? Math.max(8, x - cachedW - gap) : x + gap;
-    const top = y + gap + cachedH > window.innerHeight ? Math.max(8, y - cachedH - gap) : y + gap;
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${top}px`;
-  };
-
-  const hide = () => {
-    activeKey = null;
-    tooltip.classList.remove('visible');
-  };
-
-  const show = (item, x, y) => {
-    if (activeKey !== item.key) {
-      activeKey = item.key;
-      tooltip.style.setProperty('--tip-accent', originColor(item));
-      tooltip.innerHTML = ganttTooltipContent(item);
-      tooltip.classList.add('visible');
-      const rect = tooltip.getBoundingClientRect();
-      cachedW = rect.width;
-      cachedH = rect.height;
-    }
-    position(x, y);
-  };
-
-  container.querySelectorAll('[data-sp-item-key]').forEach((bar) => {
+  bindScrollableGanttTooltip(container, '[data-sp-item-key]', (bar) => {
     const item = itemsByKey.get(bar.dataset.spItemKey);
-    if (!item) return;
-    bar.addEventListener('mouseenter', (e) => show(item, e.clientX, e.clientY));
-    bar.addEventListener('mousemove', (e) => position(e.clientX, e.clientY), { passive: true });
-    bar.addEventListener('mouseleave', hide);
-    bar.addEventListener('focus', () => {
-      const r = bar.getBoundingClientRect();
-      show(item, r.left + r.width / 2, r.bottom);
-    });
-    bar.addEventListener('blur', hide);
+    return item && { accent: originColor(item), content: () => ganttTooltipContent(item) };
   });
-  container.onscroll = hide;
 }
 
 function scenarioUgLabel(ug) {
@@ -1036,12 +994,13 @@ async function saveCurrentScenario() {
   state.saving = true;
   updateHeaderAndButtons();
   try {
-    const payload = buildScenarioSavePayload(sc, state.dados);
+    const payload = { ...buildScenarioSavePayload(sc, state.dados), version: sc.version };
     const res = await sendJson(`/api/fid-simulator/scenarios/${sc.id}`, 'PUT', payload);
     const updated = res?.item || null;
     if (!updated || updated.persisted === false) {
       throw new Error('O servidor não confirmou a gravação do cenário.');
     }
+    sc.version = updated.alterado_em ?? sc.version;
     state.savedSignature = scenarioSignature(sc);
     state.baselineEval = evaluateScenarioProjection(state.dados, sc);
     renderWorkspace();

@@ -1211,8 +1211,9 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   // Cache-buster sync
   const uiVersion = '20261207-3';
   const ganttDragVersion = '20261207-4';
-  const legendVersion = '20261207-5';
-  const manualVersion = '20261207-6';
+  const legendVersion = '20261207-6';
+  const scenarioPlanningVersion = '20261207-7';
+  const planningVersion = '20261207-8';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${legendVersion}`), true);
@@ -1220,10 +1221,10 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   assert.equal(scenarioJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(scenarioJs.includes(`./gantt-controls.mjs?v=${legendVersion}`), true);
   assert.equal(scenarioJs.includes(`./ui-feedback.mjs?v=${uiVersion}`), true);
-  assert.equal(planningHtml.includes(`/css/planning.css?v=${manualVersion}`), true);
-  assert.equal(planningHtml.includes(`/js/planning.js?v=${manualVersion}`), true);
-  assert.equal(scenarioHtml.includes(`/css/planning.css?v=${manualVersion}`), true);
-  assert.equal(scenarioHtml.includes(`/js/fid-scenario-planning.js?v=${legendVersion}`), true);
+  assert.equal(planningHtml.includes(`/css/planning.css?v=${planningVersion}`), true);
+  assert.equal(planningHtml.includes(`/js/planning.js?v=${planningVersion}`), true);
+  assert.equal(scenarioHtml.includes(`/css/planning.css?v=${planningVersion}`), true);
+  assert.equal(scenarioHtml.includes(`/js/fid-scenario-planning.js?v=${scenarioPlanningVersion}`), true);
 
   // Manual hours checkbox & high-precision inputs
   const simulatorHtml = fs.readFileSync(path.resolve(__dirname, '../public/fid-simulator.html'), 'utf8');
@@ -1620,4 +1621,49 @@ test('maintenanceLegendEntries shows only activity types present in displayed it
     if (prevDocument === undefined) delete global.document;
     else global.document = prevDocument;
   }
+});
+
+test('Gantt tooltips expose and render full activity description above observations', async () => {
+  const { normalizeScenario, listScenarioVisibleMaintenances } = await modelPromise;
+  const dados = await buildFixtureDados();
+  dados.manutencoes_eventos[0].descricao_completa = 'Inspeção preventiva detalhada na envolvente e gerador';
+
+  const scenario = normalizeScenario({
+    id: 88,
+    nome: 'Teste Tooltip Descrição Completa',
+    plantId: 10,
+    cod_ceg: 'UHE.TEST.001',
+    mes_base: '2026-12',
+    horizonte_meses: 12,
+    id_referencia: 0.95,
+    config: { incluirPlano: true, aplicarExpurgos: true },
+    eventos: []
+  }, dados);
+
+  const visible = listScenarioVisibleMaintenances(dados, scenario, { includeOfficial: true });
+  const evWithFullDesc = visible.find((item) => item.officialId === 501);
+  const evWithoutFullDesc = visible.find((item) => item.officialId === 502);
+  assert.ok(evWithFullDesc);
+  assert.equal(evWithFullDesc.descricao_breve, 'MPP1 Oficial UG01');
+  assert.equal(evWithFullDesc.descricao_completa, 'Inspeção preventiva detalhada na envolvente e gerador');
+  assert.ok(evWithoutFullDesc);
+  assert.equal(evWithoutFullDesc.descricao_breve, 'MOD Oficial UG02');
+  assert.equal(evWithoutFullDesc.descricao_completa, '');
+
+  const planningJs = fs.readFileSync(path.resolve(__dirname, '../public/js/planning.js'), 'utf8');
+  const scenarioJs = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-scenario-planning.js'), 'utf8');
+  const planningCss = fs.readFileSync(path.resolve(__dirname, '../public/css/planning.css'), 'utf8');
+
+  for (const src of [planningJs, scenarioJs]) {
+    const fnStart = src.indexOf('function ganttTooltipContent(');
+    const fnEnd = src.indexOf('\nfunction ', fnStart + 1);
+    const fnBody = src.slice(fnStart, fnEnd > fnStart ? fnEnd : undefined);
+    const descIdx = fnBody.indexOf('gantt-tip-desc');
+    const obsIdx = fnBody.indexOf('gantt-tip-obs');
+    assert.ok(descIdx > 0, 'expected .gantt-tip-desc in ganttTooltipContent');
+    assert.ok(obsIdx > descIdx, 'expected .gantt-tip-desc before .gantt-tip-obs');
+    assert.ok(fnBody.includes('Descrição completa:'));
+  }
+
+  assert.ok(planningCss.includes('.gantt-tip-desc'));
 });

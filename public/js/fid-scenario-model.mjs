@@ -169,6 +169,7 @@ export function normalizeScenario(sc, dados = null) {
 
   return {
     id: sc?.id != null ? Number(sc.id) : null,
+    version: sc?.alterado_em ?? sc?.criado_em ?? null,
     nome: String(sc?.nome || 'Cenário sem nome').trim(),
     descricao: String(sc?.descricao || '').trim(),
     plantId: sc?.plantId != null ? Number(sc.plantId) : (usina?.plantId ?? null),
@@ -686,6 +687,8 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
         classificacao: ev.classificador || 'GUM',
         estagio: ev.estagio || 'Planejado',
         descricao: String(ev.descricao_completa || ev.descricao_breve || ev.tipo_manut || '').trim(),
+        descricao_breve: String(ev.descricao_breve || ev.descricao_completa || ev.tipo_manut || '').trim(),
+        descricao_completa: String(ev.descricao_completa || '').trim(),
         observacao: String(ev.observacao || '').trim(),
         auto_generated: false
       });
@@ -741,6 +744,8 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
       classificacao: ev.classificacao || 'GUM',
       estagio: ev.estagio || (ev.auto_generated ? 'Auto (MPP)' : 'Planejado'),
       descricao: ev.descricao || '',
+      descricao_breve: String(ev.descricao_breve || ev.descricao || '').trim(),
+      descricao_completa: String(ev.descricao_completa || '').trim(),
       observacao: '',
       auto_generated: Boolean(ev.auto_generated)
     });

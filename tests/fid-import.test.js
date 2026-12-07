@@ -199,6 +199,7 @@ function testHandler() {
       if (name === '../repositories/fidSimulatorRepository') return repository;
       if (name === '../services/fidExcelService') return { buildFidProjectionWorkbookBuffer, parseFidEventsWorkbookBuffer };
       if (name === '../services/authorizationService') return authorization;
+      if (name === '../services/fidCollabService') return require('../backend/services/fidCollabService');
       return {};
     }
   });

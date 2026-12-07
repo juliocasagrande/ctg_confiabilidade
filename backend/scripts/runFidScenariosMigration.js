@@ -13,9 +13,14 @@ async function runFidScenariosMigration() {
       path.join(__dirname, '../migrations/012_create_fid_scenario_sharing.sql'),
       'utf8'
     );
+    const sharePermSource = await fs.readFile(
+      path.join(__dirname, '../migrations/017_add_fid_scenario_share_permission.sql'),
+      'utf8'
+    );
     const pool = await getPool();
     await pool.request().batch(baseSource);
     await pool.request().batch(sharingSource);
+    await pool.request().batch(sharePermSource);
     const result = await pool.request().query(`
       SELECT TABLE_NAME AS tabela, COUNT(*) AS colunas
       FROM INFORMATION_SCHEMA.COLUMNS

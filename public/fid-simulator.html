@@ -18,13 +18,13 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-1" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-2" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-simulator.js?v=20261204-9"></script>
+    <script type="module" src="/js/fid-simulator.js?v=20261207-3"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -139,6 +139,11 @@
                 <span class="sim-scenario-pill-name" id="sim-active-scenario-name"></span>
                 <button type="button" class="sim-scenario-pill-tag" id="sim-active-scenario-tag" title="Visibilidade do cenário"></button>
                 <button type="button" class="sim-scenario-pill-clear" id="btn-detach-scenario" title="Desvincular cenário ativo (estudo livre)" aria-label="Desvincular cenário ativo">×</button>
+              </div>
+              <div id="sim-collab-presence" class="sim-collab-presence" hidden aria-live="polite">
+                <span class="sim-collab-dot" id="sim-collab-dot" aria-hidden="true"></span>
+                <div class="sim-collab-avatars" id="sim-collab-avatars"></div>
+                <span class="sim-collab-status" id="sim-collab-status"></span>
               </div>
             </div>
             <p id="sim-subtitle" hidden></p>
@@ -482,16 +487,17 @@
     <dialog id="modal-share-scenario" class="sim-dialog" aria-labelledby="modal-share-title">
       <form method="dialog" id="form-share-scenario" class="sim-dialog-form">
         <div class="sim-dialog-header">
-          <div><span>COMPARTILHAMENTO PARA ESTUDO</span><h2 id="modal-share-title">Compartilhar Cenário</h2></div>
+          <div><span>COMPARTILHAMENTO E COLABORAÇÃO</span><h2 id="modal-share-title">Compartilhar Cenário</h2></div>
           <button type="button" class="sim-dialog-close" data-close-dialog aria-label="Fechar">✕</button>
         </div>
         <p id="share-scenario-meta" class="sim-preview-box"></p>
         <div class="sim-share-selected-box">
           <div class="sim-share-selected-head">
-            <span>Com acesso para estudo (<strong id="share-selected-count">0</strong>)</span>
-            <button type="button" class="sim-btn-mini" id="btn-share-clear-all" disabled>Tornar privado</button>
+            <span>Pessoas com acesso (<strong id="share-selected-count">0</strong>)</span>
+            <button type="button" class="sim-btn-mini" id="btn-share-clear-all" disabled>Limpar seleção</button>
           </div>
           <div id="share-selected-chips" class="sim-share-chips"></div>
+          <small class="sim-share-legend"><strong>Leitura:</strong> visualiza e pode salvar uma cópia própria. <strong>Editor:</strong> trabalha ao vivo em conjunto e salva alterações no cenário. Você pode alterar a permissão ou revogar o acesso a qualquer momento.</small>
         </div>
         <div class="sim-share-search-row">
           <input type="search" id="share-user-search" class="sim-search-input" placeholder="Buscar pessoa por nome, e-mail ou área..." autocomplete="off" />

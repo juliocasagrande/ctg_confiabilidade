@@ -1,6 +1,6 @@
 const { listRbacStructure, saveRbacEntity } = require('../repositories/rbacSettingsRepository');
 const { getUserAccess, saveUserGrant, saveUserAccount } = require('../repositories/userAccessRepository');
-const { loadAuthorization, assertPermission, assertRecord, allowedPlants } = require('../services/authorizationService');
+const { loadAuthorization, can, assertPermission, assertRecord, allowedPlants } = require('../services/authorizationService');
 const {
   listActiveUhes,
   listActiveCapacityByPrefix,
@@ -67,6 +67,7 @@ const {
   getFidCatalogData,
   listScenarios,
   getScenarioById,
+  getScenarioAccess,
   createScenario,
   updateScenario,
   updateScenarioMetadata,
@@ -74,8 +75,11 @@ const {
   listShareableUsers,
   getScenarioShares,
   updateScenarioShares,
+  revokeScenarioShare,
+  parseScenarioPayload,
   commitSimulatedEventsToPlanning
 } = require('../repositories/fidSimulatorRepository');
+const fidCollabService = require('../services/fidCollabService');
 const {
   buildFidEventsWorkbookBuffer,
   buildFidProjectionWorkbookBuffer,
@@ -949,6 +953,29 @@ async function handleApiRequest(request, response, url, sendJson) {
     return true;
   }
 
+  const scenarioShareUserMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/shares\/(\d+)$/);
+  if (scenarioShareUserMatch) {
+    if (request.method === 'DELETE') {
+      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
+      const item = await revokeScenarioShare(
+        scenarioShareUserMatch[1],
+        scenarioShareUserMatch[2],
+        request.auth,
+        allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
+      );
+      fidCollabService?.notifySharesChanged?.(scenarioShareUserMatch[1], {
+        sharedWith: item.sharedWith,
+        revokedUserIds: Array.isArray(item?.revokedUserIds) ? item.revokedUserIds : [Number(scenarioShareUserMatch[2])],
+        changedPermissions: item?.changedPermissions || [],
+        by: request.auth
+      });
+      sendJson(response, 200, { item });
+      return true;
+    }
+    sendJson(response, 405, { error: 'A revogação individual de compartilhamento aceita apenas DELETE.' });
+    return true;
+  }
+
   const scenarioSharesMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/shares$/);
   if (scenarioSharesMatch) {
     if (request.method === 'GET') {
@@ -965,11 +992,109 @@ async function handleApiRequest(request, response, url, sendJson) {
         request.auth,
         allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
       );
+      fidCollabService?.notifySharesChanged?.(scenarioSharesMatch[1], {
+        sharedWith: item.sharedWith,
+        revokedUserIds: item.revokedUserIds,
+        changedPermissions: item.changedPermissions,
+        by: request.auth
+      });
       sendJson(response, 200, { item });
       return true;
     }
     sendJson(response, 405, { error: 'O compartilhamento de cenários aceita apenas GET e PUT.' });
     return true;
+  }
+
+  const scenarioCollabMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/collab\/(stream|state|patch)$/);
+  if (scenarioCollabMatch) {
+    const scenarioIdParam = scenarioCollabMatch[1];
+    const collabAction = scenarioCollabMatch[2];
+    const viewPlants = allowedPlants(access, application);
+    const hasSaveRbacForPlant = (plantId) => {
+      if (typeof can === 'function') {
+        return can(access, application, 'SALVAR_CENARIO', plantId, FID_MODULE);
+      }
+      try {
+        assertPermission(access, application, 'SALVAR_CENARIO', plantId, FID_MODULE);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (collabAction === 'stream') {
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'O stream colaborativo aceita apenas GET.' });
+        return true;
+      }
+      const scAccess = await getScenarioAccess(scenarioIdParam, { authUser: request.auth, allowedPlantIds: viewPlants });
+      const hasSaveRbac = hasSaveRbacForPlant(scAccess.plantId);
+      const room = await fidCollabService.getOrCreateRoom(scenarioIdParam, () => getScenarioById(scenarioIdParam, {
+        authUser: request.auth,
+        allowedPlantIds: viewPlants
+      }), scAccess.version);
+      fidCollabService.attachSseClient(room, {
+        clientId: url.searchParams.get('clientId'),
+        user: request.auth,
+        role: scAccess.role || scAccess.permission,
+        canEdit: scAccess.canEdit && hasSaveRbac,
+        hasSaveRbac,
+        request,
+        response
+      });
+      return true;
+    }
+
+    if (collabAction === 'state') {
+      if (request.method !== 'GET') {
+        sendJson(response, 405, { error: 'A consulta de estado colaborativo aceita apenas GET.' });
+        return true;
+      }
+      const scAccess = await getScenarioAccess(scenarioIdParam, { authUser: request.auth, allowedPlantIds: viewPlants });
+      const hasSaveRbac = hasSaveRbacForPlant(scAccess.plantId);
+      const room = await fidCollabService.getOrCreateRoom(scenarioIdParam, () => getScenarioById(scenarioIdParam, {
+        authUser: request.auth,
+        allowedPlantIds: viewPlants
+      }), scAccess.version);
+      const snapshot = fidCollabService.pollRoomState(room, {
+        clientId: url.searchParams.get('clientId'),
+        user: request.auth,
+        role: scAccess.role || scAccess.permission,
+        canEdit: scAccess.canEdit && hasSaveRbac,
+        hasSaveRbac,
+        sinceRev: url.searchParams.get('since'),
+        epoch: url.searchParams.get('epoch')
+      });
+      sendJson(response, 200, snapshot);
+      return true;
+    }
+
+    if (collabAction === 'patch') {
+      if (request.method !== 'POST') {
+        sendJson(response, 405, { error: 'O envio de alterações colaborativas aceita apenas POST.' });
+        return true;
+      }
+      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
+      const savePlants = allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE);
+      const body = await readJsonBody(request, MAX_JSON_BODY_BYTES);
+      const scAccess = await getScenarioAccess(scenarioIdParam, { authUser: request.auth, allowedPlantIds: savePlants });
+      if (!scAccess.canEdit) {
+        sendJson(response, 403, { error: 'Você possui acesso apenas de leitura neste cenário.' });
+        return true;
+      }
+      if (body?.draft) parseScenarioPayload(body.draft);
+      const result = await fidCollabService.applyClientPatch(scenarioIdParam, {
+        clientId: body?.clientId,
+        user: request.auth,
+        op: body?.op,
+        draft: body?.draft,
+        revision: body?.revision,
+        version: scAccess.version,
+        loadScenarioFn: () => getScenarioById(scenarioIdParam, { authUser: request.auth, allowedPlantIds: savePlants })
+      });
+      sendJson(response, 200, result);
+      return true;
+    }
   }
 
   const scenarioMetaMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/metadata$/);
@@ -983,6 +1108,12 @@ async function handleApiRequest(request, response, url, sendJson) {
         request.auth,
         allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
       );
+      fidCollabService?.notifyMetadataUpdated?.(scenarioMetaMatch[1], {
+        nome: item.nome,
+        descricao: item.descricao,
+        alterado_em: item.alterado_em,
+        by: request.auth
+      });
       sendJson(response, 200, { item });
       return true;
     }
@@ -1022,13 +1153,23 @@ async function handleApiRequest(request, response, url, sendJson) {
       assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
       const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
       if (payload.plantId) assertPermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_MODULE);
-      const item = await updateScenario(scenarioMatch[1], payload, request.auth, allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE));
+      const item = await fidCollabService.saveScenario(scenarioMatch[1], {
+        payload,
+        by: request.auth,
+        persist: (version) => updateScenario(
+          scenarioMatch[1],
+          { ...payload, version },
+          request.auth,
+          allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
+        )
+      });
       sendJson(response, 200, { item });
       return true;
     }
     if (request.method === 'DELETE' && scenarioMatch[1]) {
       assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
       const item = await deleteScenario(scenarioMatch[1], request.auth, allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE));
+      fidCollabService?.notifyDeleted?.(scenarioMatch[1], { by: request.auth });
       sendJson(response, 200, { item });
       return true;
     }

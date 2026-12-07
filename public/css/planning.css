@@ -808,6 +808,10 @@ body.is-gantt-dragging .gantt-tooltip {
   position: fixed;
   z-index: 300;
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -826,7 +830,11 @@ body.is-gantt-dragging .gantt-tooltip {
 }
 .gantt-tooltip.visible {
   opacity: 1;
+  pointer-events: auto;
   transform: translateY(0);
+}
+.gantt-tooltip > * {
+  flex-shrink: 0;
 }
 .gantt-tip-head {
   display: flex;
@@ -911,6 +919,7 @@ body.is-gantt-dragging .gantt-tooltip {
   color: var(--color-on-surface);
   font-variant-numeric: tabular-nums;
 }
+.gantt-tip-desc,
 .gantt-tip-obs {
   padding-top: 6px;
   border-top: 1px dashed color-mix(in srgb, var(--color-outline-variant) 70%, transparent);
@@ -918,6 +927,10 @@ body.is-gantt-dragging .gantt-tooltip {
   color: var(--color-on-surface-variant);
   overflow-wrap: anywhere;
 }
+.gantt-tip-desc {
+  white-space: pre-line;
+}
+.gantt-tip-desc strong,
 .gantt-tip-obs strong {
   color: var(--color-on-surface);
 }

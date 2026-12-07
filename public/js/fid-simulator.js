@@ -6,6 +6,7 @@ import {
   normalizeBulkSearchText
 } from './bulk-spreadsheet.mjs?v=20261204-1';
 import { getJson } from './api.js';
+import { createFidCollaboration } from './fid-collaboration.mjs?v=20261207-1';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
@@ -70,11 +71,121 @@ const state = {
 const shareState = {
   scenario: null,
   users: [],
-  selectedIds: new Set(),
+  selectedPermissions: new Map(),
   selectedMeta: new Map(),
+  savedIds: new Set(),
   search: '',
   reopenScenariosAfter: false
 };
+
+const collaboration = createFidCollaboration({
+  clientId: typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`,
+  request: sendJson,
+  readDraft: () => buildCurrentScenarioPayload(state.cenarioAtivo.nome, state.cenarioAtivo.descricao),
+  readSignature: collaborationSignature,
+  isEditing: () => Boolean(document.querySelector('#modal-sim-event[open], #modal-bulk-events[open], #modal-reference-periods[open]')),
+  onSnapshot: applyCollabSnapshot,
+  onChange: renderCollabPresence,
+  onDetach: (message) => {
+    state.cenarioAtivo = null;
+    updateButtonsState();
+    showBanner(message, 'error');
+    state.saveErrorBannerActive = true;
+  }
+});
+
+function collaborationSignature() {
+  return JSON.stringify([
+    state.ceg, state.horizonte, state.idRefPct, state.periodosReferencia, state.incluirPlano,
+    state.aplicarExpurgos, state.edicoesManuais, state.eventosSimulados.filter((event) => !event.cod_ceg || event.cod_ceg === state.ceg),
+    state.mppExclusoes.filter((item) => item.cod_ceg === state.ceg), state.oficialExclusoes
+  ]);
+}
+
+function connectScenario(sc) {
+  collaboration.open({
+    id: sc.id,
+    version: sc.alterado_em || sc.criado_em,
+    canEdit: canEditActiveScenario(sc) && state.canSaveScenario
+      && (!sc.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', sc.plantId, 'SIMULADOR_FID'))
+  });
+}
+
+function detachScenario() {
+  collaboration.close();
+  state.cenarioAtivo = null;
+}
+
+function applyCollabSnapshot(data, replaceDraft) {
+  const active = state.cenarioAtivo;
+  if (!active || Number(active.id) !== Number(data.scenarioId)) return;
+  const updated = {
+    ...active,
+    nome: data.nome ?? active.nome,
+    descricao: data.descricao ?? active.descricao,
+    alterado_em: data.version ?? active.alterado_em,
+    canEdit: data.canEdit,
+    compartilhado_permissao: active.isOwner ? null : data.role
+  };
+  if (replaceDraft) {
+    const { cod_ceg, horizonte, eventosSimulados, ...config } = data.state;
+    loadScenarioIntoState({
+      ...updated,
+      cod_ceg: cod_ceg || updated.cod_ceg,
+      horizonte_meses: horizonte,
+      config: { ...active.config, ...config },
+      eventos: eventosSimulados
+    }, { connect: false });
+  } else {
+    state.cenarioAtivo = updated;
+    updateButtonsState();
+  }
+}
+
+function renderCollabPresence() {
+  const presence = document.querySelector('#sim-collab-presence');
+  if (!presence) return;
+  const status = collaboration.getStatus();
+  presence.hidden = !status || !state.cenarioAtivo?.id;
+  if (presence.hidden) return;
+  const dot = document.querySelector('#sim-collab-dot');
+  dot.classList.toggle('is-live', status.mode !== 'reconnecting');
+  dot.classList.toggle('is-reconnecting', status.mode === 'reconnecting');
+  dot.classList.toggle('is-unsaved', status.dirty);
+  const caption = document.querySelector('#sim-collab-status');
+  const label = status.error || (status.mode === 'reconnecting'
+    ? 'Reconectando'
+    : (status.dirty ? 'Alterações pendentes' : (status.canEdit ? 'Colaboração ativa' : 'Somente leitura')));
+  if (caption.textContent !== label) caption.textContent = label;
+  caption.title = label;
+  const avatars = status.participants.slice(0, 6).map((participant) => {
+    const avatar = document.createElement('span');
+    avatar.className = 'sim-collab-avatar';
+    avatar.classList.toggle('is-editor', participant.canEdit);
+    avatar.textContent = String(participant.name || '?').split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+    avatar.title = participant.name;
+    return avatar;
+  });
+  document.querySelector('#sim-collab-avatars').replaceChildren(...avatars);
+}
+
+function isScenarioOwner(sc = state.cenarioAtivo) {
+  return Boolean(sc?.id && sc.isOwner !== false);
+}
+
+function isSharedEditorScenario(sc = state.cenarioAtivo) {
+  return Boolean(
+    sc?.id
+    && sc.isOwner === false
+    && (sc.canEdit ?? (sc.compartilhado_permissao === 'editor'))
+  );
+}
+
+function canEditActiveScenario(sc = state.cenarioAtivo) {
+  return Boolean(sc?.id && (isScenarioOwner(sc) || isSharedEditorScenario(sc)));
+}
 
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
@@ -113,7 +224,7 @@ async function sendJson(url, method, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(data.error || `Falha HTTP ${response.status}`), { status: response.status });
   return data;
 }
 
@@ -1118,6 +1229,7 @@ function recalculateAndRender(statusNotice = '', { forceEventsTable = false } = 
   if (!usina) return;
   const idRef = Number(state.idRefPct) / 100;
   if (!Number.isFinite(idRef) || idRef <= 0 || idRef > 1) return;
+  collaboration.queue();
 
   try {
     const {
@@ -1867,6 +1979,7 @@ function commitManualEditorCell(ugNum, campo, val, { immediate = false } = {}) {
     clearTimeout(state.editorRecalcTimer);
     state.editorRecalcTimer = null;
   }
+  collaboration.queue();
   if (immediate) {
     recalculateAndRender();
   } else {
@@ -2417,34 +2530,46 @@ function updateActiveScenarioPill() {
   const sc = state.cenarioAtivo;
   if (!sc?.nome) {
     pill.hidden = true;
-    pill.classList.remove('is-shared-with-me');
+    pill.classList.remove('is-shared-with-me', 'is-shared-editor');
+    renderCollabPresence();
     return;
   }
 
-  const isOwner = sc.isOwner !== false;
-  const sharedCount = Number(sc.compartilhado_com_count ?? sc.compartilhado_com?.length ?? 0);
+  const isOwner = isScenarioOwner(sc);
+  const isEditor = isSharedEditorScenario(sc);
+  const sharedList = Array.isArray(sc.compartilhado_com) ? sc.compartilhado_com : [];
+  const sharedCount = Number(sc.compartilhado_com_count ?? sharedList.length ?? 0);
   const usina = getSelectedUsina();
   const canSavePlant = state.canSaveScenario && (!usina?.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
 
   nameEl.textContent = sc.nome;
   nameEl.title = sc.descricao ? `${sc.nome} — ${sc.descricao}` : sc.nome;
-  pill.classList.toggle('is-shared-with-me', !isOwner);
+  pill.classList.toggle('is-shared-with-me', !isOwner && !isEditor);
+  pill.classList.toggle('is-shared-editor', isEditor);
 
   if (isOwner) {
     tagBtn.textContent = sharedCount > 0 ? `Compartilhado (${sharedCount})` : 'Privado';
     tagBtn.classList.toggle('is-shared', sharedCount > 0);
     tagBtn.disabled = !canSavePlant || !sc.id;
+    const editorCount = sharedList.filter((u) => u.permission === 'editor').length;
+    const readerCount = Math.max(0, sharedCount - editorCount);
     tagBtn.title = sharedCount > 0
-      ? `Compartilhado com ${sharedCount} pessoa(s) — clique para gerenciar`
+      ? `Compartilhado com ${sharedCount} pessoa(s) (${editorCount} editor(es), ${readerCount} leitura) — clique para gerenciar`
       : 'Visível apenas para você — clique para compartilhar';
+  } else if (isEditor) {
+    tagBtn.textContent = `Editor · De: ${sc.criado_por || 'Colega'}`;
+    tagBtn.classList.add('is-shared');
+    tagBtn.disabled = true;
+    tagBtn.title = `Cenário compartilhado por ${sc.criado_por || 'outro usuário'} com permissão de edição em conjunto`;
   } else {
-    tagBtn.textContent = `De: ${sc.criado_por || 'Colega'}`;
+    tagBtn.textContent = `Leitura · De: ${sc.criado_por || 'Colega'}`;
     tagBtn.classList.add('is-shared');
     tagBtn.disabled = true;
     tagBtn.title = `Cenário compartilhado por ${sc.criado_por || 'outro usuário'} (somente leitura)`;
   }
 
   pill.hidden = false;
+  renderCollabPresence();
 }
 
 function updateButtonsState() {
@@ -2458,16 +2583,20 @@ function updateButtonsState() {
   if (saveBtn) {
     saveBtn.hidden = !canSavePlant;
     const sc = state.cenarioAtivo;
-    const isOwnedActive = Boolean(sc?.id && sc.isOwner !== false);
-    const isSharedReadOnly = Boolean(sc?.id && sc.isOwner === false);
+    const isOwnedActive = isScenarioOwner(sc);
+    const isSharedEditor = isSharedEditorScenario(sc);
+    const canSaveActive = isOwnedActive || isSharedEditor;
+    const isSharedReadOnly = Boolean(sc?.id && !canSaveActive);
     if (!saveBtn.classList.contains('sim-btn-saved-flash')) {
       saveBtn.textContent = isSharedReadOnly ? 'Salvar como' : 'Salvar';
     }
     saveBtn.title = isOwnedActive
       ? `Salvar alterações em "${sc.nome}"`
-      : (isSharedReadOnly
-        ? `Cenário compartilhado por ${sc.criado_por || 'outro usuário'} — clique para salvar sua própria versão`
-        : 'Salvar cenário atual');
+      : (isSharedEditor
+        ? `Salvar alterações no cenário compartilhado "${sc.nome}"`
+        : (isSharedReadOnly
+          ? `Cenário compartilhado por ${sc.criado_por || 'outro usuário'} — clique para salvar sua própria versão`
+          : 'Salvar cenário atual'));
 
     const saveCurBtn = document.querySelector('#btn-menu-save-current');
     const saveCurTitle = document.querySelector('#menu-save-current-title');
@@ -2480,11 +2609,13 @@ function updateButtonsState() {
       if (isSharedReadOnly) {
         saveCurBtn.disabled = true;
         saveCurTitle.textContent = 'Salvar cenário atual';
-        saveCurSub.textContent = `Somente o autor (${sc.criado_por || 'colega'}) pode sobrescrever`;
-      } else if (isOwnedActive) {
+        saveCurSub.textContent = `Acesso somente leitura (autor: ${sc.criado_por || 'colega'})`;
+      } else if (canSaveActive) {
         saveCurBtn.disabled = false;
         saveCurTitle.textContent = 'Salvar cenário atual';
-        saveCurSub.textContent = `Atualiza diretamente "${sc.nome}"`;
+        saveCurSub.textContent = isSharedEditor
+          ? `Salva alterações diretamente em "${sc.nome}" (editor)`
+          : `Atualiza diretamente "${sc.nome}"`;
       } else {
         saveCurBtn.disabled = false;
         saveCurTitle.textContent = 'Salvar cenário';
@@ -2500,8 +2631,8 @@ function updateButtonsState() {
         shareActiveBtn.disabled = false;
         shareActiveSub.textContent = sharedCount > 0
           ? `Compartilhado com ${sharedCount} pessoa(s) — gerenciar`
-          : 'Privado — escolha pessoas para estudar este cenário';
-      } else if (isSharedReadOnly) {
+          : 'Privado — escolha pessoas para visualizar ou editar';
+      } else if (sc?.id) {
         shareActiveBtn.disabled = true;
         shareActiveSub.textContent = 'Somente o autor pode gerenciar o compartilhamento';
       } else {
@@ -4000,7 +4131,7 @@ function applyBulkEvents({ openSaveAfter = false } = {}) {
       document.querySelector('#sim-polo').value = '';
     }
     if (state.cenarioAtivo && state.cenarioAtivo.cod_ceg && state.cenarioAtivo.cod_ceg !== bulkState.ceg) {
-      state.cenarioAtivo = null;
+      detachScenario();
     }
     state.ceg = bulkState.ceg;
     populatePlantSelects();
@@ -4009,9 +4140,9 @@ function applyBulkEvents({ openSaveAfter = false } = {}) {
   }
 
   if (openSaveAfter) {
-    const isOwnedActive = Boolean(state.cenarioAtivo?.id && state.cenarioAtivo.isOwner !== false);
-    openSaveScenarioModal(isOwnedActive ? 'update' : (state.cenarioAtivo?.id ? 'save-as' : 'create'), {
-      allowSwitchToCopy: isOwnedActive
+    const canUpdate = canEditActiveScenario();
+    openSaveScenarioModal(canUpdate ? 'update' : (state.cenarioAtivo?.id ? 'save-as' : 'create'), {
+      allowSwitchToCopy: canUpdate
     });
   }
 }
@@ -4078,8 +4209,9 @@ function buildCurrentScenarioPayload(nome, descricao) {
       .map((ev) => {
         const preview = resumirManutencaoSimulada(ev, { aplicarExpurgos: state.aplicarExpurgos });
         return {
+          _uid: ev._uid,
           ug: ev.ug,
-          ugs: ev.ug === 'ALL' ? ['ALL'] : [Number(ev.ug)],
+          ugs: ev.ugs || (ev.ug === 'ALL' ? ['ALL'] : [Number(ev.ug)]),
           inicio: ev.data_inicio,
           termino: ev.data_fim,
           retorno_diario: Boolean(ev.retorno_diario),
@@ -4135,8 +4267,7 @@ function openSaveScenarioModal(mode = 'create', { allowSwitchToCopy = false } = 
   state.editingScenarioMeta = null;
   state.reopenScenariosAfterMeta = false;
   const sc = state.cenarioAtivo;
-  const isOwnedActive = Boolean(sc?.id && sc.isOwner !== false);
-  const effectiveMode = mode === 'update' && !isOwnedActive ? (sc?.id ? 'save-as' : 'create') : mode;
+  const effectiveMode = mode === 'update' && !canEditActiveScenario(sc) ? (sc?.id ? 'save-as' : 'create') : mode;
   state.saveModalMode = effectiveMode;
 
   const eyebrow = document.querySelector('#modal-save-eyebrow');
@@ -4148,6 +4279,9 @@ function openSaveScenarioModal(mode = 'create', { allowSwitchToCopy = false } = 
   const confirmBtn = document.querySelector('#btn-confirm-save');
   const saveAsCopyBtn = document.querySelector('#btn-save-as-copy');
 
+  const editorUpdating = effectiveMode === 'update' && !isScenarioOwner(sc);
+  nomeInput.readOnly = editorUpdating;
+  descInput.readOnly = editorUpdating;
   feedback.className = 'sim-feedback';
   feedback.textContent = '';
 
@@ -4171,7 +4305,9 @@ function openSaveScenarioModal(mode = 'create', { allowSwitchToCopy = false } = 
     title.textContent = 'Atualizar Cenário Simulado';
     confirmBtn.textContent = 'Atualizar Cenário';
     ctx.hidden = false;
-    ctx.textContent = `Atualizando o cenário "${sc.nome}". O compartilhamento atual será preservado.`;
+    ctx.textContent = editorUpdating
+      ? `Atualizando "${sc.nome}". O autor gerencia o nome, a descrição e o compartilhamento.`
+      : `Atualizando o cenário "${sc.nome}". O compartilhamento atual será preservado.`;
     nomeInput.value = sc.nome || '';
     descInput.value = sc.descricao || '';
     saveAsCopyBtn.hidden = !allowSwitchToCopy;
@@ -4188,7 +4324,7 @@ function openSaveScenarioModal(mode = 'create', { allowSwitchToCopy = false } = 
 
   const dialog = document.querySelector('#modal-save-scenario');
   if (!dialog.open) dialog.showModal();
-  nomeInput.focus();
+  (editorUpdating ? confirmBtn : nomeInput).focus();
   if (effectiveMode === 'save-as' && nomeInput.value) nomeInput.select();
 }
 
@@ -4212,6 +4348,8 @@ function openEditScenarioMetaModal(sc, { reopenScenariosAfter = false } = {}) {
   confirmBtn.textContent = 'Salvar Alterações';
   ctx.hidden = false;
   ctx.textContent = `Editando nome e descrição de "${sc.nome}". Os eventos simulados, parâmetros e compartilhamentos permanecem inalterados.`;
+  nomeInput.readOnly = false;
+  descInput.readOnly = false;
   nomeInput.value = sc.nome || '';
   descInput.value = sc.descricao || '';
   saveAsCopyBtn.hidden = true;
@@ -4231,7 +4369,7 @@ async function saveActiveScenarioDirectly() {
     openSaveScenarioModal('create');
     return;
   }
-  if (sc.isOwner === false) {
+  if (!canEditActiveScenario(sc)) {
     openSaveScenarioModal('save-as');
     return;
   }
@@ -4243,18 +4381,10 @@ async function saveActiveScenarioDirectly() {
   if (saveBtn) saveBtn.disabled = true;
   if (saveCurBtn) saveCurBtn.disabled = true;
   try {
-    const payload = buildCurrentScenarioPayload(sc.nome, sc.descricao || '');
-    const res = await sendJson(`/api/fid-simulator/scenarios/${sc.id}`, 'PUT', payload);
+    const res = await collaboration.save(sc.id, () => buildCurrentScenarioPayload(sc.nome, sc.descricao || ''));
     const savedItem = assertScenarioPersisted(res, sc.id);
-    state.cenarioAtivo = {
-      ...sc,
-      ...payload,
-      id: savedItem.id,
-      isOwner: true,
-      compartilhado_com: sc.compartilhado_com || [],
-      compartilhado_com_count: sc.compartilhado_com_count ?? (sc.compartilhado_com?.length || 0),
-      compartilhado_comigo: false
-    };
+    if (Number(state.cenarioAtivo?.id) !== Number(sc.id)) return;
+    state.cenarioAtivo = { ...state.cenarioAtivo, ...savedItem };
     setActiveScenarioSubtitle();
     if (state.saveErrorBannerActive) showBanner('');
     flashSaveButton('Salvo ✓');
@@ -4262,7 +4392,9 @@ async function saveActiveScenarioDirectly() {
   } catch (err) {
     clearSaveButtonFlash();
     updateButtonsState();
-    showBanner(err.message || 'Não foi possível salvar o cenário.', 'error');
+    if (Number(state.cenarioAtivo?.id) === Number(sc.id) || !state.saveErrorBannerActive) {
+      showBanner(err.message || 'Não foi possível salvar o cenário.', 'error');
+    }
     state.saveErrorBannerActive = true;
   } finally {
     state.savingScenario = false;
@@ -4287,6 +4419,8 @@ async function refreshScenarioCount() {
           descricao: fresh.descricao || '',
           alterado_em: fresh.alterado_em ?? state.cenarioAtivo.alterado_em,
           isOwner: fresh.isOwner,
+          canEdit: fresh.canEdit,
+          compartilhado_permissao: fresh.compartilhado_permissao,
           criado_por: fresh.criado_por,
           compartilhado_com: fresh.compartilhado_com || [],
           compartilhado_com_count: fresh.compartilhado_com_count ?? (fresh.compartilhado_com?.length || 0),
@@ -4436,7 +4570,7 @@ function renderScenariosTable() {
         const fullScenario = await fetchScenarioDetailsIfNeeded(sc);
         loadScenarioIntoState(fullScenario);
         dialog.close();
-        if (fullScenario.isOwner === false) {
+        if (!canEditActiveScenario(fullScenario)) {
           showBanner(`Cenário compartilhado por ${fullScenario.criado_por || 'colega'}: "${fullScenario.nome}" (somente leitura — use "Salvar como" para criar sua cópia).`);
         }
       } catch (err) {
@@ -4487,7 +4621,7 @@ function renderScenariosTable() {
         try {
           await sendJson(`/api/fid-simulator/scenarios/${sc.id}`, 'DELETE');
           if (state.cenarioAtivo?.id && Number(state.cenarioAtivo.id) === Number(sc.id)) {
-            state.cenarioAtivo = null;
+            detachScenario();
             setActiveScenarioSubtitle();
           }
           await openScenariosModal();
@@ -4543,7 +4677,7 @@ function renderShareChipsAndLink() {
   const clearBtn = document.querySelector('#btn-share-clear-all');
   const linkBox = document.querySelector('#share-link-box');
   const linkInput = document.querySelector('#share-direct-link');
-  const selectedIds = [...shareState.selectedIds];
+  const selectedIds = [...shareState.selectedPermissions.keys()];
 
   if (countEl) countEl.textContent = String(selectedIds.length);
   if (clearBtn) clearBtn.disabled = selectedIds.length === 0;
@@ -4560,15 +4694,42 @@ function renderShareChipsAndLink() {
       .map((user) => {
         const chip = document.createElement('span');
         chip.className = 'sim-share-chip';
+        const permission = shareState.selectedPermissions.get(user.id);
+        chip.classList.toggle('is-editor', permission === 'editor');
         const txt = document.createElement('span');
-        txt.textContent = user.name;
+        txt.textContent = `${user.name} · ${permission === 'editor' ? 'Editor' : 'Leitura'}`;
         const rm = document.createElement('button');
         rm.type = 'button';
-        rm.setAttribute('aria-label', `Remover ${user.name}`);
-        rm.textContent = '×';
-        rm.addEventListener('click', () => {
-          shareState.selectedIds.delete(user.id);
-          renderShareModalBody();
+        const saved = shareState.savedIds.has(user.id);
+        rm.setAttribute('aria-label', `${saved ? 'Revogar acesso de' : 'Remover'} ${user.name}`);
+        rm.textContent = saved ? 'Revogar' : '×';
+        rm.classList.toggle('sim-share-chip-revoke', saved);
+        rm.addEventListener('click', async () => {
+          if (!saved) {
+            shareState.selectedPermissions.delete(user.id);
+            renderShareModalBody();
+            return;
+          }
+          const sc = shareState.scenario;
+          const confirmBtn = document.querySelector('#btn-confirm-share');
+          if (confirmBtn.disabled) return;
+          confirmBtn.disabled = true;
+          rm.disabled = true;
+          try {
+            const res = await sendJson(`/api/fid-simulator/scenarios/${sc.id}/shares/${user.id}`, 'DELETE');
+            if (shareState.scenario !== sc) return;
+            shareState.selectedPermissions.delete(user.id);
+            shareState.savedIds.delete(user.id);
+            updateActiveShares(sc.id, res.item?.sharedWith || []);
+            renderShareModalBody();
+          } catch (error) {
+            document.querySelector('#share-feedback').textContent = error.message;
+          } finally {
+            if (shareState.scenario === sc) {
+              confirmBtn.disabled = false;
+              rm.disabled = false;
+            }
+          }
         });
         chip.append(txt, rm);
         return chip;
@@ -4580,6 +4741,16 @@ function renderShareChipsAndLink() {
     linkBox.hidden = selectedIds.length === 0;
     linkInput.value = `${window.location.origin}/fid-simulator.html?scenario=${shareState.scenario.id}`;
   }
+}
+
+function updateActiveShares(id, sharedWith) {
+  if (Number(state.cenarioAtivo?.id) !== Number(id)) return;
+  state.cenarioAtivo = {
+    ...state.cenarioAtivo,
+    compartilhado_com: sharedWith,
+    compartilhado_com_count: sharedWith.length
+  };
+  updateButtonsState();
 }
 
 function renderShareModalBody() {
@@ -4598,18 +4769,35 @@ function renderShareModalBody() {
   }
 
   const rows = visible.map((user) => {
+    const row = document.createElement('div');
+    row.className = 'sim-share-user-row';
     const label = document.createElement('label');
-    label.className = 'sim-share-user-row';
+    label.className = 'sim-share-user-toggle';
     const chk = document.createElement('input');
     chk.type = 'checkbox';
-    chk.checked = shareState.selectedIds.has(user.id);
+    chk.checked = shareState.selectedPermissions.has(user.id);
+    const select = document.createElement('select');
+    select.className = 'sim-share-role-select';
+    select.setAttribute('aria-label', `Permissão de ${user.name}`);
+    const editorOption = new Option('Editor', 'editor');
+    editorOption.disabled = !user.canSaveScenario;
+    select.append(new Option('Leitura', 'leitura'), editorOption);
+    select.value = shareState.selectedPermissions.get(user.id) || 'leitura';
+    select.disabled = !chk.checked;
+    if (!user.canSaveScenario) select.title = 'Este usuário precisa de permissão para salvar cenários nesta usina.';
+    select.addEventListener('change', () => {
+      shareState.selectedPermissions.set(user.id, select.value);
+      renderShareChipsAndLink();
+    });
     chk.addEventListener('change', () => {
       if (chk.checked) {
-        shareState.selectedIds.add(user.id);
+        shareState.selectedPermissions.set(user.id, 'leitura');
         shareState.selectedMeta.set(user.id, user);
       } else {
-        shareState.selectedIds.delete(user.id);
+        shareState.selectedPermissions.delete(user.id);
       }
+      select.disabled = !chk.checked;
+      select.value = shareState.selectedPermissions.get(user.id) || 'leitura';
       renderShareChipsAndLink();
     });
     const info = document.createElement('div');
@@ -4626,7 +4814,8 @@ function renderShareModalBody() {
       area.textContent = user.area;
       label.append(area);
     }
-    return label;
+    row.append(label, select);
+    return row;
   });
   listEl.replaceChildren(...rows);
 }
@@ -4642,14 +4831,15 @@ async function openShareModal(scenario, { reopenScenariosAfter = false } = {}) {
 
   shareState.scenario = scenario;
   shareState.users = [];
-  shareState.selectedIds = new Set();
+  shareState.selectedPermissions.clear();
+  shareState.savedIds.clear();
   shareState.selectedMeta = new Map();
   shareState.search = '';
   shareState.reopenScenariosAfter = reopenScenariosAfter;
 
   const usina = state.dados?.usinas?.find((u) => u.cod_ceg === scenario.cod_ceg || u.plantId === scenario.plantId);
   const plantLabel = usina ? `${usina.usina} (${usina.sigla})` : (scenario.uheNome || '');
-  metaEl.textContent = `Cenário: "${scenario.nome}"${plantLabel ? ` · ${plantLabel}` : ''}. Somente as pessoas marcadas abaixo poderão abrir e estudar este cenário (em modo somente leitura).`;
+  metaEl.textContent = `Cenário "${scenario.nome}"${plantLabel ? ` · ${plantLabel}` : ''}`;
   searchInput.value = '';
   feedback.className = 'sim-feedback';
   feedback.textContent = 'Carregando usuários disponíveis...';
@@ -4670,7 +4860,8 @@ async function openShareModal(scenario, { reopenScenariosAfter = false } = {}) {
     }
     for (const shared of (sharesRes.sharedWith || [])) {
       const uid = Number(shared.id);
-      shareState.selectedIds.add(uid);
+      shareState.selectedPermissions.set(uid, shared.permission === 'editor' ? 'editor' : 'leitura');
+      shareState.savedIds.add(uid);
       if (!shareState.selectedMeta.has(uid)) {
         shareState.selectedMeta.set(uid, { ...shared, id: uid });
       }
@@ -4695,10 +4886,11 @@ async function fetchScenarioDetailsIfNeeded(sc) {
   return sc;
 }
 
-function loadScenarioIntoState(sc) {
+function loadScenarioIntoState(sc, { connect = true } = {}) {
   const periodos = normalizarPeriodosReferencia(sc.config?.periodosReferencia ?? []);
+  if (connect) collaboration.close();
   state.cenarioAtivo = sc;
-  if (sc.cod_ceg && state.dados.usinas.some((u) => u.cod_ceg === sc.cod_ceg)) {
+  if (sc.cod_ceg && (connect || state.ceg !== sc.cod_ceg) && state.dados.usinas.some((u) => u.cod_ceg === sc.cod_ceg)) {
     state.polo = '';
     document.querySelector('#sim-polo').value = '';
     state.ceg = sc.cod_ceg;
@@ -4736,15 +4928,16 @@ function loadScenarioIntoState(sc) {
     const clsInfo = getClassificacaoByCode(cls);
     const expHoras = Math.max(0, Number(ev.expurgo_horas) || 0);
     return {
-      _uid: `sc-${sc.id}-${i}`,
+      _uid: ev._uid || `sc-${sc.id}-${i}`,
       cod_ceg: ev.cod_ceg || sc.cod_ceg || state.ceg,
       ug: ev.ug != null ? String(ev.ug) : 'ALL',
+      ...(ev.ugs ? { ugs: ev.ugs } : {}),
       tipo_codigo: String(ev.tipo_codigo || '').trim().toUpperCase(),
       campo_impacto: ['HDP', 'HDF', 'HEDP', 'HEDF'].includes(ev.campo_impacto || ev.tipo)
         ? (ev.campo_impacto || ev.tipo)
         : 'HDP',
-      data_inicio: ev.inicio || `${ev.mes_referencia || nextMonthFallback}-01`,
-      data_fim: ev.termino || `${ev.mes_referencia || nextMonthFallback}-05`,
+      data_inicio: ev.data_inicio || ev.inicio || `${ev.mes_referencia || nextMonthFallback}-01`,
+      data_fim: ev.data_fim || ev.termino || `${ev.mes_referencia || nextMonthFallback}-05`,
       classificacao: cls,
       retorno_diario: Boolean(ev.retorno_diario),
       horas_brutas: optionalHours(ev.horas_brutas ?? ev.horas),
@@ -4752,13 +4945,14 @@ function loadScenarioIntoState(sc) {
       expurgo_horas: expHoras > 0 ? expHoras : (clsInfo?.expurgo_integral ? 999999 : 0),
       destino_expurgo: ev.destino_expurgo || clsInfo?.destino_expurgo || 'HRD',
       descricao: ev.descricao || '',
-      auto_generated: String(ev.estagio || '').trim() === 'Auto (MPP)'
+      auto_generated: Boolean(ev.auto_generated || String(ev.estagio || '').trim() === 'Auto (MPP)')
     };
   });
   markEventsDirty();
   setActiveScenarioSubtitle(sc.nome);
   populateEditMonthSelect();
   recalculateAndRender();
+  if (connect) connectScenario(sc);
 }
 
 function openCommitModal() {
@@ -4882,7 +5076,7 @@ async function loadData(prefetched = null) {
       try {
         const fullScenario = await fetchScenarioDetailsIfNeeded(found);
         loadScenarioIntoState(fullScenario);
-        if (fullScenario.isOwner === false) {
+        if (!canEditActiveScenario(fullScenario)) {
           showBanner(`Cenário compartilhado por ${fullScenario.criado_por || 'colega'}: "${fullScenario.nome}" (somente leitura — use "Salvar como" para criar sua cópia).`);
         }
       } catch (err) {
@@ -4944,7 +5138,7 @@ function bindEvents() {
     }
   });
   document.querySelector('#btn-detach-scenario')?.addEventListener('click', () => {
-    state.cenarioAtivo = null;
+    detachScenario();
     setActiveScenarioSubtitle();
     showBanner('Cenário desvinculado. Os dados na tela foram mantidos para estudo livre.');
   });
@@ -4955,14 +5149,14 @@ function bindEvents() {
     const prevCeg = state.ceg;
     populatePlantSelects();
     if (state.cenarioAtivo?.cod_ceg && state.ceg !== prevCeg && state.cenarioAtivo.cod_ceg !== state.ceg) {
-      state.cenarioAtivo = null;
+      detachScenario();
       setActiveScenarioSubtitle();
     }
   });
   document.querySelector('#sim-usina').addEventListener('change', (e) => {
     state.ceg = e.target.value;
     if (state.cenarioAtivo?.cod_ceg && state.cenarioAtivo.cod_ceg !== state.ceg) {
-      state.cenarioAtivo = null;
+      detachScenario();
     }
     onPlantChanged();
   });
@@ -5064,7 +5258,7 @@ function bindEvents() {
     state.mppExclusoes = state.mppExclusoes.filter((r) => r.cod_ceg !== state.ceg);
     state.oficialExclusoes = [];
     state.edicoesManuais = {};
-    state.cenarioAtivo = null;
+    detachScenario();
     markEventsDirty();
     setActiveScenarioSubtitle(null);
     recalculateAndRender();
@@ -5076,7 +5270,7 @@ function bindEvents() {
     state.mppExclusoes = state.mppExclusoes.filter((r) => r.cod_ceg !== state.ceg);
     state.oficialExclusoes = [];
     state.edicoesManuais = {};
-    state.cenarioAtivo = null;
+    detachScenario();
     markEventsDirty();
     setActiveScenarioSubtitle(null);
     recalculateAndRender();
@@ -5113,7 +5307,7 @@ function bindEvents() {
     state.eventosSimulados = state.eventosSimulados.filter((ev) => ev.cod_ceg && ev.cod_ceg !== state.ceg);
     state.mppExclusoes = state.mppExclusoes.filter((r) => r.cod_ceg !== state.ceg);
     state.oficialExclusoes = [];
-    state.cenarioAtivo = null;
+    detachScenario();
     markEventsDirty();
     setActiveScenarioSubtitle(null);
     recalculateAndRender();
@@ -5651,26 +5845,26 @@ function bindEvents() {
         document.querySelector('#sc-nome').value,
         document.querySelector('#sc-descricao').value
       );
-      const isUpdate = state.saveModalMode === 'update'
-        && Boolean(state.cenarioAtivo?.id)
-        && state.cenarioAtivo.isOwner !== false;
+      const isUpdate = state.saveModalMode === 'update' && canEditActiveScenario();
       const expectedId = isUpdate ? state.cenarioAtivo.id : null;
-      const res = await sendJson(
-        isUpdate ? `/api/fid-simulator/scenarios/${state.cenarioAtivo.id}` : '/api/fid-simulator/scenarios',
-        isUpdate ? 'PUT' : 'POST',
-        payload
-      );
+      const res = isUpdate
+        ? await collaboration.save(expectedId, () => buildCurrentScenarioPayload(payload.nome, payload.descricao))
+        : await sendJson('/api/fid-simulator/scenarios', 'POST', payload);
       const savedItem = assertScenarioPersisted(res, expectedId);
-      const preservedShares = isUpdate ? (state.cenarioAtivo?.compartilhado_com || []) : [];
-      state.cenarioAtivo = {
-        ...payload,
-        id: savedItem.id,
-        isOwner: true,
-        criado_por: savedItem.criado_por ?? state.cenarioAtivo?.criado_por ?? null,
-        compartilhado_com: preservedShares,
-        compartilhado_com_count: preservedShares.length,
-        compartilhado_comigo: false
-      };
+      if (isUpdate) {
+        if (Number(state.cenarioAtivo?.id) !== Number(expectedId)) return;
+        state.cenarioAtivo = { ...state.cenarioAtivo, ...savedItem };
+      } else {
+        state.cenarioAtivo = {
+          ...payload,
+          ...savedItem,
+          isOwner: true,
+          compartilhado_com: [],
+          compartilhado_com_count: 0,
+          compartilhado_comigo: false
+        };
+        connectScenario(state.cenarioAtivo);
+      }
       setActiveScenarioSubtitle(payload.nome);
       if (state.saveErrorBannerActive) showBanner('');
       feedback.className = 'sim-feedback is-success';
@@ -5697,13 +5891,13 @@ function bindEvents() {
   });
   document.querySelector('#btn-share-select-visible')?.addEventListener('click', () => {
     for (const user of getFilteredShareUsers()) {
-      shareState.selectedIds.add(user.id);
+      if (!shareState.selectedPermissions.has(user.id)) shareState.selectedPermissions.set(user.id, 'leitura');
       shareState.selectedMeta.set(user.id, user);
     }
     renderShareModalBody();
   });
   document.querySelector('#btn-share-clear-all')?.addEventListener('click', () => {
-    shareState.selectedIds.clear();
+    shareState.selectedPermissions.clear();
     renderShareModalBody();
   });
   document.querySelector('#btn-copy-share-link')?.addEventListener('click', async () => {
@@ -5732,17 +5926,10 @@ function bindEvents() {
     feedback.textContent = 'Salvando compartilhamento...';
     if (confirmBtn) confirmBtn.disabled = true;
     try {
-      const userIds = [...shareState.selectedIds];
-      const res = await sendJson(`/api/fid-simulator/scenarios/${sc.id}/shares`, 'PUT', { userIds });
+      const shares = [...shareState.selectedPermissions].map(([userId, permission]) => ({ userId, permission }));
+      const res = await sendJson(`/api/fid-simulator/scenarios/${sc.id}/shares`, 'PUT', { shares });
       const updatedShares = res.item?.sharedWith || [];
-      if (state.cenarioAtivo?.id && Number(state.cenarioAtivo.id) === Number(sc.id)) {
-        state.cenarioAtivo = {
-          ...state.cenarioAtivo,
-          compartilhado_com: updatedShares,
-          compartilhado_com_count: updatedShares.length
-        };
-        updateButtonsState();
-      }
+      updateActiveShares(sc.id, updatedShares);
       await refreshScenarioCount();
       feedback.className = 'sim-feedback is-success';
       feedback.textContent = updatedShares.length

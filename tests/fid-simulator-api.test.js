@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { Readable } = require('node:stream');
+const fidCollabService = require('../backend/services/fidCollabService');
 const { parseScenarioPayload } = require('../backend/repositories/fidSimulatorRepository');
 
 function loadAuthService(repo = {}) {
@@ -37,7 +38,7 @@ function loadController(access, overrides = {}) {
     Buffer,
     require: (name) => (name.includes('authorizationService')
       ? { ...authService, loadAuthorization: async () => access }
-      : mocks)
+      : name.endsWith('/fidCollabService') ? fidCollabService : mocks)
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
   async function invoke(method, route, body = {}) {

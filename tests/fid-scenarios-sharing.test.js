@@ -575,3 +575,44 @@ test('updateScenarioMetadata validates inputs, enforces ownership/RBAC and updat
   assert.equal(failedCommit.state.commits, 0);
   assert.equal(failedCommit.state.rollbacks, 1);
 });
+test('FID collaboration rejects outdated writes and keeps the accepted draft through a save', async (t) => {
+  const service = require('../backend/services/fidCollabService');
+  t.after(() => service.closeAll());
+  const owner = { id: 7, name: 'Autor' };
+  const editor = { id: 8, name: 'Editor' };
+  const version = '2026-12-07T12:00:00.000Z';
+  const scenario = {
+    id: 20, plantId: 10, cod_ceg: 'UHE.TESTE', nome: 'Colaboração',
+    horizonte_meses: 12, id_referencia: 0.95, config: {}, eventos: [], criado_em: version
+  };
+  const room = await service.getOrCreateRoom(scenario.id, async () => scenario);
+  const stale = { epoch: room.epoch, rev: room.rev };
+  const key = '2026-12|1';
+  const draft = { ...scenario, config: { edicoesManuais: { [key]: { HDF: 7 } } } };
+  const applied = await service.applyClientPatch(scenario.id, { user: editor, draft, revision: stale });
+  assert.equal(applied.rev, stale.rev + 1);
+
+  await assert.rejects(service.saveScenario(scenario.id, {
+    payload: { ...scenario, _revision: stale }, by: owner,
+    persist: () => assert.fail('stale save reached persistence')
+  }), { statusCode: 409 });
+  await assert.rejects(service.applyClientPatch(scenario.id, { user: owner, draft: scenario, revision: stale }),
+    { statusCode: 409 });
+  const latest = { epoch: room.epoch, rev: applied.rev };
+  let finishWrite;
+  const write = service.saveScenario(scenario.id, {
+    payload: { ...draft, _revision: latest }, by: editor,
+    persist: (expectedVersion) => {
+      assert.equal(expectedVersion, version);
+      return new Promise((resolve) => { finishWrite = resolve; });
+    }
+  });
+  await assert.rejects(service.applyClientPatch(scenario.id, { user: owner, draft: scenario, revision: latest }),
+    { statusCode: 409 });
+  finishWrite({ id: scenario.id, alterado_em: '2026-12-07T12:01:00.000Z' });
+  const saved = await write;
+  const snapshot = service.pollRoomState(room, { user: owner, role: 'owner', canEdit: true });
+  assert.equal(snapshot.state.edicoesManuais[key].HDF, 7);
+  assert.equal(snapshot.rev, saved.collabRev);
+  assert.equal(snapshot.savedRev, snapshot.rev);
+});

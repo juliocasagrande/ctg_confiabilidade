@@ -592,11 +592,24 @@ function parseScenarioPayload(payload = {}) {
   };
 }
 
-/** Verifica se a tabela PERF_SIMULACAO_CENARIO já foi criada via migration 006. */
+/** Normaliza a permissão de compartilhamento ('leitura' ou 'editor'). */
+function normalizeSharePermission(value, { defaultValue = 'leitura' } = {}) {
+  if (value === null || value === undefined || value === '') return defaultValue;
+  const norm = String(value).trim().toLowerCase();
+  if (norm === 'leitura' || norm === 'editor') return norm;
+  throw Object.assign(new Error('Permissão de compartilhamento inválida (use leitura ou editor).'), { statusCode: 400 });
+}
+
+/** Verifica se a tabela PERF_SIMULACAO_CENARIO ou a coluna PERMISSAO já foi criada via migration. */
 function mapScenarioTableError(error) {
-  if (error && (error.number === 208 || /Invalid object name.*PERF_SIMULACAO_CENARIO/i.test(error.message || ''))) {
+  if (error && (
+    error.number === 208
+    || error.number === 207
+    || /Invalid object name.*PERF_SIMULACAO_CENARIO/i.test(error.message || '')
+    || /Invalid column name.*PERMISSAO/i.test(error.message || '')
+  )) {
     return Object.assign(
-      new Error('Tabelas de cenários simulados não instaladas. Execute npm run db:migrate:fid-scenarios.'),
+      new Error('Tabelas de cenários simulados desatualizadas ou não instaladas. Execute npm run db:migrate:fid-scenarios.'),
       { statusCode: 503 }
     );
   }
@@ -635,6 +648,9 @@ function mapScenarioRow(row, { actorId, sharedWith = [], eventos = null, eventos
   const meta = resolveCtgOnsMeta({ acronym: row.uheSigla, shortName: row.uheNome });
   const id = Number(row.id);
   const isOwner = Number(row.criado_por_id) === actorId;
+  const sharePerm = !isOwner
+    ? (String(row.compartilhado_permissao || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura')
+    : null;
   const out = {
     id,
     nome: row.nome,
@@ -653,6 +669,7 @@ function mapScenarioRow(row, { actorId, sharedWith = [], eventos = null, eventos
     },
     eventos_count: Array.isArray(eventos) ? eventos.length : Number(eventosCount) || 0,
     isOwner,
+    canEdit: isOwner || sharePerm === 'editor',
     criado_por_id: Number(row.criado_por_id),
     criado_por: row.criado_por || null,
     criado_em: row.criado_em,
@@ -661,6 +678,7 @@ function mapScenarioRow(row, { actorId, sharedWith = [], eventos = null, eventos
     compartilhado_com: isOwner ? sharedWith : [],
     compartilhado_com_count: isOwner ? sharedWith.length : 0,
     compartilhado_comigo: !isOwner,
+    compartilhado_permissao: sharePerm,
     compartilhado_em: !isOwner ? (row.compartilhado_em || null) : null
   };
   if (Array.isArray(eventos)) out.eventos = eventos;
@@ -717,6 +735,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
           COALESCE(FA.NOME, CAST(C.ALTERADO_POR AS nvarchar(50))) AS alterado_por,
           C.ALTERADO_EM AS alterado_em,
           SME.COMPARTILHADO_EM AS compartilhado_em,
+          SME.PERMISSAO AS compartilhado_permissao,
           ISNULL(EC.eventosCount, 0) AS eventosCount
         FROM dbo.PERF_SIMULACAO_CENARIO AS C
         LEFT JOIN dbo.ENG_UHES AS U ON U.UP_COD = C.UHE_ID
@@ -740,6 +759,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
           LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
           LTRIM(RTRIM(COALESCE(EU.AZURE_UPN, F.EMAIL, ''))) AS email,
           LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+          S.PERMISSAO AS permission,
           S.COMPARTILHADO_EM AS sharedAt
         FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
         INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = S.CENARIO_ID
@@ -763,6 +783,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
         name: row.name || '',
         email: row.email || '',
         area: row.area || '',
+        permission: String(row.permission || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura',
         sharedAt: row.sharedAt
       });
     }
@@ -819,7 +840,8 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
           C.ALTERADO_POR AS alterado_por_id,
           COALESCE(FA.NOME, CAST(C.ALTERADO_POR AS nvarchar(50))) AS alterado_por,
           C.ALTERADO_EM AS alterado_em,
-          SME.COMPARTILHADO_EM AS compartilhado_em
+          SME.COMPARTILHADO_EM AS compartilhado_em,
+          SME.PERMISSAO AS compartilhado_permissao
         FROM dbo.PERF_SIMULACAO_CENARIO AS C
         LEFT JOIN dbo.ENG_UHES AS U ON U.UP_COD = C.UHE_ID
         LEFT JOIN dbo.ENG_FUNCIONARIOS AS FC ON FC.FUNCIONARIO_COD = C.CRIADO_POR
@@ -853,6 +875,7 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
           LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
           LTRIM(RTRIM(COALESCE(EU.AZURE_UPN, F.EMAIL, ''))) AS email,
           LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+          S.PERMISSAO AS permission,
           S.COMPARTILHADO_EM AS sharedAt
         FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
         INNER JOIN dbo.PERF_SIMULACAO_CENARIO AS C ON C.CENARIO_ID = S.CENARIO_ID
@@ -875,9 +898,64 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
       name: s.name || '',
       email: s.email || '',
       area: s.area || '',
+      permission: String(s.permission || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura',
       sharedAt: s.sharedAt
     }));
     return mapScenarioRow(row, { actorId, sharedWith, eventos });
+  } catch (error) {
+    throw mapScenarioTableError(error);
+  }
+}
+
+/** Consulta rápida de acesso e papel ('owner' | 'editor' | 'leitura') do ator autenticado em um cenário. */
+async function getScenarioAccess(scenarioIdValue, { authUser = null, allowedPlantIds = null } = {}) {
+  const scenarioId = asInt(scenarioIdValue, 'Cenário');
+  const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida.'), { statusCode: 401 });
+  }
+  try {
+    const pool = await getPool();
+    const res = await pool.request()
+      .input('id', sql.BigInt, scenarioId)
+      .input('actorId', sql.BigInt, actorId)
+      .query(`
+        SELECT C.CENARIO_ID AS id, C.UHE_ID AS plantId, C.NOME AS nome, C.CRIADO_POR AS criadoPor,
+          COALESCE(C.ALTERADO_EM, C.CRIADO_EM) AS [version],
+          SME.PERMISSAO AS sharePermission
+        FROM dbo.PERF_SIMULACAO_CENARIO AS C
+        LEFT JOIN dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS SME
+          ON SME.CENARIO_ID = C.CENARIO_ID AND SME.FUNCIONARIO_COD = @actorId
+        WHERE C.CENARIO_ID = @id AND C.ATIVO = 1;
+      `);
+    const row = res.recordset?.[0];
+    if (!row) {
+      throw Object.assign(new Error('Cenário não encontrado ou sem permissão de acesso.'), { statusCode: 404 });
+    }
+    const plantId = Number(row.plantId);
+    if (allowedPlantIds !== null && !allowedPlantIds.includes(plantId)) {
+      throw Object.assign(new Error('Você não possui permissão para acessar este cenário nesta UHE.'), { statusCode: 403 });
+    }
+    const ownerId = Number(row.criadoPor);
+    const isOwner = ownerId === actorId;
+    const sharePerm = row.sharePermission
+      ? (String(row.sharePermission).trim().toLowerCase() === 'editor' ? 'editor' : 'leitura')
+      : null;
+    if (!isOwner && !sharePerm) {
+      throw Object.assign(new Error('Cenário não encontrado ou sem permissão de acesso.'), { statusCode: 404 });
+    }
+    const permission = isOwner ? 'owner' : sharePerm;
+    return {
+      id: scenarioId,
+      plantId,
+      version: row.version,
+      nome: row.nome || '',
+      ownerId,
+      isOwner,
+      role: permission,
+      permission,
+      canEdit: isOwner || permission === 'editor'
+    };
   } catch (error) {
     throw mapScenarioTableError(error);
   }
@@ -1019,27 +1097,54 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
     try {
       const existing = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
-        .query('SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
+        .input('actorId', sql.BigInt, actorId)
+        .query(`
+          SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor, NOME AS nome, DESCRICAO AS descricao,
+            COALESCE(ALTERADO_EM, CRIADO_EM) AS [version],
+            (SELECT TOP 1 PERMISSAO FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO WITH (HOLDLOCK)
+             WHERE CENARIO_ID = C.CENARIO_ID AND FUNCIONARIO_COD = @actorId) AS sharePermission
+          FROM dbo.PERF_SIMULACAO_CENARIO AS C WITH (UPDLOCK, HOLDLOCK)
+          WHERE C.CENARIO_ID = @id AND C.ATIVO = 1;
+        `);
       if (!existing.recordset.length) {
         throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
       }
-      const originPlant = Number(existing.recordset[0].plantId);
-      const ownerId = Number(existing.recordset[0].criadoPor);
-      if (ownerId !== actorId) {
+      const existingRow = existing.recordset[0];
+      const originPlant = Number(existingRow.plantId);
+      const ownerId = Number(existingRow.criadoPor);
+      const isOwner = ownerId === actorId;
+      const sharePerm = existingRow.sharePermission
+        ? String(existingRow.sharePermission).trim().toLowerCase()
+        : null;
+      const isSharedEditor = !isOwner && sharePerm === 'editor';
+      if (!isOwner && !isSharedEditor) {
         throw Object.assign(
-          new Error('Somente o autor do cenário pode salvá-lo diretamente. Use "Salvar como" para criar sua própria versão.'),
+          new Error('Somente o autor ou editores autorizados podem salvar este cenário diretamente. Use "Salvar como" para criar sua própria versão.'),
           { statusCode: 403 }
         );
       }
       if (allowedPlantIds !== null && !allowedPlantIds.includes(originPlant)) {
         throw Object.assign(new Error('Você não possui permissão para editar este cenário.'), { statusCode: 403 });
       }
+      if (!isOwner && data.plantId !== originPlant) {
+        throw Object.assign(new Error('Somente o autor do cenário pode alterar a usina vinculada.'), { statusCode: 403 });
+      }
+      if (isSharedEditor && payload.version == null) {
+        throw Object.assign(new Error('Reabra o cenário compartilhado para carregar a versão atual antes de salvar.'), { statusCode: 409 });
+      }
+      if (payload.version != null && new Date(existingRow.version).toISOString() !== String(payload.version)) {
+        throw Object.assign(new Error('O cenário foi salvo por outra pessoa. Reabra o cenário para obter a versão atual.'), { statusCode: 409 });
+      }
+
+      const effectivePlantId = isOwner ? data.plantId : originPlant;
+      const effectiveNome = isOwner ? data.nome : (existingRow.nome || data.nome);
+      const effectiveDescricao = isOwner ? data.descricao : (existingRow.descricao ?? null);
 
       const updated = await new sql.Request(transaction)
         .input('id', sql.BigInt, scenarioId)
-        .input('plantId', sql.Int, data.plantId)
-        .input('nome', sql.NVarChar(100), data.nome)
-        .input('descricao', sql.NVarChar(240), data.descricao)
+        .input('plantId', sql.Int, effectivePlantId)
+        .input('nome', sql.NVarChar(100), effectiveNome)
+        .input('descricao', sql.NVarChar(240), effectiveDescricao)
         .input('mesBase', sql.Char(7), data.mesBase)
         .input('horizonte', sql.Int, data.horizonteMeses)
         .input('idRef', sql.Decimal(10, 8), data.idReferencia)
@@ -1052,17 +1157,33 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
           SET UHE_ID = @plantId, NOME = @nome, DESCRICAO = @descricao, MES_BASE = @mesBase,
               HORIZONTE_MESES = @horizonte, ID_REFERENCIA = @idRef,
               APLICAR_EXPURGOS = @aplicarExp, BASE_MODO = @baseModo, EDICOES_JSON = @edicoesJson,
-              ALTERADO_POR = @actorId, ALTERADO_EM = SYSUTCDATETIME()
-          OUTPUT INSERTED.CENARIO_ID AS id
+               ALTERADO_POR = @actorId,
+               ALTERADO_EM = CASE WHEN SYSUTCDATETIME() <= DATEADD(millisecond, 1, COALESCE(ALTERADO_EM, CRIADO_EM))
+                 THEN DATEADD(millisecond, 1, COALESCE(ALTERADO_EM, CRIADO_EM)) ELSE SYSUTCDATETIME() END
+          OUTPUT INSERTED.CENARIO_ID AS id,
+                 INSERTED.NOME AS nome,
+                 INSERTED.DESCRICAO AS descricao,
+                 INSERTED.ALTERADO_EM AS alterado_em
           WHERE CENARIO_ID = @id AND ATIVO = 1;
           DELETE FROM dbo.PERF_SIMULACAO_CENARIO_EVENTO WHERE CENARIO_ID = @id;
         `);
-      if (Number(updated.recordset?.[0]?.id) !== scenarioId) {
+      const updatedRow = updated.recordset?.[0];
+      if (Number(updatedRow?.id) !== scenarioId) {
         throw Object.assign(new Error('Cenário não encontrado para atualização.'), { statusCode: 404 });
       }
       await insertScenarioEvents(transaction, scenarioId, data.eventos);
       await transaction.commit();
-      return { id: scenarioId, nome: data.nome, isOwner: true, persisted: true };
+      return {
+        id: scenarioId,
+        nome: updatedRow.nome || effectiveNome,
+        descricao: updatedRow.descricao ?? '',
+        isOwner,
+        canEdit: true,
+        compartilhado_permissao: isOwner ? null : 'editor',
+        alterado_por: authUser?.name || authUser?.email || null,
+        alterado_em: updatedRow.alterado_em || new Date().toISOString(),
+        persisted: true
+      };
     } catch (err) {
       await transaction.rollback().catch(() => {});
       throw err;
@@ -1113,7 +1234,8 @@ async function updateScenarioMetadata(scenarioIdValue, payload = {}, authUser, a
           SET NOME = @nome,
               DESCRICAO = @descricao,
               ALTERADO_POR = @actorId,
-              ALTERADO_EM = SYSUTCDATETIME()
+              ALTERADO_EM = CASE WHEN SYSUTCDATETIME() <= DATEADD(millisecond, 1, COALESCE(ALTERADO_EM, CRIADO_EM))
+                THEN DATEADD(millisecond, 1, COALESCE(ALTERADO_EM, CRIADO_EM)) ELSE SYSUTCDATETIME() END
           OUTPUT INSERTED.CENARIO_ID AS id,
                  INSERTED.NOME AS nome,
                  INSERTED.DESCRICAO AS descricao,
@@ -1204,7 +1326,59 @@ async function listShareableUsers({ authUser = null, plantId = null, allowedPlan
         LTRIM(RTRIM(F.NOME)) AS name,
         LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
         LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
-        LTRIM(RTRIM(COALESCE(F.FUNCAO, ''))) AS jobTitle
+        LTRIM(RTRIM(COALESCE(F.FUNCAO, ''))) AS jobTitle,
+        CAST(CASE
+          WHEN U.ADMIN = 1 THEN 1
+          WHEN EXISTS (
+            SELECT 1
+            FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE AS G
+            INNER JOIN dbo.ENG_UHES AS H ON H.UP_COD = G.UP_COD AND H.ATIVO = 1
+            INNER JOIN dbo.ENG_ACESSO_APLICACOES AS APP ON APP.APLICACAO_ID = G.APLICACAO_ID AND APP.ATIVO = 1 AND APP.CODIGO = 'PLANEJAMENTO'
+            INNER JOIN dbo.ENG_ACESSO_USUARIO_PERFIS AS UP ON UP.USUARIO_APLICACAO_UHE_ID = G.USUARIO_APLICACAO_UHE_ID AND UP.APLICACAO_ID = G.APLICACAO_ID
+            INNER JOIN dbo.ENG_ACESSO_PERFIS AS R ON R.PERFIL_ID = UP.PERFIL_ID AND R.APLICACAO_ID = G.APLICACAO_ID AND R.ATIVO = 1
+            INNER JOIN dbo.ENG_ACESSO_PERFIL_PERMISSOES AS RP ON RP.PERFIL_ID = R.PERFIL_ID AND RP.APLICACAO_ID = G.APLICACAO_ID
+            INNER JOIN dbo.ENG_ACESSO_PERMISSOES AS P ON P.PERMISSAO_ID = RP.PERMISSAO_ID AND P.APLICACAO_ID = G.APLICACAO_ID AND P.ATIVO = 1 AND P.CODIGO = 'SALVAR_CENARIO'
+            INNER JOIN dbo.ENG_ACESSO_MODULOS AS M ON M.MODULO_ID = P.MODULO_ID AND M.APLICACAO_ID = G.APLICACAO_ID AND M.ATIVO = 1 AND M.CODIGO = 'SIMULADOR_FID'
+            WHERE G.FUNCIONARIO_COD = U.FUNCIONARIO_COD
+              AND G.ATIVO = 1
+              AND G.BLOQUEADO = 0
+              AND (@plantId IS NULL OR G.UP_COD = @plantId)
+              AND (G.VALIDO_DE IS NULL OR G.VALIDO_DE <= SYSUTCDATETIME())
+              AND (G.VALIDO_ATE IS NULL OR G.VALIDO_ATE >= SYSUTCDATETIME())
+              AND (G.MODULO_ID = M.MODULO_ID OR (G.MODULO_ID IS NULL AND NOT EXISTS (
+                SELECT 1
+                FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE AS SPEC
+                WHERE SPEC.FUNCIONARIO_COD = G.FUNCIONARIO_COD
+                  AND SPEC.APLICACAO_ID = G.APLICACAO_ID
+                  AND SPEC.UP_COD = G.UP_COD
+                  AND SPEC.MODULO_ID = M.MODULO_ID
+              )))
+              AND EXISTS (
+                SELECT 1
+                FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE AS GV
+                INNER JOIN dbo.ENG_ACESSO_USUARIO_PERFIS AS UPV ON UPV.USUARIO_APLICACAO_UHE_ID = GV.USUARIO_APLICACAO_UHE_ID AND UPV.APLICACAO_ID = GV.APLICACAO_ID
+                INNER JOIN dbo.ENG_ACESSO_PERFIS AS RV ON RV.PERFIL_ID = UPV.PERFIL_ID AND RV.APLICACAO_ID = GV.APLICACAO_ID AND RV.ATIVO = 1
+                INNER JOIN dbo.ENG_ACESSO_PERFIL_PERMISSOES AS RPV ON RPV.PERFIL_ID = RV.PERFIL_ID AND RPV.APLICACAO_ID = GV.APLICACAO_ID
+                INNER JOIN dbo.ENG_ACESSO_PERMISSOES AS PV ON PV.PERMISSAO_ID = RPV.PERMISSAO_ID AND PV.APLICACAO_ID = GV.APLICACAO_ID AND PV.ATIVO = 1 AND PV.CODIGO = 'VISUALIZAR' AND PV.MODULO_ID = M.MODULO_ID
+                WHERE GV.FUNCIONARIO_COD = U.FUNCIONARIO_COD
+                  AND GV.APLICACAO_ID = APP.APLICACAO_ID
+                  AND GV.UP_COD = G.UP_COD
+                  AND GV.ATIVO = 1
+                  AND GV.BLOQUEADO = 0
+                  AND (GV.VALIDO_DE IS NULL OR GV.VALIDO_DE <= SYSUTCDATETIME())
+                  AND (GV.VALIDO_ATE IS NULL OR GV.VALIDO_ATE >= SYSUTCDATETIME())
+                  AND (GV.MODULO_ID = M.MODULO_ID OR (GV.MODULO_ID IS NULL AND NOT EXISTS (
+                    SELECT 1
+                    FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE AS SPECV
+                    WHERE SPECV.FUNCIONARIO_COD = GV.FUNCIONARIO_COD
+                      AND SPECV.APLICACAO_ID = GV.APLICACAO_ID
+                      AND SPECV.UP_COD = GV.UP_COD
+                      AND SPECV.MODULO_ID = M.MODULO_ID
+                  )))
+              )
+          ) THEN 1
+          ELSE 0
+        END AS bit) AS canSaveScenario
       FROM dbo.ENG_USUARIOS AS U
       INNER JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = U.FUNCIONARIO_COD
       LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
@@ -1247,7 +1421,8 @@ async function listShareableUsers({ authUser = null, plantId = null, allowedPlan
     name: row.name || '',
     email: row.email || '',
     area: row.area || '',
-    jobTitle: row.jobTitle || ''
+    jobTitle: row.jobTitle || '',
+    canSaveScenario: Boolean(row.canSaveScenario)
   }));
   return { items, total: items.length };
 }
@@ -1272,6 +1447,7 @@ async function getScenarioShares(scenarioIdValue, authUser, allowedPlantIds = nu
           LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
           LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
           LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+          S.PERMISSAO AS permission,
           S.COMPARTILHADO_EM AS sharedAt
         FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
         LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
@@ -1295,6 +1471,7 @@ async function getScenarioShares(scenarioIdValue, authUser, allowedPlantIds = nu
       name: row.name || '',
       email: row.email || '',
       area: row.area || '',
+      permission: String(row.permission || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura',
       sharedAt: row.sharedAt
     }));
     return {
@@ -1308,31 +1485,52 @@ async function getScenarioShares(scenarioIdValue, authUser, allowedPlantIds = nu
   }
 }
 
-/** Substitui a lista de destinatários com quem um cenário é compartilhado (somente autor). */
+/** Substitui a lista de destinatários e permissões ('leitura' | 'editor') de compartilhamento de um cenário (somente autor). */
 async function updateScenarioShares(scenarioIdValue, payload = {}, authUser, allowedPlantIds = null) {
   const scenarioId = asInt(scenarioIdValue, 'Cenário');
   const actorId = getActorId(authUser);
   if (!actorId) {
     throw Object.assign(new Error('Sessão inválida.'), { statusCode: 401 });
   }
-  const rawIds = Array.isArray(payload.userIds) ? payload.userIds : null;
-  if (!rawIds) {
-    throw Object.assign(new Error('Informe a lista de usuários (userIds) para compartilhamento.'), { statusCode: 400 });
-  }
-  if (rawIds.length > 200) {
-    throw Object.assign(new Error('É possível compartilhar com no máximo 200 pessoas por cenário.'), { statusCode: 400 });
-  }
-  const uniqueIds = [];
-  const seen = new Set();
-  for (const raw of rawIds) {
-    const uid = Number(raw);
-    if (!Number.isSafeInteger(uid) || uid <= 0) {
-      throw Object.assign(new Error('Identificador de usuário inválido na lista de compartilhamento.'), { statusCode: 400 });
+
+  let normalizedEntries = null;
+  if (Array.isArray(payload.shares)) {
+    if (payload.shares.length > 200) {
+      throw Object.assign(new Error('É possível compartilhar com no máximo 200 pessoas por cenário.'), { statusCode: 400 });
     }
-    if (uid === actorId || seen.has(uid)) continue;
-    seen.add(uid);
-    uniqueIds.push(uid);
+    normalizedEntries = payload.shares.map((entry) => {
+      if (!entry || typeof entry !== 'object') {
+        throw Object.assign(new Error('Item inválido na lista de compartilhamento.'), { statusCode: 400 });
+      }
+      const uid = Number(entry.userId ?? entry.id);
+      if (!Number.isSafeInteger(uid) || uid <= 0) {
+        throw Object.assign(new Error('Identificador de usuário inválido na lista de compartilhamento.'), { statusCode: 400 });
+      }
+      const permission = normalizeSharePermission(entry.permission, { defaultValue: 'leitura' });
+      return { userId: uid, permission };
+    });
+  } else if (Array.isArray(payload.userIds)) {
+    if (payload.userIds.length > 200) {
+      throw Object.assign(new Error('É possível compartilhar com no máximo 200 pessoas por cenário.'), { statusCode: 400 });
+    }
+    normalizedEntries = payload.userIds.map((raw) => {
+      const uid = Number(raw);
+      if (!Number.isSafeInteger(uid) || uid <= 0) {
+        throw Object.assign(new Error('Identificador de usuário inválido na lista de compartilhamento.'), { statusCode: 400 });
+      }
+      return { userId: uid, permission: 'leitura' };
+    });
+  } else {
+    throw Object.assign(new Error('Informe a lista de compartilhamento (shares ou userIds).'), { statusCode: 400 });
   }
+
+  const shareMap = new Map();
+  for (const item of normalizedEntries) {
+    if (item.userId === actorId) continue;
+    shareMap.set(item.userId, item.permission);
+  }
+  const uniqueShares = [...shareMap.entries()].map(([userId, permission]) => ({ userId, permission }));
+  const uniqueIds = uniqueShares.map((item) => item.userId);
 
   try {
     const pool = await getPool();
@@ -1371,30 +1569,86 @@ async function updateScenarioShares(scenarioIdValue, payload = {}, authUser, all
         }
       }
 
+      const prevRes = await new sql.Request(transaction)
+        .input('scenarioId', sql.BigInt, scenarioId)
+        .query(`
+          SELECT FUNCIONARIO_COD AS userId, PERMISSAO AS permission
+          FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO WITH (HOLDLOCK)
+          WHERE CENARIO_ID = @scenarioId;
+        `);
+      const prevMap = new Map(
+        (prevRes.recordset || []).map((row) => [
+          Number(row.userId),
+          String(row.permission || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura'
+        ])
+      );
+      const revokedUserIds = [];
+      const changedPermissions = [];
+      for (const [prevUserId, prevPerm] of prevMap.entries()) {
+        if (!shareMap.has(prevUserId)) {
+          revokedUserIds.push(prevUserId);
+        } else {
+          const nextPerm = shareMap.get(prevUserId);
+          if (nextPerm !== prevPerm) {
+            changedPermissions.push({ userId: prevUserId, from: prevPerm, to: nextPerm });
+          }
+        }
+      }
+
       const syncRes = await new sql.Request(transaction)
         .input('scenarioId', sql.BigInt, scenarioId)
         .input('actorId', sql.BigInt, actorId)
-        .input('userIds', sql.NVarChar(sql.MAX), JSON.stringify(uniqueIds))
+        .input('sharesJson', sql.NVarChar(sql.MAX), JSON.stringify(uniqueShares))
         .query(`
+          ;WITH Target AS (
+            SELECT CONVERT(bigint, userId) AS userId, permission
+            FROM OPENJSON(@sharesJson) WITH (
+              userId bigint '$.userId',
+              permission varchar(10) '$.permission'
+            )
+          )
           DELETE FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO
           WHERE CENARIO_ID = @scenarioId
-            AND FUNCIONARIO_COD NOT IN (SELECT CONVERT(bigint, value) FROM OPENJSON(@userIds));
+            AND FUNCIONARIO_COD NOT IN (SELECT userId FROM Target);
 
+          ;WITH Target AS (
+            SELECT CONVERT(bigint, userId) AS userId, permission
+            FROM OPENJSON(@sharesJson) WITH (
+              userId bigint '$.userId',
+              permission varchar(10) '$.permission'
+            )
+          )
+          UPDATE S
+          SET S.PERMISSAO = T.permission,
+              S.COMPARTILHADO_POR = @actorId
+          FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+          INNER JOIN Target AS T ON T.userId = S.FUNCIONARIO_COD
+          WHERE S.CENARIO_ID = @scenarioId
+            AND ISNULL(S.PERMISSAO, 'leitura') <> T.permission;
+
+          ;WITH Target AS (
+            SELECT CONVERT(bigint, userId) AS userId, permission
+            FROM OPENJSON(@sharesJson) WITH (
+              userId bigint '$.userId',
+              permission varchar(10) '$.permission'
+            )
+          )
           INSERT INTO dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO
-            (CENARIO_ID, FUNCIONARIO_COD, COMPARTILHADO_POR, COMPARTILHADO_EM)
-          SELECT @scenarioId, CONVERT(bigint, J.value), @actorId, SYSUTCDATETIME()
-          FROM OPENJSON(@userIds) AS J
+            (CENARIO_ID, FUNCIONARIO_COD, PERMISSAO, COMPARTILHADO_POR, COMPARTILHADO_EM)
+          SELECT @scenarioId, T.userId, T.permission, @actorId, SYSUTCDATETIME()
+          FROM Target AS T
           WHERE NOT EXISTS (
             SELECT 1
             FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
             WHERE S.CENARIO_ID = @scenarioId
-              AND S.FUNCIONARIO_COD = CONVERT(bigint, J.value)
+              AND S.FUNCIONARIO_COD = T.userId
           );
 
           SELECT S.FUNCIONARIO_COD AS id,
             LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
             LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
             LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+            S.PERMISSAO AS permission,
             S.COMPARTILHADO_EM AS sharedAt
           FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
           LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
@@ -1410,9 +1664,91 @@ async function updateScenarioShares(scenarioIdValue, payload = {}, authUser, all
         name: row.name || '',
         email: row.email || '',
         area: row.area || '',
+        permission: String(row.permission || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura',
         sharedAt: row.sharedAt
       }));
-      return { id: scenarioId, sharedWith };
+      return { id: scenarioId, sharedWith, revokedUserIds, changedPermissions };
+    } catch (err) {
+      await transaction.rollback().catch(() => {});
+      throw err;
+    }
+  } catch (error) {
+    throw mapScenarioTableError(error);
+  }
+}
+
+/** Revoga o compartilhamento de um único usuário em um cenário (somente autor). */
+async function revokeScenarioShare(scenarioIdValue, targetUserIdValue, authUser, allowedPlantIds = null) {
+  const scenarioId = asInt(scenarioIdValue, 'Cenário');
+  const targetUserId = Number(targetUserIdValue);
+  if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+    throw Object.assign(new Error('Identificador de usuário inválido para revogação.'), { statusCode: 400 });
+  }
+  const actorId = getActorId(authUser);
+  if (!actorId) {
+    throw Object.assign(new Error('Sessão inválida.'), { statusCode: 401 });
+  }
+
+  try {
+    const pool = await getPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    try {
+      const existing = await new sql.Request(transaction)
+        .input('id', sql.BigInt, scenarioId)
+        .query('SELECT UHE_ID AS plantId, CRIADO_POR AS criadoPor FROM dbo.PERF_SIMULACAO_CENARIO WITH (UPDLOCK, HOLDLOCK) WHERE CENARIO_ID = @id AND ATIVO = 1;');
+      if (!existing.recordset.length) {
+        throw Object.assign(new Error('Cenário não encontrado.'), { statusCode: 404 });
+      }
+      const originPlant = Number(existing.recordset[0].plantId);
+      const ownerId = Number(existing.recordset[0].criadoPor);
+      if (ownerId !== actorId) {
+        throw Object.assign(new Error('Somente o autor do cenário pode revogar acessos.'), { statusCode: 403 });
+      }
+      if (allowedPlantIds !== null && !allowedPlantIds.includes(originPlant)) {
+        throw Object.assign(new Error('Você não possui permissão para gerenciar o compartilhamento deste cenário.'), { statusCode: 403 });
+      }
+
+      const res = await new sql.Request(transaction)
+        .input('scenarioId', sql.BigInt, scenarioId)
+        .input('targetUserId', sql.BigInt, targetUserId)
+        .query(`
+          DELETE FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO
+          WHERE CENARIO_ID = @scenarioId AND FUNCIONARIO_COD = @targetUserId;
+          SELECT @@ROWCOUNT AS deletedCount;
+
+          SELECT S.FUNCIONARIO_COD AS id,
+            LTRIM(RTRIM(COALESCE(F.NOME, CAST(S.FUNCIONARIO_COD AS nvarchar(50))))) AS name,
+            LTRIM(RTRIM(COALESCE(NULLIF(U.AZURE_UPN, ''), F.EMAIL, ''))) AS email,
+            LTRIM(RTRIM(COALESCE(A.SIGLA, ''))) AS area,
+            S.PERMISSAO AS permission,
+            S.COMPARTILHADO_EM AS sharedAt
+          FROM dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO AS S
+          LEFT JOIN dbo.ENG_FUNCIONARIOS AS F ON F.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+          LEFT JOIN dbo.ENG_USUARIOS AS U ON U.FUNCIONARIO_COD = S.FUNCIONARIO_COD
+          LEFT JOIN dbo.ENG_AREAS AS A ON A.AREA_COD = F.AREA_COD
+          WHERE S.CENARIO_ID = @scenarioId
+          ORDER BY F.NOME, S.FUNCIONARIO_COD;
+        `);
+
+      const deletedCount = Number(res.recordsets[0]?.[0]?.deletedCount ?? 0);
+      const sharedWith = (res.recordsets[1] || []).map((row) => ({
+        id: Number(row.id),
+        name: row.name || '',
+        email: row.email || '',
+        area: row.area || '',
+        permission: String(row.permission || '').trim().toLowerCase() === 'editor' ? 'editor' : 'leitura',
+        sharedAt: row.sharedAt
+      }));
+      await transaction.commit();
+      return {
+        id: scenarioId,
+        revokedUserId: targetUserId,
+        revoked: deletedCount > 0,
+        revokedUserIds: deletedCount > 0 ? [targetUserId] : [],
+        changedPermissions: [],
+        sharedWith
+      };
     } catch (err) {
       await transaction.rollback().catch(() => {});
       throw err;
@@ -1650,6 +1986,7 @@ module.exports = {
   getFidCatalogData,
   listScenarios,
   getScenarioById,
+  getScenarioAccess,
   createScenario,
   updateScenario,
   updateScenarioMetadata,
@@ -1657,7 +1994,9 @@ module.exports = {
   listShareableUsers,
   getScenarioShares,
   updateScenarioShares,
+  revokeScenarioShare,
   commitSimulatedEventsToPlanning,
   parseScenarioPayload,
+  normalizeSharePermission,
   extractSagerEventDescription
 };

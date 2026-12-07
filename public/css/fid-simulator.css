@@ -56,6 +56,89 @@
   border-color: rgba(45, 181, 172, 0.5);
   background: color-mix(in srgb, #2db5ac 11%, var(--color-surface-container-lowest));
 }
+.sim-scenario-pill.is-shared-editor {
+  border-color: rgba(11, 122, 75, 0.45);
+  background: color-mix(in srgb, #0b7a4b 10%, var(--color-surface-container-lowest));
+}
+[data-theme="dark"] .sim-scenario-pill.is-shared-editor {
+  border-color: rgba(110, 190, 68, 0.5);
+  background: color-mix(in srgb, #6ebe44 12%, var(--color-surface-container-lowest));
+}
+.sim-collab-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface-variant);
+  font: 600 11px/1.2 Inter, sans-serif;
+}
+.sim-collab-presence[hidden] {
+  display: none;
+}
+.sim-collab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #94a3b8;
+  flex: none;
+}
+.sim-collab-dot.is-live {
+  background: #0b7a4b;
+  box-shadow: 0 0 0 0 rgba(11, 122, 75, 0.45);
+  animation: sim-collab-pulse 2s infinite;
+}
+[data-theme="dark"] .sim-collab-dot.is-live {
+  background: #6ebe44;
+  box-shadow: 0 0 0 0 rgba(110, 190, 68, 0.45);
+}
+.sim-collab-dot.is-reconnecting {
+  background: #d97706;
+}
+.sim-collab-dot.is-unsaved {
+  background: var(--color-primary);
+}
+@keyframes sim-collab-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(11, 122, 75, 0.45); }
+  70% { box-shadow: 0 0 0 5px rgba(11, 122, 75, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(11, 122, 75, 0); }
+}
+.sim-collab-avatars {
+  display: inline-flex;
+  align-items: center;
+}
+.sim-collab-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-surface-container-lowest);
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface-container));
+  color: var(--color-primary);
+  font: 700 9.5px/1 Inter, sans-serif;
+}
+.sim-collab-avatar:first-child {
+  margin-left: 0;
+}
+.sim-collab-avatar.is-editor {
+  background: color-mix(in srgb, #0b7a4b 18%, var(--color-surface-container));
+  color: #0b7a4b;
+}
+[data-theme="dark"] .sim-collab-avatar.is-editor {
+  background: color-mix(in srgb, #6ebe44 22%, var(--color-surface-container));
+  color: #6ebe44;
+}
+.sim-collab-status {
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sim-scenario-pill-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1753,6 +1836,40 @@
   color: var(--color-on-surface);
   font: 600 11.5px/1.2 Inter, sans-serif;
 }
+.sim-share-chip.is-editor {
+  border-color: color-mix(in srgb, #0b7a4b 45%, var(--color-outline-variant));
+  background: color-mix(in srgb, #0b7a4b 10%, var(--color-surface-container-lowest));
+}
+[data-theme="dark"] .sim-share-chip.is-editor {
+  border-color: color-mix(in srgb, #6ebe44 50%, var(--color-outline-variant));
+  background: color-mix(in srgb, #6ebe44 12%, var(--color-surface-container-lowest));
+}
+.sim-share-chip-select {
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font: 600 10.5px/1 Inter, sans-serif;
+  cursor: pointer;
+}
+.sim-share-chip-revoke {
+  width: auto !important;
+  padding: 0 6px !important;
+  height: 20px !important;
+  font-size: 10.5px !important;
+  font-weight: 700;
+  color: #b42318 !important;
+  background: color-mix(in srgb, #b42318 10%, transparent) !important;
+}
+.sim-share-chip-revoke:hover {
+  background: color-mix(in srgb, #b42318 18%, transparent) !important;
+}
+.sim-share-legend {
+  font: 400 11px/1.35 Inter, sans-serif;
+  color: var(--color-on-surface-variant);
+}
 .sim-share-chip button {
   display: inline-flex;
   align-items: center;
@@ -1793,11 +1910,18 @@
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  cursor: pointer;
   transition: background 0.12s ease;
 }
 .sim-share-user-row:hover {
   background: var(--color-surface-container);
+}
+.sim-share-user-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
 }
 .sim-share-user-row input[type="checkbox"] {
   width: 15px;
@@ -1805,6 +1929,31 @@
   accent-color: var(--color-primary);
   flex: none;
   cursor: pointer;
+}
+.sim-share-role-select {
+  flex: none;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font: 600 11px/1.2 Inter, sans-serif;
+  cursor: pointer;
+}
+.sim-share-role-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sim-badge-editor {
+  background: color-mix(in srgb, #0b7a4b 14%, transparent);
+  color: #0b7a4b;
+  border: 1px solid color-mix(in srgb, #0b7a4b 35%, transparent);
+}
+[data-theme="dark"] .sim-badge-editor {
+  background: color-mix(in srgb, #6ebe44 16%, transparent);
+  color: #6ebe44;
+  border-color: color-mix(in srgb, #6ebe44 40%, transparent);
 }
 .sim-share-user-info {
   display: flex;
