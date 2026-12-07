@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { confirmAction } from './ui-feedback.mjs?v=20261204-9';
+import { confirmAction } from './ui-feedback.mjs?v=20261207-3';
 
 let dialogEl = null;
 let modalState = {

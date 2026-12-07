@@ -1,7 +1,7 @@
 import { fetchExecutiveDashboard, fetchActiveUhes } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
 import { initializeAuthenticatedPage } from "./auth-session.js";
-import { createToast } from "./ui-feedback.mjs?v=20261204-9";
+import { createToast } from "./ui-feedback.mjs?v=20261207-3";
 
 const charts = [];
 let executiveData = null;

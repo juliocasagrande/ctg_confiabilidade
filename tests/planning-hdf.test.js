@@ -9,6 +9,7 @@ const planFields = { unitId: 7, typeId: 9, description: 'HDF mensal' };
 
 function mockPlanningRepository(current, targetState = 'Reprogramado', previousTypeId = 9) {
   const writtenPeriods = [];
+  const insertedPlans = [];
 
   class Request {
     inputs = {};
@@ -20,13 +21,17 @@ function mockPlanningRepository(current, targetState = 'Reprogramado', previousT
 
     async query(statement) {
       if (statement.includes('AS validUnit')) return { recordset: [{ validUnit: 1, validType: 1 }] };
+      if (statement.includes('INSERT INTO dbo.PLAN_MANUTENCAO') && statement.includes('RETORNO_DIARIO')) {
+        insertedPlans.push(this.inputs);
+        return { recordset: [{ planId: 4001, stateId: 1 }] };
+      }
       if (statement.includes('AS unitId, TIPO_ID AS typeId')) {
         return { recordset: [{ unitId: 7, typeId: previousTypeId }] };
       }
       if (statement.includes('SELECT @@ROWCOUNT')) return { recordset: [{ affected: 1 }] };
       if (statement.startsWith('SELECT PLAN_ID')) return { recordset: [{ PLAN_ID: 3532 }] };
       if (statement.includes('AS nextIndex')) {
-        return { recordsets: [[{ stateName: targetState }], [{ nextIndex: 2 }], [current]] };
+        return { recordsets: [[{ stateName: targetState }], [{ nextIndex: 2 }], current ? [current] : []] };
       }
       if (statement.includes('SET DIAS = @days')) {
         writtenPeriods.push(this.inputs);
@@ -50,7 +55,7 @@ function mockPlanningRepository(current, targetState = 'Reprogramado', previousT
       : { syncKpiProjectionsSafely: async () => {} }
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../backend/repositories/planningRepository'), 'utf8'), context);
-  return { ...context.module.exports, writtenPeriods };
+  return { ...context.module.exports, writtenPeriods, insertedPlans };
 }
 
 test('editing and rescheduling preserve the stored decimal duration of a planned HDF', async () => {
@@ -81,4 +86,79 @@ test('executed HDF uses actual timestamps even when the original plan has decima
   const repo = mockPlanningRepository({ typeCode: 'HDF', status: 'Planejado', durationDays: fractionalDays }, 'Executado');
   await repo.changePlanningState(3532, { ...dateFields, start: '2031-07-01T08:00', end: '2031-07-01T10:30' });
   assert.equal(repo.writtenPeriods[0].days, 2.5 / 24);
+});
+
+test('createPlanning preserves dailyReturn flag for duplicated and manual plannings', async () => {
+  const repoTrue = mockPlanningRepository(null, 'Planejado');
+  await repoTrue.createPlanning({
+    ...planFields,
+    start: '2027-04-01',
+    end: '2027-04-03',
+    dailyReturn: true
+  });
+  assert.equal(repoTrue.insertedPlans.length, 1);
+  assert.equal(repoTrue.insertedPlans[0].dailyReturn, 1);
+
+  const repoDefault = mockPlanningRepository(null, 'Planejado');
+  await repoDefault.createPlanning({
+    ...planFields,
+    start: '2027-04-01',
+    end: '2027-04-03'
+  });
+  assert.equal(repoDefault.insertedPlans.length, 1);
+  assert.equal(repoDefault.insertedPlans[0].dailyReturn, 0);
+});
+
+test('createPlanning and updatePlanning support manualHours precision, zero hours, clearManualHours, and bounds validation', async () => {
+  const exactHours = 4.09306528272586;
+  const repoManual = mockPlanningRepository(null, 'Planejado');
+  await repoManual.createPlanning({
+    ...planFields,
+    start: '2026-12-01',
+    end: '2026-12-01',
+    expurgoHoras: 0,
+    manualHours: exactHours
+  });
+  assert.equal(repoManual.writtenPeriods.length, 1);
+  assert.ok(Math.abs(repoManual.writtenPeriods[0].days - (exactHours / 24)) < 1e-12);
+
+  const repoZero = mockPlanningRepository({ typeCode: 'HDF', status: 'Planejado', durationDays: 1 }, 'Reprogramado');
+  await repoZero.updatePlanning(3532, {
+    ...planFields,
+    ...dateFields,
+    expurgoHoras: 0,
+    manualHours: 0
+  });
+  assert.equal(repoZero.writtenPeriods[0].days, 0);
+
+  const repoCleared = mockPlanningRepository({ typeCode: 'HDF', status: 'Planejado', durationDays: fractionalDays }, 'Reprogramado');
+  await repoCleared.updatePlanning(3532, {
+    ...planFields,
+    ...dateFields,
+    clearManualHours: true
+  });
+  assert.equal(repoCleared.writtenPeriods[0].days, 1);
+
+  const repoExceedPeriod = mockPlanningRepository(null, 'Planejado');
+  await assert.rejects(
+    () => repoExceedPeriod.createPlanning({
+      ...planFields,
+      start: '2026-12-01',
+      end: '2026-12-01',
+      manualHours: 25
+    }),
+    { statusCode: 400 }
+  );
+
+  const repoExceedExpurgo = mockPlanningRepository(null, 'Planejado');
+  await assert.rejects(
+    () => repoExceedExpurgo.createPlanning({
+      ...planFields,
+      start: '2026-12-01',
+      end: '2026-12-01',
+      expurgoHoras: 6,
+      manualHours: 4
+    }),
+    { statusCode: 400 }
+  );
 });

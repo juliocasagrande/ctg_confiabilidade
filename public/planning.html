@@ -17,12 +17,12 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261204-10" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261207-6" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/planning.js?v=20261204-10"></script>
+    <script type="module" src="/js/planning.js?v=20261207-6"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -144,6 +144,10 @@
             <label><span data-end-label>Término *</span><input name="end" type="date" required /></label>
             <p class="span-2 execution-time-hint" id="planning-execution-hint" hidden>Informe a data e hora real de início e término da execução para registrar o tempo efetivo.</p>
             <label class="span-2 edit-only"><span>Novo estado *</span><select name="stateId"></select><small>Selecione Planejado, Programado, Reprogramado, Executado ou Cancelado.</small></label>
+            <label class="span-2 planning-check-line" id="planning-manual-hours-wrap">
+              <input name="manualHoursEnabled" type="checkbox" />
+              <span>Inserir horas manualmente (sem cálculo automático de 24 h/dia)</span>
+            </label>
             <label><span>Horas expurgadas (h)</span><input name="expurgoHoras" type="number" min="0" step="any" value="0" placeholder="0" /></label>
             <label><span>Horas não expurgadas (h)</span><input name="naoExpurgoHoras" type="number" min="0" step="any" placeholder="0" /></label>
             <div class="span-2 hours-control-box" id="planning-hours-control" aria-live="polite">
@@ -225,6 +229,7 @@
           </p>
           <div class="gantt-confirm-compare" id="gantt-reschedule-compare"></div>
           <div class="form-grid">
+            <label class="span-2"><span>Unidade Geradora (UG) *</span><select name="unitId" required></select></label>
             <label><span>Início *</span><input name="start" type="date" required /></label>
             <label><span>Término *</span><input name="end" type="date" required /></label>
             <label class="span-2"><span>Novo estado *</span><select name="stateId" required></select></label>
@@ -235,6 +240,31 @@
         <footer class="dialog-actions">
           <button class="secondary-action" id="gantt-reschedule-cancel" type="button">Cancelar</button>
           <button class="primary-action" id="gantt-reschedule-confirm" type="submit">Confirmar reprogramação</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="state-dialog" id="gantt-duplicate-dialog" aria-labelledby="gantt-duplicate-title">
+      <form id="gantt-duplicate-form" method="dialog">
+        <header class="dialog-header">
+          <div><span>DUPLICAR EVENTO · PLANO OFICIAL</span><h2 id="gantt-duplicate-title">Duplicar planejamento (Ctrl+V)</h2></div>
+          <button class="dialog-close" id="gantt-duplicate-close" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="planning-dialog-body">
+          <p class="state-dialog-summary" id="gantt-duplicate-summary"></p>
+          <div class="form-grid">
+            <label><span>UHE *</span><select name="plantId" required></select></label>
+            <label><span>UG de destino *</span><select name="unitId" required></select></label>
+            <label class="span-2"><span>Descrição *</span><input name="description" maxlength="150" required /></label>
+            <label><span>Início *</span><input name="start" type="date" required /></label>
+            <label><span>Término *</span><input name="end" type="date" required /></label>
+            <label class="span-2"><span>Observação</span><textarea name="observation" rows="3" maxlength="4000"></textarea></label>
+          </div>
+          <p class="form-status" id="gantt-duplicate-status" role="alert"></p>
+        </div>
+        <footer class="dialog-actions">
+          <button class="secondary-action" id="gantt-duplicate-cancel" type="button">Cancelar</button>
+          <button class="primary-action" id="gantt-duplicate-confirm" type="submit">Confirmar duplicação</button>
         </footer>
       </form>
     </dialog>

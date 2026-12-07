@@ -1,4 +1,5 @@
 import { fetchWithRetry } from './http.js';
+import { bindGlobalModalEnterConfirm } from './ui-feedback.mjs?v=20261207-3';
 
 let currentUser = null;
 /** Consulta a fotografia da sessão; o servidor revalida permissões a cada operação. */
@@ -109,6 +110,7 @@ export async function initializeAuthenticatedPage() {
   document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element=>{element.hidden=true;});
   syncNavSectionsVisibility();
   bindSimNavSubmenus();
+  bindGlobalModalEnterConfirm();
   const response = await fetchWithRetry('/api/auth/session', {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin'

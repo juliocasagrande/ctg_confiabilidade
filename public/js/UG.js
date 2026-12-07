@@ -2,7 +2,7 @@ import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchUgDashboard } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
-import { createToast } from './ui-feedback.mjs?v=20261204-9';
+import { createToast } from './ui-feedback.mjs?v=20261207-3';
 import { tooltipChrome, buildAxisTooltipFormatter, buildItemTooltipFormatter } from './chart-tooltip.mjs?v=20261203-1';
 
 let ugData = null;

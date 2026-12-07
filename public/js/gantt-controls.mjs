@@ -1,4 +1,4 @@
-import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261204-6';
+import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261207-4';
 
 const maintenanceTypes = new Map([
   ['MOD', ['Modernização', '#808080']],
@@ -13,18 +13,37 @@ const maintenanceTypes = new Map([
   ['PRED', ['Manutenção preditiva', '#00B0F0']]
 ]);
 
+function normalizeMaintenanceCode(code) {
+  return String(code ?? '').trim().toUpperCase().replace(/[.\s]/g, '');
+}
+
 function maintenanceType(code) {
-  const normalized = String(code ?? '').trim().toUpperCase().replace(/[.\s]/g, '');
-  return maintenanceTypes.get(normalized);
+  return maintenanceTypes.get(normalizeMaintenanceCode(code));
 }
 
 export function maintenanceBarColor(code) {
   return maintenanceType(code)?.[1] ?? 'var(--gantt-other-type)';
 }
 
+/** Retorna apenas as entradas de legenda cujos tipos estão presentes na lista exibida. */
+export function maintenanceLegendEntries(types = []) {
+  const present = new Set();
+  let hasOther = false;
+  for (const code of types) {
+    const normalized = normalizeMaintenanceCode(code);
+    if (maintenanceTypes.has(normalized)) present.add(normalized);
+    else hasOther = true;
+  }
+  const entries = [...maintenanceTypes.entries()]
+    .filter(([key]) => present.has(key))
+    .map(([, entry]) => entry);
+  if (hasOther) entries.push(['Outros tipos', 'var(--gantt-other-type)']);
+  return entries;
+}
+
 export function renderMaintenanceLegend(container, types = []) {
-  const entries = [...maintenanceTypes.values()];
-  if (types.some((code) => !maintenanceType(code))) entries.push(['Outros tipos', 'var(--gantt-other-type)']);
+  const entries = maintenanceLegendEntries(types);
+  container.hidden = entries.length === 0;
   container.replaceChildren(...entries.map(([name, color]) => {
     const entry = document.createElement('span');
     const swatch = document.createElement('i');

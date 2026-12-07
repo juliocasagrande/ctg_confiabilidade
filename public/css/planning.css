@@ -420,6 +420,9 @@
   border-bottom: 1px solid var(--color-outline-variant);
   background: var(--color-surface-container-low);
 }
+.type-legend[hidden] {
+  display: none;
+}
 .type-sample {
   width: 25px;
   height: 8px;
@@ -670,6 +673,40 @@ body.is-gantt-dragging .gantt-tooltip {
   outline: 2px dashed var(--color-primary);
   outline-offset: 1px;
 }
+.gantt-bar.is-moved-away {
+  opacity: 0;
+  pointer-events: none;
+}
+.gantt-bar.is-drag-proxy {
+  pointer-events: none;
+}
+.gantt-bar.is-gantt-copied {
+  z-index: 6;
+  outline: 2px dashed var(--color-primary);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 26%, transparent);
+}
+.gantt-bar.is-gantt-cut {
+  z-index: 6;
+  opacity: 0.55;
+  outline: 2px dashed var(--color-warning, #f59721);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #f59721 24%, transparent);
+}
+.gantt-row.is-gantt-drop-target {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+.gantt-row.is-gantt-drop-target .gantt-label {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-container-low));
+}
+.gantt-row.is-gantt-drop-forbidden {
+  background: color-mix(in srgb, var(--color-error) 10%, transparent);
+  cursor: not-allowed;
+}
+.gantt-row.is-gantt-drop-forbidden .gantt-label {
+  background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface-container-low));
+}
 .gantt-bar-ghost {
   position: absolute;
   z-index: 1;
@@ -728,6 +765,14 @@ body.is-gantt-dragging .gantt-tooltip {
   font-size: 12.5px;
 }
 .gantt-confirm-slot.is-next strong {
+  color: var(--color-primary);
+}
+.gantt-confirm-ug {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+.gantt-confirm-slot.is-next .gantt-confirm-ug {
   color: var(--color-primary);
 }
 .gantt-confirm-arrow {
@@ -1133,6 +1178,31 @@ body.is-gantt-dragging .gantt-tooltip {
 }
 .edit-only[hidden] {
   display: none;
+}
+.form-grid .planning-check-line {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: fit-content;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-on-surface);
+  cursor: pointer;
+}
+.form-grid .planning-check-line[hidden] {
+  display: none;
+}
+.form-grid .planning-check-line input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--color-primary);
+  cursor: pointer;
 }
 .execution-time-hint {
   margin: -6px 0 0;

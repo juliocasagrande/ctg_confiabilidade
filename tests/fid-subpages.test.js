@@ -813,3 +813,811 @@ test('buildMonthlyFlowEventsIndex classifica eventos oficiais TIPO=HDF como cate
   assert.equal(hdfEv.prog, 0);
   assert.ok(Math.abs(hdfEv.forc - 6.607955) < 1e-6);
 });
+
+function createMockGanttDom() {
+  const makeClassList = () => {
+    const set = new Set();
+    return {
+      add: (...names) => names.forEach((n) => set.add(n)),
+      remove: (...names) => names.forEach((n) => set.delete(n)),
+      toggle: (name, force) => {
+        if (force === undefined) {
+          if (set.has(name)) { set.delete(name); return false; }
+          set.add(name); return true;
+        }
+        if (force) set.add(name);
+        else set.delete(name);
+        return Boolean(force);
+      },
+      contains: (name) => set.has(name)
+    };
+  };
+
+  const makeEl = (tagName, { classes = [], dataset = {}, rect = { left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20 } } = {}) => {
+    const listeners = new Map();
+    const styles = new Map();
+    const classList = makeClassList();
+    classes.forEach((c) => classList.add(c));
+    const el = {
+      tagName: tagName.toUpperCase(),
+      dataset: { ...dataset },
+      classList,
+      children: [],
+      parentNode: null,
+      isConnected: true,
+      style: {
+        setProperty: (k, v) => styles.set(k, String(v)),
+        getPropertyValue: (k) => styles.get(k) || '',
+        left: '',
+        top: ''
+      },
+      get className() {
+        return '';
+      },
+      set className(val) {
+        String(val).split(/\s+/).filter(Boolean).forEach((c) => classList.add(c));
+      },
+      getBoundingClientRect: () => ({ ...rect }),
+      appendChild: (child) => {
+        child.parentNode = el;
+        el.children.push(child);
+        return child;
+      },
+      remove: () => {
+        if (el.parentNode) {
+          el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
+          el.parentNode = null;
+        }
+      },
+      addEventListener: (type, fn) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener: (type, fn) => {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatch: (type, event = {}) => {
+        const evt = {
+          preventDefault: () => { evt.defaultPrevented = true; },
+          stopPropagation: () => {},
+          target: el,
+          ...event
+        };
+        for (const fn of (listeners.get(type) || [])) fn(evt);
+        return evt;
+      },
+      closest: (selector) => {
+        const tokens = String(selector).split(',').map((s) => s.trim());
+        let cur = el;
+        while (cur) {
+          for (const tok of tokens) {
+            if (tok.startsWith('.') && cur.classList.contains(tok.slice(1))) return cur;
+            if (tok === '[data-gantt-draggable="1"]' && cur.dataset?.ganttDraggable === '1') return cur;
+            if (tok === '[data-gantt-item]' && cur.dataset?.ganttItem != null) return cur;
+            if (tok.toUpperCase() === cur.tagName) return cur;
+          }
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector: (selector) => el.querySelectorAll(selector)[0] || null,
+      querySelectorAll: (selector) => {
+        const out = [];
+        const match = (node) => {
+          if (selector.startsWith('.')) return node.classList.contains(selector.slice(1));
+          if (selector === '[data-gantt-item]') return node.dataset?.ganttItem != null;
+          return false;
+        };
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (match(child)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(el);
+        return out;
+      }
+    };
+    return el;
+  };
+
+  const winListeners = new Map();
+  const docListeners = new Map();
+  let openDialogs = 0;
+
+  const body = makeEl('body');
+  const container = makeEl('div', { classes: ['gantt-scroll'], rect: { left: 0, top: 0, width: 800, height: 400, right: 800, bottom: 400 } });
+  const root = makeEl('div', { classes: ['gantt'] });
+  container.appendChild(root);
+
+  const row1 = makeEl('div', { classes: ['gantt-row'], dataset: { unitId: '101', plantId: '10' }, rect: { left: 0, top: 40, width: 800, height: 52, right: 800, bottom: 92 } });
+  const track1 = makeEl('div', { classes: ['gantt-track'], rect: { left: 200, top: 40, width: 600, height: 52, right: 800, bottom: 92 } });
+  const bar1 = makeEl('button', { classes: ['gantt-bar'], dataset: { ganttDraggable: '1', ganttItem: '1' }, rect: { left: 250, top: 57, width: 60, height: 18, right: 310, bottom: 75 } });
+  bar1.style.setProperty('--start', '10%');
+  bar1.style.setProperty('--width', '10%');
+  track1.appendChild(bar1);
+  row1.appendChild(track1);
+
+  const row2 = makeEl('div', { classes: ['gantt-row'], dataset: { unitId: '102', plantId: '10' }, rect: { left: 0, top: 92, width: 800, height: 52, right: 800, bottom: 144 } });
+  const track2 = makeEl('div', { classes: ['gantt-track'], rect: { left: 200, top: 92, width: 600, height: 52, right: 800, bottom: 144 } });
+  row2.appendChild(track2);
+
+  const row3 = makeEl('div', { classes: ['gantt-row'], dataset: { unitId: '201', plantId: '20' }, rect: { left: 0, top: 144, width: 800, height: 52, right: 800, bottom: 196 } });
+  const track3 = makeEl('div', { classes: ['gantt-track'], rect: { left: 200, top: 144, width: 600, height: 52, right: 800, bottom: 196 } });
+  row3.appendChild(track3);
+
+  root.appendChild(row1);
+  root.appendChild(row2);
+  root.appendChild(row3);
+
+  const mockWindow = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    setTimeout: () => 0,
+    getSelection: () => ({ toString: () => '' }),
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, new Set());
+      winListeners.get(type).add(fn);
+    },
+    removeEventListener: (type, fn) => winListeners.get(type)?.delete(fn),
+    dispatch: (type, event = {}) => {
+      const evt = { preventDefault: () => { evt.defaultPrevented = true; }, ...event };
+      for (const fn of [...(winListeners.get(type) || [])]) fn(evt);
+      return evt;
+    }
+  };
+
+  const mockDocument = {
+    body,
+    activeElement: null,
+    createElement: (tag) => makeEl(tag),
+    querySelector: (selector) => {
+      if (selector === 'dialog[open]') return openDialogs > 0 ? {} : null;
+      return null;
+    },
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener: (type, fn) => docListeners.get(type)?.delete(fn),
+    dispatch: (type, event = {}) => {
+      const evt = { preventDefault: () => { evt.defaultPrevented = true; }, ...event };
+      for (const fn of [...(docListeners.get(type) || [])]) fn(evt);
+      return evt;
+    }
+  };
+
+  return {
+    container,
+    root,
+    row1,
+    track1,
+    bar1,
+    row2,
+    track2,
+    row3,
+    track3,
+    mockWindow,
+    mockDocument,
+    setOpenDialogs: (n) => { openDialogs = n; }
+  };
+}
+
+test('findRowAtClientY, formatDragBadgeText, and shouldIgnoreClipboardShortcut handle cross-UG and clipboard guards', async () => {
+  const { findRowAtClientY, formatDragBadgeText, shouldIgnoreClipboardShortcut } = await ganttDragPromise;
+
+  const rows = [
+    { id: 'r1', getBoundingClientRect: () => ({ top: 100, bottom: 152 }) },
+    { id: 'r2', getBoundingClientRect: () => ({ top: 152, bottom: 204 }) }
+  ];
+  assert.equal(findRowAtClientY(rows, 99), null);
+  assert.equal(findRowAtClientY(rows, 120).id, 'r1');
+  assert.equal(findRowAtClientY(rows, 180).id, 'r2');
+  assert.equal(findRowAtClientY(rows, 205), null);
+
+  const samePlantMove = formatDragBadgeText(
+    { start: '2027-04-10', end: '2027-04-12', deltaDays: 0, durationDays: 3, changed: false },
+    'move',
+    {
+      origTarget: { key: '10:101', plantId: 10, label: 'UHE Jupiá / UG-01', shortLabel: 'UG-01' },
+      nextTarget: { key: '10:102', plantId: 10, label: 'UHE Jupiá / UG-02', shortLabel: 'UG-02' }
+    }
+  );
+  assert.equal(samePlantMove, 'UG-01 → UG-02 · 10/04/2027 → 12/04/2027 (mesmas datas)');
+
+  const crossPlantShifted = formatDragBadgeText(
+    { start: '2027-04-15', end: '2027-04-17', deltaDays: 5, durationDays: 3, changed: true },
+    'move',
+    {
+      origTarget: { key: '10:101', plantId: 10, label: 'Jupiá / UG-01', shortLabel: 'UG-01' },
+      nextTarget: { key: '20:201', plantId: 20, label: 'Ilha / UG-01', shortLabel: 'UG-01' }
+    }
+  );
+  assert.equal(crossPlantShifted, 'Jupiá / UG-01 → Ilha / UG-01 · 15/04/2027 → 17/04/2027 (+5 d)');
+
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, key: 'c' }, { isCopy: true, hasOpenDialog: () => false, selectionText: '' }), false);
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, key: 'c' }, { isCopy: true, hasOpenDialog: () => true, selectionText: '' }), true);
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, key: 'c' }, { isCopy: true, hasOpenDialog: () => false, selectionText: 'texto' }), true);
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, key: 'v' }, { isCopy: false, hasOpenDialog: () => false, selectionText: 'texto' }), false);
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, key: 'c', target: { tagName: 'INPUT' } }, { hasOpenDialog: () => false, selectionText: '' }), true);
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, shiftKey: true, key: 'c' }, { hasOpenDialog: () => false, selectionText: '' }), true);
+  assert.equal(shouldIgnoreClipboardShortcut({ ctrlKey: true, key: 'c' }, { isActive: () => false, hasOpenDialog: () => false, selectionText: '' }), true);
+});
+
+test('attachGanttDrag supports vertical cross-UG drag with preserved dates, forbidden rows, and resize lock', async () => {
+  const { attachGanttDrag } = await ganttDragPromise;
+  const dom = createMockGanttDom();
+  const prevWindow = global.window;
+  const prevDocument = global.document;
+  global.window = dom.mockWindow;
+  global.document = dom.mockDocument;
+
+  try {
+    const item = { id: 1, start: '2027-03-01', end: '2027-03-05', unitId: 101, plantId: 10 };
+    const drops = [];
+    attachGanttDrag({
+      container: dom.container,
+      year: 2027,
+      getItem: () => item,
+      getRowTarget: (row) => {
+        if (!row || row.dataset.plantId === '20') return null;
+        return { key: `${row.dataset.plantId}:${row.dataset.unitId}`, unitId: Number(row.dataset.unitId), shortLabel: `UG-${row.dataset.unitId}` };
+      },
+      onDrop: (payload) => drops.push(payload)
+    });
+
+    // 1) Pure vertical drag from row1 (top 40..92) to row2 (top 92..144) with dx = 0
+    dom.root.dispatch('pointerdown', { button: 0, pointerId: 1, clientX: 280, clientY: 66, target: dom.bar1 });
+    dom.mockWindow.dispatch('pointermove', { clientX: 280, clientY: 118 });
+    assert.equal(dom.row2.classList.contains('is-gantt-drop-target'), true);
+    assert.equal(dom.bar1.classList.contains('is-moved-away'), true);
+    assert.equal(dom.track2.children.length, 1);
+
+    dom.mockWindow.dispatch('pointerup');
+    assert.equal(drops.length, 1);
+    assert.equal(drops[0].targetChanged, true);
+    assert.equal(drops[0].origTarget.unitId, 101);
+    assert.equal(drops[0].target.unitId, 102);
+    assert.equal(drops[0].newStart, '2027-03-01');
+    assert.equal(drops[0].newEnd, '2027-03-05');
+
+    // Calling revert() cleans proxy, ghost, and highlight classes
+    drops[0].revert();
+    assert.equal(dom.track2.children.length, 0);
+    assert.equal(dom.row2.classList.contains('is-gantt-drop-target'), false);
+    assert.equal(dom.bar1.classList.contains('is-moved-away'), false);
+
+    // 2) Dragging onto forbidden row (plantId=20) blocks drop
+    dom.root.dispatch('pointerdown', { button: 0, pointerId: 2, clientX: 280, clientY: 66, target: dom.bar1 });
+    dom.mockWindow.dispatch('pointermove', { clientX: 280, clientY: 165 });
+    assert.equal(dom.row3.classList.contains('is-gantt-drop-forbidden'), true);
+    dom.mockWindow.dispatch('pointerup');
+    assert.equal(drops.length, 1);
+    assert.equal(dom.row3.classList.contains('is-gantt-drop-forbidden'), false);
+
+    // 3) Resize edge (offsetX <= 6px on bar left=250) locks to original row even if Y moves onto row2
+    dom.root.dispatch('pointerdown', { button: 0, pointerId: 3, clientX: 252, clientY: 66, target: dom.bar1 });
+    dom.mockWindow.dispatch('pointermove', { clientX: 280, clientY: 118 });
+    dom.mockWindow.dispatch('pointerup');
+    assert.equal(drops.length, 2);
+    assert.equal(drops[1].mode, 'resize-start');
+    assert.equal(drops[1].targetChanged, false);
+    assert.equal(drops[1].target.unitId, 101);
+  } finally {
+    if (prevWindow === undefined) delete global.window;
+    else global.window = prevWindow;
+    if (prevDocument === undefined) delete global.document;
+    else global.document = prevDocument;
+  }
+});
+
+test('attachGanttClipboard handles Ctrl+C, multi-row Ctrl+V, forbidden rows, Escape, and open dialogs', async () => {
+  const { attachGanttClipboard } = await ganttDragPromise;
+  const dom = createMockGanttDom();
+  const prevWindow = global.window;
+  const prevDocument = global.document;
+  global.window = dom.mockWindow;
+  global.document = dom.mockDocument;
+
+  try {
+    const item = { id: 1, description: 'MPP1 Teste' };
+    const copies = [];
+    const pastes = [];
+
+    const clipboard = attachGanttClipboard({
+      container: dom.container,
+      isActive: () => true,
+      barSelector: '[data-gantt-item]',
+      getItemKey: (bar) => bar.dataset.ganttItem,
+      getItem: (bar) => (bar.dataset.ganttItem === '1' ? item : null),
+      getRowTarget: (row) => (row.dataset.plantId === '20' ? null : { unitId: Number(row.dataset.unitId) }),
+      onCopy: (info) => copies.push(info),
+      onPaste: (info) => pastes.push(info)
+    });
+
+    // Hover bar1 and press Ctrl+C
+    dom.container.dispatch('pointermove', { target: dom.bar1 });
+    const copyEvt = dom.mockDocument.dispatch('keydown', { key: 'c', ctrlKey: true });
+    assert.equal(copyEvt.defaultPrevented, true);
+    assert.equal(copies.length, 1);
+    assert.equal(dom.bar1.classList.contains('is-gantt-copied'), true);
+
+    // Move pointer to row2 and press Ctrl+V
+    dom.container.dispatch('pointermove', { target: dom.track2 });
+    const pasteEvt1 = dom.mockDocument.dispatch('keydown', { key: 'v', ctrlKey: true });
+    assert.equal(pasteEvt1.defaultPrevented, true);
+    assert.equal(pastes.length, 1);
+    assert.equal(pastes[0].forbiddenRow, false);
+    assert.equal(pastes[0].target.unitId, 102);
+
+    // Press Ctrl+V again on row1 (repeatable paste)
+    dom.container.dispatch('pointermove', { target: dom.track1 });
+    dom.mockDocument.dispatch('keydown', { key: 'v', ctrlKey: true });
+    assert.equal(pastes.length, 2);
+    assert.equal(pastes[1].target.unitId, 101);
+
+    // Paste onto forbidden row3
+    dom.container.dispatch('pointermove', { target: dom.track3 });
+    dom.mockDocument.dispatch('keydown', { key: 'v', ctrlKey: true });
+    assert.equal(pastes.length, 3);
+    assert.equal(pastes[2].forbiddenRow, true);
+    assert.equal(pastes[2].target, null);
+
+    // Open dialog blocks Ctrl+V
+    dom.setOpenDialogs(1);
+    const blockedEvt = dom.mockDocument.dispatch('keydown', { key: 'v', ctrlKey: true });
+    assert.equal(blockedEvt.defaultPrevented, undefined);
+    assert.equal(pastes.length, 3);
+    dom.setOpenDialogs(0);
+
+    // Escape clears copied highlight
+    dom.mockDocument.dispatch('keydown', { key: 'Escape' });
+    assert.equal(clipboard.getCopied(), null);
+    assert.equal(dom.bar1.classList.contains('is-gantt-copied'), false);
+
+    clipboard.destroy();
+  } finally {
+    if (prevWindow === undefined) delete global.window;
+    else global.window = prevWindow;
+    if (prevDocument === undefined) delete global.document;
+    else global.document = prevDocument;
+  }
+});
+
+test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação Ctrl+C/V e cache-busters sincronizados', () => {
+  const planningHtml = fs.readFileSync(path.resolve(__dirname, '../public/planning.html'), 'utf8');
+  const planningJs = fs.readFileSync(path.resolve(__dirname, '../public/js/planning.js'), 'utf8');
+  const scenarioHtml = fs.readFileSync(path.resolve(__dirname, '../public/fid-scenario-planning.html'), 'utf8');
+  const scenarioJs = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-scenario-planning.js'), 'utf8');
+  const controlsMjs = fs.readFileSync(path.resolve(__dirname, '../public/js/gantt-controls.mjs'), 'utf8');
+
+  // HTML structure & CSP compliance
+  assert.equal(planningHtml.includes('id="gantt-duplicate-dialog"'), true);
+  assert.equal(planningHtml.includes('id="gantt-duplicate-form"'), true);
+  assert.match(planningHtml, /id="gantt-reschedule-form"[\s\S]*name="unitId"/);
+  assert.match(scenarioHtml, /id="form-sp-reschedule"[\s\S]*name="ug"/);
+  assert.equal(/\son[a-z]+\s*=/i.test(planningHtml), false);
+  assert.equal(/\son[a-z]+\s*=/i.test(scenarioHtml), false);
+
+  // JS integration
+  assert.equal(planningJs.includes('attachGanttClipboard('), true);
+  assert.equal(planningJs.includes('getRowTarget: getPlanningRowTarget'), true);
+  assert.equal(planningJs.includes('openGanttDuplicateDialog('), true);
+  assert.equal(planningJs.includes('dailyReturn: Boolean(source.dailyReturn)'), true);
+  assert.equal(scenarioJs.includes('attachGanttClipboard('), true);
+  assert.equal(scenarioJs.includes('getRowTarget: getScenarioRowTarget'), true);
+  assert.equal(scenarioJs.includes('duplicateMaintenanceInScenario('), true);
+
+  // Cache-buster sync
+  const uiVersion = '20261207-3';
+  const ganttDragVersion = '20261207-4';
+  const legendVersion = '20261207-5';
+  const manualVersion = '20261207-6';
+  assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
+  assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
+  assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${legendVersion}`), true);
+  assert.equal(planningJs.includes(`./ui-feedback.mjs?v=${uiVersion}`), true);
+  assert.equal(scenarioJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
+  assert.equal(scenarioJs.includes(`./gantt-controls.mjs?v=${legendVersion}`), true);
+  assert.equal(scenarioJs.includes(`./ui-feedback.mjs?v=${uiVersion}`), true);
+  assert.equal(planningHtml.includes(`/css/planning.css?v=${manualVersion}`), true);
+  assert.equal(planningHtml.includes(`/js/planning.js?v=${manualVersion}`), true);
+  assert.equal(scenarioHtml.includes(`/css/planning.css?v=${manualVersion}`), true);
+  assert.equal(scenarioHtml.includes(`/js/fid-scenario-planning.js?v=${legendVersion}`), true);
+
+  // Manual hours checkbox & high-precision inputs
+  const simulatorHtml = fs.readFileSync(path.resolve(__dirname, '../public/fid-simulator.html'), 'utf8');
+  assert.equal(planningHtml.includes('id="planning-manual-hours-wrap"'), true);
+  assert.equal(planningHtml.includes('name="manualHoursEnabled"'), true);
+  assert.equal(planningJs.includes('manualHours:'), true);
+  assert.equal(scenarioHtml.includes('id="sp-ev-horas" type="number" min="0" step="any"'), true);
+  assert.equal(scenarioHtml.includes('id="sp-ev-expurgo" type="number" min="0" step="any"'), true);
+  assert.equal(simulatorHtml.includes('step="any" min="0" name="horas_brutas" id="ev-horas-brutas"'), true);
+  assert.equal(simulatorHtml.includes('step="any" min="0" name="expurgo_horas" id="ev-expurgo"'), true);
+
+  // Shortcuts Ctrl+X, Ctrl+Z, Ctrl+S, Delete & global modal Enter confirmation
+  const authSessionJs = fs.readFileSync(path.resolve(__dirname, '../public/js/auth-session.js'), 'utf8');
+  const uiFeedbackJs = fs.readFileSync(path.resolve(__dirname, '../public/js/ui-feedback.mjs'), 'utf8');
+  assert.equal(planningJs.includes('onCut:'), true);
+  assert.equal(planningJs.includes('onDelete:'), true);
+  assert.equal(planningJs.includes('onUndo:'), true);
+  assert.equal(planningJs.includes('onSave:'), true);
+  assert.equal(planningJs.includes('undoLastPlanningAction'), true);
+  assert.equal(scenarioJs.includes('onCut:'), true);
+  assert.equal(scenarioJs.includes('onDelete:'), true);
+  assert.equal(scenarioJs.includes('onUndo: undoLastScenarioAction'), true);
+  assert.equal(scenarioJs.includes('onSave: handleScenarioSaveShortcut'), true);
+  assert.equal(scenarioJs.includes('moveMaintenanceInScenario'), true);
+  assert.equal(authSessionJs.includes(`import { bindGlobalModalEnterConfirm } from './ui-feedback.mjs?v=${uiVersion}';`), true);
+  assert.equal(authSessionJs.includes('bindGlobalModalEnterConfirm();'), true);
+  assert.equal(uiFeedbackJs.includes('export function bindGlobalModalEnterConfirm'), true);
+});
+
+test('attachGanttClipboard supports Ctrl+X (cut), Ctrl+Z (undo), and Ctrl+S (save)', async () => {
+  const { attachGanttClipboard } = await ganttDragPromise;
+  const dom = createMockGanttDom();
+  const prevWindow = global.window;
+  const prevDocument = global.document;
+  global.window = dom.mockWindow;
+  global.document = dom.mockDocument;
+
+  try {
+    const item = { id: 1, description: 'MPP1 Corte' };
+    const cuts = [];
+    const pastes = [];
+    let undoCount = 0;
+    let saveCount = 0;
+
+    const clipboard = attachGanttClipboard({
+      container: dom.container,
+      isActive: () => true,
+      canUndo: () => true,
+      canSave: () => true,
+      barSelector: '[data-gantt-item]',
+      getItemKey: (bar) => bar.dataset.ganttItem,
+      getItem: (bar) => (bar.dataset.ganttItem === '1' ? item : null),
+      getRowTarget: (row) => ({ unitId: Number(row.dataset.unitId) }),
+      onCopy: () => {},
+      onCut: (info) => cuts.push(info),
+      onPaste: (info) => {
+        pastes.push(info);
+        if (info.mode === 'cut') info.clearClipboard();
+      },
+      onUndo: () => { undoCount += 1; },
+      onSave: () => { saveCount += 1; }
+    });
+
+    // Ctrl+C then Ctrl+X switches highlight from copied to cut
+    dom.container.dispatch('pointermove', { target: dom.bar1 });
+    dom.mockDocument.dispatch('keydown', { key: 'c', ctrlKey: true });
+    assert.equal(dom.bar1.classList.contains('is-gantt-copied'), true);
+
+    const cutEvt = dom.mockDocument.dispatch('keydown', { key: 'x', ctrlKey: true });
+    assert.equal(cutEvt.defaultPrevented, true);
+    assert.equal(cuts.length, 1);
+    assert.equal(cuts[0].mode, 'cut');
+    assert.equal(dom.bar1.classList.contains('is-gantt-copied'), false);
+    assert.equal(dom.bar1.classList.contains('is-gantt-cut'), true);
+
+    // Ctrl+V triggers cut paste and clearClipboard clears .is-gantt-cut
+    dom.container.dispatch('pointermove', { target: dom.track2 });
+    dom.mockDocument.dispatch('keydown', { key: 'v', ctrlKey: true });
+    assert.equal(pastes.length, 1);
+    assert.equal(pastes[0].mode, 'cut');
+    assert.equal(pastes[0].target.unitId, 102);
+    assert.equal(dom.bar1.classList.contains('is-gantt-cut'), false);
+
+    // Ctrl+Z triggers onUndo, but ignores Shift+Ctrl+Z, inputs, and open dialogs
+    const undoEvt = dom.mockDocument.dispatch('keydown', { key: 'z', ctrlKey: true });
+    assert.equal(undoEvt.defaultPrevented, true);
+    assert.equal(undoCount, 1);
+
+    dom.mockDocument.dispatch('keydown', { key: 'z', ctrlKey: true, shiftKey: true });
+    assert.equal(undoCount, 1);
+
+    dom.mockDocument.dispatch('keydown', { key: 'z', ctrlKey: true, target: { tagName: 'INPUT' } });
+    assert.equal(undoCount, 1);
+
+    dom.setOpenDialogs(1);
+    dom.mockDocument.dispatch('keydown', { key: 'z', ctrlKey: true });
+    assert.equal(undoCount, 1);
+
+    // Ctrl+S defers when dialog is open and invokes onSave when closed
+    const saveBlocked = dom.mockDocument.dispatch('keydown', { key: 's', ctrlKey: true });
+    assert.equal(saveBlocked.defaultPrevented, undefined);
+    assert.equal(saveCount, 0);
+
+    dom.setOpenDialogs(0);
+    const saveEvt = dom.mockDocument.dispatch('keydown', { key: 's', ctrlKey: true });
+    assert.equal(saveEvt.defaultPrevented, true);
+    assert.equal(saveCount, 1);
+
+    clipboard.destroy();
+  } finally {
+    if (prevWindow === undefined) delete global.window;
+    else global.window = prevWindow;
+    if (prevDocument === undefined) delete global.document;
+    else global.document = prevDocument;
+  }
+});
+
+test('attachGanttClipboard supports Delete key with permission, input, dialog, and clipboard guards', async () => {
+  const { attachGanttClipboard } = await ganttDragPromise;
+  const dom = createMockGanttDom();
+  const prevWindow = global.window;
+  const prevDocument = global.document;
+  global.window = dom.mockWindow;
+  global.document = dom.mockDocument;
+
+  try {
+    let allowDelete = true;
+    const item = { id: 1, description: 'MPP1 Excluir' };
+    const deletes = [];
+
+    const clipboard = attachGanttClipboard({
+      container: dom.container,
+      isActive: () => true,
+      barSelector: '[data-gantt-item]',
+      getItemKey: (bar) => bar.dataset.ganttItem,
+      getItem: (bar) => (bar.dataset.ganttItem === '1' ? item : null),
+      canDelete: () => allowDelete,
+      onCopy: () => {},
+      onDelete: (info) => {
+        deletes.push(info);
+        if (!info.denied) info.clearClipboardIfMatches();
+      }
+    });
+
+    // No hovered/focused bar -> Delete does nothing and does not preventDefault
+    const emptyDel = dom.mockDocument.dispatch('keydown', { key: 'Delete' });
+    assert.equal(emptyDel.defaultPrevented, undefined);
+    assert.equal(deletes.length, 0);
+
+    // Hover bar1, copy it, then press Delete -> fires onDelete and clears matching clipboard
+    dom.container.dispatch('pointermove', { target: dom.bar1 });
+    dom.mockDocument.dispatch('keydown', { key: 'c', ctrlKey: true });
+    assert.equal(dom.bar1.classList.contains('is-gantt-copied'), true);
+
+    const delEvt = dom.mockDocument.dispatch('keydown', { key: 'Delete' });
+    assert.equal(delEvt.defaultPrevented, true);
+    assert.equal(deletes.length, 1);
+    assert.equal(deletes[0].denied, false);
+    assert.equal(deletes[0].key, '1');
+    assert.equal(dom.bar1.classList.contains('is-gantt-copied'), false);
+
+    // Modifiers, input target, and open dialog are ignored
+    const modDel = dom.mockDocument.dispatch('keydown', { key: 'Delete', ctrlKey: true });
+    assert.equal(modDel.defaultPrevented, undefined);
+    const inputDel = dom.mockDocument.dispatch('keydown', { key: 'Delete', target: { tagName: 'INPUT' } });
+    assert.equal(inputDel.defaultPrevented, undefined);
+    dom.setOpenDialogs(1);
+    const dlgDel = dom.mockDocument.dispatch('keydown', { key: 'Delete' });
+    assert.equal(dlgDel.defaultPrevented, undefined);
+    dom.setOpenDialogs(0);
+    assert.equal(deletes.length, 1);
+
+    // Disallowed bar triggers onDelete with denied: true
+    allowDelete = false;
+    const deniedDel = dom.mockDocument.dispatch('keydown', { key: 'Delete' });
+    assert.equal(deniedDel.defaultPrevented, true);
+    assert.equal(deletes.length, 2);
+    assert.equal(deletes[1].denied, true);
+
+    clipboard.destroy();
+  } finally {
+    if (prevWindow === undefined) delete global.window;
+    else global.window = prevWindow;
+    if (prevDocument === undefined) delete global.document;
+    else global.document = prevDocument;
+  }
+});
+
+test('bindGlobalModalEnterConfirm confirms form/primary/read-only modals on Enter and Ctrl+S while preserving exceptions', async () => {
+  const { findModalConfirmAction, confirmOpenModal, bindGlobalModalEnterConfirm } = await import('../public/js/ui-feedback.mjs');
+
+  const makeModalNode = (tagName, opts = {}) => {
+    const node = {
+      tagName: tagName.toUpperCase(),
+      type: opts.type || '',
+      value: opts.value || '',
+      disabled: Boolean(opts.disabled),
+      hidden: Boolean(opts.hidden),
+      className: opts.className || '',
+      attrs: { ...(opts.attrs || {}) },
+      children: [],
+      parentNode: null,
+      clicks: 0,
+      submittedWith: [],
+      contains: (other) => {
+        let cur = other;
+        while (cur) {
+          if (cur === node) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      append: (...kids) => kids.forEach((k) => { k.parentNode = node; node.children.push(k); }),
+      click: () => { node.clicks += 1; },
+      requestSubmit: (btn) => { node.submittedWith.push(btn); },
+      closest: (selector) => {
+        const parts = selector.split(',').map((s) => s.trim());
+        let cur = node;
+        while (cur) {
+          for (const sel of parts) {
+            if (sel === 'form' && cur.tagName === 'FORM') return cur;
+            if (sel === '[hidden]' && cur.hidden) return cur;
+            if (sel === 'button' && cur.tagName === 'BUTTON') return cur;
+            if (sel === 'summary' && cur.tagName === 'SUMMARY') return cur;
+            if (sel === '[role="button"]' && cur.attrs.role === 'button') return cur;
+            if (sel === 'a[href]' && cur.tagName === 'A' && cur.attrs.href != null) return cur;
+          }
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelectorAll: (selector) => {
+        const parts = selector.split(',').map((s) => s.trim());
+        const out = [];
+        const matches = (el) => parts.some((sel) => {
+          if (sel === 'footer') return el.tagName === 'FOOTER';
+          if (sel === '.dialog-actions') return el.className.includes('dialog-actions');
+          if (sel === '.sim-dialog-footer') return el.className.includes('sim-dialog-footer');
+          if (sel === '.mpp-dialog-footer') return el.className.includes('mpp-dialog-footer');
+          if (sel === '.ctg-confirm-actions') return el.className.includes('ctg-confirm-actions');
+          if (sel === 'button[type="submit"][value="confirm"]') return el.tagName === 'BUTTON' && el.type === 'submit' && el.value === 'confirm';
+          if (sel === 'button[type="submit"]:not([value="cancel"])') return el.tagName === 'BUTTON' && el.type === 'submit' && el.value !== 'cancel';
+          if (sel === 'input[type="submit"]') return el.tagName === 'INPUT' && el.type === 'submit';
+          if (sel === 'button.primary-action') return el.tagName === 'BUTTON' && el.className.includes('primary-action');
+          if (sel === 'button.primary-button') return el.tagName === 'BUTTON' && el.className.includes('primary-button');
+          if (sel === 'button.sim-btn-primary') return el.tagName === 'BUTTON' && el.className.includes('sim-btn-primary');
+          if (sel === 'button.mpp-btn-primary') return el.tagName === 'BUTTON' && el.className.includes('mpp-btn-primary');
+          if (sel === 'button.sim-btn-accent') return el.tagName === 'BUTTON' && el.className.includes('sim-btn-accent');
+          if (sel === '[data-close-dialog]') return 'data-close-dialog' in el.attrs;
+          if (sel === '.table-modal-close') return el.className.includes('table-modal-close');
+          return false;
+        });
+        const walk = (cur) => {
+          for (const child of cur.children) {
+            if (matches(child)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(node);
+        return out;
+      }
+    };
+    return node;
+  };
+
+  // 1. Form modal: Enter on select/textarea submits the form, Shift+Enter does not
+  const docListeners = [];
+  let openDialogs = [];
+  const doc = {
+    activeElement: null,
+    addEventListener: (type, fn) => { if (type === 'keydown') docListeners.push(fn); },
+    querySelectorAll: (sel) => (sel === 'dialog[open]' ? openDialogs : [])
+  };
+  bindGlobalModalEnterConfirm(doc);
+  bindGlobalModalEnterConfirm(doc); // idempotent
+  assert.equal(docListeners.length, 1);
+  const dispatchKey = (evt) => {
+    const full = { preventDefault() { this.defaultPrevented = true; }, ...evt };
+    docListeners[0](full);
+    return full;
+  };
+
+  const formDialog = makeModalNode('dialog');
+  const form = makeModalNode('form');
+  const selectEl = makeModalNode('select');
+  const textareaEl = makeModalNode('textarea');
+  const cancelBtn = makeModalNode('button', { type: 'button' });
+  const submitBtn = makeModalNode('button', { type: 'submit', className: 'primary-action' });
+  submitBtn.form = form;
+  form.append(selectEl, textareaEl, cancelBtn, submitBtn);
+  formDialog.append(form);
+  openDialogs = [formDialog];
+
+  const enterSelect = dispatchKey({ key: 'Enter', target: selectEl });
+  assert.equal(enterSelect.defaultPrevented, true);
+  assert.equal(form.submittedWith.length, 1);
+  assert.equal(form.submittedWith[0], submitBtn);
+
+  const shiftEnterText = dispatchKey({ key: 'Enter', shiftKey: true, target: textareaEl });
+  assert.equal(shiftEnterText.defaultPrevented, undefined);
+  assert.equal(form.submittedWith.length, 1);
+
+  const enterOnCancel = dispatchKey({ key: 'Enter', target: cancelBtn });
+  assert.equal(enterOnCancel.defaultPrevented, undefined);
+  assert.equal(form.submittedWith.length, 1);
+
+  const ctrlS = dispatchKey({ key: 's', ctrlKey: true, target: textareaEl });
+  assert.equal(ctrlS.defaultPrevented, true);
+  assert.equal(form.submittedWith.length, 2);
+
+  // Respects already defaultPrevented events (e.g. bulk-spreadsheet Enter)
+  const alreadyHandled = dispatchKey({ key: 'Enter', target: selectEl, defaultPrevented: true });
+  assert.equal(alreadyHandled.defaultPrevented, true);
+  assert.equal(form.submittedWith.length, 2);
+
+  // 2. confirmAction structure picks value="confirm" over value="cancel"
+  const confirmDlg = makeModalNode('dialog');
+  const confirmForm = makeModalNode('form');
+  const cCancel = makeModalNode('button', { type: 'submit', value: 'cancel' });
+  const cConfirm = makeModalNode('button', { type: 'submit', value: 'confirm' });
+  confirmForm.append(cCancel, cConfirm);
+  confirmDlg.append(confirmForm);
+  assert.equal(findModalConfirmAction(confirmDlg, confirmForm).button, cConfirm);
+
+  // 3. Non-form modal with disabled primary button does NOT fall back to Close
+  const importDlg = makeModalNode('dialog');
+  const footer = makeModalNode('div', { className: 'sim-dialog-footer' });
+  const closeBtn = makeModalNode('button', { type: 'button', attrs: { 'data-close-dialog': '' } });
+  const primaryImport = makeModalNode('button', { type: 'button', className: 'sim-btn sim-btn-primary', disabled: true });
+  footer.append(closeBtn, primaryImport);
+  importDlg.append(footer);
+  openDialogs = [importDlg];
+  const disabledEnter = dispatchKey({ key: 'Enter', target: importDlg });
+  assert.equal(disabledEnter.defaultPrevented, true);
+  assert.equal(closeBtn.clicks, 0);
+  assert.equal(primaryImport.clicks, 0);
+
+  primaryImport.disabled = false;
+  assert.equal(confirmOpenModal(importDlg, importDlg), true);
+  assert.equal(primaryImport.clicks, 1);
+
+  // 4. Read-only modal (only close button) clicks close on Enter, except inside search input
+  const roDlg = makeModalNode('dialog');
+  const roSearch = makeModalNode('input', { type: 'search' });
+  const roClose = makeModalNode('button', { type: 'button', attrs: { 'data-close-dialog': '' } });
+  roDlg.append(roSearch, roClose);
+  openDialogs = [roDlg];
+  const searchEnter = dispatchKey({ key: 'Enter', target: roSearch });
+  assert.equal(searchEnter.defaultPrevented, undefined);
+  assert.equal(roClose.clicks, 0);
+  const bodyEnter = dispatchKey({ key: 'Enter', target: roDlg });
+  assert.equal(bodyEnter.defaultPrevented, true);
+  assert.equal(roClose.clicks, 1);
+});
+
+test('maintenanceLegendEntries shows only activity types present in displayed items', async () => {
+  const { maintenanceLegendEntries, renderMaintenanceLegend } = await import('../public/js/gantt-controls.mjs');
+
+  assert.deepEqual(maintenanceLegendEntries([]), []);
+
+  assert.deepEqual(
+    maintenanceLegendEntries(['MPP1', 'C. PROG', 'BS', 'MPP1']).map(([label]) => label),
+    ['MPP1', 'Manutenção corretiva programada', 'Ensaio de Black Start']
+  );
+
+  assert.deepEqual(
+    maintenanceLegendEntries(['MPP2', 'HDF']).map(([label]) => label),
+    ['MPP2', 'Outros tipos']
+  );
+
+  const prevDocument = global.document;
+  global.document = {
+    createElement: () => ({
+      className: '',
+      style: { setProperty: () => {} },
+      setAttribute: () => {},
+      append: () => {}
+    })
+  };
+  try {
+    let replaced = null;
+    const container = {
+      hidden: false,
+      replaceChildren: (...items) => { replaced = items; }
+    };
+    renderMaintenanceLegend(container, []);
+    assert.equal(container.hidden, true);
+    assert.equal(replaced.length, 0);
+
+    renderMaintenanceLegend(container, ['MPAIE', 'PRED']);
+    assert.equal(container.hidden, false);
+    assert.equal(replaced.length, 2);
+  } finally {
+    if (prevDocument === undefined) delete global.document;
+    else global.document = prevDocument;
+  }
+});

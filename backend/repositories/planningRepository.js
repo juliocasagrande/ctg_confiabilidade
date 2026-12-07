@@ -76,6 +76,19 @@ function asExpurgoHoras(value) {
   return parsed;
 }
 
+/** Converte e valida horas manuais opcionais (>= 0), retornando null quando vazio. */
+function asManualHours(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const normalized = typeof value === 'string' ? value.trim().replace(',', '.') : value;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100000) {
+    const error = new Error('Horas manuais inválidas. Informe um valor maior ou igual a zero.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return parsed;
+}
+
 /** Valida o payload de criação, edição ou alteração isolada de período. */
 function parsePayload(payload, options = {}) {
   const startParsed = asDateOrDateTime(payload.start, 'Data inicial');
@@ -86,6 +99,7 @@ function parsePayload(payload, options = {}) {
     throw error;
   }
   const hasExpurgoHoras = Object.prototype.hasOwnProperty.call(payload, 'expurgoHoras') && payload.expurgoHoras !== undefined;
+  const hasDailyReturn = Object.prototype.hasOwnProperty.call(payload, 'dailyReturn') && payload.dailyReturn !== undefined;
   return {
     unitId: options.periodOnly ? null : asInteger(payload.unitId, 'UG'),
     typeId: options.periodOnly ? null : asInteger(payload.typeId, 'Tipo de manutenção'),
@@ -94,6 +108,9 @@ function parsePayload(payload, options = {}) {
     classification: options.periodOnly ? null : asText(payload.classification || 'GUM', 'Classificação', 50),
     legend: options.periodOnly ? null : asText(payload.legend, 'Legenda', 150, false),
     expurgoHoras: options.periodOnly ? (hasExpurgoHoras ? asExpurgoHoras(payload.expurgoHoras) : null) : asExpurgoHoras(payload.expurgoHoras),
+    manualHours: asManualHours(payload.manualHours),
+    clearManualHours: Boolean(payload.clearManualHours),
+    dailyReturn: options.periodOnly || !hasDailyReturn ? null : Boolean(payload.dailyReturn),
     start: startParsed.date,
     end: endParsed.date,
     startHasTime: startParsed.hasTime,
@@ -303,7 +320,7 @@ async function insertPeriod(transaction, planId, values) {
     WHERE PLAN_ID = @planId;
 
     SELECT TOP (1) P.DIAS AS durationDays, LTRIM(RTRIM(T.TIPO)) AS typeCode,
-      LTRIM(RTRIM(E.ESTADO_NOME)) AS status
+      LTRIM(RTRIM(E.ESTADO_NOME)) AS status, M.RETORNO_DIARIO AS dailyReturn
     FROM dbo.PLAN_MANUTENCAO_PERIODO P WITH (UPDLOCK, HOLDLOCK)
     INNER JOIN dbo.PLAN_MANUTENCAO M ON M.PLAN_ID = P.PLAN_ID
     INNER JOIN dbo.PLAN_MANUTENCAO_TIPOS T ON T.TIPO_ID = M.TIPO_ID
@@ -341,11 +358,32 @@ async function insertPeriod(transaction, planId, values) {
       error.statusCode = 400;
       throw error;
     }
+    const calendarDays = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
     const current = state.recordsets[2][0];
-    const preservedDays = current && !values.typeChanged
-      ? plannedHdfDurationDays(current.typeCode, current.status, current.durationDays)
-      : null;
-    durationDays = preservedDays ?? (Math.floor((end.getTime() - start.getTime()) / 86400000) + 1);
+    const isDailyReturn = Boolean(
+      values.dailyReturn ?? (current?.dailyReturn === 1 || current?.dailyReturn === true || current?.dailyReturn === 'Sim')
+    );
+    const hoursPerDay = isDailyReturn ? 12 : 24;
+    if (values.manualHours !== null && values.manualHours !== undefined) {
+      if (values.manualHours > (calendarDays * hoursPerDay) + 1e-7) {
+        const error = new Error(
+          `As horas manuais (${values.manualHours}) excedem o limite de ${hoursPerDay} h/dia para ${calendarDays} dia(s).`
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+      if (values.expurgoHoras !== null && values.expurgoHoras > values.manualHours + 1e-7) {
+        const error = new Error('As horas expurgadas excedem o total de horas manuais informado.');
+        error.statusCode = 400;
+        throw error;
+      }
+      durationDays = values.manualHours / hoursPerDay;
+    } else {
+      const preservedDays = !values.clearManualHours && current && !values.typeChanged
+        ? plannedHdfDurationDays(current.typeCode, current.status, current.durationDays)
+        : null;
+      durationDays = preservedDays ?? calendarDays;
+    }
   }
   await bindPeriodFields(new sql.Request(transaction), { ...values, start, end })
     .input('planId', sql.Int, planId)
@@ -375,7 +413,8 @@ async function createPlanning(payload, allowedPlantIds = null) {
   try {
     await assertWriteScope(transaction,allowedPlantIds,null,values.unitId);
     await assertReferences(transaction, values);
-    const request = bindPlanFields(new sql.Request(transaction), values);
+    const request = bindPlanFields(new sql.Request(transaction), values)
+      .input('dailyReturn', sql.Bit, values.dailyReturn ? 1 : 0);
     const result = await request.query(`
       DECLARE @planId int;
       SELECT @planId = ISNULL(MAX(PLAN_ID), 0) + 1 FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK);
@@ -385,7 +424,7 @@ async function createPlanning(payload, allowedPlantIds = null) {
          DESCRICAO_COMPLETA, ATIVO)
       VALUES
         (@planId, @unitId, @description, @classification, 1, @typeId,
-         @expurgoHoras, 0, 0, 1, 1, @legend, @fullDescription, 1);
+         @expurgoHoras, @dailyReturn, 0, 1, 1, @legend, @fullDescription, 1);
       SELECT @planId AS planId,
         (SELECT TOP (1) ESTADO_ID FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE UPPER(LTRIM(RTRIM(ESTADO_NOME))) = N'PLANEJADO') AS stateId;
     `);

@@ -9,7 +9,7 @@ import { getJson } from './api.js';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
-import { confirmAction } from './ui-feedback.mjs?v=20261204-9';
+import { confirmAction } from './ui-feedback.mjs?v=20261207-3';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { flowTooltipChrome, renderFlowImpactTooltip, buildMonthlyFlowEventsIndex } from './fid-flow-tooltip.mjs?v=20261204-5';
 import {

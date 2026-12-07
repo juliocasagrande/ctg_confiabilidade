@@ -2,18 +2,19 @@ import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
-import { createToast } from './ui-feedback.mjs?v=20261204-9';
-import { attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261204-6';
+import { createToast } from './ui-feedback.mjs?v=20261207-3';
+import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261207-4';
 import {
   bindGanttScale, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
   maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
-} from './gantt-controls.mjs?v=20261204-10';
+} from './gantt-controls.mjs?v=20261207-5';
 
 const currentYear = new Date().getFullYear();
 
 const state = {
   items: [], plants: [], types: [], states: [], year: currentYear, endYear: currentYear,
-  editingId: null, activeView: 'gantt', pendingReschedule: null, searchText: ''
+  editingId: null, activeView: 'gantt', pendingReschedule: null, pendingDuplicate: null,
+  undoStack: [], undoing: false, searchText: ''
 };
 
 const showToast = createToast('#planning-toast', 3200);
@@ -22,6 +23,7 @@ let plantFilter;
 let unitFilter;
 let typeFilter;
 let updateGanttScale;
+let ganttClipboard = null;
 let planningRequest = 0;
 
 const statusColors = {
@@ -85,10 +87,25 @@ function formatHours(value, fractionDigits = 2) {
   return `${clean.toLocaleString('pt-BR', { maximumFractionDigits: fractionDigits })} h`;
 }
 
+function hasCustomManualDuration(item) {
+  if (!item || normalize(item.status) === 'executado' || item.hasRealTime) return false;
+  const durationDays = Number(item.durationDays);
+  if (!Number.isFinite(durationDays) || durationDays < 0) return false;
+  return Math.abs(durationDays - diffIsoDays(item.start, item.end)) > 1e-6;
+}
+
+function customDurationHours(item) {
+  return hasCustomManualDuration(item)
+    ? Number(item.durationDays) * (item.dailyReturn ? 12 : 24)
+    : null;
+}
+
 function formatPlannedHdfHours(item) {
-  return item.plannedHdfDurationDays == null
-    ? null
-    : formatHours(item.plannedHdfDurationDays * (item.dailyReturn ? 12 : 24), HDF_HOUR_PRECISION);
+  if (item.plannedHdfDurationDays != null) {
+    return formatHours(item.plannedHdfDurationDays * (item.dailyReturn ? 12 : 24), HDF_HOUR_PRECISION);
+  }
+  const manualHours = customDurationHours(item);
+  return manualHours == null ? null : formatHours(manualHours, HDF_HOUR_PRECISION);
 }
 
 /** Formata uma quantidade de horas como Xh YYmin. */
@@ -127,17 +144,79 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const endValue = form.elements.namedItem('end')?.value || '';
   const expurgoField = form.elements.namedItem('expurgoHoras');
   const naoExpurgoField = form.elements.namedItem('naoExpurgoHoras');
+  const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
+  const manualMode = !executionMode && Boolean(manualCheckbox?.checked);
   const dailyReturn = form.dataset.dailyReturn === '1';
   const hoursPerDay = dailyReturn ? 12 : 24;
   const typeField = form.elements.namedItem('typeId');
-  const usePlannedHdfDuration = !executionMode && form.dataset.plannedHdfDurationDays !== undefined
+  const usePlannedHdfDuration = !executionMode && !manualMode && form.dataset.plannedHdfDurationDays !== undefined
     && (!typeField || typeField.value === form.dataset.plannedHdfTypeId);
-  const fractionDigits = usePlannedHdfDuration ? HDF_HOUR_PRECISION : 2;
+  const fractionDigits = (usePlannedHdfDuration || manualMode) ? HDF_HOUR_PRECISION : 2;
 
   const startMs = parseInputDateTimeMs(startValue, executionMode);
   const endMs = parseInputDateTimeMs(endValue, executionMode);
   const validPeriod = Number.isFinite(startMs) && Number.isFinite(endMs)
     && (executionMode ? endMs > startMs : endMs >= startMs);
+
+  const totalLabelEl = box.querySelector('[data-hours-total-label]');
+  const totalEl = box.querySelector('[data-hours-total]');
+  const metaEl = box.querySelector('[data-hours-meta]');
+  const purgedEl = box.querySelector('[data-hours-purged]');
+  const nonPurgedEl = box.querySelector('[data-hours-non-purged]');
+  const warningEl = box.querySelector('[data-hours-warning]');
+
+  if (source === 'manualToggle') {
+    if (manualMode) {
+      if (form.dataset.expurgoAutoComputed === '1' && expurgoField) {
+        expurgoField.value = '0';
+      }
+      delete form.dataset.expurgoAutoComputed;
+    } else {
+      delete form.dataset.plannedHdfDurationDays;
+      delete form.dataset.plannedHdfTypeId;
+      delete form.dataset.expurgoAutoComputed;
+    }
+  }
+
+  if (manualMode) {
+    const expurgoRaw = String(expurgoField?.value ?? '').trim().replace(',', '.');
+    const expurgoParsed = expurgoRaw === '' ? 0 : Number(expurgoRaw);
+    const validExpurgo = Number.isFinite(expurgoParsed) && expurgoParsed >= 0;
+
+    const naoRaw = String(naoExpurgoField?.value ?? '').trim().replace(',', '.');
+    const naoParsed = naoRaw === '' ? 0 : Number(naoRaw);
+    const validNao = Number.isFinite(naoParsed) && naoParsed >= 0;
+
+    const purgedHours = validExpurgo ? expurgoParsed : null;
+    const nonPurgedHours = validNao ? naoParsed : null;
+    const totalHours = purgedHours !== null && nonPurgedHours !== null ? purgedHours + nonPurgedHours : null;
+    const days = validPeriod ? Math.floor((endMs - startMs) / 86400000) + 1 : null;
+    const maxPeriodHours = days !== null ? days * hoursPerDay : null;
+
+    let warningMessage = '';
+    if (!validExpurgo || !validNao) {
+      warningMessage = 'Informe valores válidos maiores ou iguais a zero para as horas.';
+    } else if (totalHours !== null && maxPeriodHours !== null && totalHours > maxPeriodHours + 1e-7) {
+      warningMessage = `O total manual (${formatHours(totalHours, fractionDigits)}) excede o limite de ${hoursPerDay} h/dia para ${days} dia${days === 1 ? '' : 's'} (máx. ${formatHours(maxPeriodHours, 2)}).`;
+    }
+    const exceeded = Boolean(warningMessage);
+
+    if (totalLabelEl) totalLabelEl.textContent = 'Total manual';
+    if (totalEl) totalEl.textContent = totalHours !== null ? formatHours(totalHours, fractionDigits) : '—';
+    if (metaEl) {
+      metaEl.textContent = validPeriod
+        ? `Inserção manual · ${days} dia${days === 1 ? '' : 's'} (máx. ${formatHours(maxPeriodHours, 2)})`
+        : 'Período inválido';
+    }
+    if (purgedEl) purgedEl.textContent = purgedHours !== null ? formatHours(purgedHours, fractionDigits) : '—';
+    if (nonPurgedEl) nonPurgedEl.textContent = nonPurgedHours !== null ? formatHours(nonPurgedHours, fractionDigits) : '—';
+    box.classList.toggle('is-exceeded', exceeded);
+    if (warningEl) {
+      warningEl.hidden = !warningMessage;
+      warningEl.textContent = warningMessage;
+    }
+    return;
+  }
 
   let days = null;
   let elapsedHours = null;
@@ -167,8 +246,11 @@ function updateHoursControl(form, boxSelector, source = 'period') {
         } else {
           expurgoField.value = String(roundHours(Math.max(0, totalHours - naoParsed), fractionDigits));
         }
+        form.dataset.expurgoAutoComputed = '1';
       }
     }
+  } else if (source === 'purged') {
+    delete form.dataset.expurgoAutoComputed;
   }
 
   const expurgoRaw = String(expurgoField?.value ?? '').trim().replace(',', '.');
@@ -181,13 +263,6 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   if (source !== 'nonPurged' && naoExpurgoField) {
     naoExpurgoField.value = nonPurgedHours !== null ? String(roundHours(Math.max(0, nonPurgedHours), fractionDigits)) : '';
   }
-
-  const totalLabelEl = box.querySelector('[data-hours-total-label]');
-  const totalEl = box.querySelector('[data-hours-total]');
-  const metaEl = box.querySelector('[data-hours-meta]');
-  const purgedEl = box.querySelector('[data-hours-purged]');
-  const nonPurgedEl = box.querySelector('[data-hours-non-purged]');
-  const warningEl = box.querySelector('[data-hours-warning]');
 
   if (totalLabelEl) totalLabelEl.textContent = executionMode ? 'Total real de execução' : 'Total do período';
   if (totalEl) totalEl.textContent = totalHours !== null ? formatHours(totalHours, fractionDigits) : '—';
@@ -234,6 +309,10 @@ function setExecutionMode(form, boxSelector, hintSelector, isExecution, item = n
   if (startLabel) startLabel.textContent = isExecution ? 'Início real (data e hora) *' : 'Início *';
   if (endLabel) endLabel.textContent = isExecution ? 'Término real (data e hora) *' : 'Término *';
   if (hint) hint.hidden = !isExecution;
+  const manualWrap = document.querySelector('#planning-manual-hours-wrap');
+  if (manualWrap && form.id === 'planning-form') {
+    manualWrap.hidden = isExecution;
+  }
 
   if (startField && endField) {
     const prevStart = String(startField.value || '');
@@ -352,7 +431,7 @@ function ganttTooltipContent(item) {
   const totalHours = Number(item.durationDays) * (item.dailyReturn ? 12 : 24);
   const hdfHoursLabel = formatPlannedHdfHours(item);
   const fractionDigits = hdfHoursLabel === null ? 2 : HDF_HOUR_PRECISION;
-  const showHoursBreakdown = normalize(item.status) === 'executado' || Number(item.expurgoHoras) > 0 || item.hasRealTime;
+  const showHoursBreakdown = normalize(item.status) === 'executado' || Number(item.expurgoHoras) > 0 || item.hasRealTime || hasCustomManualDuration(item);
   const canDrag = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId);
   const durationLabel = hdfHoursLabel ?? `${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}${item.dailyReturn ? ' · 12h/dia' : ''}`;
   return `
@@ -386,7 +465,7 @@ function ganttTooltipContent(item) {
         <div class="gantt-tip-hour-pill"><span>Líquido</span><strong>${formatHours(item.indispHoras, fractionDigits)}</strong></div>
       </div>` : ''}
     ${item.observation ? `<div class="gantt-tip-obs"><strong>Obs.:</strong> ${escapeHtml(item.observation)}</div>` : ''}
-    <div class="gantt-tip-hint">${canDrag ? 'Clique para editar ou arraste a barra para reprogramar' : 'Clique na barra para visualizar detalhes'}</div>
+    <div class="gantt-tip-hint">${canDrag ? 'Clique para editar · arraste para reprogramar/trocar UG · Ctrl+C/X/V · Del · Ctrl+Z · Ctrl+S' : 'Clique na barra para visualizar detalhes'}</div>
   `;
 }
 
@@ -467,6 +546,38 @@ function bindGanttTooltips(container) {
   container.onscroll = hide;
 }
 
+/** Localiza os metadados de UHE e UG a partir de `unitId`. */
+function findUnitMeta(unitId) {
+  const numId = Number(unitId);
+  for (const plant of state.plants) {
+    const unit = plant.units.find((entry) => Number(entry.id) === numId);
+    if (unit) {
+      return { plantId: plant.id, plant: plant.name, unitId: unit.id, unitName: unit.name };
+    }
+  }
+  return null;
+}
+
+/** Resolve o alvo de linha/UG para arraste e Ctrl+V no Gantt, validando permissão de edição. */
+function getPlanningRowTarget(rowEl) {
+  if (!rowEl) return null;
+  const plantId = Number(rowEl.dataset.plantId);
+  const unitId = Number(rowEl.dataset.unitId);
+  if (!Number.isInteger(plantId) || plantId <= 0 || !Number.isInteger(unitId) || unitId <= 0) return null;
+  if (!canAccess('PLANEJAMENTO', 'EDITAR', plantId)) return null;
+  const plant = rowEl.dataset.plantName || '';
+  const unitName = rowEl.dataset.unitName || '';
+  return {
+    key: `${plantId}:${unitId}`,
+    plantId,
+    unitId,
+    plant,
+    unitName,
+    label: plant ? `${plant} / ${unitName}` : unitName,
+    shortLabel: unitName
+  };
+}
+
 /** Agrupa planejamentos por UHE/UG e desenha uma faixa por máquina. */
 function renderGantt(items) {
   const container = document.querySelector('#gantt-container');
@@ -481,7 +592,7 @@ function renderGantt(items) {
   const calendar = ganttCalendar(state.year, state.endYear);
   const groups = [...ganttItems.reduce((map, item) => {
     const key = `${item.plantId}:${item.unitId}`;
-    if (!map.has(key)) map.set(key, { plant: item.plant, unitName: item.unitName, items: [] });
+    if (!map.has(key)) map.set(key, { plantId: item.plantId, unitId: item.unitId, plant: item.plant, unitName: item.unitName, items: [] });
     map.get(key).items.push(item);
     return map;
   }, new Map()).values()];
@@ -500,7 +611,7 @@ function renderGantt(items) {
         const accessibleLabel = `${item.description}${item.isAutoGenerated ? ' (Automática)' : ''} — ${formatDate(item.start)} a ${formatDate(item.end)} — ${item.status}`;
         return `<button class="gantt-bar gantt-grouped-bar${item.isAutoGenerated ? ' gantt-bar-auto' : ''}" type="button" ${canEdit ? `data-edit="${escapeHtml(item.id)}"` : ''} ${canDrag ? 'data-gantt-draggable="1"' : ''} data-gantt-item="${escapeHtml(item.id)}" style="--start:${pos.leftPct}%;--width:${pos.widthPct}%;--bar-top:${pos.top}px;--bar-height:${pos.height}px;--bar-color:${maintenanceBarColor(item.typeCode)}" aria-label="${escapeHtml(accessibleLabel)}"></button>`;
       }).join('');
-      return `<div class="gantt-row gantt-grouped-row">
+      return `<div class="gantt-row gantt-grouped-row" data-gantt-row-key="${group.plantId}:${group.unitId}" data-plant-id="${group.plantId}" data-unit-id="${group.unitId}" data-plant-name="${escapeHtml(group.plant)}" data-unit-name="${escapeHtml(group.unitName)}">
         <div class="gantt-label"><strong>${escapeHtml(group.unitName)}</strong><span>${escapeHtml(group.plant)} · ${group.items.length} manutenç${group.items.length === 1 ? 'ão' : 'ões'}</span></div>
         <div class="gantt-track">${calendar.todayLine}${bars}</div>
       </div>`;
@@ -514,8 +625,10 @@ function renderGantt(items) {
     year: state.year,
     endYear: state.endYear,
     getItem: (bar) => itemsById.get(Number(bar.dataset.ganttItem)),
+    getRowTarget: getPlanningRowTarget,
     onDrop: openGanttRescheduleDialog
   });
+  ganttClipboard?.syncHighlight();
 }
 
 /** Renderiza uma linha detalhada para cada planejamento filtrado. */
@@ -813,7 +926,10 @@ function openNewDialog() {
   setValue(form, 'classification', 'GUM');
   delete form.dataset.savedStartTime;
   delete form.dataset.savedEndTime;
+  delete form.dataset.expurgoAutoComputed;
   form.dataset.dailyReturn = '0';
+  const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
+  if (manualCheckbox) manualCheckbox.checked = false;
   setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', false);
   setValue(form, 'start', `${state.year}-01-01`);
   setValue(form, 'end', `${state.year}-01-01`);
@@ -839,6 +955,7 @@ function openEditDialog(id) {
   renderDialogUnits(item.unitId);
   delete form.dataset.savedStartTime;
   delete form.dataset.savedEndTime;
+  delete form.dataset.expurgoAutoComputed;
   form.elements.namedItem('start').type = 'date';
   form.elements.namedItem('end').type = 'date';
   form.dataset.executionMode = '0';
@@ -850,7 +967,15 @@ function openEditDialog(id) {
     ? state.states.find((entry) => normalize(entry.name) === currentStatus)
     : state.states.find((entry) => normalize(entry.name) === 'reprogramado');
   setValue(form, 'stateId', preferredState?.id || '');
-  setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', isExecutedStateId(form.elements.namedItem('stateId')?.value), item);
+  const isExecution = isExecutedStateId(form.elements.namedItem('stateId')?.value);
+  const isManual = !isExecution && hasCustomManualDuration(item);
+  const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
+  if (manualCheckbox) manualCheckbox.checked = isManual;
+  if (isManual) {
+    const manualTotalHours = customDurationHours(item);
+    setValue(form, 'naoExpurgoHoras', roundHours(Math.max(0, manualTotalHours - (Number(item.expurgoHoras) || 0)), 10));
+  }
+  setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', isExecution, item);
   document.querySelector('.edit-only').hidden = false;
   document.querySelector('#planning-dialog-mode').textContent = 'EDIÇÃO E REPROGRAMAÇÃO';
   document.querySelector('#planning-dialog-title').textContent = `${item.unitName} · ${item.description}`;
@@ -863,7 +988,105 @@ function openEditDialog(id) {
 function formPayload(form) {
   const payload = Object.fromEntries(new FormData(form).entries());
   delete payload.naoExpurgoHoras;
+  delete payload.manualHoursEnabled;
   return payload;
+}
+
+/** Captura um snapshot dos campos editáveis de um planejamento para desfazer via Ctrl+Z. */
+function snapshotPlanningItem(item) {
+  return {
+    id: Number(item.id),
+    plantId: Number(item.plantId),
+    plant: item.plant,
+    unitId: Number(item.unitId),
+    unitName: item.unitName,
+    typeId: Number(item.typeId),
+    description: item.description,
+    fullDescription: item.fullDescription || '',
+    classification: item.classification || 'GUM',
+    legend: item.legend || '',
+    expurgoHoras: item.expurgoHoras ?? 0,
+    dailyReturn: Boolean(item.dailyReturn),
+    start: item.start,
+    end: item.end,
+    durationDays: Number(item.durationDays),
+    startDateTime: item.startDateTime,
+    endDateTime: item.endDateTime,
+    hasRealTime: Boolean(item.hasRealTime),
+    status: item.status,
+    observation: item.observation || ''
+  };
+}
+
+/** Registra uma ação reversível na pilha de Ctrl+Z (máximo de 30 entradas). */
+function pushPlanningUndo(entry) {
+  state.undoStack.push(entry);
+  if (state.undoStack.length > 30) state.undoStack.shift();
+}
+
+/** Desfaz a última alteração confirmada no Planejamento Oficial (Ctrl+Z). */
+async function undoLastPlanningAction() {
+  if (state.undoing) return;
+  if (!state.undoStack.length) {
+    showToast('Nenhuma ação recente para desfazer.', 'info');
+    return;
+  }
+
+  const entry = state.undoStack.pop();
+  state.undoing = true;
+  try {
+    if (entry.type === 'create') {
+      const cancelado = state.states.find((s) => normalize(s.name) === 'cancelado');
+      if (!cancelado) throw new Error('Estado Cancelado não encontrado para desfazer.');
+      await requestJson(`/api/planning/${entry.createdId}/state`, {
+        method: 'POST',
+        body: JSON.stringify({
+          start: entry.start,
+          end: entry.end,
+          stateId: cancelado.id,
+          observation: 'Criação/duplicação desfeita via Ctrl+Z no Gantt.'
+        })
+      });
+    } else if (entry.type === 'update' && entry.prev) {
+      const prev = entry.prev;
+      const exactState = state.states.find((s) => normalize(s.name) === normalize(prev.status));
+      const useRealTime = Boolean(exactState && normalize(exactState.name) === 'executado' && prev.hasRealTime);
+      const targetState = (!exactState || (normalize(exactState.name) === 'executado' && !prev.hasRealTime))
+        ? (state.states.find((s) => normalize(s.name) === 'reprogramado')
+          || state.states.find((s) => normalize(s.name) === 'planejado')
+          || state.states[0])
+        : exactState;
+      if (!targetState) throw new Error('Estado de destino não encontrado para desfazer.');
+
+      const prevManualHours = !useRealTime ? customDurationHours(prev) : null;
+      await requestJson(`/api/planning/${prev.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          unitId: prev.unitId,
+          typeId: prev.typeId,
+          description: prev.description,
+          fullDescription: prev.fullDescription || '',
+          classification: prev.classification || 'GUM',
+          legend: prev.legend || '',
+          expurgoHoras: prev.expurgoHoras ?? 0,
+          ...(prevManualHours !== null ? { manualHours: prevManualHours } : (!useRealTime ? { clearManualHours: true } : {})),
+          start: useRealTime ? prev.startDateTime : prev.start,
+          end: useRealTime ? prev.endDateTime : prev.end,
+          stateId: targetState.id,
+          observation: 'Ação desfeita via Ctrl+Z no Gantt.'
+        })
+      });
+    }
+
+    ganttClipboard?.clear();
+    await loadPlanning();
+    showToast(`Ação desfeita: ${entry.label}.`, 'success');
+  } catch (error) {
+    state.undoStack.push(entry);
+    showToast(error.message || 'Não foi possível desfazer a última ação.', 'error');
+  } finally {
+    state.undoing = false;
+  }
 }
 
 /** Persiste inclusão ou edição e recarrega os dados após a confirmação. */
@@ -872,11 +1095,55 @@ async function savePlanning(event) {
   const form = event.currentTarget;
   const button = document.querySelector('#planning-save');
   const status = document.querySelector('#planning-form-status');
+  const prevItem = state.editingId ? state.items.find((entry) => entry.id === Number(state.editingId)) : null;
+  const payload = formPayload(form);
+  const executionMode = form.dataset.executionMode === '1';
+  const manualEnabled = !executionMode && Boolean(form.elements.namedItem('manualHoursEnabled')?.checked);
+
   status.textContent = '';
+  if (manualEnabled) {
+    const expRaw = String(form.elements.namedItem('expurgoHoras')?.value ?? '').trim().replace(',', '.');
+    const naoRaw = String(form.elements.namedItem('naoExpurgoHoras')?.value ?? '').trim().replace(',', '.');
+    const expVal = expRaw === '' ? 0 : Number(expRaw);
+    const naoVal = naoRaw === '' ? 0 : Number(naoRaw);
+    if (!Number.isFinite(expVal) || expVal < 0 || !Number.isFinite(naoVal) || naoVal < 0) {
+      status.textContent = 'Informe valores válidos maiores ou iguais a zero para as horas.';
+      return;
+    }
+    const startMs = parseInputDateTimeMs(payload.start, false);
+    const endMs = parseInputDateTimeMs(payload.end, false);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+      status.textContent = 'Informe um período válido.';
+      return;
+    }
+    const calendarDays = Math.floor((endMs - startMs) / 86400000) + 1;
+    const hoursPerDay = form.dataset.dailyReturn === '1' ? 12 : 24;
+    const manualTotal = expVal + naoVal;
+    if (manualTotal > (calendarDays * hoursPerDay) + 1e-7) {
+      status.textContent = `O total manual (${formatHours(manualTotal, HDF_HOUR_PRECISION)}) excede o limite de ${hoursPerDay} h/dia para ${calendarDays} dia${calendarDays === 1 ? '' : 's'}.`;
+      return;
+    }
+    payload.expurgoHoras = expVal;
+    payload.manualHours = manualTotal;
+  } else if (!executionMode && state.editingId) {
+    payload.clearManualHours = true;
+  }
+
   button.disabled = true;
   try {
     const endpoint = state.editingId ? `/api/planning/${state.editingId}` : '/api/planning';
-    await requestJson(endpoint, { method: state.editingId ? 'PUT' : 'POST', body: JSON.stringify(formPayload(form)) });
+    const res = await requestJson(endpoint, { method: state.editingId ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+    if (state.editingId && prevItem) {
+      pushPlanningUndo({ type: 'update', label: `editar "${prevItem.description}"`, prev: snapshotPlanningItem(prevItem) });
+    } else if (!state.editingId && res?.item?.id) {
+      pushPlanningUndo({
+        type: 'create',
+        label: `criar "${payload.description}"`,
+        createdId: Number(res.item.id),
+        start: String(payload.start).slice(0, 10),
+        end: String(payload.end).slice(0, 10)
+      });
+    }
     document.querySelector('#planning-dialog').close();
     await loadPlanning();
     showToast(state.editingId ? 'Planejamento atualizado e novo estado registrado.' : 'Planejamento inserido no estado Planejado.', 'success');
@@ -916,6 +1183,50 @@ function openStateDialog(id, stateName) {
   save.textContent = normalize(stateName) === 'cancelado' ? 'Confirmar cancelamento' : 'Confirmar execução';
   save.classList.toggle('danger-action', normalize(stateName) === 'cancelado');
   document.querySelector('#state-dialog').showModal();
+  if (normalize(stateName) === 'cancelado') {
+    save.focus();
+  }
+}
+
+/** Preenche as UGs editáveis disponíveis no diálogo de reprogramação/transferência. */
+function populateRescheduleUnits(selectedUnitId) {
+  const form = document.querySelector('#gantt-reschedule-form');
+  const unitSelect = form?.elements.namedItem('unitId');
+  if (!unitSelect) return;
+
+  const editablePlants = state.plants.filter((plant) => canAccess('PLANEJAMENTO', 'EDITAR', plant.id) && plant.units.length);
+  unitSelect.replaceChildren();
+  const multiPlant = editablePlants.length > 1;
+  editablePlants.forEach((plant) => {
+    const parent = multiPlant ? document.createElement('optgroup') : unitSelect;
+    if (multiPlant) {
+      parent.label = plant.acronym ? `${plant.acronym} — ${plant.name}` : plant.name;
+    }
+    plant.units.forEach((unit) => {
+      parent.append(new Option(unit.name, String(unit.id)));
+    });
+    if (multiPlant) unitSelect.append(parent);
+  });
+
+  if (selectedUnitId != null && unitSelect.querySelector(`option[value="${CSS.escape(String(selectedUnitId))}"]`)) {
+    unitSelect.value = String(selectedUnitId);
+  }
+}
+
+/** Gera o texto padrão de observação conforme mudança de datas e/ou UG. */
+function buildGanttRescheduleObservation(item, origStart, origEnd, newStart, newEnd, targetUnitId) {
+  const targetMeta = findUnitMeta(targetUnitId);
+  const unitChanged = Number(targetUnitId) !== Number(item.unitId);
+  const datesChanged = newStart !== origStart || newEnd !== origEnd;
+  const origLabel = `${item.plant} / ${item.unitName}`;
+  const nextLabel = targetMeta ? `${targetMeta.plant} / ${targetMeta.unitName}` : origLabel;
+  if (unitChanged && datesChanged) {
+    return `Transferido via Gantt (de ${origLabel}, ${formatDatePtBr(origStart)} a ${formatDatePtBr(origEnd)} para ${nextLabel}, ${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}).`;
+  }
+  if (unitChanged) {
+    return `Transferido via Gantt (de ${origLabel} para ${nextLabel}).`;
+  }
+  return `Reprogramado via Gantt (de ${formatDatePtBr(origStart)} a ${formatDatePtBr(origEnd)} para ${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}).`;
 }
 
 /** Atualiza a comparação visual Antes -> Depois no modal de confirmação de arraste. */
@@ -923,40 +1234,71 @@ function updateGanttRescheduleCompare() {
   const drop = state.pendingReschedule;
   const form = document.querySelector('#gantt-reschedule-form');
   const box = document.querySelector('#gantt-reschedule-compare');
+  const titleEl = document.querySelector('#gantt-reschedule-title');
   if (!drop || !form || !box) return;
 
   const newStart = form.elements.namedItem('start').value || drop.newStart;
   const newEnd = form.elements.namedItem('end').value || drop.newEnd;
+  const selectedUnitId = Number(form.elements.namedItem('unitId')?.value || drop.item.unitId);
+  const unitChanged = selectedUnitId !== Number(drop.item.unitId);
+  const datesChanged = newStart !== drop.origStart || newEnd !== drop.origEnd;
+  const nextMeta = findUnitMeta(selectedUnitId);
+  const origLabel = `${drop.item.plant} / ${drop.item.unitName}`;
+  const nextLabel = nextMeta ? `${nextMeta.plant} / ${nextMeta.unitName}` : origLabel;
+
+  if (titleEl) {
+    if (unitChanged && datesChanged) titleEl.textContent = 'Confirmar alteração de UG e datas';
+    else if (unitChanged) titleEl.textContent = 'Confirmar transferência de UG';
+    else titleEl.textContent = 'Confirmar alteração de datas';
+  }
+
+  const obsField = form.elements.namedItem('observation');
+  if (obsField && obsField.value === form.dataset.autoObs) {
+    const nextObs = buildGanttRescheduleObservation(drop.item, drop.origStart, drop.origEnd, newStart, newEnd, selectedUnitId);
+    obsField.value = nextObs;
+    form.dataset.autoObs = nextObs;
+  }
+
   const origDur = diffIsoDays(drop.origStart, drop.origEnd);
   const nextDur = diffIsoDays(newStart, newEnd);
   const hdfHoursLabel = formatPlannedHdfHours(drop.item);
   const shiftDays = Math.round((Date.parse(`${newStart}T00:00:00Z`) - Date.parse(`${drop.origStart}T00:00:00Z`)) / 86400000);
-  const deltaBadge = Number.isFinite(shiftDays) && shiftDays !== 0
+  const dateBadge = Number.isFinite(shiftDays) && shiftDays !== 0
     ? `${shiftDays > 0 ? '+' : ''}${shiftDays} d`
     : (hdfHoursLabel ?? `${nextDur} d`);
+  const deltaBadge = unitChanged && datesChanged
+    ? `${dateBadge} · Troca de UG`
+    : unitChanged
+      ? 'Troca de UG'
+      : dateBadge;
 
   box.innerHTML = `
     <div class="gantt-confirm-slot">
-      <span>Período atual</span>
+      <span>${unitChanged ? 'Origem atual' : 'Período atual'}</span>
+      ${unitChanged ? `<em class="gantt-confirm-ug">${escapeHtml(origLabel)}</em>` : ''}
       <strong>${formatDatePtBr(drop.origStart)} a ${formatDatePtBr(drop.origEnd)}</strong>
       <small>${hdfHoursLabel ?? `${origDur} dia${origDur === 1 ? '' : 's'}`}</small>
     </div>
     <div class="gantt-confirm-arrow">${escapeHtml(deltaBadge)}</div>
     <div class="gantt-confirm-slot is-next">
-      <span>Novo período</span>
+      <span>${unitChanged ? 'Novo destino' : 'Novo período'}</span>
+      ${unitChanged ? `<em class="gantt-confirm-ug">${escapeHtml(nextLabel)}</em>` : ''}
       <strong>${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}</strong>
       <small>${hdfHoursLabel ?? `${nextDur} dia${nextDur === 1 ? '' : 's'}`}</small>
     </div>
   `;
 }
 
-/** Abre o modal de confirmação antes de persistir a reprogramação feita via arraste no Gantt. */
+/** Abre o modal de confirmação antes de persistir a reprogramação/transferência feita via arraste no Gantt. */
 function openGanttRescheduleDialog(dropInfo) {
   state.pendingReschedule = dropInfo;
-  const { item, origStart, origEnd, newStart, newEnd } = dropInfo;
+  const { item, origStart, origEnd, newStart, newEnd, target } = dropInfo;
   const dialog = document.querySelector('#gantt-reschedule-dialog');
   const form = document.querySelector('#gantt-reschedule-form');
   form.reset();
+
+  const targetUnitId = target?.unitId || item.unitId;
+  populateRescheduleUnits(targetUnitId);
 
   const allowedStates = state.states.filter((entry) => ['planejado', 'programado', 'reprogramado'].includes(normalize(entry.name)));
   const stateSelect = form.elements.namedItem('stateId');
@@ -966,20 +1308,21 @@ function openGanttRescheduleDialog(dropInfo) {
 
   setValue(form, 'start', newStart);
   setValue(form, 'end', newEnd);
-  setValue(
-    form,
-    'observation',
-    `Reprogramado via Gantt (de ${formatDatePtBr(origStart)} a ${formatDatePtBr(origEnd)} para ${formatDatePtBr(newStart)} a ${formatDatePtBr(newEnd)}).`
-  );
+  const initialObs = buildGanttRescheduleObservation(item, origStart, origEnd, newStart, newEnd, targetUnitId);
+  form.dataset.autoObs = initialObs;
+  setValue(form, 'observation', initialObs);
   document.querySelector('#gantt-reschedule-summary').textContent = `${item.plant} / ${item.unitName} · ${item.description}`;
   const execNotice = document.querySelector('#gantt-reschedule-executed-notice');
   if (execNotice) execNotice.hidden = normalize(item.status) !== 'executado';
   document.querySelector('#gantt-reschedule-status').textContent = '';
   updateGanttRescheduleCompare();
   dialog.showModal();
+  if (dropInfo.mode === 'cut') {
+    document.querySelector('#gantt-reschedule-confirm')?.focus();
+  }
 }
 
-/** Persiste a reprogramação confirmada via arraste no Gantt. */
+/** Persiste a reprogramação ou troca de UG confirmada via arraste no Gantt. */
 async function saveGanttReschedule(event) {
   event.preventDefault();
   const drop = state.pendingReschedule;
@@ -987,29 +1330,197 @@ async function saveGanttReschedule(event) {
   const form = event.currentTarget;
   const status = document.querySelector('#gantt-reschedule-status');
   const button = document.querySelector('#gantt-reschedule-confirm');
+  const targetUnitId = Number(form.elements.namedItem('unitId')?.value || drop.item.unitId);
   const start = form.elements.namedItem('start').value;
   const end = form.elements.namedItem('end').value;
+  if (!Number.isInteger(targetUnitId) || targetUnitId <= 0) {
+    status.textContent = 'Selecione uma UG de destino válida.';
+    return;
+  }
   if (!start || !end || end < start) {
     status.textContent = 'A data final não pode ser anterior à data inicial.';
     return;
   }
 
+  const unitChanged = targetUnitId !== Number(drop.item.unitId);
+  const stateId = form.elements.namedItem('stateId').value;
+  const observation = form.elements.namedItem('observation').value.trim();
+  const prevSnapshot = snapshotPlanningItem(drop.item);
+  const sameDaySpan = diffIsoDays(start, end) === diffIsoDays(drop.origStart, drop.origEnd);
+  const preservedManualHours = sameDaySpan ? customDurationHours(drop.item) : null;
+  const manualPayload = preservedManualHours !== null
+    ? { manualHours: preservedManualHours }
+    : (hasCustomManualDuration(drop.item) ? { clearManualHours: true } : {});
+
   status.textContent = '';
   button.disabled = true;
   try {
-    await requestJson(`/api/planning/${drop.item.id}/state`, {
-      method: 'POST',
-      body: JSON.stringify({
-        start,
-        end,
-        stateId: form.elements.namedItem('stateId').value,
-        observation: form.elements.namedItem('observation').value.trim()
-      })
+    if (unitChanged) {
+      await requestJson(`/api/planning/${drop.item.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          unitId: targetUnitId,
+          typeId: drop.item.typeId,
+          description: drop.item.description,
+          fullDescription: drop.item.fullDescription || '',
+          classification: drop.item.classification || 'GUM',
+          legend: drop.item.legend || '',
+          expurgoHoras: drop.item.expurgoHoras ?? 0,
+          ...manualPayload,
+          start,
+          end,
+          stateId,
+          observation
+        })
+      });
+    } else {
+      await requestJson(`/api/planning/${drop.item.id}/state`, {
+        method: 'POST',
+        body: JSON.stringify({ start, end, stateId, observation, ...manualPayload })
+      });
+    }
+    pushPlanningUndo({
+      type: 'update',
+      label: unitChanged ? `mover "${drop.item.description}" para outra UG` : `reprogramar "${drop.item.description}"`,
+      prev: prevSnapshot
     });
+    drop.onConfirmed?.();
     state.pendingReschedule = null;
     document.querySelector('#gantt-reschedule-dialog').close();
     await loadPlanning();
-    showToast('Planejamento reprogramado com sucesso.', 'success');
+    showToast(
+      unitChanged ? 'Planejamento movido para outra UG com sucesso.' : 'Planejamento reprogramado com sucesso.',
+      'success'
+    );
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** Preenche as UGs da UHE selecionada no diálogo de duplicação (Ctrl+V). */
+function populateDuplicateUnits(plantId, selectedUnitId = '') {
+  const form = document.querySelector('#gantt-duplicate-form');
+  const unitSelect = form?.elements.namedItem('unitId');
+  if (!unitSelect) return;
+  const plant = state.plants.find((item) => item.id === Number(plantId));
+  const units = plant?.units || [];
+  unitSelect.innerHTML = units.map((unit) => `<option value="${unit.id}">${escapeHtml(unit.name)}</option>`).join('');
+  if (selectedUnitId && units.some((unit) => Number(unit.id) === Number(selectedUnitId))) {
+    unitSelect.value = String(selectedUnitId);
+  } else if (units[0]) {
+    unitSelect.value = String(units[0].id);
+  }
+}
+
+/** Abre o diálogo de confirmação para duplicar o evento copiado (Ctrl+C -> Ctrl+V). */
+function openGanttDuplicateDialog(sourceItem, targetRow = null) {
+  const editablePlants = state.plants.filter((plant) => canAccess('PLANEJAMENTO', 'EDITAR', plant.id) && plant.units.length);
+  if (!sourceItem || !editablePlants.length) return;
+
+  const dialog = document.querySelector('#gantt-duplicate-dialog');
+  const form = document.querySelector('#gantt-duplicate-form');
+  form.reset();
+  state.pendingDuplicate = sourceItem;
+
+  const plantSelect = form.elements.namedItem('plantId');
+  plantSelect.innerHTML = editablePlants
+    .map((plant) => `<option value="${plant.id}">${escapeHtml(plant.acronym ? `${plant.acronym} — ${plant.name}` : plant.name)}</option>`)
+    .join('');
+
+  const preferredPlantId = targetRow && editablePlants.some((p) => p.id === Number(targetRow.plantId))
+    ? Number(targetRow.plantId)
+    : (editablePlants.some((p) => p.id === Number(sourceItem.plantId)) ? Number(sourceItem.plantId) : editablePlants[0].id);
+  plantSelect.value = String(preferredPlantId);
+
+  const preferredUnitId = targetRow && Number(targetRow.plantId) === preferredPlantId
+    ? targetRow.unitId
+    : (Number(sourceItem.plantId) === preferredPlantId ? sourceItem.unitId : '');
+  populateDuplicateUnits(preferredPlantId, preferredUnitId);
+
+  setValue(form, 'description', String(sourceItem.description || '').slice(0, 150));
+  setValue(form, 'start', sourceItem.start);
+  setValue(form, 'end', sourceItem.end);
+  setValue(
+    form,
+    'observation',
+    `Duplicado via Gantt a partir de ${sourceItem.plant} / ${sourceItem.unitName} (#${sourceItem.id}).`
+  );
+
+  document.querySelector('#gantt-duplicate-summary').textContent =
+    `Origem: ${sourceItem.plant} / ${sourceItem.unitName} · ${sourceItem.typeCode} — ${sourceItem.description}`;
+  document.querySelector('#gantt-duplicate-status').textContent = '';
+  dialog.showModal();
+  document.querySelector('#gantt-duplicate-confirm')?.focus();
+}
+
+/** Persiste o planejamento duplicado via Ctrl+C + Ctrl+V no Gantt. */
+async function saveGanttDuplicate(event) {
+  event.preventDefault();
+  const source = state.pendingDuplicate;
+  if (!source) return;
+  const form = event.currentTarget;
+  const status = document.querySelector('#gantt-duplicate-status');
+  const button = document.querySelector('#gantt-duplicate-confirm');
+
+  const unitId = Number(form.elements.namedItem('unitId').value);
+  const description = form.elements.namedItem('description').value.trim();
+  const start = form.elements.namedItem('start').value;
+  const end = form.elements.namedItem('end').value;
+  const observation = form.elements.namedItem('observation').value.trim();
+
+  if (!Number.isInteger(unitId) || unitId <= 0) {
+    status.textContent = 'Selecione a UG de destino.';
+    return;
+  }
+  if (!description) {
+    status.textContent = 'Informe a descrição da manutenção.';
+    return;
+  }
+  if (!start || !end || end < start) {
+    status.textContent = 'A data final não pode ser anterior à data inicial.';
+    return;
+  }
+
+  const maxHours = diffIsoDays(start, end) * (source.dailyReturn ? 12 : 24);
+  const expurgoHoras = Math.min(Math.max(0, Number(source.expurgoHoras) || 0), maxHours);
+  const sameDaySpan = diffIsoDays(start, end) === diffIsoDays(source.start, source.end);
+  const manualHours = sameDaySpan ? customDurationHours(source) : null;
+
+  status.textContent = '';
+  button.disabled = true;
+  try {
+    const res = await requestJson('/api/planning', {
+      method: 'POST',
+      body: JSON.stringify({
+        unitId,
+        typeId: source.typeId,
+        description,
+        fullDescription: source.fullDescription || '',
+        classification: source.classification || 'GUM',
+        legend: source.legend || '',
+        expurgoHoras,
+        dailyReturn: Boolean(source.dailyReturn),
+        ...(manualHours !== null ? { manualHours } : {}),
+        start,
+        end,
+        observation
+      })
+    });
+    if (res?.item?.id) {
+      pushPlanningUndo({
+        type: 'create',
+        label: `duplicar "${description}"`,
+        createdId: Number(res.item.id),
+        start,
+        end
+      });
+    }
+    state.pendingDuplicate = null;
+    document.querySelector('#gantt-duplicate-dialog').close();
+    await loadPlanning();
+    showToast('Planejamento duplicado no estado Planejado.', 'success');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -1024,13 +1535,24 @@ async function saveState(event) {
   const payload = formPayload(form);
   const button = document.querySelector('#state-save');
   const status = document.querySelector('#state-form-status');
+  const prevItem = state.items.find((entry) => entry.id === Number(payload.planId));
   button.disabled = true;
   status.textContent = '';
   try {
     await requestJson(`/api/planning/${payload.planId}/state`, { method: 'POST', body: JSON.stringify(payload) });
+    if (prevItem) {
+      pushPlanningUndo({
+        type: 'update',
+        label: `alterar estado de "${prevItem.description}"`,
+        prev: snapshotPlanningItem(prevItem)
+      });
+    }
     document.querySelector('#state-dialog').close();
-    await loadPlanning();
     const target = state.states.find((entry) => entry.id === Number(payload.stateId));
+    if (normalize(target?.name) === 'cancelado' && String(ganttClipboard?.getCopied()?.key) === String(payload.planId)) {
+      ganttClipboard.clear();
+    }
+    await loadPlanning();
     showToast(`Planejamento atualizado para ${target?.name || 'o novo estado'}.`, 'success');
   } catch (error) {
     status.textContent = error.message;
@@ -1112,6 +1634,7 @@ function bindInteractions() {
   const stateForm = document.querySelector('#state-form');
   planningForm.elements.namedItem('plantId').addEventListener('change', () => renderDialogUnits());
   planningForm.elements.namedItem('typeId').addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control'));
+  planningForm.elements.namedItem('manualHoursEnabled')?.addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control', 'manualToggle'));
   planningForm.elements.namedItem('stateId')?.addEventListener('change', (event) => {
     const currentItem = state.items.find((entry) => entry.id === Number(state.editingId)) || null;
     setExecutionMode(
@@ -1148,6 +1671,7 @@ function bindInteractions() {
 
   const rescheduleDialog = document.querySelector('#gantt-reschedule-dialog');
   const rescheduleForm = document.querySelector('#gantt-reschedule-form');
+  rescheduleForm.elements.namedItem('unitId')?.addEventListener('change', updateGanttRescheduleCompare);
   rescheduleForm.elements.namedItem('start').addEventListener('change', updateGanttRescheduleCompare);
   rescheduleForm.elements.namedItem('end').addEventListener('change', updateGanttRescheduleCompare);
   rescheduleForm.addEventListener('submit', saveGanttReschedule);
@@ -1157,6 +1681,94 @@ function bindInteractions() {
     if (state.pendingReschedule) {
       state.pendingReschedule.revert();
       state.pendingReschedule = null;
+    }
+  });
+
+  const duplicateDialog = document.querySelector('#gantt-duplicate-dialog');
+  const duplicateForm = document.querySelector('#gantt-duplicate-form');
+  duplicateForm?.elements.namedItem('plantId')?.addEventListener('change', (event) => {
+    populateDuplicateUnits(Number(event.currentTarget.value));
+  });
+  duplicateForm?.addEventListener('submit', saveGanttDuplicate);
+  document.querySelector('#gantt-duplicate-close')?.addEventListener('click', () => duplicateDialog.close());
+  document.querySelector('#gantt-duplicate-cancel')?.addEventListener('click', () => duplicateDialog.close());
+  duplicateDialog?.addEventListener('close', () => {
+    state.pendingDuplicate = null;
+  });
+
+  ganttClipboard = attachGanttClipboard({
+    container: document.querySelector('#gantt-container'),
+    isActive: () => state.activeView === 'gantt',
+    canUndo: () => state.activeView === 'gantt',
+    canSave: () => true,
+    barSelector: '[data-gantt-item]',
+    getItemKey: (bar) => bar.dataset.ganttItem,
+    getItem: (bar) => state.items.find((entry) => entry.id === Number(bar.dataset.ganttItem)) || null,
+    canCopy: (item) => canAccess('PLANEJAMENTO', 'EDITAR', item.plantId),
+    getRowTarget: getPlanningRowTarget,
+    onCopy: ({ item, denied }) => {
+      if (denied) {
+        showToast('Sem permissão para duplicar planejamentos desta UHE.', 'warning');
+        return;
+      }
+      showToast(`Evento "${item.description}" copiado. Posicione o cursor na UG desejada e pressione Ctrl+V.`, 'success');
+    },
+    onCut: ({ item, denied }) => {
+      if (denied) {
+        showToast('Sem permissão para mover planejamentos desta UHE.', 'warning');
+        return;
+      }
+      showToast(`Evento "${item.description}" recortado. Posicione o cursor na UG de destino e pressione Ctrl+V para mover.`, 'success');
+    },
+    onPaste: ({ item, target, forbiddenRow, mode, clearClipboard }) => {
+      if (mode === 'cut') {
+        if (forbiddenRow) {
+          showToast('Você não tem permissão para mover planejamentos para esta UG.', 'warning');
+          return;
+        }
+        openGanttRescheduleDialog({
+          item,
+          origStart: item.start,
+          origEnd: item.end,
+          newStart: item.start,
+          newEnd: item.end,
+          mode: 'cut',
+          deltaDays: 0,
+          durationDays: diffIsoDays(item.start, item.end),
+          origTarget: {
+            key: `${item.plantId}:${item.unitId}`,
+            plantId: item.plantId,
+            unitId: item.unitId,
+            plant: item.plant,
+            unitName: item.unitName,
+            label: `${item.plant} / ${item.unitName}`,
+            shortLabel: item.unitName
+          },
+          target: target || null,
+          targetChanged: Boolean(target && Number(target.unitId) !== Number(item.unitId)),
+          onConfirmed: clearClipboard,
+          revert: () => {}
+        });
+        return;
+      }
+      if (forbiddenRow) {
+        showToast('Você não tem permissão para colar planejamentos nesta UG.', 'warning');
+        return;
+      }
+      openGanttDuplicateDialog(item, target);
+    },
+    onDelete: ({ item, denied }) => {
+      if (denied) {
+        showToast('Sem permissão para cancelar planejamentos desta UHE.', 'warning');
+        return;
+      }
+      openStateDialog(item.id, 'cancelado');
+    },
+    onUndo: () => {
+      void undoLastPlanningAction();
+    },
+    onSave: () => {
+      showToast('Todas as alterações confirmadas no Planejamento já estão salvas.', 'info');
     }
   });
 }

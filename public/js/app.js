@@ -3,7 +3,7 @@ import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
-import { createToast } from './ui-feedback.mjs?v=20261204-9';
+import { createToast } from './ui-feedback.mjs?v=20261207-3';
 
 let dashboardData = null;
 const showToast = createToast('#toast', 2800);
