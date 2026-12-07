@@ -15,9 +15,11 @@
   justify-content: flex-end;
 }
 .sim-scenario-links {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 8px;
+  flex: 0 0 auto;
 }
 
 @media (max-width: 1320px) {
