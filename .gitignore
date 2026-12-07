@@ -70,3 +70,4 @@ backend/scripts/__pycache__/
 *.log
 *.toc
 *.gz
+*.rar
