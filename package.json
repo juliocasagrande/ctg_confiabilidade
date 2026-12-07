@@ -29,6 +29,8 @@
     "check": "node scripts/check-syntax.js",
     "db:migrate:access-audit": "node backend/scripts/runAccessAuditMigration.js",
     "db:migrate:access-modules": "node backend/scripts/runUserAccessModuleMigration.js",
+    "db:migrate:access-groups": "node backend/scripts/runAccessGroupMigration.js",
+    "db:rollback:access-groups": "node backend/scripts/runAccessGroupMigration.js --rollback",
     "db:migrate:planning-permissions": "node backend/scripts/runPlanningPermissionsMigration.js",
     "test": "node --test tests/*.test.js",
     "db:migrate:sessions": "node backend/scripts/runSessionRevocationsMigration.js",

@@ -1,5 +1,6 @@
 const { listRbacStructure, saveRbacEntity } = require('../repositories/rbacSettingsRepository');
 const { getUserAccess, saveUserGrant, saveUserAccount } = require('../repositories/userAccessRepository');
+const { listAccessGroups, saveAccessGroup } = require('../repositories/accessGroupRepository');
 const { loadAuthorization, can, assertPermission, assertRecord, allowedPlants } = require('../services/authorizationService');
 const {
   listActiveUhes,
@@ -254,6 +255,25 @@ async function handleSettingsRequest(request, response, url, sendJson) {
         sendJson(response, match[2] ? 200 : 201, { item: await saveUserGrant(match[1], match[2] || null, await readJsonBody(request), request.auth.id) });
       } else sendJson(response, 405, { error: 'Método não permitido.' });
     } catch (error) { sendSettingsError(response, sendJson, error, 'acesso do usuário'); }
+    return true;
+  }
+  if (/^\/api\/settings\/access-groups(?:\/|$)/.test(url.pathname)) {
+    if (!request.auth?.admin) {
+      sendJson(response, 403, { error: 'Somente administradores podem configurar grupos de usuários.' });
+      return true;
+    }
+    try {
+      const match = url.pathname.match(/^\/api\/settings\/access-groups(?:\/(\d+))?$/);
+      if (!match) sendJson(response, 404, { error: 'Rota inexistente.' });
+      else if (!match[1] && request.method === 'GET') sendJson(response, 200, await listAccessGroups());
+      else if (request.method === (match[1] ? 'PUT' : 'POST')) {
+        const item = await saveAccessGroup(match[1] || null, await readJsonBody(request), request.auth.id);
+        sendJson(response, match[1] ? 200 : 201, { item });
+      } else sendJson(response, 405, { error: 'Método não permitido.' });
+    } catch (error) {
+      if (error.statusCode === 503) sendJson(response, 503, { error: error.message });
+      else sendSettingsError(response, sendJson, error, 'grupo de usuários');
+    }
     return true;
   }
   if (/^\/api\/settings\/rbac(?:\/|$)/.test(url.pathname)) {

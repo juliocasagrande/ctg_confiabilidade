@@ -18,12 +18,12 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/planning.css?v=20261207-8" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-1" />
-    <link rel="stylesheet" href="/css/fid-scenario-planning.css?v=20261204-10" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-2" />
+    <link rel="stylesheet" href="/css/fid-scenario-planning.css?v=20261207-1" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/fid-scenario-planning.js?v=20261207-7"></script>
+    <script type="module" src="/js/fid-scenario-planning.js?v=20261207-8"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -88,7 +88,14 @@
             <span>SIMULADOR FID · AMBIENTE ISOLADO</span>
             <div class="sim-heading-row">
               <h1>Planejamento do Cenário</h1>
-              <span class="sp-isolated-badge" title="As alterações aqui são salvas apenas no cenário selecionado, sem alterar o plano oficial.">Sem impacto no Planejamento Oficial</span>
+              <div class="sp-heading-badges">
+                <span class="sp-isolated-badge" title="As alterações aqui são salvas apenas no cenário selecionado, sem alterar o plano oficial.">Sem impacto no Planejamento Oficial</span>
+                <div id="sp-collab-presence" class="sim-collab-presence" hidden aria-live="polite">
+                  <span class="sim-collab-dot" aria-hidden="true"></span>
+                  <div class="sim-collab-avatars"></div>
+                  <span class="sim-collab-status"></span>
+                </div>
+              </div>
               <span class="sp-dirty-pill" id="sp-dirty-pill" hidden>Alterações não salvas</span>
             </div>
             <p id="sp-scenario-subtitle">Selecione um cenário para visualizar e editar sua programação em Gantt e Tabela.</p>
@@ -106,7 +113,7 @@
               <i data-local-icon="columns-3"></i>
               <span>Comparar</span>
             </a>
-            <button type="button" class="sim-btn" id="btn-sp-discard" hidden>Descartar</button>
+            <button type="button" class="sim-btn" id="btn-sp-discard" hidden>Descartar alterações locais</button>
             <button type="button" class="sim-btn sim-btn-soft-primary" id="btn-sp-save-as" hidden>Salvar como cópia</button>
             <button type="button" class="sim-btn sim-btn-primary" id="btn-sp-save" hidden>Salvar cenário</button>
           </div>

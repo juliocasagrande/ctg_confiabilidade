@@ -7,6 +7,18 @@
   gap: 16px;
 }
 
+.sp-heading-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+
+.sp-heading-badges .sim-collab-presence {
+  max-width: 100%;
+}
+
 .sp-isolated-badge {
   display: inline-flex;
   align-items: center;

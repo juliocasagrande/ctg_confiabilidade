@@ -23,11 +23,15 @@ export function createFidCollaboration({
   }
 
   function getStatus() {
-    return session && {
+    if (!session) return null;
+    const localChanges = readSignature() !== session.signature;
+    return {
       mode: session.mode,
       canEdit: session.canEdit,
       participants: session.participants,
-      dirty: session.rev !== session.savedRev || readSignature() !== session.signature,
+      dirty: session.rev !== session.savedRev || localChanges,
+      localChanges,
+      ready: Boolean(session.epoch),
       error: session.error
     };
   }
@@ -252,4 +256,29 @@ export function createFidCollaboration({
   }
 
   return { close, getStatus, open, queue, save };
+}
+
+export function renderFidCollaborationPresence(presence, status) {
+  if (!presence) return;
+  presence.hidden = !status;
+  if (!status) return;
+  const dot = presence.querySelector('.sim-collab-dot');
+  dot.classList.toggle('is-live', status.mode !== 'reconnecting');
+  dot.classList.toggle('is-reconnecting', status.mode === 'reconnecting');
+  dot.classList.toggle('is-unsaved', status.dirty);
+  const caption = presence.querySelector('.sim-collab-status');
+  const label = status.error || (status.mode === 'reconnecting'
+    ? 'Reconectando'
+    : (status.dirty ? 'Alterações pendentes' : (status.canEdit ? 'Colaboração ativa' : 'Somente leitura')));
+  if (caption.textContent !== label) caption.textContent = label;
+  caption.title = label;
+  const avatars = status.participants.slice(0, 6).map((participant) => {
+    const avatar = document.createElement('span');
+    avatar.className = 'sim-collab-avatar';
+    avatar.classList.toggle('is-editor', participant.canEdit);
+    avatar.textContent = String(participant.name || '?').split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+    avatar.title = participant.name;
+    return avatar;
+  });
+  presence.querySelector('.sim-collab-avatars').replaceChildren(...avatars);
 }

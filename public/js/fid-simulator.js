@@ -6,7 +6,7 @@ import {
   normalizeBulkSearchText
 } from './bulk-spreadsheet.mjs?v=20261204-1';
 import { getJson } from './api.js';
-import { createFidCollaboration } from './fid-collaboration.mjs?v=20261207-2';
+import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
@@ -145,30 +145,7 @@ function applyCollabSnapshot(data, replaceDraft) {
 }
 
 function renderCollabPresence() {
-  const presence = document.querySelector('#sim-collab-presence');
-  if (!presence) return;
-  const status = collaboration.getStatus();
-  presence.hidden = !status || !state.cenarioAtivo?.id;
-  if (presence.hidden) return;
-  const dot = document.querySelector('#sim-collab-dot');
-  dot.classList.toggle('is-live', status.mode !== 'reconnecting');
-  dot.classList.toggle('is-reconnecting', status.mode === 'reconnecting');
-  dot.classList.toggle('is-unsaved', status.dirty);
-  const caption = document.querySelector('#sim-collab-status');
-  const label = status.error || (status.mode === 'reconnecting'
-    ? 'Reconectando'
-    : (status.dirty ? 'Alterações pendentes' : (status.canEdit ? 'Colaboração ativa' : 'Somente leitura')));
-  if (caption.textContent !== label) caption.textContent = label;
-  caption.title = label;
-  const avatars = status.participants.slice(0, 6).map((participant) => {
-    const avatar = document.createElement('span');
-    avatar.className = 'sim-collab-avatar';
-    avatar.classList.toggle('is-editor', participant.canEdit);
-    avatar.textContent = String(participant.name || '?').split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
-    avatar.title = participant.name;
-    return avatar;
-  });
-  document.querySelector('#sim-collab-avatars').replaceChildren(...avatars);
+  renderFidCollaborationPresence(document.querySelector('#sim-collab-presence'), collaboration.getStatus());
 }
 
 function isScenarioOwner(sc = state.cenarioAtivo) {
@@ -4221,8 +4198,9 @@ function buildCurrentScenarioPayload(nome, descricao) {
           destino_expurgo: ev.destino_expurgo || 'HRD',
           campo_impacto: ev.campo_impacto,
           tipo: ev.campo_impacto,
+          tipo_id: ev.tipo_id ?? null,
           tipo_codigo: ev.tipo_codigo || ev.campo_impacto,
-          estagio: ev.auto_generated ? 'Auto (MPP)' : 'Planejado',
+          estagio: ev.estagio || (ev.auto_generated ? 'Auto (MPP)' : 'Planejado'),
           classificacao: ev.classificacao,
           descricao: ev.descricao
         };
@@ -4932,6 +4910,7 @@ function loadScenarioIntoState(sc, { connect = true } = {}) {
       cod_ceg: ev.cod_ceg || sc.cod_ceg || state.ceg,
       ug: ev.ug != null ? String(ev.ug) : 'ALL',
       ...(ev.ugs ? { ugs: ev.ugs } : {}),
+      tipo_id: ev.tipo_id ?? null,
       tipo_codigo: String(ev.tipo_codigo || '').trim().toUpperCase(),
       campo_impacto: ['HDP', 'HDF', 'HEDP', 'HEDF'].includes(ev.campo_impacto || ev.tipo)
         ? (ev.campo_impacto || ev.tipo)
@@ -4945,6 +4924,7 @@ function loadScenarioIntoState(sc, { connect = true } = {}) {
       expurgo_horas: expHoras > 0 ? expHoras : (clsInfo?.expurgo_integral ? 999999 : 0),
       destino_expurgo: ev.destino_expurgo || clsInfo?.destino_expurgo || 'HRD',
       descricao: ev.descricao || '',
+      estagio: ev.estagio,
       auto_generated: Boolean(ev.auto_generated || String(ev.estagio || '').trim() === 'Auto (MPP)')
     };
   });

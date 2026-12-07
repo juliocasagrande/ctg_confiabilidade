@@ -61,8 +61,14 @@ async function listRbacStructure() {
         GROUP BY p.PERFIL_ID,g.MODULO_ID;');
     ELSE
       SELECT PERFIL_ID AS roleId,CAST(NULL AS int) AS moduleId,COUNT(*) AS grantCount
-      FROM dbo.ENG_ACESSO_USUARIO_PERFIS GROUP BY PERFIL_ID;`);
-  return Object.fromEntries([...Object.keys(ENTITIES), 'rolePermissions', 'roleAssignments'].map((key, index) => [key, result.recordsets[index]]));
+      FROM dbo.ENG_ACESSO_USUARIO_PERFIS GROUP BY PERFIL_ID;
+    IF OBJECT_ID(N'dbo.ENG_ACESSO_PERMISSOES_GRUPO', N'V') IS NOT NULL
+      EXEC sys.sp_executesql N'SELECT PERFIL_ID AS roleId,MODULO_ID AS moduleId,COUNT(*) AS grantCount
+        FROM dbo.ENG_ACESSO_GRUPO_PERFIS GROUP BY PERFIL_ID,MODULO_ID;';`);
+  const keys = [...Object.keys(ENTITIES), 'rolePermissions', 'roleAssignments'];
+  const data = Object.fromEntries(keys.map((key, index) => [key, result.recordsets[index]]));
+  data.roleAssignments = [...(data.roleAssignments || []), ...(result.recordsets[keys.length] || [])];
+  return data;
 }
 
 /** Insere/edita a estrutura e a matriz perfil-permissão em uma única transação. */

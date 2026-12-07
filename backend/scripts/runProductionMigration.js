@@ -16,7 +16,10 @@ const REQUIRED_NEW_TABLES = [
   'PLAN_MPP_CONFIG_UHE',
   'PLAN_MPP_CONFIG_UG',
   'PLAN_MPP_AUTO_ORIGEM',
-  'ENG_SESSOES_REVOGADAS'
+  'ENG_SESSOES_REVOGADAS',
+  'ENG_ACESSO_GRUPOS',
+  'ENG_ACESSO_GRUPO_USUARIOS',
+  'ENG_ACESSO_GRUPO_PERFIS'
 ];
 
 const REQUIRED_VIEWS = [
@@ -68,7 +71,8 @@ async function inspectDatabaseState(pool) {
       CASE WHEN COL_LENGTH('dbo.PERF_CONTROLE_RISCO', 'CRIADO_EM') IS NOT NULL THEN 1 ELSE 0 END AS has003RiskAudit,
       CASE WHEN COL_LENGTH('dbo.ENG_ACESSO_PERFIS', 'CRIADO_EM') IS NOT NULL THEN 1 ELSE 0 END AS has004AccessAudit,
       CASE WHEN COL_LENGTH('dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE', 'MODULO_ID') IS NOT NULL THEN 1 ELSE 0 END AS has005AccessModules,
-      CASE WHEN COL_LENGTH('dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO', 'PERMISSAO') IS NOT NULL THEN 1 ELSE 0 END AS has017SharePermission;
+      CASE WHEN COL_LENGTH('dbo.PERF_SIMULACAO_CENARIO_COMPARTILHAMENTO', 'PERMISSAO') IS NOT NULL THEN 1 ELSE 0 END AS has017SharePermission,
+      CASE WHEN OBJECT_ID('dbo.ENG_ACESSO_PERMISSOES_GRUPO', 'V') IS NOT NULL THEN 1 ELSE 0 END AS has018Groups;
 
     SELECT name
     FROM sys.tables
@@ -137,7 +141,8 @@ async function inspectDatabaseState(pool) {
         && REQUIRED_PROFILES.every((c) => profiles.includes(c)),
       m010PerformanceIndexes: EXPECTED_INDEXES.every((idx) => indexes.includes(idx)),
       m013SessionRevocations: existingTables.includes('ENG_SESSOES_REVOGADAS'),
-      m017SharePermission: Boolean(baseline.has017SharePermission)
+      m017SharePermission: Boolean(baseline.has017SharePermission),
+      m018Groups: Boolean(baseline.has018Groups) && ['ENG_ACESSO_GRUPOS', 'ENG_ACESSO_GRUPO_USUARIOS', 'ENG_ACESSO_GRUPO_PERFIS'].every((t) => existingTables.includes(t))
     },
     counts: {
       tablesPresent: `${existingTables.length}/${REQUIRED_NEW_TABLES.length}`,
@@ -208,7 +213,8 @@ async function runProductionMigration({
       { etapa: '008 - Parâmetros MPP Automático', aplicada: before.migrations.m008MppParameters ? 'SIM' : 'PENDENTE' },
       { etapa: '009 - Módulo RBAC Simulador FID', aplicada: before.migrations.m009PlanningPermissions ? 'SIM' : 'PENDENTE' },
       { etapa: '010 - Índices de Performance (14)', aplicada: before.migrations.m010PerformanceIndexes ? 'SIM' : 'PENDENTE' },
-      { etapa: '017 - Permissão de Edição Compartilhada FID', aplicada: before.migrations.m017SharePermission ? 'SIM' : 'PENDENTE' }
+      { etapa: '017 - Permissão de Edição Compartilhada FID', aplicada: before.migrations.m017SharePermission ? 'SIM' : 'PENDENTE' },
+      { etapa: '018 - Grupos de usuários', aplicada: before.migrations.m018Groups ? 'SIM' : 'PENDENTE' }
     ]);
     console.log('Contagens atuais:', before.counts);
 
@@ -274,7 +280,7 @@ async function runProductionMigration({
     const b013 = await runSqlFile(pool, '013_create_session_revocations.sql');
     steps.push({ step: '013_create_session_revocations.sql', status: 'ok', batches: b013 });
 
-    for (const filename of ['014_prepare_mpp_pi_utilization_factor.sql', '015_ug_realtime_baseline.sql', '017_add_fid_scenario_share_permission.sql']) {
+    for (const filename of ['014_prepare_mpp_pi_utilization_factor.sql', '015_ug_realtime_baseline.sql', '017_add_fid_scenario_share_permission.sql', '018_add_access_groups.sql']) {
       const batches = await runSqlFile(pool, filename);
       steps.push({ step: filename, status: 'ok', batches });
     }
@@ -304,7 +310,8 @@ async function runProductionMigration({
       && after.migrations.m009PlanningPermissions
       && (skipIndexes || after.migrations.m010PerformanceIndexes)
       && after.migrations.m013SessionRevocations
-      && after.migrations.m017SharePermission;
+      && after.migrations.m017SharePermission
+      && after.migrations.m018Groups;
 
     console.table(viewSmoke);
     console.log('Contagens finais:', after.counts);

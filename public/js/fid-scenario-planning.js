@@ -1,4 +1,5 @@
 import { getJson } from './api.js';
+import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction, createToast } from './ui-feedback.mjs?v=20261207-3';
@@ -17,7 +18,7 @@ import {
   findUsinaInData,
   formatDateBr,
   formatMonthBr
-} from './fid-scenario-model.mjs?v=20261207-2';
+} from './fid-scenario-model.mjs?v=20261207-3';
 
 const currentYear = new Date().getFullYear();
 
@@ -25,6 +26,7 @@ const state = {
   dados: null,
   catalogScenarios: [],
   scenario: null,
+  collaborationDetached: false,
   savedSignature: '',
   baselineEval: null,
   currentEval: null,
@@ -35,6 +37,7 @@ const state = {
   filterSearch: '',
   editingContext: null,
   pendingReschedule: null,
+  editBase: null,
   undoStack: [],
   saving: false
 };
@@ -47,6 +50,27 @@ let typeFilter;
 let updateGanttScale;
 let ganttClipboard = null;
 let currentGanttItemsByKey = new Map();
+let scenarioLoad = 0;
+
+const collaboration = createFidCollaboration({
+  clientId: globalThis.crypto?.randomUUID?.() || `sp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+  request: sendJson,
+  readDraft: () => buildScenarioSavePayload(state.scenario, state.dados),
+  readSignature: () => scenarioSignature(state.scenario),
+  isEditing: () => document.body.classList.contains('is-gantt-dragging')
+    || Boolean(document.querySelector('#modal-sp-event[open], #modal-sp-reschedule[open], #modal-sp-excluded[open]')),
+  onSnapshot: applyCollaborationSnapshot,
+  onChange: () => {
+    const status = collaboration.getStatus();
+    renderFidCollaborationPresence(document.querySelector('#sp-collab-presence'), status);
+    updateHeaderAndButtons(status);
+  },
+  onDetach: (message) => {
+    state.collaborationDetached = true;
+    updateHeaderAndButtons();
+    showBanner(message, 'error');
+  }
+});
 
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
@@ -87,7 +111,10 @@ function scenarioSignature(sc) {
   if (!sc) return '';
   return JSON.stringify({
     eventos: sc.eventos.map((ev) => ({
+      _uid: ev._uid,
       ug: ev.ug,
+      ugs: ev.ugs,
+      tipo_id: ev.tipo_id ?? null,
       tipo_codigo: ev.tipo_codigo,
       campo_impacto: ev.campo_impacto,
       data_inicio: ev.data_inicio,
@@ -105,14 +132,21 @@ function scenarioSignature(sc) {
   });
 }
 
-function isDirty() {
+function hasLocalChanges(status = collaboration.getStatus()) {
+  if (status) return status.localChanges;
   return Boolean(state.scenario && scenarioSignature(state.scenario) !== state.savedSignature);
 }
 
+function isDirty(status = collaboration.getStatus()) {
+  return status?.canEdit ? status.dirty : hasLocalChanges(status);
+}
+
+function hasEditsSinceSync() {
+  return Boolean(state.editBase && scenarioSignature(state.scenario) !== scenarioSignature(state.editBase));
+}
+
 function canEditCurrentScenario() {
-  if (!state.scenario) return false;
-  return state.scenario.isOwner !== false
-    && canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', state.scenario.plantId, 'SIMULADOR_FID');
+  return Boolean(state.scenario?.canEdit && !state.collaborationDetached && canSaveCopy());
 }
 
 function canSaveCopy() {
@@ -128,8 +162,48 @@ async function sendJson(url, method, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Falha HTTP ${response.status}`);
+  if (!response.ok) {
+    throw Object.assign(new Error(data.error || `Falha HTTP ${response.status}`), { status: response.status });
+  }
   return data;
+}
+
+function applyCollaborationSnapshot(data, replaceDraft) {
+  const sc = state.scenario;
+  if (Number(sc?.id) !== Number(data.scenarioId)) return;
+  const metadata = {
+    nome: data.nome ?? sc.nome,
+    descricao: data.descricao ?? sc.descricao,
+    alterado_em: data.version ?? sc.version,
+    canEdit: data.canEdit
+  };
+  const renamed = sc.nome !== metadata.nome;
+  if (replaceDraft) {
+    const { cod_ceg, horizonte, eventosSimulados, ...config } = data.state;
+    state.scenario = normalizeScenario({
+      ...sc,
+      ...metadata,
+      cod_ceg: cod_ceg || sc.cod_ceg,
+      horizonte_meses: horizonte,
+      config,
+      eventos: eventosSimulados
+    }, state.dados);
+    ganttClipboard?.clear();
+    state.editBase = null;
+    state.undoStack = [];
+    if (data.rev === data.savedRev) {
+      state.savedSignature = scenarioSignature(state.scenario);
+      state.baselineEval = evaluateScenarioProjection(state.dados, state.scenario);
+    }
+  } else {
+    Object.assign(sc, metadata, { version: metadata.alterado_em });
+  }
+  if (renamed) {
+    const entry = state.catalogScenarios.find((item) => Number(item.id) === Number(sc.id));
+    if (entry) entry.nome = metadata.nome;
+    populateScenarioPicker();
+  }
+  if (replaceDraft || renamed) renderWorkspace();
 }
 
 function originColor(item) {
@@ -260,33 +334,38 @@ function getFilteredMaintenances(allItems) {
   });
 }
 
-function updateHeaderAndButtons() {
+function updateHeaderAndButtons(status = collaboration.getStatus()) {
   const sc = state.scenario;
   if (!sc) return;
 
   const usina = findUsinaInData(state.dados, { codCeg: sc.cod_ceg, plantId: sc.plantId });
   const sub = document.querySelector('#sp-scenario-subtitle');
+  const canSave = canEditCurrentScenario();
   const accessLabel = sc.compartilhado_comigo
-    ? `Compartilhado por ${sc.criado_por || 'colega'} (somente leitura — salve uma cópia para editar)`
+    ? `Compartilhado por ${sc.criado_por || 'colega'} · ${canSave ? 'Edição colaborativa' : 'Somente leitura'}`
     : 'Cenário próprio (edições isoladas do Plano Oficial)';
-  sub.textContent = `${usina?.usina || sc.uheNome || 'UHE'} · Horizonte ${sc.horizonte_meses} meses · ${accessLabel}`;
+  const scenarioLabel = state.collaborationDetached ? 'Cópia de trabalho local' : accessLabel;
+  sub.textContent = `${usina?.usina || sc.uheNome || 'UHE'} · Horizonte ${sc.horizonte_meses} meses · ${scenarioLabel}`;
 
   document.querySelector('#sp-link-simulator').href = `/fid-simulator.html?scenario=${sc.id}`;
   document.querySelector('#sp-link-compare').href = `/fid-compare.html?scenario=${sc.id}`;
   document.querySelector('#sp-nav-compare').href = `/fid-compare.html?scenario=${sc.id}`;
 
-  const dirty = isDirty();
+  const dirty = isDirty(status);
   document.querySelector('#sp-dirty-pill').hidden = !dirty;
-  document.querySelector('#btn-sp-discard').hidden = !dirty;
+  const discardBtn = document.querySelector('#btn-sp-discard');
+  discardBtn.hidden = !hasLocalChanges(status) && !hasEditsSinceSync();
+  discardBtn.disabled = state.saving;
 
-  const canSave = canEditCurrentScenario();
   const saveBtn = document.querySelector('#btn-sp-save');
   saveBtn.hidden = !canSave;
-  saveBtn.disabled = !dirty || state.saving;
+  saveBtn.disabled = !dirty || state.saving || !status?.ready;
 
   const copyBtn = document.querySelector('#btn-sp-save-as');
   copyBtn.hidden = !canSaveCopy();
   copyBtn.disabled = state.saving;
+  document.querySelector('#sp-scenario-select').disabled = state.saving;
+  document.querySelector('#sp-refresh').disabled = state.saving;
 
   const exclCount = (sc.oficialExclusoes || []).length;
   const exclBtn = document.querySelector('#btn-sp-excluded');
@@ -548,12 +627,11 @@ function renderWorkspace() {
   renderSummary(filteredItems);
   renderGantt(filteredItems);
   renderTable(filteredItems);
+}
 
-  if (sc.compartilhado_comigo) {
-    showBanner(`Cenário compartilhado por ${sc.criado_por || 'colega'}. Você pode simular ajustes livremente e clicar em "Salvar como cópia" para guardar sua própria versão.`, 'warning');
-  } else {
-    showBanner('');
-  }
+function renderScenarioEdits() {
+  collaboration.queue();
+  renderWorkspace();
 }
 
 function updateModalHoursControl() {
@@ -818,11 +896,13 @@ function openEventModal(mode, item = null) {
 function pushScenarioUndoSnapshot(label) {
   const sc = state.scenario;
   if (!sc) return;
-  state.undoStack.push({
+  const snapshot = {
     label,
     eventos: JSON.parse(JSON.stringify(sc.eventos || [])),
     oficialExclusoes: [...(sc.oficialExclusoes || [])]
-  });
+  };
+  state.editBase ??= snapshot;
+  state.undoStack.push(snapshot);
   if (state.undoStack.length > 40) state.undoStack.shift();
 }
 
@@ -834,10 +914,10 @@ function undoLastScenarioAction() {
     return;
   }
   const snap = state.undoStack.pop();
-  sc.eventos = snap.eventos;
-  sc.oficialExclusoes = snap.oficialExclusoes;
+  sc.eventos = structuredClone(snap.eventos);
+  sc.oficialExclusoes = [...snap.oficialExclusoes];
   ganttClipboard?.clear();
-  renderWorkspace();
+  renderScenarioEdits();
   showToast(`Ação desfeita: ${snap.label}.`);
 }
 
@@ -853,7 +933,6 @@ function handleScenarioSaveShortcut() {
   }
   if (canSaveCopy()) {
     openSaveAsModal();
-    showToast('Cenário compartilhado: salve como cópia para gravar suas alterações.');
     return;
   }
   showToast('Sem permissão para salvar alterações neste cenário.', 'warning');
@@ -873,7 +952,7 @@ function removeMaintenanceFromScenario(item) {
     sc.eventos = sc.eventos.filter((ev) => ev._uid !== item.eventUid);
     showToast('Manutenção removida do cenário.');
   }
-  renderWorkspace();
+  renderScenarioEdits();
 }
 
 function moveMaintenanceInScenario(item, { targetUg, targetUgLabel = null } = {}) {
@@ -914,11 +993,12 @@ function moveMaintenanceInScenario(item, { targetUg, targetUgLabel = null } = {}
     }
     pushScenarioUndoSnapshot(`mover ${item.tipo_codigo} para ${destLabel}`);
     targetEv.ug = destUg;
+    delete targetEv.ugs;
   } else {
     return false;
   }
 
-  renderWorkspace();
+  renderScenarioEdits();
   showToast(`Manutenção movida para ${destLabel}. Pressione Ctrl+S para salvar o cenário.`);
   return true;
 }
@@ -955,7 +1035,7 @@ function duplicateMaintenanceInScenario(item, { targetUg = null, targetUgLabel =
     auto_generated: false
   };
   sc.eventos.push(copy);
-  renderWorkspace();
+  renderScenarioEdits();
   showToast(`Manutenção duplicada em ${destLabel}. Clique em "Salvar cenário" para gravar.`);
 }
 
@@ -994,19 +1074,28 @@ async function saveCurrentScenario() {
   state.saving = true;
   updateHeaderAndButtons();
   try {
-    const payload = { ...buildScenarioSavePayload(sc, state.dados), version: sc.version };
-    const res = await sendJson(`/api/fid-simulator/scenarios/${sc.id}`, 'PUT', payload);
-    const updated = res?.item || null;
-    if (!updated || updated.persisted === false) {
+    let savedDraft;
+    const res = await collaboration.save(sc.id, () => {
+      savedDraft = structuredClone(state.scenario);
+      return buildScenarioSavePayload(savedDraft, state.dados);
+    });
+    const updated = res?.item;
+    if (Number(updated?.id) !== sc.id || updated.persisted === false) {
       throw new Error('O servidor não confirmou a gravação do cenário.');
     }
-    sc.version = updated.alterado_em ?? sc.version;
-    state.savedSignature = scenarioSignature(sc);
-    state.baselineEval = evaluateScenarioProjection(state.dados, sc);
+    if (state.scenario?.id !== sc.id || state.collaborationDetached) return;
+    state.scenario.version = updated.alterado_em ?? state.scenario.version;
+    state.savedSignature = scenarioSignature(savedDraft);
+    state.baselineEval = evaluateScenarioProjection(state.dados, savedDraft);
+    state.editBase = state.savedSignature === scenarioSignature(state.scenario) ? null : savedDraft;
+    state.undoStack = [];
+    showBanner('');
     renderWorkspace();
     showToast('Alterações salvas no cenário (Plano Oficial preservado).', 'success');
   } catch (err) {
-    showBanner(err?.message || 'Não foi possível salvar o cenário.', 'error');
+    if (!state.collaborationDetached) {
+      showBanner(err?.message || 'Não foi possível salvar o cenário.', 'error');
+    }
   } finally {
     state.saving = false;
     updateHeaderAndButtons();
@@ -1020,7 +1109,7 @@ function suggestCopyName(name) {
 }
 
 function openSaveAsModal() {
-  if (!state.scenario) return;
+  if (!canSaveCopy()) return;
   document.querySelector('#sp-copy-name').value = suggestCopyName(state.scenario.nome);
   document.querySelector('#sp-copy-desc').value = state.scenario.descricao || '';
   document.querySelector('#sp-copy-feedback').textContent = '';
@@ -1087,24 +1176,36 @@ async function exportScenarioExcel() {
 }
 
 async function selectScenarioById(id, { discardConfirmed = false } = {}) {
-  if (!id) return;
-  if (!discardConfirmed && isDirty() && !await confirmAction({
+  if (!id || state.saving) return;
+  const load = ++scenarioLoad;
+  if (!discardConfirmed && hasLocalChanges() && !await confirmAction({
     title: 'Trocar de cenário',
-    message: 'As alterações não salvas do cenário atual serão descartadas.',
+    message: 'As alterações locais do cenário atual serão descartadas.',
     confirmLabel: 'Trocar de cenário',
     variant: 'danger'
   })) {
-    document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
+    if (load === scenarioLoad) document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
     return;
   }
+  if (load !== scenarioLoad) return;
   try {
     const res = await getJson(`/api/fid-simulator/scenarios/${Number(id)}`);
+    if (load !== scenarioLoad) return;
+    if (state.saving) {
+      document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
+      return;
+    }
     const raw = res?.item || res;
+    const scenario = normalizeScenario(raw, state.dados);
+    const baseline = evaluateScenarioProjection(state.dados, scenario);
+    collaboration.close();
     ganttClipboard?.clear();
+    state.editBase = null;
     state.undoStack = [];
-    state.scenario = normalizeScenario(raw, state.dados);
-    state.savedSignature = scenarioSignature(state.scenario);
-    state.baselineEval = evaluateScenarioProjection(state.dados, state.scenario);
+    state.scenario = scenario;
+    state.collaborationDetached = false;
+    state.savedSignature = scenarioSignature(scenario);
+    state.baselineEval = baseline;
     unitFilter.clear();
     typeFilter.clear();
     state.filterOrigin = '';
@@ -1119,9 +1220,14 @@ async function selectScenarioById(id, { discardConfirmed = false } = {}) {
     window.history.replaceState({}, '', url);
 
     populateScenarioPicker();
+    showBanner('');
     renderWorkspace();
+    collaboration.open({ id: scenario.id, version: scenario.version, canEdit: canEditCurrentScenario() });
   } catch (err) {
-    showBanner(err?.message || 'Não foi possível carregar o cenário selecionado.', 'error');
+    if (load === scenarioLoad) {
+      if (state.scenario) document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
+      showBanner(err?.message || 'Não foi possível carregar o cenário selecionado.', 'error');
+    }
   }
 }
 
@@ -1135,6 +1241,7 @@ async function loadInitialData({ discardConfirmed = false } = {}) {
   document.querySelector('#sp-ons-base').textContent = dados.mes_base || '—';
 
   if (!state.catalogScenarios.length) {
+    collaboration.close();
     state.scenario = null;
     populateScenarioPicker();
     renderWorkspace();
@@ -1168,9 +1275,9 @@ function bindEvents() {
   });
 
   document.querySelector('#sp-refresh')?.addEventListener('click', async () => {
-    if (isDirty() && !await confirmAction({
+    if (hasLocalChanges() && !await confirmAction({
       title: 'Recarregar dados',
-      message: 'As alterações não salvas do cenário atual serão descartadas.',
+      message: 'As alterações locais do cenário atual serão descartadas.',
       confirmLabel: 'Recarregar dados',
       variant: 'danger'
     })) return;
@@ -1221,14 +1328,24 @@ function bindEvents() {
   document.querySelector('#btn-sp-save')?.addEventListener('click', () => void saveCurrentScenario());
   document.querySelector('#btn-sp-save-as')?.addEventListener('click', openSaveAsModal);
   document.querySelector('#btn-sp-discard')?.addEventListener('click', async () => {
-    const id = state.scenario?.id;
-    if (!id || !await confirmAction({
-      title: 'Descartar alterações',
-      message: 'O cenário será restaurado à última versão salva.',
+    const sc = state.scenario;
+    const editBase = state.editBase;
+    if (!sc || !await confirmAction({
+      title: 'Descartar alterações locais',
+      message: 'As alterações feitas por você desde a última gravação ou atualização recebida serão desfeitas.',
       confirmLabel: 'Descartar alterações',
       variant: 'danger'
-    })) return;
-    void selectScenarioById(id, { discardConfirmed: true });
+    }) || state.scenario !== sc || state.editBase !== editBase || state.saving) return;
+    if (canEditCurrentScenario() && editBase) {
+      sc.eventos = editBase.eventos;
+      sc.oficialExclusoes = editBase.oficialExclusoes;
+      state.editBase = null;
+      state.undoStack = [];
+      ganttClipboard?.clear();
+      renderScenarioEdits();
+    } else {
+      void selectScenarioById(sc.id, { discardConfirmed: true });
+    }
   });
   document.querySelector('#btn-sp-excluded')?.addEventListener('click', openExcludedModal);
 
@@ -1338,7 +1455,12 @@ function bindEvents() {
     } else if (state.editingContext?.mode === 'edit_sim') {
       pushScenarioUndoSnapshot(`editar ${nextEvent.tipo_codigo}`);
       const idx = sc.eventos.findIndex((ev) => ev._uid === nextEvent._uid);
-      if (idx >= 0) sc.eventos[idx] = nextEvent;
+      if (idx >= 0) {
+        const previous = sc.eventos[idx];
+        if (previous.ugs && previous.ug === nextEvent.ug) nextEvent.ugs = previous.ugs;
+        if (previous.tipo_codigo === nextEvent.tipo_codigo) nextEvent.tipo_id = previous.tipo_id;
+        sc.eventos[idx] = nextEvent;
+      }
       else sc.eventos.push(nextEvent);
       showToast('Manutenção atualizada no cenário.');
     } else {
@@ -1349,7 +1471,7 @@ function bindEvents() {
 
     showEventPeriod(dataInicio, dataFim);
     document.querySelector('#modal-sp-event').close();
-    renderWorkspace();
+    renderScenarioEdits();
   });
 
   document.querySelector('#btn-sp-event-remove')?.addEventListener('click', () => {
@@ -1365,7 +1487,7 @@ function bindEvents() {
     const id = Number(btn.dataset.restoreOfficial);
     state.scenario.oficialExclusoes = (state.scenario.oficialExclusoes || []).filter((x) => Number(x) !== id);
     openExcludedModal();
-    renderWorkspace();
+    renderScenarioEdits();
     showToast('Manutenção oficial restaurada neste cenário.');
   });
 
@@ -1374,14 +1496,14 @@ function bindEvents() {
     pushScenarioUndoSnapshot('restaurar todas as oficiais');
     state.scenario.oficialExclusoes = [];
     document.querySelector('#modal-sp-excluded').close();
-    renderWorkspace();
+    renderScenarioEdits();
     showToast('Todas as manutenções oficiais ocultadas foram restauradas.');
   });
 
   document.querySelector('#form-sp-save-as')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const sc = state.scenario;
-    if (!sc) return;
+    if (!canSaveCopy()) return;
     const feedback = document.querySelector('#sp-copy-feedback');
     const name = document.querySelector('#sp-copy-name').value.trim();
     const desc = document.querySelector('#sp-copy-desc').value.trim();
@@ -1398,8 +1520,7 @@ function bindEvents() {
       document.querySelector('#modal-sp-save-as').close();
       const scenariosRes = await getJson('/api/fid-simulator/scenarios');
       state.catalogScenarios = Array.isArray(scenariosRes?.items) ? scenariosRes.items : [];
-      state.savedSignature = '';
-      await selectScenarioById(created.id);
+      if (state.scenario === sc) await selectScenarioById(created.id, { discardConfirmed: true });
       showToast(`Cópia "${name}" criada com sucesso.`, 'success');
     } catch (err) {
       feedback.textContent = err?.message || 'Não foi possível salvar a cópia.';
@@ -1463,6 +1584,7 @@ function bindEvents() {
       const target = sc.eventos.find((ev) => ev._uid === item.eventUid);
       if (target) {
         target.ug = newUg;
+        if (ugChanged) delete target.ugs;
         target.data_inicio = newStart;
         target.data_fim = newEnd;
         target.horas_brutas = horasBrutas;
@@ -1475,7 +1597,7 @@ function bindEvents() {
 
     state.pendingReschedule = null;
     spRescheduleDialog.close();
-    renderWorkspace();
+    renderScenarioEdits();
     showToast(
       ugChanged
         ? 'Manutenção movida de UG neste cenário. Clique em "Salvar cenário" para gravar.'
@@ -1550,7 +1672,7 @@ function bindEvents() {
   });
 
   window.addEventListener('beforeunload', (e) => {
-    if (isDirty()) {
+    if (hasLocalChanges() || hasEditsSinceSync()) {
       e.preventDefault();
       e.returnValue = '';
     }

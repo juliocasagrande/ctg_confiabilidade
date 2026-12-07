@@ -1,6 +1,6 @@
 const { getPool, sql } = require('../config/database');
 
-/** Permissões efetivas: a concessão modular prevalece sobre a global, inclusive ao negar. */
+/** A concessão modular prevalece sobre a global. Grupos acrescentam permissões dentro das restrições individuais. */
 async function listUserPermissions(employeeId) {
   const pool = await getPool();
   const result = await pool.request().input('user', sql.BigInt, employeeId).query(`
@@ -24,8 +24,18 @@ async function listUserPermissions(employeeId) {
         WHERE specific.FUNCIONARIO_COD=g.FUNCIONARIO_COD AND specific.APLICACAO_ID=g.APLICACAO_ID
           AND specific.UP_COD=g.UP_COD AND specific.MODULO_ID=m.MODULO_ID
       )));
+
+    IF OBJECT_ID(N'dbo.ENG_ACESSO_PERMISSOES_GRUPO', N'V') IS NOT NULL
+      EXEC sys.sp_executesql N'SELECT application,module,moduleId,plantId,permission
+        FROM dbo.ENG_ACESSO_PERMISSOES_GRUPO WHERE employeeId=@user;', N'@user bigint', @user;
   `);
-  return result.recordset;
+  const fromGroups = result.recordsets?.[1];
+  if (!fromGroups?.length) return result.recordset;
+  const permissions = new Map();
+  for (const row of [...result.recordset, ...fromGroups]) {
+    permissions.set(JSON.stringify([row.application, row.moduleId, row.plantId, row.permission]), row);
+  }
+  return [...permissions.values()];
 }
 
 // Toda consulta de propriedade é fixa; IDs de UHE informados pelo cliente não substituem a origem real.

@@ -1,11 +1,14 @@
 import { getJson } from './api.js';
-import { openUserAccess } from './settings-user-access.js';
+import { openUserAccess } from './settings-user-access.js?v=20261207-4';
+import { loadAccessGroups } from './settings-access-groups.js?v=20261207-4';
 import { loadRbacSettings } from './settings-rbac.js';
 import { loadOnsSyncSettings, stopOnsSyncPolling } from './settings-ons-sync.js?v=20261204-9';
 import { loadMppSettings } from './settings-mpp.js?v=20261204-9';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
+
+const validViews = ['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'grupos', 'ons-sync', 'mpp-config'];
 
 const state = {
   uhes: [],
@@ -1259,7 +1262,7 @@ async function saveAsset(event) {
 }
 
 async function selectConfiguration(configuration) {
-  if (!['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'ons-sync', 'mpp-config'].includes(configuration)) {
+  if (!validViews.includes(configuration)) {
     showToast('Este cadastro ainda não está disponível.', 'warning');
     return;
   }
@@ -1288,6 +1291,7 @@ async function selectConfiguration(configuration) {
     }
   }
   if (configuration === 'perfis') await loadRbacSettings(state.isAdmin);
+  if (configuration === 'grupos') await loadAccessGroups(state.isAdmin);
   if (configuration === 'ons-sync') await loadOnsSyncSettings(state.isAdmin);
   if (configuration === 'mpp-config') await loadMppSettings(state.isAdmin, showToast);
   if (configuration === 'funcionarios' && !state.employeesLoaded) {
@@ -1427,7 +1431,6 @@ async function init() {
   replaceLocalIcons();
   bindInteractions();
   const requestedView = new URLSearchParams(window.location.search).get('view') || 'uhes';
-  const validViews = ['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'ons-sync', 'mpp-config'];
   await selectConfiguration(validViews.includes(requestedView) ? requestedView : 'uhes');
 }
 

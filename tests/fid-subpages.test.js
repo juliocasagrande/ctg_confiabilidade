@@ -668,6 +668,111 @@ test('fid-scenario-planning.js recalculates gross hours on period or retorno_dia
   assert.equal(scenarioJs.includes("eventForm?.addEventListener('change', handleEventFormChange);"), true);
 });
 
+test('Planejamento do Cenário carrega o rascunho compartilhado e grava alterações do editor no cenário original', async (t) => {
+  const { createFidCollaboration } = await import('../public/js/fid-collaboration.mjs');
+  const service = require('../backend/services/fidCollabService');
+  const dados = await buildFixtureDados();
+  const owner = { id: 7, name: 'Autor' };
+  const editor = { id: 8, name: 'Editor' };
+  const scenario = {
+    id: 42, plantId: 10, cod_ceg: dados.usinas[0].cod_ceg, nome: 'Estudo compartilhado',
+    horizonte_meses: 12, mes_base: dados.mes_base, criado_em: '2026-12-07T12:00:00.000Z',
+    isOwner: false, compartilhado_comigo: true, compartilhado_permissao: 'editor',
+    config: {}, eventos: []
+  };
+  const room = await service.getOrCreateRoom(scenario.id, async () => scenario);
+  t.after(() => service.closeAll());
+  const event = {
+    _uid: 'owner-event', ug: 'ALL', ugs: [1, 2], tipo_id: 2, tipo_codigo: 'MOD',
+    inicio: '2027-06-10', termino: '2027-06-12', horas_brutas: 72, estagio: 'Reprogramado'
+  };
+  await service.applyClientPatch(scenario.id, {
+    user: owner,
+    draft: { ...scenario, eventos: [event] },
+    revision: { epoch: room.epoch, rev: room.rev }
+  });
+
+  const elements = new Map();
+  const element = (selector) => {
+    if (!elements.has(selector)) elements.set(selector, { classList: { add() {}, remove() {} } });
+    return elements.get(selector);
+  };
+  const writes = [];
+  let canEdit = true;
+  let persisted;
+  const basePath = '/api/fid-simulator/scenarios/42';
+  const context = vm.createContext({
+    ...await modelPromise,
+    createFidCollaboration,
+    renderFidCollaborationPresence() {},
+    createToast: () => () => {},
+    structuredClone,
+    URL,
+    document: {
+      querySelector: (selector) => selector.includes('[open]') ? null : element(selector),
+      body: { classList: { contains: () => false } }
+    },
+    window: { location: { href: 'http://localhost/fid-scenario-planning.html' }, history: { replaceState() {} } },
+    canAccess: (...args) => args.join('/') === 'PLANEJAMENTO/SALVAR_CENARIO/10/SIMULADOR_FID',
+    getJson: async () => ({ item: { ...scenario, canEdit } }),
+    async fetch(url, { method, body }) {
+      if (method === 'GET') {
+        const query = new URL(url, 'http://localhost').searchParams;
+        const snapshot = service.pollRoomState(room, {
+          clientId: query.get('clientId'), sinceRev: query.get('since'), epoch: query.get('epoch'),
+          user: editor, role: canEdit ? 'editor' : 'leitura', canEdit
+        });
+        return { ok: true, json: async () => structuredClone(snapshot) };
+      }
+      const payload = JSON.parse(body);
+      writes.push([method, url]);
+      parseScenarioPayload(method === 'POST' ? payload.draft : payload);
+      const result = method === 'POST'
+        ? await service.applyClientPatch(scenario.id, { ...payload, user: editor })
+        : { item: await service.saveScenario(scenario.id, {
+          payload, by: editor,
+          persist: async (version) => {
+            assert.equal(version, scenario.criado_em);
+            persisted = payload;
+            return { id: scenario.id, alterado_em: '2026-12-07T12:01:00.000Z', persisted: true };
+          }
+        }) };
+      return { ok: true, json: async () => result };
+    },
+    dados
+  });
+  const source = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-scenario-planning.js'), 'utf8');
+  vm.runInContext(source.replace(/^import\s+[\s\S]*?;\s*/gm, '').replace('void init();', `
+    state.dados = dados;
+    unitFilter = typeFilter = { clear() {} };
+    renderWorkspace = populatePlantFilters = populateScenarioPicker = () => {};
+  `), context);
+  const run = (code) => vm.runInContext(code, context);
+  t.after(() => run('collaboration.close()'));
+
+  await run('selectScenarioById(42)');
+  await new Promise(setImmediate);
+  assert.match(element('#sp-scenario-subtitle').textContent, /Edição colaborativa/);
+  assert.equal(element('#btn-sp-save').disabled, false);
+  assert.equal(run('state.scenario.eventos[0]._uid'), event._uid);
+  run("removeMaintenanceFromScenario({ origin: 'official', officialId: 501 });");
+  await run('saveCurrentScenario()');
+  assert.deepEqual(writes, [['POST', basePath + '/collab/patch'], ['PUT', basePath]]);
+  assert.deepEqual(persisted.config.oficialExclusoes, [501]);
+  assert.deepEqual(persisted.eventos[0].ugs, event.ugs);
+  assert.equal(persisted.eventos[0].tipo_id, event.tipo_id);
+  assert.equal(persisted.eventos[0].estagio, event.estagio);
+  assert.equal(element('#sp-dirty-pill').hidden, true);
+
+  canEdit = false;
+  await run('selectScenarioById(42)');
+  await new Promise(setImmediate);
+  assert.equal(element('#btn-sp-save').hidden, true);
+  assert.equal(element('#btn-sp-save-as').hidden, false);
+  await run('saveCurrentScenario()');
+  assert.equal(writes.length, 2);
+});
+
 test('buildScenarioMergedEditions e buildFilteredOfficialEditions preservam HDP/HRD sobre HDF independentemente da ordem', async () => {
   const { normalizeScenario, buildScenarioMergedEditions, buildFilteredOfficialEditions } = await modelPromise;
   const dados = await buildFixtureDados();
@@ -1212,7 +1317,7 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const uiVersion = '20261207-3';
   const ganttDragVersion = '20261207-4';
   const legendVersion = '20261207-6';
-  const scenarioPlanningVersion = '20261207-7';
+  const scenarioPlanningVersion = '20261207-8';
   const planningVersion = '20261207-8';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);

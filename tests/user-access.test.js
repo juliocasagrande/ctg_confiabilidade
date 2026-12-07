@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
+const validation = require('../backend/repositories/accessValidation');
 function repo(failure, row = { id: '12' }) {
   const calls = { inputs: {} };
   class Transaction { async begin() {} async commit() { calls.commit = true; } async rollback() { calls.rollback = true; } }
@@ -11,7 +12,7 @@ function repo(failure, row = { id: '12' }) {
     input(key, type, value) { calls.inputs[key] = value; return this; }
     async query(query) { calls.query = query; if (failure) throw failure; return { recordset: [row] }; }
   }
-  const context = { module: { exports: {} }, require: () => ({ sql: { Transaction, Request, NVarChar: n => n, ISOLATION_LEVEL: { SERIALIZABLE: 4 } }, getPool: async () => ({}) }) };
+  const context = { module: { exports: {} }, require: name => name === './accessValidation' ? validation : ({ sql: { Transaction, Request, NVarChar: n => n, ISOLATION_LEVEL: { SERIALIZABLE: 4 } }, getPool: async () => ({}) }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/repositories/userAccessRepository.js'), 'utf8'), context);
   return { ...context.module.exports, calls };
 }
@@ -57,6 +58,7 @@ test('valida perfis, booleanos, datas reais e intervalo', () => {
   assert.equal(JSON.stringify(repository.normalizeGrant(payload).roleIds), '[3]');
   assert.equal(repository.normalizeGrant({ ...payload, moduleId: '10' }).moduleId, 10);
   assert.throws(() => repository.normalizeGrant({ ...payload, moduleId: 'invalido' }));
+  assert.throws(() => repository.normalizeGrant({ ...payload, uheId: '' }), /Identificador inválido \(UHE\)/);
   for (const fields of [{ roleIds: '3' }, { active: 'false' }, { uheId: -1 }, { validFrom: '2026-02-30T00:00:00.000Z' }, { validFrom: '2026-01-02T00:00:00.000Z', validUntil: '2026-01-01T00:00:00.000Z' }]) assert.throws(() => repository.normalizeGrant({ ...payload, ...fields }));
 });
 test('valida ADMIN/SSO sem coercoes e preserva compatibilidade quando os campos nao sao enviados', () => {
@@ -118,9 +120,26 @@ test('lote sem novas concessoes retorna zero e falha no lote provoca rollback', 
   await assert.rejects(broken.saveUserGrant('1', null, all, '7'));
   assert.equal(broken.calls.rollback, true); assert.equal(broken.calls.commit, undefined);
 });
+test('replica perfis para todas as UHEs ativas da pagina com concessoes novas, diretas ou herdadas', async () => {
+  const repository = repo(null, { id: null, activeCount: 4, createdCount: 2 });
+  const page = { ...payload, moduleId: '10', uheId: null, allUhes: true, applyToExisting: true };
+  assert.equal((await repository.saveUserGrant('1', null, page, '7')).activeCount, 4);
+  assert.equal(repository.calls.inputs.applyToExisting, true);
+  const sql = repository.calls.query.split('IF @applyToExisting=1 BEGIN')[1].split('END ELSE IF @allUhes=1 BEGIN')[0];
+  assert.match(sql, /COALESCE\(inherited.ATIVO,1\),COALESCE\(inherited.BLOQUEADO,0\)/);
+  assert.match(sql, /inherited.VALIDO_DE,inherited.VALIDO_ATE/);
+  assert.match(sql, /perm.MODULO_ID=@module/);
+  assert.match(sql, /JOIN dbo.ENG_UHES u ON u.UP_COD=g.UP_COD AND u.ATIVO=1/);
+  assert.match(sql, /g.FUNCIONARIO_COD=@user AND g.APLICACAO_ID=@app AND g.MODULO_ID=@module/);
+  assert.match(sql, /p.USUARIO_APLICACAO_UHE_ID=g.USUARIO_APLICACAO_UHE_ID AND p.PERFIL_ID=CONVERT\(int,j.value\)/);
+  assert.doesNotMatch(sql, /DELETE|SET ATIVO|SET BLOQUEADO/);
+  await assert.rejects(repository.saveUserGrant('1', null, { ...page, roleIds: [] }, '7'), /Selecione perfis/);
+  await assert.rejects(repository.saveUserGrant('1', null, { ...page, allUhes: false, uheId: '1' }, '7'), /Selecione perfis/);
+  await assert.rejects(repository.saveUserGrant('1', '12', page, '7'), /novos acessos/);
+});
 test('catalogo de UHEs e validacao de novas concessoes individuais exigem UHE ativa', async () => {
   let query;
-  const context = { module: { exports: {} }, require: () => ({ sql: {}, getPool: async () => ({ request: () => ({ input() { return this; }, async query(sql) { query=sql; return { recordsets: [[{id:'1'}],[],[],[],[],[],[],[]] }; } }) }) }) };
+  const context = { module: { exports: {} }, require: name => name === './accessValidation' ? validation : ({ sql: {}, getPool: async () => ({ request: () => ({ input() { return this; }, async query(sql) { query=sql; return { recordsets: [[{id:'1'}],[],[],[],[],[],[],[]] }; } }) }) }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/repositories/userAccessRepository.js'), 'utf8'), context);
   await context.module.exports.getUserAccess('1');
   assert.match(query, /FROM dbo.ENG_UHES WHERE ATIVO=1 ORDER BY NOME/);

@@ -94,6 +94,7 @@ function normalizeCollabEvent(raw, fallbackCodCeg = null, fallbackUid = null) {
     cod_ceg: raw.cod_ceg || fallbackCodCeg || null,
     ug: ugNorm,
     ...(Array.isArray(raw.ugs) ? { ugs: cloneJson(raw.ugs) } : {}),
+    tipo_id: raw.tipo_id ?? null,
     tipo_codigo: String(raw.tipo_codigo || campoImpacto).trim().toUpperCase().slice(0, 30),
     campo_impacto: campoImpacto,
     data_inicio: inicio,
@@ -105,6 +106,7 @@ function normalizeCollabEvent(raw, fallbackCodCeg = null, fallbackUid = null) {
     expurgo_horas: expHoras,
     destino_expurgo: String(raw.destino_expurgo || 'HRD').trim().toUpperCase().slice(0, 10) || 'HRD',
     descricao: String(raw.descricao ?? '').trim().slice(0, 240),
+    estagio: String(raw.estagio || (raw.auto_generated ? 'Auto (MPP)' : 'Planejado')).trim().slice(0, 30),
     auto_generated: Boolean(raw.auto_generated || String(raw.estagio || '').trim() === 'Auto (MPP)'),
     ...(raw.fator_utilizacao != null ? { fator_utilizacao: Number(raw.fator_utilizacao) } : {})
   };

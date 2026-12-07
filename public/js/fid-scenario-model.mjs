@@ -116,6 +116,7 @@ export function normalizeScenarioEvent(ev = {}, { codCeg = null, fallbackMonth =
     _uid: uid || ev._uid || `ev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     cod_ceg: ev.cod_ceg || codCeg || null,
     ug,
+    ...(Array.isArray(ev.ugs) && ev.ugs.length > 1 ? { ugs: [...ev.ugs] } : {}),
     tipo_id: ev.tipo_id != null && ev.tipo_id !== '' ? Number(ev.tipo_id) : null,
     tipo_codigo: tipoCodigo,
     campo_impacto: campoImpacto,
@@ -186,6 +187,7 @@ export function normalizeScenario(sc, dados = null) {
     oficialExclusoes,
     eventos,
     isOwner: sc?.isOwner !== false,
+    canEdit: sc?.canEdit ?? (sc?.isOwner !== false || sc?.compartilhado_permissao === 'editor'),
     isOfficialBaseline: Boolean(sc?.isOfficialBaseline),
     criado_por: sc?.criado_por || null,
     alterado_em: sc?.alterado_em || sc?.criado_em || null,
@@ -786,8 +788,9 @@ export function buildScenarioSavePayload(scenario, dados, { nomeOverride = null,
     .map((ev) => {
       const preview = resumirManutencaoSimulada(ev, { aplicarExpurgos: scenario.aplicarExpurgos });
       return {
+        _uid: ev._uid,
         ug: ev.ug,
-        ugs: ev.ug === 'ALL' ? ['ALL'] : [Number(ev.ug)],
+        ugs: ev.ugs || (ev.ug === 'ALL' ? ['ALL'] : [Number(ev.ug)]),
         inicio: ev.data_inicio,
         termino: ev.data_fim,
         retorno_diario: Boolean(ev.retorno_diario),
