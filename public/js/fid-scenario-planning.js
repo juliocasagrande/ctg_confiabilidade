@@ -7,8 +7,8 @@ import { resumirManutencaoSimulada } from './fid-engine.mjs?v=20261204-5';
 import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261208-1';
 import {
   bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
-  maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
-} from './gantt-controls.mjs?v=20261208-3';
+  isHdfMaintenanceType, maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
+} from './gantt-controls.mjs?v=20261208-5';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
@@ -320,11 +320,12 @@ function getFilteredMaintenances(allItems) {
   const matches = maintenanceSearch(state.filterSearch);
   const selectedUnits = new Set(unitFilter.values());
   const selectedTypes = new Set(typeFilter.values());
+  if (!selectedTypes.size) return [];
 
   return allItems.filter((item) => {
     if (!item.data_inicio || item.data_fim < yearStart || item.data_inicio > yearEnd) return false;
     if (selectedUnits.size && !selectedUnits.has(unitFilterKey(item.cod_ceg, item.ug))) return false;
-    if (selectedTypes.size && !selectedTypes.has(item.tipo_codigo)) return false;
+    if (!selectedTypes.has(item.tipo_codigo)) return false;
     if (state.filterOrigin && item.origin !== state.filterOrigin) return false;
     return !matches || matches([
       item.plantLabel, item.ugLabel, item.tipo_codigo, item.campo_impacto,
@@ -1207,7 +1208,7 @@ async function selectScenarioById(id, { discardConfirmed = false } = {}) {
     state.savedSignature = scenarioSignature(scenario);
     state.baselineEval = baseline;
     unitFilter.clear();
-    typeFilter.clear();
+    typeFilter.reset();
     state.filterOrigin = '';
     state.filterSearch = '';
     document.querySelector('#sp-filter-polo').value = '';
@@ -1265,7 +1266,10 @@ function bindEvents() {
   });
   plantFilter = createMultiSelectFilter(document.querySelector('#sp-filter-plant'), 'plant', renderWorkspace);
   unitFilter = createMultiSelectFilter(document.querySelector('#sp-filter-ug'), 'unit', renderWorkspace);
-  typeFilter = createMultiSelectFilter(document.querySelector('#sp-filter-type'), 'type', renderWorkspace);
+  typeFilter = createMultiSelectFilter(document.querySelector('#sp-filter-type'), 'type', renderWorkspace, {
+    selectAll: true,
+    defaultUnchecked: (item) => isHdfMaintenanceType(item.id)
+  });
   document.querySelector('#sp-filter-polo').addEventListener('change', () => {
     populatePlantFilters();
     renderWorkspace();
@@ -1300,7 +1304,7 @@ function bindEvents() {
     state.year = currentYear;
     state.endYear = currentYear;
     unitFilter.clear();
-    typeFilter.clear();
+    typeFilter.reset();
     state.filterOrigin = '';
     state.filterSearch = '';
     document.querySelector('#sp-filter-polo').value = '';

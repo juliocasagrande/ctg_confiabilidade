@@ -18,12 +18,12 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-3" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261208-2" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-simulator.js?v=20261208-1"></script>
+    <script type="module" src="/js/fid-simulator.js?v=20261208-2"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -465,13 +465,20 @@
             <button type="button" class="sim-seg" data-scope="mine" role="tab" aria-selected="false">Meus cenários <span id="sc-tab-count-mine">0</span></button>
             <button type="button" class="sim-seg" data-scope="shared" role="tab" aria-selected="false">Compartilhados comigo <span id="sc-tab-count-shared">0</span></button>
           </div>
+          <div class="sim-segmented" id="sc-view-mode" role="group" aria-label="Modo de visualização">
+            <button type="button" class="sim-seg is-active" data-view="tree" aria-pressed="true" title="Agrupar cenários em árvore por usina">Árvore</button>
+            <button type="button" class="sim-seg" data-view="list" aria-pressed="false" title="Exibir lista simples">Lista</button>
+          </div>
           <input type="search" id="sc-search" class="sim-search-input" placeholder="Buscar por nome, usina ou autor..." autocomplete="off" />
         </div>
-        <p id="sc-list-status" class="sim-feedback">Carregando cenários...</p>
+        <div class="sim-scenarios-status-bar">
+          <p id="sc-list-status" class="sim-feedback">Carregando cenários...</p>
+          <button type="button" class="sim-btn-mini" id="btn-sc-toggle-all" hidden>Recolher tudo</button>
+        </div>
         <div class="sim-table-wrap sim-scenarios-table-wrap">
-          <table class="sim-table sim-scenarios-table">
+          <table id="sc-table" class="sim-table sim-scenarios-table is-tree-mode">
             <thead>
-              <tr><th>Nome</th><th>Usina</th><th>Horizonte</th><th>Eventos</th><th>Acesso</th><th>Atualizado</th><th>Ações</th></tr>
+              <tr><th>Nome</th><th class="sc-col-usina">Usina</th><th>Horizonte</th><th>Eventos</th><th>Acesso</th><th>Atualizado</th><th>Ações</th></tr>
             </thead>
             <tbody id="sc-list-body"></tbody>
           </table>

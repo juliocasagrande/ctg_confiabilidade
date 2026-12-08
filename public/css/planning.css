@@ -1189,6 +1189,75 @@ body.is-gantt-dragging .gantt-tooltip {
   color: var(--color-on-surface-variant);
   font-weight: 400;
 }
+.select-field-pastel {
+  min-width: 0;
+  --pastel-accent: #64748b;
+}
+.select-field-pastel[data-pastel-tone="uhe"] {
+  --pastel-accent: #3b82f6;
+}
+.select-field-pastel[data-pastel-tone="ug"] {
+  --pastel-accent: #14b8a6;
+}
+.select-field-pastel[data-pastel-tone="type"] {
+  --pastel-accent: #8b5cf6;
+}
+.select-field-pastel[data-pastel-tone="classification"] {
+  --pastel-accent: #f59e0b;
+}
+.select-field-pastel[data-pastel-tone="classification"][data-class-tone="expurgo"] {
+  --pastel-accent: #22c55e;
+}
+.select-field-pastel[data-pastel-tone="classification"][data-class-tone="franquia"] {
+  --pastel-accent: #0ea5e9;
+}
+.select-field-pastel[data-pastel-tone="classification"][data-class-tone="taxa"] {
+  --pastel-accent: #f59e0b;
+}
+.select-field-pastel[data-pastel-tone="classification"][data-class-tone="neutral"] {
+  --pastel-accent: #64748b;
+}
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+}
+.field-pastel-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 62%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--pastel-accent) 26%, transparent);
+  background: color-mix(in srgb, var(--pastel-accent) 11%, transparent);
+  color: color-mix(in srgb, var(--pastel-accent) 72%, var(--color-on-surface));
+  font: 600 10px/1.25 Inter, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.field-pastel-badge[hidden] {
+  display: none;
+}
+html[data-theme="dark"] .field-pastel-badge {
+  background: color-mix(in srgb, var(--pastel-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--pastel-accent) 32%, transparent);
+  color: color-mix(in srgb, var(--pastel-accent) 52%, var(--color-on-surface));
+}
+html[data-theme] .planning-dialog .select-field-pastel select {
+  background-color: color-mix(in srgb, var(--pastel-accent) 5%, var(--color-surface-container-lowest));
+  border-color: color-mix(in srgb, var(--pastel-accent) 24%, var(--color-outline-variant));
+}
+html[data-theme="dark"] .planning-dialog .select-field-pastel select {
+  background-color: color-mix(in srgb, var(--pastel-accent) 8%, var(--color-surface-container-lowest));
+  border-color: color-mix(in srgb, var(--pastel-accent) 28%, var(--color-outline-variant));
+}
+html[data-theme] .planning-dialog .select-field-pastel select:focus {
+  border-color: var(--color-primary);
+}
 .edit-only[hidden] {
   display: none;
 }

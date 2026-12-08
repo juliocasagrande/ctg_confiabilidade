@@ -17,12 +17,12 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261207-8" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261208-9" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css?v=20261208-6" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/planning.js?v=20261208-3"></script>
+    <script type="module" src="/js/planning.js?v=20261208-5"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -135,10 +135,10 @@
         <header class="dialog-header"><div><span id="planning-dialog-mode">NOVO PLANEJAMENTO</span><h2 id="planning-dialog-title">Planejar parada</h2></div><button class="dialog-close" id="planning-dialog-close" type="button" aria-label="Fechar">×</button></header>
         <div class="planning-dialog-body">
           <div class="form-grid">
-            <label><span>UHE *</span><select name="plantId" required></select></label>
-            <label><span>UG *</span><select name="unitId" required></select></label>
-            <label><span>Tipo de manutenção *</span><select name="typeId" required></select></label>
-            <label><span>Classificação *</span><input name="classification" maxlength="50" value="GUM" required /></label>
+            <label class="select-field-pastel" data-pastel-tone="uhe"><span class="field-label-row"><span>UHE *</span><span class="field-pastel-badge" data-field-badge="plantId" hidden></span></span><select name="plantId" required></select></label>
+            <label class="select-field-pastel" data-pastel-tone="ug"><span class="field-label-row"><span>UG *</span><span class="field-pastel-badge" data-field-badge="unitId" hidden></span></span><select name="unitId" required></select></label>
+            <label class="select-field-pastel" data-pastel-tone="type"><span class="field-label-row"><span>Tipo de manutenção *</span><span class="field-pastel-badge" data-field-badge="typeId" hidden></span></span><select name="typeId" required></select></label>
+            <label class="select-field-pastel" data-pastel-tone="classification"><span class="field-label-row"><span>Classificação *</span><span class="field-pastel-badge" data-field-badge="classification" hidden></span></span><select name="classification" required></select></label>
             <label class="span-2"><span>Descrição *</span><input name="description" maxlength="150" placeholder="Ex.: MPP1" required /></label>
             <label><span data-start-label>Início *</span><input name="start" type="date" required /></label>
             <label><span data-end-label>Término *</span><input name="end" type="date" required /></label>

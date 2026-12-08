@@ -11,7 +11,7 @@ import {
   bindScrollableGanttTooltip,
   ganttCalendar,
   maintenanceBarColor
-} from './gantt-controls.mjs?v=20261208-3';
+} from './gantt-controls.mjs?v=20261208-5';
 
 let dialogEl = null;
 let modalState = {
