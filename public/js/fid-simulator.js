@@ -5546,10 +5546,10 @@ function bindEvents() {
     if (!document.querySelector('link[href*="/css/mpp-scheduler.css"]')) {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = '/css/mpp-scheduler.css';
+      link.href = '/css/mpp-scheduler.css?v=20261208-6';
       document.head.append(link);
     }
-    const { openMppSchedulerModal } = await import('./mpp-scheduler-modal.js?v=20261204-9');
+    const { openMppSchedulerModal } = await import('./mpp-scheduler-modal.js?v=20261208-8');
     const usina = getSelectedUsina();
     const base = state.dados?.mes_base || new Date().toISOString().slice(0, 7);
     const defaultStart = `${moverMes(base, 1)}-01`;

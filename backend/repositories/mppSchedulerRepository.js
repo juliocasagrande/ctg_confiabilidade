@@ -75,6 +75,7 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
         LTRIM(RTRIM(COALESCE(U.NOME, U.NOME_CURTO))) AS plantFullName,
         LTRIM(RTRIM(COALESCE(U.SIGLA, ''))) AS plantAcronym,
         LTRIM(RTRIM(COALESCE(U.POLO_NOME, ''))) AS complexName,
+        U.FIM_CONCESSAO AS concessionEnd,
         CU.MPP0_INTERVALO_H,
         CU.MPP0_DURACAO_DIAS,
         CU.MPP1_INTERVALO_H,
@@ -167,6 +168,7 @@ async function getMppConfiguration({ allowedPlantIds = null } = {}) {
       plantFullName: row.plantFullName,
       plantAcronym: row.plantAcronym,
       complexName: row.complexName,
+      concessionEnd: row.concessionEnd != null && Number.isFinite(Number(row.concessionEnd)) ? Number(row.concessionEnd) : null,
       codCeg: onsMeta ? onsMeta.cod_ceg : null,
       hasCustomConfig,
       customConfig: custom,
@@ -559,7 +561,8 @@ async function previewMppSchedule(payload = {}, allowedPlantIds = null) {
 
 /**
  * Grava as MPPs calculadas no planejamento oficial (PLAN_MANUTENCAO + PLAN_MANUTENCAO_PERIODO + PLAN_MPP_AUTO_ORIGEM).
- * Suporta mode = 'replace' (cancela MPPs futuras existentes das mesmas UGs/tipos na janela) ou 'keep' (mantém existentes).
+ * Suporta mode = 'replace' (cancela MPPs futuras existentes das mesmas UGs/tipos na janela) ou 'keep' (mantém existentes),
+ * além de ajustes individuais em MPPs existentes (`existingUpdates`, `existingCancelIds`, `existingKeepIds`).
  */
 async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowedPlantIds = null) {
   const windowStart = toIsoDate(payload.windowStart);
@@ -572,11 +575,45 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
     throw Object.assign(new Error('Modo inválido (use replace ou keep).'), { statusCode: 400 });
   }
   const rawEvents = Array.isArray(payload.events) ? payload.events : [];
-  if (!rawEvents.length) {
-    throw Object.assign(new Error('Nenhum evento MPP selecionado para gravar no planejamento.'), { statusCode: 400 });
-  }
   if (rawEvents.length > 500) {
     throw Object.assign(new Error('Limite máximo de 500 eventos por execução.'), { statusCode: 400 });
+  }
+
+  const rawExistingUpdates = Array.isArray(payload.existingUpdates) ? payload.existingUpdates : [];
+  if (rawExistingUpdates.length > 500) {
+    throw Object.assign(new Error('Limite máximo de 500 reagendamentos por execução.'), { statusCode: 400 });
+  }
+  const normalizedUpdatesMap = new Map();
+  rawExistingUpdates.forEach((u, idx) => {
+    const planId = asPositiveInt(u?.id ?? u?.planId, `Reagendamento #${idx + 1}`);
+    const startIso = toIsoDate(u?.start);
+    const endIso = toIsoDate(u?.end);
+    if (!startIso || !endIso || endIso < startIso) {
+      throw Object.assign(new Error(`Datas inválidas no reagendamento #${idx + 1}.`), { statusCode: 400 });
+    }
+    normalizedUpdatesMap.set(planId, {
+      planId,
+      startIso: `${startIso}T00:00:00.000`,
+      endIso: `${endIso}T00:00:00.000`
+    });
+  });
+  const normalizedUpdates = [...normalizedUpdatesMap.values()];
+
+  const rawCancelIds = Array.isArray(payload.existingCancelIds) ? payload.existingCancelIds : [];
+  const rawKeepIds = Array.isArray(payload.existingKeepIds) ? payload.existingKeepIds : [];
+  if (rawCancelIds.length > 500 || rawKeepIds.length > 500) {
+    throw Object.assign(new Error('Limite máximo de 500 MPPs existentes por execução.'), { statusCode: 400 });
+  }
+  const explicitCancelIds = [...new Set(
+    rawCancelIds.map((id, idx) => asPositiveInt(id, `Cancelamento #${idx + 1}`))
+  )].filter((id) => !normalizedUpdatesMap.has(id));
+  const explicitKeepIds = [...new Set([
+    ...rawKeepIds.map((id, idx) => asPositiveInt(id, `Manutenção mantida #${idx + 1}`)),
+    ...normalizedUpdates.map((u) => u.planId)
+  ])];
+
+  if (!rawEvents.length && !normalizedUpdates.length && !explicitCancelIds.length) {
+    throw Object.assign(new Error('Nenhuma alteração ou evento MPP selecionado para gravar no planejamento.'), { statusCode: 400 });
   }
 
   const tipos = (Array.isArray(payload.tipos) && payload.tipos.length
@@ -620,6 +657,10 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
     ...normalized.map((e) => e.unitId),
     ...(Array.isArray(payload.unitIds) ? payload.unitIds.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 2147483647) : [])
   ])];
+  const touchedPlanIds = [...new Set([
+    ...normalizedUpdates.map((u) => u.planId),
+    ...explicitCancelIds
+  ])];
 
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
@@ -627,40 +668,87 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
 
   try {
     // Valida existência real das UGs e escopo RBAC de escrita em uma única consulta
-    const scopeCheck = await new sql.Request(transaction)
-      .input('unitIds', sql.NVarChar(sql.MAX), JSON.stringify(targetUnitIds))
-      .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds === null ? null : JSON.stringify(allowedPlantIds))
-      .query(`
-        SELECT
-          COUNT(DISTINCT A.ATIVO_UHE_ID) AS foundCount,
-          SUM(CASE WHEN @allowedPlants IS NOT NULL AND AP.uheId IS NULL THEN 1 ELSE 0 END) AS disallowedCount
-        FROM dbo.ENG_ATIVOS_UHE AS A WITH (HOLDLOCK)
-        INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
-        LEFT JOIN (
-          SELECT DISTINCT CONVERT(int, value) AS uheId
-          FROM OPENJSON(@allowedPlants)
-        ) AS AP ON AP.uheId = A.UHE_ID
-        WHERE A.ATIVO_UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds));
-      `);
-    const foundCount = Number(scopeCheck.recordset[0]?.foundCount || 0);
-    const disallowedCount = Number(scopeCheck.recordset[0]?.disallowedCount || 0);
-    if (disallowedCount > 0) {
-      throw Object.assign(new Error('Você não possui permissão de edição em uma ou mais UHEs selecionadas.'), { statusCode: 403 });
+    if (targetUnitIds.length) {
+      const scopeCheck = await new sql.Request(transaction)
+        .input('unitIds', sql.NVarChar(sql.MAX), JSON.stringify(targetUnitIds))
+        .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds === null ? null : JSON.stringify(allowedPlantIds))
+        .query(`
+          SELECT
+            COUNT(DISTINCT A.ATIVO_UHE_ID) AS foundCount,
+            SUM(CASE WHEN @allowedPlants IS NOT NULL AND AP.uheId IS NULL THEN 1 ELSE 0 END) AS disallowedCount
+          FROM dbo.ENG_ATIVOS_UHE AS A WITH (HOLDLOCK)
+          INNER JOIN dbo.ENG_UGS AS G ON G.UG_COD = A.ATIVO_UHE_ID
+          LEFT JOIN (
+            SELECT DISTINCT CONVERT(int, value) AS uheId
+            FROM OPENJSON(@allowedPlants)
+          ) AS AP ON AP.uheId = A.UHE_ID
+          WHERE A.ATIVO_UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds));
+        `);
+      const foundCount = Number(scopeCheck.recordset[0]?.foundCount || 0);
+      const disallowedCount = Number(scopeCheck.recordset[0]?.disallowedCount || 0);
+      if (disallowedCount > 0) {
+        throw Object.assign(new Error('Você não possui permissão de edição em uma ou mais UHEs selecionadas.'), { statusCode: 403 });
+      }
+      if (foundCount !== targetUnitIds.length) {
+        throw Object.assign(new Error('Uma ou mais UGs selecionadas não existem no cadastro oficial.'), { statusCode: 400 });
+      }
     }
-    if (foundCount !== targetUnitIds.length) {
-      throw Object.assign(new Error('Uma ou mais UGs selecionadas não existem no cadastro oficial.'), { statusCode: 400 });
+
+    // Valida existência e escopo RBAC dos planejamentos existentes alterados/cancelados individualmente
+    if (touchedPlanIds.length) {
+      const planScopeCheck = await new sql.Request(transaction)
+        .input('planIds', sql.NVarChar(sql.MAX), JSON.stringify(touchedPlanIds))
+        .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds === null ? null : JSON.stringify(allowedPlantIds))
+        .input('unitIds', sql.NVarChar(sql.MAX), targetUnitIds.length ? JSON.stringify(targetUnitIds) : null)
+        .input('tipos', sql.NVarChar(sql.MAX), JSON.stringify(tipos))
+        .input('winStart', sql.Date, windowStart)
+        .input('winEnd', sql.Date, windowEnd)
+        .query(`
+          SELECT
+            COUNT(DISTINCT M.PLAN_ID) AS foundCount,
+            SUM(CASE WHEN @allowedPlants IS NOT NULL AND AP.uheId IS NULL THEN 1 ELSE 0 END) AS disallowedCount,
+            COUNT(DISTINCT P.PLAN_ID) AS eligibleCount
+          FROM dbo.PLAN_MANUTENCAO AS M WITH (HOLDLOCK)
+          INNER JOIN dbo.ENG_ATIVOS_UHE AS A ON A.ATIVO_UHE_ID = M.ATIVO_UHE_ID
+          LEFT JOIN dbo.vPLAN_MANUTENCAO_UGS AS P WITH (HOLDLOCK)
+            ON P.PLAN_ID = M.PLAN_ID
+            AND P.PLANO = 'Sim'
+            AND UPPER(LTRIM(RTRIM(P.STATUS))) NOT IN ('EXECUTADO', 'CANCELADO')
+            AND (@unitIds IS NULL OR P.UG_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds)))
+            AND UPPER(LTRIM(RTRIM(P.TIPO))) IN (SELECT CONVERT(nvarchar(20), value) FROM OPENJSON(@tipos))
+            AND P.INICIO < DATEADD(DAY, 1, @winEnd)
+            AND P.TERMINO >= @winStart
+          LEFT JOIN (
+            SELECT DISTINCT CONVERT(int, value) AS uheId
+            FROM OPENJSON(@allowedPlants)
+          ) AS AP ON AP.uheId = A.UHE_ID
+          WHERE M.PLAN_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@planIds));
+        `);
+      const foundPlans = Number(planScopeCheck.recordset[0]?.foundCount || 0);
+      const disallowedPlans = Number(planScopeCheck.recordset[0]?.disallowedCount || 0);
+      if (disallowedPlans > 0) {
+        throw Object.assign(new Error('Você não possui permissão de edição em um ou mais planejamentos selecionados.'), { statusCode: 403 });
+      }
+      if (foundPlans !== touchedPlanIds.length) {
+        throw Object.assign(new Error('Um ou mais planejamentos existentes não foram encontrados.'), { statusCode: 400 });
+      }
+      if (Number(planScopeCheck.recordset[0]?.eligibleCount || 0) !== touchedPlanIds.length) {
+        throw Object.assign(new Error('Uma ou mais MPPs existentes não estão elegíveis na janela e na seleção informadas.'), { statusCode: 409 });
+      }
     }
 
     // Carrega estados e IDs dos tipos MPP0/MPP1/MPP2
     const metaResult = await new sql.Request(transaction).query(`
       SELECT
         (SELECT TOP (1) ESTADO_ID FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE UPPER(LTRIM(RTRIM(ESTADO_NOME))) = N'PLANEJADO') AS plannedStateId,
+        (SELECT TOP (1) ESTADO_ID FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE UPPER(LTRIM(RTRIM(ESTADO_NOME))) = N'REPROGRAMADO') AS reprogrammedStateId,
         (SELECT TOP (1) ESTADO_ID FROM dbo.PLAN_MANUTENCAO_ESTADOS WHERE UPPER(LTRIM(RTRIM(ESTADO_NOME))) = N'CANCELADO') AS canceledStateId;
       SELECT TIPO_ID AS id, UPPER(LTRIM(RTRIM(TIPO))) AS code, LTRIM(RTRIM(COALESCE(TIPO_DESCRICAO, TIPO))) AS name
       FROM dbo.PLAN_MANUTENCAO_TIPOS
       WHERE UPPER(LTRIM(RTRIM(TIPO))) IN ('MPP0', 'MPP1', 'MPP2');
     `);
     const plannedStateId = Number(metaResult.recordsets[0][0]?.plannedStateId);
+    const reprogrammedStateId = Number(metaResult.recordsets[0][0]?.reprogrammedStateId) || plannedStateId;
     const canceledStateId = Number(metaResult.recordsets[0][0]?.canceledStateId);
     if (!plannedStateId) {
       throw new Error('O estado Planejado não está cadastrado em PLAN_MANUTENCAO_ESTADOS.');
@@ -668,17 +756,21 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
     const typeMap = new Map(metaResult.recordsets[1].map((r) => [r.code, { id: Number(r.id), name: r.name }]));
 
     let replacedIds = [];
-    if (mode === 'replace' && tipos.length && targetUnitIds.length) {
+    const shouldRunBulkReplace = mode === 'replace' && tipos.length && targetUnitIds.length;
+    if (shouldRunBulkReplace || explicitCancelIds.length) {
       if (!canceledStateId) {
         throw new Error('O estado Cancelado não está cadastrado em PLAN_MANUTENCAO_ESTADOS.');
       }
       const replaceRes = await new sql.Request(transaction)
+        .input('bulkReplace', sql.Bit, shouldRunBulkReplace ? 1 : 0)
         .input('unitIds', sql.NVarChar(sql.MAX), JSON.stringify(targetUnitIds))
         .input('tipos', sql.NVarChar(sql.MAX), JSON.stringify(tipos))
+        .input('keepIds', sql.NVarChar(sql.MAX), JSON.stringify(explicitKeepIds))
+        .input('cancelIds', sql.NVarChar(sql.MAX), JSON.stringify(explicitCancelIds))
         .input('winStart', sql.Date, windowStart)
         .input('winEnd', sql.Date, windowEnd)
         .input('stateId', sql.Int, canceledStateId)
-        .input('obs', sql.NVarChar(sql.MAX), `Substituído por recálculo automático de MPP (${actorLabel}).`)
+        .input('obs', sql.NVarChar(sql.MAX), `Cancelado/substituído via recálculo de MPP (${actorLabel}).`)
         .query(`
           DECLARE @ToReplace TABLE (
             planId int NOT NULL PRIMARY KEY,
@@ -690,11 +782,18 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
           FROM dbo.vPLAN_MANUTENCAO_UGS AS P
           WHERE P.PLANO = 'Sim'
             AND UPPER(LTRIM(RTRIM(P.STATUS))) NOT IN ('EXECUTADO', 'CANCELADO')
-            AND P.UG_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds))
-            AND UPPER(LTRIM(RTRIM(P.TIPO))) IN ('MPP0', 'MPP1', 'MPP2')
-            AND UPPER(LTRIM(RTRIM(P.TIPO))) IN (SELECT CONVERT(nvarchar(20), value) FROM OPENJSON(@tipos))
-            AND P.INICIO < DATEADD(DAY, 1, @winEnd)
-            AND P.TERMINO >= @winStart;
+            AND (
+              (
+                @bulkReplace = 1
+                AND P.UG_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@unitIds))
+                AND UPPER(LTRIM(RTRIM(P.TIPO))) IN ('MPP0', 'MPP1', 'MPP2')
+                AND UPPER(LTRIM(RTRIM(P.TIPO))) IN (SELECT CONVERT(nvarchar(20), value) FROM OPENJSON(@tipos))
+                AND P.INICIO < DATEADD(DAY, 1, @winEnd)
+                AND P.TERMINO >= @winStart
+                AND P.PLAN_ID NOT IN (SELECT CONVERT(int, value) FROM OPENJSON(@keepIds))
+              )
+              OR P.PLAN_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@cancelIds))
+            );
 
           INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
           SELECT
@@ -716,6 +815,51 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
           SELECT planId FROM @ToReplace ORDER BY planId;
         `);
       replacedIds = replaceRes.recordset.map((r) => Number(r.planId));
+    }
+
+    let updatedIds = [];
+    if (normalizedUpdates.length) {
+      const updateRes = await new sql.Request(transaction)
+        .input('updatesJson', sql.NVarChar(sql.MAX), JSON.stringify(normalizedUpdates))
+        .input('stateId', sql.Int, reprogrammedStateId)
+        .input('obs', sql.NVarChar(sql.MAX), `Reprogramado via Gantt no recálculo de MPP (${actorLabel}).`)
+        .query(`
+          DECLARE @ToUpdate TABLE (
+            planId int NOT NULL PRIMARY KEY,
+            startDate datetime NOT NULL,
+            endDate datetime NOT NULL
+          );
+          INSERT INTO @ToUpdate (planId, startDate, endDate)
+          SELECT
+            U.planId,
+            CONVERT(datetime, U.startIso, 126),
+            CONVERT(datetime, U.endIso, 126)
+          FROM OPENJSON(@updatesJson) WITH (
+            planId int '$.planId',
+            startIso varchar(30) '$.startIso',
+            endIso varchar(30) '$.endIso'
+          ) AS U;
+
+          INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
+          SELECT
+            U.planId,
+            U.startDate,
+            U.endDate,
+            @stateId,
+            DATEDIFF(DAY, U.startDate, U.endDate) + 1,
+            @obs,
+            ISNULL(M.maxIdx, 0) + 1
+          FROM @ToUpdate AS U
+          LEFT JOIN (
+            SELECT PLAN_ID, MAX(IDX) AS maxIdx
+            FROM dbo.PLAN_MANUTENCAO_PERIODO WITH (UPDLOCK, HOLDLOCK)
+            WHERE PLAN_ID IN (SELECT planId FROM @ToUpdate)
+            GROUP BY PLAN_ID
+          ) AS M ON M.PLAN_ID = U.planId;
+
+          SELECT planId FROM @ToUpdate ORDER BY planId;
+        `);
+      updatedIds = updateRes.recordset.map((r) => Number(r.planId));
     }
 
     const batchRows = normalized.map((item, idx) => {
@@ -747,82 +891,87 @@ async function applyMppScheduleToPlanning(payload = {}, authUser = null, allowed
       };
     });
 
-    const insertRes = await new sql.Request(transaction)
-      .input('eventsJson', sql.NVarChar(sql.MAX), JSON.stringify(batchRows))
-      .input('stateId', sql.Int, plannedStateId)
-      .input('winStart', sql.Date, windowStart)
-      .input('winEnd', sql.Date, windowEnd)
-      .input('actorId', sql.BigInt, actorId)
-      .query(`
-        DECLARE @basePlanId int;
-        SELECT @basePlanId = ISNULL(MAX(PLAN_ID), 0) FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK);
+    let createdIds = [];
+    if (batchRows.length) {
+      const insertRes = await new sql.Request(transaction)
+        .input('eventsJson', sql.NVarChar(sql.MAX), JSON.stringify(batchRows))
+        .input('stateId', sql.Int, plannedStateId)
+        .input('winStart', sql.Date, windowStart)
+        .input('winEnd', sql.Date, windowEnd)
+        .input('actorId', sql.BigInt, actorId)
+        .query(`
+          DECLARE @basePlanId int;
+          SELECT @basePlanId = ISNULL(MAX(PLAN_ID), 0) FROM dbo.PLAN_MANUTENCAO WITH (UPDLOCK, HOLDLOCK);
 
-        DECLARE @Batch TABLE (
-          planId int NOT NULL PRIMARY KEY,
-          unitId int NOT NULL,
-          typeId int NOT NULL,
-          [desc] nvarchar(150) NOT NULL,
-          fullDesc nvarchar(max) NOT NULL,
-          legend nvarchar(150) NOT NULL,
-          startDate datetime NOT NULL,
-          endDate datetime NOT NULL,
-          obs nvarchar(max) NOT NULL,
-          fator decimal(6, 4) NOT NULL,
-          ultima date NULL
-        );
+          DECLARE @Batch TABLE (
+            planId int NOT NULL PRIMARY KEY,
+            unitId int NOT NULL,
+            typeId int NOT NULL,
+            [desc] nvarchar(150) NOT NULL,
+            fullDesc nvarchar(max) NOT NULL,
+            legend nvarchar(150) NOT NULL,
+            startDate datetime NOT NULL,
+            endDate datetime NOT NULL,
+            obs nvarchar(max) NOT NULL,
+            fator decimal(6, 4) NOT NULL,
+            ultima date NULL
+          );
 
-        INSERT INTO @Batch (planId, unitId, typeId, [desc], fullDesc, legend, startDate, endDate, obs, fator, ultima)
-        SELECT
-          @basePlanId + E.seq,
-          E.unitId, E.typeId, E.[desc], E.fullDesc, E.legend,
-          CONVERT(datetime, E.startIso, 126),
-          CONVERT(datetime, E.endIso, 126),
-          E.obs, E.fator, E.ultima
-        FROM OPENJSON(@eventsJson) WITH (
-          seq int '$.seq',
-          unitId int '$.unitId',
-          typeId int '$.typeId',
-          [desc] nvarchar(150) '$.desc',
-          fullDesc nvarchar(max) '$.fullDesc',
-          legend nvarchar(150) '$.legend',
-          startIso varchar(30) '$.startIso',
-          endIso varchar(30) '$.endIso',
-          obs nvarchar(max) '$.obs',
-          fator decimal(6, 4) '$.fator',
-          ultima date '$.ultima'
-        ) AS E;
+          INSERT INTO @Batch (planId, unitId, typeId, [desc], fullDesc, legend, startDate, endDate, obs, fator, ultima)
+          SELECT
+            @basePlanId + E.seq,
+            E.unitId, E.typeId, E.[desc], E.fullDesc, E.legend,
+            CONVERT(datetime, E.startIso, 126),
+            CONVERT(datetime, E.endIso, 126),
+            E.obs, E.fator, E.ultima
+          FROM OPENJSON(@eventsJson) WITH (
+            seq int '$.seq',
+            unitId int '$.unitId',
+            typeId int '$.typeId',
+            [desc] nvarchar(150) '$.desc',
+            fullDesc nvarchar(max) '$.fullDesc',
+            legend nvarchar(150) '$.legend',
+            startIso varchar(30) '$.startIso',
+            endIso varchar(30) '$.endIso',
+            obs nvarchar(max) '$.obs',
+            fator decimal(6, 4) '$.fator',
+            ultima date '$.ultima'
+          ) AS E;
 
-        INSERT INTO dbo.PLAN_MANUTENCAO
-          (PLAN_ID, ATIVO_UHE_ID, DESCRICAO, CLASSIFICACAO, PRINCIPAL, TIPO_ID,
-           EXPURGO_HORAS, RETORNO_DIARIO, BASELINE, GANTT, PLANO, LEGENDA_GRAFICO,
-           DESCRICAO_COMPLETA, ATIVO)
-        SELECT
-          planId, unitId, [desc], N'GUM', 1, typeId,
-          0, 0, 0, 1, 1, legend, fullDesc, 1
-        FROM @Batch;
+          INSERT INTO dbo.PLAN_MANUTENCAO
+            (PLAN_ID, ATIVO_UHE_ID, DESCRICAO, CLASSIFICACAO, PRINCIPAL, TIPO_ID,
+             EXPURGO_HORAS, RETORNO_DIARIO, BASELINE, GANTT, PLANO, LEGENDA_GRAFICO,
+             DESCRICAO_COMPLETA, ATIVO)
+          SELECT
+            planId, unitId, [desc], N'GUM', 1, typeId,
+            0, 0, 0, 1, 1, legend, fullDesc, 1
+          FROM @Batch;
 
-        INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
-        SELECT planId, startDate, endDate, @stateId, DATEDIFF(DAY, startDate, endDate) + 1, obs, 1
-        FROM @Batch;
+          INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO (PLAN_ID, INICIO, TERMINO, ESTADO_ID, DIAS, OBSERVACAO, IDX)
+          SELECT planId, startDate, endDate, @stateId, DATEDIFF(DAY, startDate, endDate) + 1, obs, 1
+          FROM @Batch;
 
-        INSERT INTO dbo.PLAN_MPP_AUTO_ORIGEM
-          (PLAN_ID, ORIGEM, FATOR_UTILIZACAO, ULTIMA_MANUTENCAO, JANELA_INICIO, JANELA_FIM, GERADO_POR)
-        SELECT planId, 'AUTO_MPP', fator, ultima, @winStart, @winEnd, @actorId
-        FROM @Batch;
+          INSERT INTO dbo.PLAN_MPP_AUTO_ORIGEM
+            (PLAN_ID, ORIGEM, FATOR_UTILIZACAO, ULTIMA_MANUTENCAO, JANELA_INICIO, JANELA_FIM, GERADO_POR)
+          SELECT planId, 'AUTO_MPP', fator, ultima, @winStart, @winEnd, @actorId
+          FROM @Batch;
 
-        SELECT planId FROM @Batch ORDER BY planId;
-      `);
+          SELECT planId FROM @Batch ORDER BY planId;
+        `);
 
-    const createdIds = insertRes.recordset.map((r) => Number(r.planId));
+      createdIds = insertRes.recordset.map((r) => Number(r.planId));
+    }
 
     await transaction.commit();
-    await syncKpiProjectionsSafely({ planIds: [...createdIds, ...replacedIds] });
+    await syncKpiProjectionsSafely({ planIds: [...createdIds, ...replacedIds, ...updatedIds] });
     return {
       mode,
       createdIds,
       replacedIds,
+      updatedIds,
       createdCount: createdIds.length,
-      replacedCount: replacedIds.length
+      replacedCount: replacedIds.length,
+      updatedCount: updatedIds.length
     };
   } catch (error) {
     await transaction.rollback().catch(() => {});

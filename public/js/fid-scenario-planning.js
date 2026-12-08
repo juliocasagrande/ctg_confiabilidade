@@ -4,11 +4,11 @@ import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction, createToast } from './ui-feedback.mjs?v=20261207-3';
 import { resumirManutencaoSimulada } from './fid-engine.mjs?v=20261204-5';
-import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261207-4';
+import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261208-1';
 import {
   bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
   maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
-} from './gantt-controls.mjs?v=20261207-6';
+} from './gantt-controls.mjs?v=20261208-3';
 import {
   normalizeScenario,
   evaluateScenarioProjection,

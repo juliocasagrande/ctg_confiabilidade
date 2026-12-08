@@ -1,13 +1,13 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
-import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261204-9';
+import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261208-8';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
-import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261207-4';
+import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261208-1';
 import {
   bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
   maintenanceBarColor, maintenanceSearch, poloNames, renderMaintenanceLegend
-} from './gantt-controls.mjs?v=20261208-2';
+} from './gantt-controls.mjs?v=20261208-3';
 
 const currentYear = new Date().getFullYear();
 
@@ -1557,7 +1557,11 @@ function bindInteractions() {
       filterPlant: (p) => canAccess('PLANEJAMENTO', 'EDITAR', p.plantId),
       onAppliedToPlanning: async (res) => {
         await loadPlanning();
-        showToast(`${res.createdCount} MPP(s) programada(s)${res.replacedCount ? ` (${res.replacedCount} substituída(s))` : ''}.`, 'success');
+        const parts = [];
+        if (res.createdCount) parts.push(`${res.createdCount} criada(s)`);
+        if (res.updatedCount) parts.push(`${res.updatedCount} reagendada(s)`);
+        if (res.replacedCount) parts.push(`${res.replacedCount} cancelada(s)`);
+        showToast(parts.length ? `Planejamento atualizado: ${parts.join(', ')}.` : 'Planejamento atualizado.', 'success');
       }
     });
   });

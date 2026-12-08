@@ -394,12 +394,36 @@ test('buildHorimetroRows classifica alertas CHT, integra próximas datas de cen�
   assert.equal(jurRow.mpp1Severity, 'danger');
   assert.equal(jurRow.mpp2Severity, 'danger');
   assert.equal(jurRow.fatorOrigem, 'PI');
+  // Data planejada (cenário simulado) preservada na coluna Próxima MPP2/MOD
   assert.equal(jurRow.proximaMpp2Mod, '2027-04-01');
+  // Horas desde MPP1/MPP2 consideram fator de utilização (não subtração bruta de datas)
+  assert.ok(jurRow.horasDesdeMpp2Mod > 97000 && jurRow.horasDesdeMpp2Mod < 97500);
+  assert.ok(jurRow.horasDesdeMpp1 > 58800 && jurRow.horasDesdeMpp1 < 59100);
+  // Sugestões ancoradas na última MPP2/MOD (2011-11-19) como marco zero
+  assert.equal(jurRow.mppMeta.zeroDate, '2011-11-19');
+  assert.equal(jurRow.sugestaoMpp2Mod, '2025-08-22');
+  assert.equal(jurRow.sugestaoMpp1, '2032-07-09');
+  assert.equal(jurRow.sugestaoMpp0, '2024-05-16');
+  assert.equal(jurRow.mppMeta.mpp2.plannedSource, 'scenario');
+  assert.equal(jurRow.mppMeta.mpp1.hasMpp1AfterZero, true);
 
   const pchRow = res.rows[1];
   assert.equal(pchRow.isPch, true);
-  assert.equal(pchRow.mpp0Severity, 'normal');
-  assert.equal(pchRow.mpp1Severity, 'normal');
+  // 2024-09-13 -> 2026-10-01 = 2,05 anos (82% de 2,5 anos -> warning)
+  assert.equal(pchRow.mpp0Severity, 'warning');
+  // 2019-08-30 -> 2026-10-01 = 62.136 h × 0,6036 = 37.505,3 h (83,3% de 45.000 h -> warning)
+  assert.equal(pchRow.mpp1Severity, 'warning');
+  assert.equal(pchRow.mpp2Severity, 'normal');
+  assert.ok(Math.abs(pchRow.horasDesdeMpp1 - 37505.3) < 1);
+  assert.ok(Math.abs(pchRow.horasDesdeMpp2Mod - 37505.3) < 1);
+  // Sugestões ancoradas na última MPP2/MOD (2019-08-30) como marco zero
+  assert.equal(pchRow.sugestaoMpp0, '2027-02-26');
+  assert.equal(pchRow.sugestaoMpp1, '2028-03-01');
+  assert.equal(pchRow.sugestaoMpp2Mod, '2036-09-01');
+  // Mantém datas planejadas oficiais na exibição da coluna
+  assert.equal(pchRow.proximaMpp0, '2027-03-15');
+  assert.equal(pchRow.proximaMpp1, '2028-10-16');
+  assert.equal(pchRow.proximaMpp2Mod, '2036-09-02');
 });
 
 test('evaluatePlanPlant expõe flowSeries e projectedSeries para TEIFa/TEIP e Entrada/Saída 60m', async () => {
@@ -495,6 +519,32 @@ test('computeTableLayout distribui colSpan múltiplos e index.js não dispara au
 
   const indexJs = fs.readFileSync(path.resolve(__dirname, '../public/js/index.js'), 'utf8');
   assert.equal(indexJs.includes('startAutoRefresh'), false);
+});
+
+test('extractCleanCellText remove selos .ps-factor-tag na exportação PNG mantendo apenas o percentual', async () => {
+  const { extractCleanCellText } = await import('../public/js/table-to-png.mjs');
+  const makeCell = (badgeText, valueText) => {
+    const createNode = () => {
+      let badgeRemoved = false;
+      return {
+        querySelectorAll(selector) {
+          if (selector === '.ps-factor-tag' && !badgeRemoved) {
+            return [{ remove() { badgeRemoved = true; } }];
+          }
+          return [];
+        },
+        get textContent() {
+          return badgeRemoved ? valueText : `${badgeText} ${valueText}`;
+        }
+      };
+    };
+    return { cloneNode: () => createNode() };
+  };
+
+  assert.equal(extractCleanCellText(makeCell('PI', '81,83%'), ['.ps-factor-tag']), '81,83%');
+  assert.equal(extractCleanCellText(makeCell('PI (pend.)', '100,00%'), ['.ps-factor-tag']), '100,00%');
+  assert.equal(extractCleanCellText(makeCell('Manual', '95,00%'), ['.ps-factor-tag']), '95,00%');
+  assert.equal(extractCleanCellText(makeCell('PI', '81,83%')), 'PI 81,83%');
 });
 
 test('extractSagerEventDescription limpa prefixos ONS/SAMUG/SGI e prioriza ocorrência técnica', () => {

@@ -84,15 +84,18 @@ function isOpaqueColor(color) {
   return true;
 }
 
-function extractCleanCellText(cellEl) {
+export function extractCleanCellText(cellEl, omitSelectors = []) {
   const clone = cellEl.cloneNode(true);
   clone.querySelectorAll('.ps-tree-btn').forEach((btn) => btn.remove());
+  for (const selector of omitSelectors) {
+    if (selector) clone.querySelectorAll(selector).forEach((el) => el.remove());
+  }
   return String(clone.textContent || '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function extractTableMatrix(tableEl) {
+function extractTableMatrix(tableEl, omitSelectors = []) {
   const rows = [];
   const sections = [
     ...Array.from(tableEl.querySelectorAll(':scope > thead > tr')),
@@ -115,7 +118,7 @@ function extractTableMatrix(tableEl) {
         ? st.backgroundColor
         : (isOpaqueColor(rowStyle.backgroundColor) ? rowStyle.backgroundColor : null);
       cells.push({
-        text: extractCleanCellText(cellEl),
+        text: extractCleanCellText(cellEl, omitSelectors),
         colSpan: Math.max(1, Number(cellEl.colSpan || 1)),
         isHeader,
         align: st.textAlign === 'center' ? 'center' : (st.textAlign === 'right' || st.textAlign === 'end' ? 'right' : 'left'),
@@ -153,10 +156,11 @@ export async function exportTableToPng({
   subtitle = '',
   badge = '',
   legendItems = [],
+  omitSelectors = [],
   filename = 'tabela.png'
 } = {}) {
   if (!tableEl) throw new Error('Tabela não encontrada para exportação.');
-  const rows = extractTableMatrix(tableEl);
+  const rows = extractTableMatrix(tableEl, omitSelectors);
   if (!rows.length) throw new Error('Não há linhas visíveis na tabela.');
 
   const isDark = document.documentElement.dataset.theme === 'dark';

@@ -430,7 +430,10 @@ export function attachGanttDrag({ container, year, endYear = year, getItem, getR
       } catch {
         // Segue usando listeners em window se a captura falhar.
       }
-      const tooltip = document.querySelector?.('#gantt-tooltip');
+      const dialogHost = container?.closest?.('dialog') || null;
+      const tooltip = dialogHost
+        ? dialogHost.querySelector?.('.gantt-tooltip')
+        : document.querySelector?.('#gantt-tooltip');
       if (tooltip) tooltip.classList.remove('visible');
 
       ghost = document.createElement('div');
@@ -444,7 +447,7 @@ export function attachGanttDrag({ container, year, endYear = year, getItem, getR
       bar.classList.add('is-dragging');
       badge = document.createElement('div');
       badge.className = 'gantt-drag-badge';
-      document.body?.appendChild(badge);
+      (dialogHost || document.body)?.appendChild(badge);
     };
 
     const positionBadge = () => {

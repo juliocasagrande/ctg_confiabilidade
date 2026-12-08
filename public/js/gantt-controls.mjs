@@ -1,14 +1,17 @@
-import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261207-4';
+import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261208-1';
 
 export function bindScrollableGanttTooltip(container, selector, getDetails) {
-  let tooltip = document.querySelector('#gantt-tooltip');
+  const dialogHost = container?.closest?.('dialog') || null;
+  let tooltip = dialogHost
+    ? dialogHost.querySelector('.gantt-tooltip')
+    : document.querySelector('#gantt-tooltip');
   if (!tooltip) {
     tooltip = document.createElement('div');
-    tooltip.id = 'gantt-tooltip';
+    tooltip.id = dialogHost ? `${dialogHost.id || 'dialog'}-gantt-tooltip` : 'gantt-tooltip';
     tooltip.className = 'gantt-tooltip';
     tooltip.tabIndex = -1;
     tooltip.setAttribute('role', 'tooltip');
-    document.body.appendChild(tooltip);
+    (dialogHost || document.body).appendChild(tooltip);
   }
   let activeBar = null;
   let closeTimer;

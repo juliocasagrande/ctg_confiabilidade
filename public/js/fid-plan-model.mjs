@@ -797,6 +797,61 @@ function classifyThreshold(value, limit) {
   return 'normal';
 }
 
+const MS_PER_HOUR = 3600 * 1000;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
+const HOURS_PER_YEAR = 8760;
+
+function parseIsoDateUtcMs(iso) {
+  if (!iso) return null;
+  const s = String(iso).slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function utcMsToIsoDate(ms) {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function addHoursToIsoDate(iso, hours) {
+  const baseMs = parseIsoDateUtcMs(iso);
+  if (baseMs === null || !Number.isFinite(Number(hours))) return null;
+  const clampedHours = Math.min(500000, Math.max(0, Number(hours)));
+  return utcMsToIsoDate(baseMs + Math.round(clampedHours * MS_PER_HOUR));
+}
+
+function diffHoursNonNeg(startIso, endIso) {
+  const startMs = parseIsoDateUtcMs(startIso);
+  const endMs = parseIsoDateUtcMs(endIso);
+  if (startMs === null || endMs === null) return null;
+  return Math.max(0, (endMs - startMs) / MS_PER_HOUR);
+}
+
+function diffDaysSigned(fromIso, toIso) {
+  const a = parseIsoDateUtcMs(fromIso);
+  const b = parseIsoDateUtcMs(toIso);
+  if (a === null || b === null) return null;
+  return Math.round((b - a) / MS_PER_DAY);
+}
+
+function maxIsoDate(...dates) {
+  let best = null;
+  let bestMs = -Infinity;
+  for (const d of dates) {
+    const ms = parseIsoDateUtcMs(d);
+    if (ms !== null && ms > bestMs) {
+      bestMs = ms;
+      best = String(d).slice(0, 10);
+    }
+  }
+  return best;
+}
+
 /**
  * Resolve a próxima manutenção de um determinado tipo ('MPP0', 'MPP1', 'MPP2_MOD')
  * a partir da programação visível de um cenário simulado.
@@ -818,6 +873,12 @@ function findNextPlannedDateInScenario(visibleEvents, numeroUg, kind, refDateIso
  * Monta as linhas do quadro "Contador de Horas Trabalhadas (CHT) das Unidades Geradoras"
  * (item 2.1 do relatório), incluindo UGs das UHEs selecionadas (e PCHs do polo quando aplicável)
  * e metadados de preparação PI para os fatores de utilização.
+ *
+ * Regra conceitual do ciclo MPP:
+ * - O marco zero (t0) para MPP0, MPP1 e MPP2/MOD é a última MPP2 ou Modernização concluída.
+ * - Horas desde MPP1 e MPP2/MOD consideram o fator de utilização efetivo (horas corridas × fator).
+ * - Datas sugeridas (MPP0/MPP1/MPP2) são calculadas a partir do marco zero (MPP2/MOD),
+ *   aplicando o fator de utilização para MPP1 e MPP2/MOD e calendário fixo para MPP0.
  */
 export function buildHorimetroRows({
   mppConfig = null,
@@ -872,26 +933,139 @@ export function buildHorimetroRows({
     const isPch = String(u.plantPrefix || '').toUpperCase() === 'PCH' || !u.codCeg;
     const poloLabel = shortPoloLabel(u.complexName || plant?.complexName || '');
 
-    const periodoAnos = u.horasDesdeUltimaMpp != null
-      ? Number((Number(u.horasDesdeUltimaMpp) / 8760).toFixed(2))
+    const rawFactor = Number(u.fatorEfetivo ?? u.fatorUtilizacao ?? 1);
+    const fatorEfetivo = Number.isFinite(rawFactor) && rawFactor > 0
+      ? Math.min(1, Math.max(0.05, rawFactor))
+      : 1;
+
+    const mpp0IntervalHours = Number(effectiveParams.MPP0?.intervaloHoras) || 21900;
+    const mpp0LimitYears = mpp0IntervalHours / HOURS_PER_YEAR;
+    const mpp1LimitHours = Number(effectiveParams.MPP1?.intervaloHoras) || 45000;
+    const mpp2LimitHours = Number(effectiveParams.MPP2?.intervaloHoras) || 90000;
+
+    // Marco zero (t0): última MPP2 ou Modernização concluída
+    const ultimaMpp2Mod = maxIsoDate(u.modTermino, u.mpp2Termino);
+    const ultimaMpp1 = u.mpp1Termino ? String(u.mpp1Termino).slice(0, 10) : null;
+    const ultimaMpp0 = u.mpp0Termino ? String(u.mpp0Termino).slice(0, 10) : null;
+
+    // Referências de execução mais recentes para contadores decorridos
+    const base0Date = maxIsoDate(ultimaMpp0, ultimaMpp1, ultimaMpp2Mod);
+    const base1Date = maxIsoDate(ultimaMpp1, ultimaMpp2Mod);
+
+    const calHoursFromZero = diffHoursNonNeg(ultimaMpp2Mod, refDateIso);
+    const calHoursFromBase1 = diffHoursNonNeg(base1Date, refDateIso);
+    const calHoursFromBase0 = diffHoursNonNeg(base0Date, refDateIso);
+
+    const anosDesdeZero = calHoursFromZero != null
+      ? Number((calHoursFromZero / HOURS_PER_YEAR).toFixed(2))
       : null;
 
-    const mpp0LimitYears = (effectiveParams.MPP0?.intervaloHoras || 21900) / 8760;
-    const mpp1LimitHours = effectiveParams.MPP1?.intervaloHoras || 45000;
-    const mpp2LimitHours = effectiveParams.MPP2?.intervaloHoras || 90000;
+    // MPP0: calendário fixo (anos corridos desde a última manutenção)
+    const periodoAnos = calHoursFromBase0 != null
+      ? Number((calHoursFromBase0 / HOURS_PER_YEAR).toFixed(2))
+      : (u.horasDesdeUltimaMpp != null ? Number((Number(u.horasDesdeUltimaMpp) / HOURS_PER_YEAR).toFixed(2)) : null);
 
-    const horasDesdeMpp1 = u.horimetroDesdeMpp1 ?? null;
-    const horasDesdeMpp2Mod = u.horimetroDesdeMod ?? u.horimetroDesdeMpp2 ?? null;
-    const ultimaMpp2Mod = u.modTermino ?? u.mpp2Termino ?? null;
+    // MPP1 e MPP2/MOD: horas equivalentes considerando o fator de utilização (horas corridas × fator)
+    const horasDesdeMpp2Mod = calHoursFromZero != null
+      ? Number((calHoursFromZero * fatorEfetivo).toFixed(1))
+      : (u.horimetroDesdeMod ?? u.horimetroDesdeMpp2 ?? null);
+
+    const horasDesdeMpp1 = calHoursFromBase1 != null
+      ? Number((calHoursFromBase1 * fatorEfetivo).toFixed(1))
+      : (u.horimetroDesdeMpp1 ?? null);
+
+    // Sugestões teóricas ancoradas na última MPP2/MOD como marco zero
+    const calInt0Hours = mpp0IntervalHours;
+    const calInt1Hours = mpp1LimitHours / fatorEfetivo;
+    const calInt2Hours = mpp2LimitHours / fatorEfetivo;
+
+    let cycleStep0 = null;
+    let sugestaoMpp0 = null;
+    let targetHoursFromZero1 = mpp1LimitHours;
+    let hasMpp1AfterZero = false;
+    let sugestaoMpp1 = null;
+    let sugestaoMpp2Mod = null;
+
+    if (ultimaMpp2Mod) {
+      const elapsedToBase0 = diffHoursNonNeg(ultimaMpp2Mod, base0Date || ultimaMpp2Mod) || 0;
+      cycleStep0 = Math.max(1, Math.round(elapsedToBase0 / calInt0Hours) + 1);
+      sugestaoMpp0 = addHoursToIsoDate(ultimaMpp2Mod, cycleStep0 * calInt0Hours);
+
+      hasMpp1AfterZero = Boolean(ultimaMpp1 && ultimaMpp1 > ultimaMpp2Mod);
+      targetHoursFromZero1 = hasMpp1AfterZero ? (mpp2LimitHours + mpp1LimitHours) : mpp1LimitHours;
+      sugestaoMpp1 = addHoursToIsoDate(ultimaMpp2Mod, targetHoursFromZero1 / fatorEfetivo);
+
+      sugestaoMpp2Mod = addHoursToIsoDate(ultimaMpp2Mod, calInt2Hours);
+    } else {
+      sugestaoMpp0 = u.expectativaProximaMpp0 || null;
+      sugestaoMpp1 = u.expectativaProximaMpp1 || null;
+      sugestaoMpp2Mod = u.expectativaProximaMpp2 || null;
+    }
 
     const scEvents = u.codCeg ? visibleEventsByCeg.get(u.codCeg) : null;
     const scProx0 = scEvents ? findNextPlannedDateInScenario(scEvents, u.numeroUg, 'MPP0', refDateIso) : null;
     const scProx1 = scEvents ? findNextPlannedDateInScenario(scEvents, u.numeroUg, 'MPP1', refDateIso) : null;
     const scProx2 = scEvents ? findNextPlannedDateInScenario(scEvents, u.numeroUg, 'MPP2_MOD', refDateIso) : null;
 
-    const proxMpp0 = scProx0 || u.proxMpp0 || u.expectativaProximaMpp0 || null;
-    const proxMpp1 = scProx1 || u.proxMpp1 || u.expectativaProximaMpp1 || null;
-    const proxMpp2Mod = scProx2 || u.proxMod || u.proxMpp2 || u.expectativaProximaMpp2 || null;
+    const officialProx0 = u.proxMpp0 || null;
+    const officialProx1 = u.proxMpp1 || null;
+    const officialProx2 = u.proxMod || u.proxMpp2 || null;
+
+    const resolveNext = (scDate, officialDate, suggestedDate) => {
+      if (scDate) return { date: scDate, plannedDate: scDate, source: 'scenario' };
+      if (officialDate) return { date: officialDate, plannedDate: officialDate, source: 'official' };
+      if (suggestedDate) return { date: suggestedDate, plannedDate: null, source: 'suggested' };
+      return { date: null, plannedDate: null, source: 'none' };
+    };
+
+    const next0 = resolveNext(scProx0, officialProx0, sugestaoMpp0);
+    const next1 = resolveNext(scProx1, officialProx1, sugestaoMpp1);
+    const next2 = resolveNext(scProx2, officialProx2, sugestaoMpp2Mod);
+
+    const buildMppTipMeta = ({
+      kind,
+      nextInfo,
+      suggestedDate,
+      intervalHours,
+      calendarIntervalHours,
+      targetHoursFromZero,
+      cycleStep,
+      elapsed,
+      limit,
+      unitLabel,
+      usesFactor,
+      baseDate,
+      hasMpp1AfterZeroFlag = false
+    }) => {
+      const deltaDays = nextInfo.plannedDate && suggestedDate
+        ? diffDaysSigned(suggestedDate, nextInfo.plannedDate)
+        : null;
+      const overdueDays = suggestedDate && suggestedDate < refDateIso
+        ? diffDaysSigned(suggestedDate, refDateIso)
+        : 0;
+      const usagePct = elapsed != null && limit > 0 ? (elapsed / limit) * 100 : null;
+      const remaining = elapsed != null && limit > 0 ? limit - elapsed : null;
+      return {
+        kind,
+        plannedDate: nextInfo.plannedDate,
+        plannedSource: nextInfo.source,
+        suggestedDate,
+        deltaDays,
+        overdueDays,
+        intervalHours,
+        calendarIntervalHours: Number(calendarIntervalHours.toFixed(1)),
+        targetHoursFromZero,
+        cycleStep,
+        elapsed,
+        limit,
+        remaining: remaining != null ? Number(remaining.toFixed(unitLabel === 'anos' ? 2 : 1)) : null,
+        usagePct: usagePct != null ? Number(usagePct.toFixed(1)) : null,
+        unitLabel,
+        usesFactor,
+        baseDate,
+        hasMpp1AfterZero: hasMpp1AfterZeroFlag
+      };
+    };
 
     const modo = String(u.modoCalculo || 'MANUAL').toUpperCase();
     piStats.total += 1;
@@ -913,7 +1087,7 @@ export function buildHorimetroRows({
       plantName: u.plantName,
       unitName: u.unitName,
       horimetroAtual: u.horimetroAtual ?? null,
-      fatorUtilizacao: u.fatorEfetivo ?? u.fatorUtilizacao ?? 1,
+      fatorUtilizacao: fatorEfetivo,
       fatorManual: u.fatorUtilizacao ?? 1,
       fatorHorimetro: u.fatorHorimetro ?? null,
       fatorPi: u.fatorPi ?? null,
@@ -921,19 +1095,71 @@ export function buildHorimetroRows({
       piUpdatedAt: u.piUpdatedAt ?? null,
       modoCalculo: modo,
       fatorOrigem: u.fatorOrigem || (modo === 'AUTO' ? 'HORIMETRO' : 'MANUAL'),
-      ultimaMpp0: u.mpp0Termino || null,
+      ultimaMpp0,
       periodoDesdeUltMppAnos: periodoAnos,
       mpp0Severity: classifyThreshold(periodoAnos, mpp0LimitYears),
-      proximaMpp0: proxMpp0,
-      ultimaMpp1: u.mpp1Termino || null,
+      proximaMpp0: next0.date,
+      sugestaoMpp0,
+      ultimaMpp1,
       horasDesdeMpp1,
       mpp1Severity: classifyThreshold(horasDesdeMpp1, mpp1LimitHours),
-      proximaMpp1: proxMpp1,
+      proximaMpp1: next1.date,
+      sugestaoMpp1,
       ultimaMpp2Mod,
       horasDesdeMpp2Mod,
       mpp2Severity: classifyThreshold(horasDesdeMpp2Mod, mpp2LimitHours),
-      proximaMpp2Mod: proxMpp2Mod,
-      nextFromScenario: Boolean(scProx0 || scProx1 || scProx2)
+      proximaMpp2Mod: next2.date,
+      sugestaoMpp2Mod,
+      nextFromScenario: Boolean(scProx0 || scProx1 || scProx2),
+      mppMeta: {
+        refDate: refDateIso,
+        zeroDate: ultimaMpp2Mod,
+        anosDesdeZero,
+        horasDesdeZeroComFator: horasDesdeMpp2Mod,
+        mpp0: buildMppTipMeta({
+          kind: 'MPP0',
+          nextInfo: next0,
+          suggestedDate: sugestaoMpp0,
+          intervalHours: mpp0IntervalHours,
+          calendarIntervalHours: calInt0Hours,
+          targetHoursFromZero: cycleStep0 != null ? cycleStep0 * mpp0IntervalHours : mpp0IntervalHours,
+          cycleStep: cycleStep0,
+          elapsed: periodoAnos,
+          limit: mpp0LimitYears,
+          unitLabel: 'anos',
+          usesFactor: false,
+          baseDate: base0Date
+        }),
+        mpp1: buildMppTipMeta({
+          kind: 'MPP1',
+          nextInfo: next1,
+          suggestedDate: sugestaoMpp1,
+          intervalHours: mpp1LimitHours,
+          calendarIntervalHours: calInt1Hours,
+          targetHoursFromZero: targetHoursFromZero1,
+          cycleStep: hasMpp1AfterZero ? 2 : 1,
+          elapsed: horasDesdeMpp1,
+          limit: mpp1LimitHours,
+          unitLabel: 'h',
+          usesFactor: true,
+          baseDate: base1Date,
+          hasMpp1AfterZeroFlag: hasMpp1AfterZero
+        }),
+        mpp2: buildMppTipMeta({
+          kind: 'MPP2/MOD',
+          nextInfo: next2,
+          suggestedDate: sugestaoMpp2Mod,
+          intervalHours: mpp2LimitHours,
+          calendarIntervalHours: calInt2Hours,
+          targetHoursFromZero: mpp2LimitHours,
+          cycleStep: 1,
+          elapsed: horasDesdeMpp2Mod,
+          limit: mpp2LimitHours,
+          unitLabel: 'h',
+          usesFactor: true,
+          baseDate: ultimaMpp2Mod
+        })
+      }
     };
   });
 
