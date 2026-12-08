@@ -51,6 +51,8 @@ const state = {
   cenariosCache: [],
   scenariosScope: 'all',
   scenariosSearch: '',
+  scenariosViewMode: 'tree',
+  scenariosCollapsedGroups: new Set(),
   saveModalMode: 'create',
   editingScenarioMeta: null,
   reopenScenariosAfterMeta: false,
@@ -1901,14 +1903,22 @@ function renderCharts() {
   const metricChanged = state.lastRenderedMetric !== state.metricaSim;
   state.lastRenderedMetric = state.metricaSim;
 
+  const legendOption = mob
+    ? { top: 2, left: 6, right: 6, type: 'scroll', itemWidth: 14, itemHeight: 9, itemGap: 10, textStyle: { color: p.legendText, fontSize: 11 } }
+    : { top: 4, left: 'center', textStyle: { color: p.legendText, fontSize: 12 } };
+  if (metricChanged && state.metricaSim === 'id') {
+    legendOption.selected = {
+      'Sem novas indisponibilidades': false,
+      'Com Paradas Programadas (Plano)': false
+    };
+  }
+
   const option = {
     animationDuration: metricChanged ? 240 : 120,
     animationDurationUpdate: 120,
     textStyle: { fontFamily: 'Inter, "Segoe UI", sans-serif' },
     tooltip: tooltipOption,
-    legend: mob
-      ? { top: 2, left: 6, right: 6, type: 'scroll', itemWidth: 14, itemHeight: 9, itemGap: 10, textStyle: { color: p.legendText, fontSize: 11 } }
-      : { top: 4, left: 'center', textStyle: { color: p.legendText, fontSize: 12 } },
+    legend: legendOption,
     toolbox: {
       show: !mob,
       right: 12,
@@ -4589,10 +4599,15 @@ function updateScenarioTabCounts(items) {
 
 function renderScenariosTable() {
   const dialog = document.querySelector('#modal-load-scenarios');
+  const tableEl = document.querySelector('#sc-table');
   const statusEl = document.querySelector('#sc-list-status');
+  const toggleAllBtn = document.querySelector('#btn-sc-toggle-all');
   const tbody = document.querySelector('#sc-list-body');
   const items = state.cenariosCache || [];
   updateScenarioTabCounts(items);
+
+  const isTreeMode = state.scenariosViewMode !== 'list';
+  if (tableEl) tableEl.classList.toggle('is-tree-mode', isTreeMode);
 
   const idxData = getDataIndex();
   const findUsinaForScenario = (sc) => (
@@ -4621,20 +4636,19 @@ function renderScenariosTable() {
   if (!items.length) {
     statusEl.className = 'sim-feedback';
     statusEl.textContent = 'Nenhum cenário disponível. Salve seu primeiro cenário ou peça para um colega compartilhar um com você.';
+    if (toggleAllBtn) toggleAllBtn.hidden = true;
     tbody.replaceChildren();
     return;
   }
 
-  statusEl.className = 'sim-feedback';
-  statusEl.textContent = filtered.length
-    ? `Exibindo ${filtered.length} de ${items.length} cenário(s).`
-    : 'Nenhum cenário corresponde ao filtro selecionado.';
-
-  const rows = filtered.map((sc) => {
+  const buildScenarioRow = (sc, { usina, isTreeChild = false, isLastChild = false } = {}) => {
     const tr = document.createElement('tr');
     const isActive = Boolean(state.cenarioAtivo?.id && Number(state.cenarioAtivo.id) === Number(sc.id));
     if (isActive) tr.classList.add('is-active-scenario');
-    const usina = findUsinaForScenario(sc);
+    if (isTreeChild) {
+      tr.classList.add('sim-scenario-child-row');
+      if (isLastChild) tr.classList.add('is-last-child');
+    }
     const isOwner = sc.isOwner !== false;
     const sharedCount = Number(sc.compartilhado_com_count ?? sc.compartilhado_com?.length ?? 0);
 
@@ -4660,9 +4674,13 @@ function renderScenariosTable() {
     }
     tr.append(tdName);
 
-    // Usina, Horizonte, Eventos
+    // Usina (oculta em modo árvore), Horizonte, Eventos
+    const tdUsina = document.createElement('td');
+    tdUsina.className = 'sc-col-usina';
+    tdUsina.textContent = usina ? `${usina.usina} (${usina.sigla})` : (sc.uheNome || 'Portfólio');
+    tr.append(tdUsina);
+
     [
-      usina ? `${usina.usina} (${usina.sigla})` : (sc.uheNome || 'Portfólio'),
       `${sc.horizonte_meses} m`,
       String(sc.eventos_count ?? sc.eventos?.length ?? 0)
     ].forEach((val) => {
@@ -4781,6 +4799,123 @@ function renderScenariosTable() {
     tdAct.append(actWrap);
     tr.append(tdAct);
     return tr;
+  };
+
+  if (!filtered.length) {
+    statusEl.className = 'sim-feedback';
+    statusEl.textContent = 'Nenhum cenário corresponde ao filtro selecionado.';
+    if (toggleAllBtn) toggleAllBtn.hidden = true;
+    tbody.replaceChildren();
+    return;
+  }
+
+  if (!isTreeMode) {
+    statusEl.className = 'sim-feedback';
+    statusEl.textContent = `Exibindo ${filtered.length} de ${items.length} cenário(s).`;
+    if (toggleAllBtn) toggleAllBtn.hidden = true;
+    const rows = filtered.map((sc) => buildScenarioRow(sc, { usina: findUsinaForScenario(sc) }));
+    tbody.replaceChildren(...rows);
+    return;
+  }
+
+  // Modo árvore: agrupa cenários por usina
+  const groupsMap = new Map();
+  filtered.forEach((sc) => {
+    const usina = findUsinaForScenario(sc);
+    const key = usina?.cod_ceg || sc.cod_ceg || (sc.plantId != null ? `plant:${sc.plantId}` : (sc.uheNome || '__portfolio__'));
+    let group = groupsMap.get(key);
+    if (!group) {
+      group = {
+        key,
+        name: usina ? usina.usina : (sc.uheNome || 'Portfólio'),
+        sigla: usina?.sigla || '',
+        items: [],
+        hasActive: false
+      };
+      groupsMap.set(key, group);
+    }
+    group.items.push({ sc, usina });
+    if (state.cenarioAtivo?.id && Number(state.cenarioAtivo.id) === Number(sc.id)) {
+      group.hasActive = true;
+    }
+  });
+
+  const groups = [...groupsMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  statusEl.className = 'sim-feedback';
+  statusEl.textContent = `Exibindo ${filtered.length} de ${items.length} cenário(s) em ${groups.length} usina(s).`;
+
+  if (toggleAllBtn) {
+    toggleAllBtn.hidden = groups.length <= 1 || Boolean(term);
+    const allCollapsed = groups.every((g) => state.scenariosCollapsedGroups.has(g.key));
+    toggleAllBtn.textContent = allCollapsed ? 'Expandir tudo' : 'Recolher tudo';
+    toggleAllBtn.dataset.action = allCollapsed ? 'expand' : 'collapse';
+  }
+
+  const rows = [];
+  groups.forEach((group) => {
+    const isCollapsed = !term && state.scenariosCollapsedGroups.has(group.key);
+    const groupTr = document.createElement('tr');
+    groupTr.className = `sim-scenario-group-row${isCollapsed ? ' is-collapsed' : ''}`;
+    const groupTd = document.createElement('td');
+    groupTd.colSpan = 6;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sim-scenario-group-btn';
+    btn.setAttribute('aria-expanded', String(!isCollapsed));
+
+    const chev = document.createElement('span');
+    chev.className = 'sim-scenario-group-chevron';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.textContent = '▾';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'sim-scenario-group-name';
+    nameEl.textContent = group.name;
+
+    btn.append(chev, nameEl);
+
+    if (group.sigla) {
+      const siglaEl = document.createElement('span');
+      siglaEl.className = 'sim-scenario-group-sigla';
+      siglaEl.textContent = group.sigla;
+      btn.append(siglaEl);
+    }
+
+    const countEl = document.createElement('span');
+    countEl.className = 'sim-scenario-group-count';
+    countEl.textContent = `${group.items.length} ${group.items.length === 1 ? 'cenário' : 'cenários'}`;
+    btn.append(countEl);
+
+    if (group.hasActive && isCollapsed) {
+      const activeHint = document.createElement('span');
+      activeHint.className = 'sim-badge sim-badge-info';
+      activeHint.textContent = 'Contém ativo';
+      btn.append(activeHint);
+    }
+
+    btn.addEventListener('click', () => {
+      if (state.scenariosCollapsedGroups.has(group.key)) {
+        state.scenariosCollapsedGroups.delete(group.key);
+      } else {
+        state.scenariosCollapsedGroups.add(group.key);
+      }
+      renderScenariosTable();
+    });
+
+    groupTd.append(btn);
+    groupTr.append(groupTd);
+    rows.push(groupTr);
+
+    if (!isCollapsed) {
+      group.items.forEach(({ sc, usina }, idx) => {
+        rows.push(buildScenarioRow(sc, {
+          usina,
+          isTreeChild: true,
+          isLastChild: idx === group.items.length - 1
+        }));
+      });
+    }
   });
 
   tbody.replaceChildren(...rows);
@@ -5910,6 +6045,35 @@ function bindEvents() {
       b.classList.toggle('is-active', active);
       b.setAttribute('aria-selected', String(active));
     });
+    renderScenariosTable();
+  });
+
+  document.querySelector('#sc-view-mode')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-view]');
+    if (!btn) return;
+    state.scenariosViewMode = btn.dataset.view === 'list' ? 'list' : 'tree';
+    document.querySelectorAll('#sc-view-mode .sim-seg').forEach((b) => {
+      const active = b === btn;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
+    renderScenariosTable();
+  });
+
+  document.querySelector('#btn-sc-toggle-all')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    if (btn.dataset.action === 'expand') {
+      state.scenariosCollapsedGroups.clear();
+    } else {
+      const idxData = getDataIndex();
+      (state.cenariosCache || []).forEach((sc) => {
+        const usina = (sc.cod_ceg ? idxData.usinasByCeg.get(sc.cod_ceg) : null)
+          || (sc.plantId != null ? idxData.usinasByPlantId.get(Number(sc.plantId)) : null)
+          || null;
+        const key = usina?.cod_ceg || sc.cod_ceg || (sc.plantId != null ? `plant:${sc.plantId}` : (sc.uheNome || '__portfolio__'));
+        state.scenariosCollapsedGroups.add(key);
+      });
+    }
     renderScenariosTable();
   });
 

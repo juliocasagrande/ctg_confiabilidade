@@ -6,13 +6,21 @@ import { createToast } from './ui-feedback.mjs?v=20261207-3';
 import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261208-1';
 import {
   bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
-  maintenanceBarColor, maintenanceSearch, poloNames, renderMaintenanceLegend
-} from './gantt-controls.mjs?v=20261208-3';
+  isHdfMaintenanceType, maintenanceBarColor, maintenanceSearch, poloNames, renderMaintenanceLegend
+} from './gantt-controls.mjs?v=20261208-5';
+import {
+  FALLBACK_ONS_CLASSIFICATIONS,
+  classificationBadgeInfo,
+  computeDefaultExpurgoHours,
+  defaultClassificationForTypeCode,
+  normalizeOnsClassificationCode
+} from './planning-ons.mjs?v=20261208-1';
 
 const currentYear = new Date().getFullYear();
 
 const state = {
-  items: [], plants: [], types: [], states: [], year: currentYear, endYear: currentYear,
+  items: [], plants: [], types: [], states: [], classifications: [...FALLBACK_ONS_CLASSIFICATIONS],
+  year: currentYear, endYear: currentYear,
   editingId: null, activeView: 'gantt', pendingReschedule: null, pendingDuplicate: null,
   undoStack: [], undoing: false, searchText: ''
 };
@@ -167,6 +175,7 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const warningEl = box.querySelector('[data-hours-warning]');
 
   if (source === 'manualToggle') {
+    delete form.dataset.expurgoAutoByClassification;
     if (manualMode) {
       if (form.dataset.expurgoAutoComputed === '1' && expurgoField) {
         expurgoField.value = '0';
@@ -236,7 +245,13 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   }
 
   let warningMessage = '';
-  if (source === 'nonPurged' && naoExpurgoField && expurgoField && totalHours !== null) {
+  if (source === 'period' && form.id === 'planning-form' && form.dataset.expurgoAutoByClassification === '1' && expurgoField && totalHours !== null) {
+    const classCode = form.elements.namedItem('classification')?.value || 'GUM';
+    const defaultExpurgo = computeDefaultExpurgoHours(classCode, totalHours, state.classifications);
+    expurgoField.value = String(roundHours(defaultExpurgo, fractionDigits));
+    delete form.dataset.expurgoAutoComputed;
+  } else if (source === 'nonPurged' && naoExpurgoField && expurgoField && totalHours !== null) {
+    delete form.dataset.expurgoAutoByClassification;
     const naoRaw = String(naoExpurgoField.value ?? '').trim().replace(',', '.');
     if (naoRaw !== '') {
       const naoParsed = Number(naoRaw);
@@ -252,6 +267,7 @@ function updateHoursControl(form, boxSelector, source = 'period') {
     }
   } else if (source === 'purged') {
     delete form.dataset.expurgoAutoComputed;
+    delete form.dataset.expurgoAutoByClassification;
   }
 
   const expurgoRaw = String(expurgoField?.value ?? '').trim().replace(',', '.');
@@ -392,18 +408,21 @@ function renderUnitOptions() {
 
 /** Preenche o filtro de tipos de manutenção e preserva a seleção corrente. */
 function renderTypeOptions() {
-  typeFilter.render(state.types.map((type) => ({ id: type.id, label: `${type.code} — ${type.name}` })));
+  typeFilter.render(state.types.map((type) => ({ id: type.id, code: type.code, label: `${type.code} — ${type.name}` })));
 }
 
 function filteredPlanningItems() {
-  if (!typeFilter.values().length) return [];
+  const selectedTypes = new Set(typeFilter.values());
+  if (!selectedTypes.size) return [];
   const matches = maintenanceSearch(state.searchText);
-  if (!matches) return state.items;
-  return state.items.filter((item) => matches([
-    item.plant, item.complexName, item.unitName, item.typeCode, item.typeName,
-    item.description, item.fullDescription, item.classification, item.status,
-    item.legend, item.observation
-  ]));
+  return state.items.filter((item) => {
+    if (!selectedTypes.has(String(item.typeId))) return false;
+    return !matches || matches([
+      item.plant, item.complexName, item.unitName, item.typeCode, item.typeName,
+      item.description, item.fullDescription, item.classification, item.status,
+      item.legend, item.observation
+    ]);
+  });
 }
 
 /** Resume a quantidade e a distribuição dos registros filtrados por estado. */
@@ -804,6 +823,9 @@ async function loadPlanning() {
   state.plants = Array.isArray(data.plants) ? data.plants : [];
   state.types = Array.isArray(data.types) ? data.types : [];
   state.states = Array.isArray(data.states) ? data.states : [];
+  if (Array.isArray(data.classifications) && data.classifications.length) {
+    state.classifications = data.classifications;
+  }
   state.year = year;
   state.endYear = endYear;
   poloFilter.render(poloNames(state.plants).map((name) => ({ id: name, label: name })));
@@ -819,15 +841,116 @@ async function loadPlanning() {
 }
 
 /** Preenche os catálogos do diálogo e lista todos os estados aceitos na edição. */
-function setFormOptions() {
+function setFormOptions(currentClassification = '') {
   const form = document.querySelector('#planning-form');
   const plantSelect = form.elements.namedItem('plantId');
   plantSelect.innerHTML = '<option value="">Selecione</option>' + state.plants.filter(plant=>canAccess('PLANEJAMENTO','EDITAR',plant.id)).map((plant) => `<option value="${plant.id}">${escapeHtml(plant.acronym)} — ${escapeHtml(plant.name)}</option>`).join('');
   form.elements.namedItem('typeId').innerHTML = '<option value="">Selecione</option>' + state.types.map((type) => `<option value="${type.id}">${escapeHtml(type.code)} — ${escapeHtml(type.name)}</option>`).join('');
+  const classList = state.classifications.length ? state.classifications : FALLBACK_ONS_CLASSIFICATIONS;
+  const classOptions = classList.map((entry) => `<option value="${escapeHtml(entry.codigo)}">${escapeHtml(entry.codigo)} — ${escapeHtml(entry.nome)}</option>`);
+  const normalizedCurrent = currentClassification ? normalizeOnsClassificationCode(currentClassification) : '';
+  if (normalizedCurrent && !classList.some((entry) => entry.codigo === normalizedCurrent)) {
+    classOptions.push(`<option value="${escapeHtml(normalizedCurrent)}">${escapeHtml(normalizedCurrent)}</option>`);
+  }
+  form.elements.namedItem('classification').innerHTML = classOptions.join('');
   form.elements.namedItem('stateId').innerHTML = state.states
     .filter((item) => ['planejado', 'programado', 'reprogramado', 'executado', 'cancelado'].includes(normalize(item.name)))
     .map((item) => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join('');
   renderDialogUnits();
+}
+
+/** Atualiza as badges translúcidas dos seletores principais do modal de planejamento. */
+function updatePlanningFieldBadges(form) {
+  if (!form) return;
+  const setBadge = (fieldName, text) => {
+    const badge = form.querySelector(`[data-field-badge="${fieldName}"]`);
+    if (!badge) return;
+    const clean = String(text || '').trim();
+    badge.textContent = clean;
+    badge.hidden = !clean;
+  };
+
+  const plantId = Number(form.elements.namedItem('plantId')?.value);
+  const plant = state.plants.find((entry) => entry.id === plantId);
+  setBadge('plantId', plant ? (plant.acronym || plant.name) : '');
+
+  const unitId = Number(form.elements.namedItem('unitId')?.value);
+  const unit = plant?.units?.find((entry) => entry.id === unitId);
+  setBadge('unitId', unit ? unit.name : '');
+
+  const typeId = Number(form.elements.namedItem('typeId')?.value);
+  const type = state.types.find((entry) => entry.id === typeId);
+  setBadge('typeId', type ? type.code : '');
+
+  const classCode = form.elements.namedItem('classification')?.value || '';
+  const classInfo = classificationBadgeInfo(classCode, state.classifications);
+  setBadge('classification', classInfo.label);
+  const classLabel = form.querySelector('[data-pastel-tone="classification"]');
+  if (classLabel) classLabel.dataset.classTone = classInfo.tone;
+}
+
+/** Calcula o total de horas atualmente configurado no modal de planejamento. */
+function computePlanningFormTotalHours(form) {
+  const executionMode = form.dataset.executionMode === '1';
+  const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
+  const manualMode = !executionMode && Boolean(manualCheckbox?.checked);
+  if (manualMode) {
+    const expRaw = String(form.elements.namedItem('expurgoHoras')?.value ?? '').trim().replace(',', '.');
+    const naoRaw = String(form.elements.namedItem('naoExpurgoHoras')?.value ?? '').trim().replace(',', '.');
+    const expVal = expRaw === '' ? 0 : Number(expRaw);
+    const naoVal = naoRaw === '' ? 0 : Number(naoRaw);
+    return Number.isFinite(expVal) && Number.isFinite(naoVal) && expVal >= 0 && naoVal >= 0
+      ? expVal + naoVal
+      : null;
+  }
+  const startValue = form.elements.namedItem('start')?.value || '';
+  const endValue = form.elements.namedItem('end')?.value || '';
+  const startMs = parseInputDateTimeMs(startValue, executionMode);
+  const endMs = parseInputDateTimeMs(endValue, executionMode);
+  const validPeriod = Number.isFinite(startMs) && Number.isFinite(endMs)
+    && (executionMode ? endMs > startMs : endMs >= startMs);
+  if (!validPeriod) return null;
+  const dailyReturn = form.dataset.dailyReturn === '1';
+  const hoursPerDay = dailyReturn ? 12 : 24;
+  const typeField = form.elements.namedItem('typeId');
+  const usePlannedHdfDuration = !executionMode && form.dataset.plannedHdfDurationDays !== undefined
+    && (!typeField || typeField.value === form.dataset.plannedHdfTypeId);
+  if (executionMode) {
+    const elapsedHours = (endMs - startMs) / 3600000;
+    return dailyReturn ? elapsedHours / 2 : elapsedHours;
+  }
+  if (usePlannedHdfDuration) {
+    return Number(form.dataset.plannedHdfDurationDays) * hoursPerDay;
+  }
+  const days = Math.floor((endMs - startMs) / 86400000) + 1;
+  return days * hoursPerDay;
+}
+
+/** Aplica o expurgo padrão ONS correspondente à classificação selecionada no modal. */
+function applyClassificationDefaultExpurgo(form) {
+  const expurgoField = form.elements.namedItem('expurgoHoras');
+  const naoExpurgoField = form.elements.namedItem('naoExpurgoHoras');
+  const classCode = form.elements.namedItem('classification')?.value || 'GUM';
+  const executionMode = form.dataset.executionMode === '1';
+  const manualMode = !executionMode && Boolean(form.elements.namedItem('manualHoursEnabled')?.checked);
+  const totalHours = computePlanningFormTotalHours(form);
+  const typeField = form.elements.namedItem('typeId');
+  const usePlannedHdfDuration = !executionMode && !manualMode && form.dataset.plannedHdfDurationDays !== undefined
+    && (!typeField || typeField.value === form.dataset.plannedHdfTypeId);
+  const fractionDigits = (usePlannedHdfDuration || manualMode) ? HDF_HOUR_PRECISION : 2;
+
+  if (totalHours !== null && expurgoField) {
+    const defaultExpurgo = computeDefaultExpurgoHours(classCode, totalHours, state.classifications);
+    expurgoField.value = String(roundHours(defaultExpurgo, fractionDigits));
+    if (manualMode && naoExpurgoField) {
+      naoExpurgoField.value = String(roundHours(Math.max(0, totalHours - defaultExpurgo), fractionDigits));
+    }
+  }
+  delete form.dataset.expurgoAutoComputed;
+  if (!manualMode) {
+    form.dataset.expurgoAutoByClassification = '1';
+  }
+  updateHoursControl(form, '#planning-hours-control');
 }
 
 /** Reconstrói as UGs do formulário conforme a UHE escolhida. */
@@ -862,6 +985,7 @@ function openNewDialog() {
   delete form.dataset.savedStartTime;
   delete form.dataset.savedEndTime;
   delete form.dataset.expurgoAutoComputed;
+  delete form.dataset.expurgoAutoByClassification;
   form.dataset.dailyReturn = '0';
   const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
   if (manualCheckbox) manualCheckbox.checked = false;
@@ -870,6 +994,7 @@ function openNewDialog() {
   setValue(form, 'end', `${state.year}-01-01`);
   setValue(form, 'expurgoHoras', 0);
   updateHoursControl(form, '#planning-hours-control');
+  updatePlanningFieldBadges(form);
   document.querySelector('.edit-only').hidden = true;
   document.querySelector('#planning-dialog-mode').textContent = 'NOVO PLANEJAMENTO';
   document.querySelector('#planning-dialog-title').textContent = 'Planejar parada';
@@ -885,17 +1010,20 @@ function openEditDialog(id) {
   const form = document.querySelector('#planning-form');
   state.editingId = item.id;
   form.reset();
-  setFormOptions();
+  const normalizedClassification = normalizeOnsClassificationCode(item.classification);
+  setFormOptions(normalizedClassification);
   setValue(form, 'plantId', item.plantId);
   renderDialogUnits(item.unitId);
   delete form.dataset.savedStartTime;
   delete form.dataset.savedEndTime;
   delete form.dataset.expurgoAutoComputed;
+  delete form.dataset.expurgoAutoByClassification;
   form.elements.namedItem('start').type = 'date';
   form.elements.namedItem('end').type = 'date';
   form.dataset.executionMode = '0';
   form.dataset.dailyReturn = item.dailyReturn ? '1' : '0';
-  ['typeId', 'classification', 'description', 'start', 'end', 'legend', 'fullDescription', 'observation'].forEach((name) => setValue(form, name, item[name]));
+  ['typeId', 'description', 'start', 'end', 'legend', 'fullDescription', 'observation'].forEach((name) => setValue(form, name, item[name]));
+  setValue(form, 'classification', normalizedClassification);
   setValue(form, 'expurgoHoras', item.expurgoHoras ?? 0);
   const currentStatus = normalize(item.status);
   const preferredState = ['executado', 'cancelado'].includes(currentStatus)
@@ -911,6 +1039,7 @@ function openEditDialog(id) {
     setValue(form, 'naoExpurgoHoras', roundHours(Math.max(0, manualTotalHours - (Number(item.expurgoHoras) || 0)), 10));
   }
   setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', isExecution, item);
+  updatePlanningFieldBadges(form);
   document.querySelector('.edit-only').hidden = false;
   document.querySelector('#planning-dialog-mode').textContent = 'EDIÇÃO E REPROGRAMAÇÃO';
   document.querySelector('#planning-dialog-title').textContent = `${item.unitName} · ${item.description}`;
@@ -1536,7 +1665,10 @@ function bindInteractions() {
     reloadFilters();
   });
   unitFilter = createMultiSelectFilter(document.querySelector('#planning-unit-filter'), 'unit', reloadFilters);
-  typeFilter = createMultiSelectFilter(document.querySelector('#planning-type-filter'), 'type', reloadFilters, { selectAll: true });
+  typeFilter = createMultiSelectFilter(document.querySelector('#planning-type-filter'), 'type', reloadFilters, {
+    selectAll: true,
+    defaultUnchecked: (item) => isHdfMaintenanceType(item.code ?? item.id)
+  });
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   document.querySelector('#new-planning-button').addEventListener('click', openNewDialog);
@@ -1571,8 +1703,28 @@ function bindInteractions() {
   });
   const planningForm = document.querySelector('#planning-form');
   const stateForm = document.querySelector('#state-form');
-  planningForm.elements.namedItem('plantId').addEventListener('change', () => renderDialogUnits());
-  planningForm.elements.namedItem('typeId').addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control'));
+  planningForm.elements.namedItem('plantId').addEventListener('change', () => {
+    renderDialogUnits();
+    updatePlanningFieldBadges(planningForm);
+  });
+  planningForm.elements.namedItem('unitId').addEventListener('change', () => {
+    updatePlanningFieldBadges(planningForm);
+  });
+  planningForm.elements.namedItem('typeId').addEventListener('change', () => {
+    const selectedTypeId = Number(planningForm.elements.namedItem('typeId').value);
+    const selectedType = state.types.find((entry) => entry.id === selectedTypeId);
+    if (selectedType) {
+      setValue(planningForm, 'classification', defaultClassificationForTypeCode(selectedType.code));
+      applyClassificationDefaultExpurgo(planningForm);
+    } else {
+      updateHoursControl(planningForm, '#planning-hours-control');
+    }
+    updatePlanningFieldBadges(planningForm);
+  });
+  planningForm.elements.namedItem('classification').addEventListener('change', () => {
+    applyClassificationDefaultExpurgo(planningForm);
+    updatePlanningFieldBadges(planningForm);
+  });
   planningForm.elements.namedItem('manualHoursEnabled')?.addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control', 'manualToggle'));
   planningForm.elements.namedItem('stateId')?.addEventListener('change', (event) => {
     const currentItem = state.items.find((entry) => entry.id === Number(state.editingId)) || null;

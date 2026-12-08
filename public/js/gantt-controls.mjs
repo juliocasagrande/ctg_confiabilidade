@@ -110,9 +110,9 @@ const maintenanceTypes = new Map([
   ['MPP2', ['MPP2', '#FF0000']],
   ['MPP1', ['MPP1', '#008000']],
   ['MPP0', ['MPP0', '#FFFF00']],
-  ['MPAIE', ['Manutenção baseada na condição', '#FFC000']],
+  ['MPAIE', ['Manutenção baseada na condição', '#ED7D31']],
   ['CPROG', ['Manutenção corretiva programada', '#F7C7AC']],
-  ['CORR', ['Manutenção corretiva não programada', '#E66C37']],
+  ['CORR', ['Manutenção corretiva não programada', '#8F4B00']],
   ['CSEG', ['Condição de segurança', '#FF69B4']],
   ['BS', ['Ensaio de Black Start', 'var(--gantt-black-start)']],
   ['PRED', ['Manutenção preditiva', '#00B0F0']]
@@ -124,6 +124,10 @@ function normalizeMaintenanceCode(code) {
 
 function maintenanceType(code) {
   return maintenanceTypes.get(normalizeMaintenanceCode(code));
+}
+
+export function isHdfMaintenanceType(code) {
+  return normalizeMaintenanceCode(code) === 'HDF';
 }
 
 export function maintenanceBarColor(code) {
@@ -310,7 +314,7 @@ const filterLabels = {
   type: { label: 'Tipo de manutenção', allLabel: 'Todos os tipos', selectedLabel: 'tipos selecionados' }
 };
 
-export function createMultiSelectFilter(container, kind, onChange, { selectAll = false } = {}) {
+export function createMultiSelectFilter(container, kind, onChange, { selectAll = false, defaultUnchecked = null } = {}) {
   const { label, allLabel, selectedLabel } = filterLabels[kind];
   container.innerHTML = `
     <span class="gantt-filter-label">${label}</span>
@@ -326,6 +330,7 @@ export function createMultiSelectFilter(container, kind, onChange, { selectAll =
   const options = details.querySelector('[role="group"]');
   const all = details.querySelector(selectAll ? 'input' : 'button');
   let optionsKey;
+  const knownIds = new Set();
 
   const values = () => Array.from(options.querySelectorAll('input:checked'), (input) => input.value);
   const updateSummary = () => {
@@ -347,6 +352,17 @@ export function createMultiSelectFilter(container, kind, onChange, { selectAll =
   const clear = () => {
     if (selectAll) all.checked = false;
     options.querySelectorAll('input:checked').forEach((input) => { input.checked = false; });
+    updateSummary();
+    details.open = false;
+  };
+  const reset = () => {
+    knownIds.clear();
+    optionsKey = undefined;
+    options.replaceChildren();
+    if (selectAll) {
+      all.checked = true;
+      all.indeterminate = false;
+    }
     updateSummary();
     details.open = false;
   };
@@ -373,7 +389,27 @@ export function createMultiSelectFilter(container, kind, onChange, { selectAll =
     summary.focus();
   });
 
-  const render = (items, selected = selectAll && all.checked ? items.map(({ id }) => String(id)) : values()) => {
+  const render = (items, selected) => {
+    let selectedIds;
+    if (selected !== undefined) {
+      selectedIds = new Set(selected.map(String));
+    } else if (!selectAll) {
+      selectedIds = new Set(values());
+    } else {
+      const currentSelected = new Set(values());
+      const initialRender = knownIds.size === 0;
+      const autoCheckNew = initialRender || all.checked || currentSelected.size > 0;
+      selectedIds = new Set();
+      for (const item of items) {
+        const id = String(item.id);
+        if (knownIds.has(id)) {
+          if (currentSelected.has(id)) selectedIds.add(id);
+        } else if (autoCheckNew && !defaultUnchecked?.(item)) {
+          selectedIds.add(id);
+        }
+      }
+    }
+    for (const item of items) knownIds.add(String(item.id));
     const key = JSON.stringify(items.map(({ id, label }) => [id, label]));
     if (key !== optionsKey) {
       optionsKey = key;
@@ -388,11 +424,10 @@ export function createMultiSelectFilter(container, kind, onChange, { selectAll =
         return option;
       }));
     }
-    const selectedIds = new Set(selected);
     options.querySelectorAll('input').forEach((input) => { input.checked = selectedIds.has(input.value); });
     updateSummary();
   };
   render([]);
-  return { values, render, clear };
+  return { values, render, clear, reset };
 }
 

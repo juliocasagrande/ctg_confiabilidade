@@ -5,7 +5,7 @@ import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203
 import { flowTooltipChrome, renderFlowImpactTooltip } from './fid-flow-tooltip.mjs?v=20261204-5';
 import { normalizeScenario, formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
-import { bindScrollableGanttTooltip } from './gantt-controls.mjs?v=20261208-3';
+import { bindScrollableGanttTooltip } from './gantt-controls.mjs?v=20261208-5';
 import {
   PLAN_POLOS,
   MONTH_LABELS,
@@ -2081,9 +2081,12 @@ function bindEvents() {
     void applySelectedScenariosFromModal();
   });
 
-  window.addEventListener('resize', () => {
-    state.chartFid1?.resize();
+  const chartContainer = document.querySelector('#ps-chart-fid1');
+  const chartObserver = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    if (width > 0 && height > 0) state.chartFid1?.resize();
   });
+  chartObserver.observe(chartContainer);
 
   const themeObserver = new MutationObserver(() => {
     renderControls();

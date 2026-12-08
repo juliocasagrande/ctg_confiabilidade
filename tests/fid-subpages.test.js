@@ -744,7 +744,7 @@ test('Planejamento do Cenário carrega o rascunho compartilhado e grava alteraç
   const source = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-scenario-planning.js'), 'utf8');
   vm.runInContext(source.replace(/^import\s+[\s\S]*?;\s*/gm, '').replace('void init();', `
     state.dados = dados;
-    unitFilter = typeFilter = { clear() {} };
+    unitFilter = typeFilter = { clear() {}, reset() {} };
     renderWorkspace = populatePlantFilters = populateScenarioPicker = () => {};
   `), context);
   const run = (code) => vm.runInContext(code, context);
@@ -1316,9 +1316,9 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   // Cache-buster sync
   const uiVersion = '20261207-3';
   const ganttDragVersion = '20261208-1';
-  const planningControlsVersion = '20261208-3';
-  const scenarioPlanningVersion = '20261208-1';
-  const planningVersion = '20261207-8';
+  const planningControlsVersion = '20261208-5';
+  const scenarioPlanningVersion = '20261208-2';
+  const planningVersion = '20261208-9';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${planningControlsVersion}`), true);
@@ -1771,4 +1771,130 @@ test('Gantt tooltips expose and render full activity description above observati
   }
 
   assert.ok(planningCss.includes('.gantt-tip-desc'));
+});
+
+test('Gantt colors for MPAIE and CORR match specification and default type filter unchecks only HDF', async () => {
+  const {
+    createMultiSelectFilter,
+    isHdfMaintenanceType,
+    maintenanceBarColor,
+    maintenanceLegendEntries
+  } = await import('../public/js/gantt-controls.mjs');
+
+  assert.equal(maintenanceBarColor('MPAIE'), '#ED7D31');
+  assert.equal(maintenanceBarColor('CORR'), '#8F4B00');
+  assert.deepEqual(maintenanceLegendEntries(['MPAIE', 'CORR']), [
+    ['Manutenção baseada na condição', '#ED7D31'],
+    ['Manutenção corretiva não programada', '#8F4B00']
+  ]);
+
+  assert.equal(isHdfMaintenanceType('HDF'), true);
+  assert.equal(isHdfMaintenanceType(' hdf '), true);
+  assert.equal(isHdfMaintenanceType('MPP1'), false);
+
+  // Minimal DOM stub for createMultiSelectFilter
+  const prevDocument = global.document;
+  const docListeners = new Map();
+  const makeEl = (tag) => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      children: [],
+      attributes: new Map(),
+      listeners: new Map(),
+      textContent: '',
+      checked: false,
+      indeterminate: false,
+      disabled: false,
+      open: false,
+      value: '',
+      type: '',
+      setAttribute(k, v) { this.attributes.set(k, String(v)); },
+      addEventListener(ev, fn) {
+        if (!this.listeners.has(ev)) this.listeners.set(ev, []);
+        this.listeners.get(ev).push(fn);
+      },
+      append(...nodes) {
+        for (const node of nodes) {
+          this.children.push(node);
+        }
+        for (let i = 0; i < this.children.length; i += 1) {
+          this.children[i].nextElementSibling = this.children[i + 1] || null;
+        }
+      },
+      replaceChildren(...nodes) {
+        this.children = [];
+        this.append(...nodes);
+      },
+      contains() { return true; },
+      focus() {},
+      querySelectorAll(sel) {
+        const res = [];
+        const visit = (node) => {
+          for (const child of node.children || []) {
+            if (sel === 'input' && child.tagName === 'INPUT') res.push(child);
+            else if (sel === 'input:checked' && child.tagName === 'INPUT' && child.checked) res.push(child);
+            visit(child);
+          }
+        };
+        visit(this);
+        return res;
+      }
+    };
+    return el;
+  };
+  const summary = makeEl('summary');
+  const options = makeEl('div');
+  const all = makeEl('input');
+  all.type = 'checkbox';
+  all.checked = true;
+  const details = makeEl('details');
+  details.querySelector = (sel) => {
+    if (sel === 'summary') return summary;
+    if (sel === '[role="group"]') return options;
+    if (sel === 'input') return all;
+    return null;
+  };
+  const container = {
+    innerHTML: '',
+    querySelector: (sel) => (sel === 'details' ? details : null)
+  };
+  global.document = {
+    createElement: makeEl,
+    addEventListener(ev, fn) {
+      if (!docListeners.has(ev)) docListeners.set(ev, []);
+      docListeners.get(ev).push(fn);
+    }
+  };
+
+  try {
+    const filter = createMultiSelectFilter(container, 'type', () => {}, {
+      selectAll: true,
+      defaultUnchecked: (item) => isHdfMaintenanceType(item.code ?? item.id)
+    });
+    const types = [
+      { id: 1, code: 'MPP1', label: 'MPP1 — Preventiva' },
+      { id: 2, code: 'MPAIE', label: 'MPAIE — Condição' },
+      { id: 3, code: 'HDF', label: 'HDF — Forçada' }
+    ];
+    filter.render(types);
+    assert.deepEqual(filter.values(), ['1', '2']);
+    assert.equal(all.checked, false);
+    assert.equal(all.indeterminate, true);
+
+    // User manually checks HDF and subsequent render preserves it
+    options.querySelectorAll('input').find((inp) => inp.value === '3').checked = true;
+    filter.render(types);
+    assert.deepEqual(filter.values(), ['1', '2', '3']);
+    assert.equal(all.checked, true);
+
+    // Reset restores default (only HDF unchecked)
+    filter.reset();
+    filter.render(types);
+    assert.deepEqual(filter.values(), ['1', '2']);
+    assert.equal(all.checked, false);
+    assert.equal(all.indeterminate, true);
+  } finally {
+    if (prevDocument === undefined) delete global.document;
+    else global.document = prevDocument;
+  }
 });

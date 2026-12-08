@@ -283,6 +283,18 @@
   white-space: nowrap;
 }
 
+.ps-page .ps-chart-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  height: 80vh;
+  height: 80dvh;
+}
+
+#ps-chart-fid1 {
+  height: auto;
+}
+
 .ps-chart-controls {
   flex-wrap: wrap;
   gap: 8px;

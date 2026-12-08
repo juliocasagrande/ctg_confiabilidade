@@ -1,5 +1,6 @@
 const { getPool, sql } = require('../config/database');
 const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
+const { CLASSIFICADORES_ONS = [] } = require('../services/onsMaintenanceEngine');
 
 /** Converte e valida identificadores inteiros positivos recebidos pela API. */
 function asInteger(value, field) {
@@ -185,7 +186,19 @@ async function listPlanningCatalogs(pool, allowedPlantIds = null) {
   return {
     plants: [...plants.values()],
     types: result.recordsets[1].map((row) => ({ id: Number(row.id), code: row.code, name: row.name })),
-    states: result.recordsets[2].map((row) => ({ id: Number(row.id), name: row.name }))
+    states: result.recordsets[2].map((row) => ({ id: Number(row.id), name: row.name })),
+    classifications: CLASSIFICADORES_ONS.filter((c) => c.aplica_uhe).map((c) => ({
+      codigo: c.codigo,
+      nome: c.nome,
+      grupo_ons: c.grupo_ons,
+      grupo_label: c.grupo_label,
+      impacta_taxas: Boolean(c.impacta_taxas),
+      expurgo_integral: Boolean(c.expurgo_integral),
+      destino_parametro: c.destino_parametro,
+      destino_expurgo: c.destino_expurgo,
+      franquia_tipo: c.franquia_tipo,
+      franquia_horas: c.franquia_horas
+    }))
   };
 }
 
