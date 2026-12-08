@@ -238,7 +238,7 @@
 
 .ps-premises-box {
   display: grid;
-  grid-template-columns: repeat(4, minmax(170px, 1fr));
+  grid-template-columns: repeat(3, minmax(170px, 1fr));
   align-items: end;
   gap: 10px 12px;
   padding: 10px 12px;
@@ -288,7 +288,7 @@
   gap: 8px;
 }
 
-.ps-chart-plant-wrap {
+.ps-chart-field {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -301,12 +301,12 @@
   color: var(--color-on-surface-variant);
 }
 
-.ps-chart-plant-wrap[hidden],
+.ps-chart-field[hidden],
 #ps-chart-labels-wrap[hidden] {
   display: none;
 }
 
-.ps-chart-plant-wrap select {
+.ps-chart-field select {
   height: 26px;
   max-width: 190px;
   padding: 0 20px 0 6px;
@@ -366,6 +366,24 @@
 .ps-panel-header-wrap {
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.ps-chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ps-chart-toolbar .sim-segmented,
+.ps-chart-controls .sim-segmented {
+  flex-wrap: wrap;
+}
+
+.ps-matrix-tree-actions {
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 
 .ps-horimetro-actions {
@@ -563,9 +581,30 @@
 }
 
 .ps-table-id thead th,
-.ps-table-fid thead th {
+.ps-table-fid thead th,
+.ps-table-targets thead th {
   background: color-mix(in srgb, #7bb698 12%, var(--color-surface-container));
   border-bottom-color: color-mix(in srgb, #7bb698 35%, var(--color-outline-variant));
+}
+
+.ps-table-targets [data-target-level="120"] {
+  --ps-target-color: #7bb698;
+}
+
+.ps-table-targets [data-target-level="100"] {
+  --ps-target-color: #8ab8e6;
+}
+
+.ps-table-targets [data-target-level="80"] {
+  --ps-target-color: #e3a869;
+}
+
+.ps-table-targets tbody [data-target-level] > * {
+  background: color-mix(in srgb, var(--ps-target-color) 14%, var(--color-surface-container-lowest));
+}
+
+.ps-table-targets tbody [data-target-level]:hover > * {
+  background: color-mix(in srgb, var(--ps-target-color) 19%, var(--color-surface-container-lowest));
 }
 
 .ps-matrix-pane[hidden],

@@ -13,10 +13,15 @@ import {
   getPolosCatalog,
   getPlantsByPolo,
   evaluatePlanPlant,
+  evaluateAvailabilityTargets,
+  consolidateAvailabilityTargets,
   buildHorimetroRows
-} from './fid-plan-model.mjs?v=20261204-6';
+} from './fid-plan-model.mjs?v=20261208-4';
 
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
+const TARGET_RULE_LABELS = { 120: 'Plano oficial', 100: 'HDP +10%', 80: 'HDP +20%' };
+const chartEndYearSelect = document.querySelector('#ps-chart-end-year');
+const projectionEndYear = Math.max(...Array.from(chartEndYearSelect.options, (option) => Number(option.value)));
 
 const SERIES_COLORS_LIGHT = [
   '#6B9AC4',
@@ -56,7 +61,7 @@ const state = {
   selectedCegs: [],
   sourceByCeg: new Map(), // cod_ceg -> 'official' | scenarioId (number)
   selectedYear: null,
-  chartEndYear: 2032,
+  chartEndYear: Number(chartEndYearSelect.value),
   hdfMode: 'teifa_reserve',
   idRefModeOfficial: 'mme2022',
   aplicarExpurgosOfficial: true,
@@ -64,17 +69,20 @@ const state = {
   horimetroSearch: '',
   hdpExpandedCegs: new Set(),
   hdfExpandedCegs: new Set(),
-  matrixTab: 'hdp', // 'hdp' | 'hdf' | 'id' | 'fid'
-  chartMode: 'fid1', // 'fid1' | 'taxas' | 'fluxo'
+  matrixTab: 'hdp',
+  chartMode: 'fid1',
   chartPlantCeg: '',
+  targetsChartPlantCeg: '',
   chartGranularity: 'annual',
   chartLabels: true,
+  targetsChartLabels: false,
   chartFid1: null,
   modalScope: 'all',
   modalPlant: '',
   modalSearch: '',
   modalCheckedIds: new Set(),
-  evaluations: []
+  evaluations: [],
+  availabilityTargets: null
 };
 
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
@@ -517,7 +525,7 @@ function evaluateAll() {
         codCeg: ceg,
         scenario: rawScenario,
         year: state.selectedYear,
-        chartEndYear: state.chartEndYear,
+        chartEndYear: projectionEndYear,
         hdfMode: state.hdfMode,
         aplicarExpurgosOfficial: state.aplicarExpurgosOfficial,
         idRefModeOfficial: state.idRefModeOfficial
@@ -528,6 +536,7 @@ function evaluateAll() {
     }
   }
   state.evaluations = results;
+  state.availabilityTargets = null;
   if (warnings.length) {
     showBanner(warnings[0], 'error');
   } else if (state.dados?.sql_aviso) {
@@ -608,10 +617,8 @@ function renderControls() {
 
   document.querySelector('#ps-hdf-mode').value = state.hdfMode;
   document.querySelector('#ps-idref-mode').value = state.idRefModeOfficial;
-  document.querySelector('#ps-chart-end-year').value = String(state.chartEndYear);
   document.querySelector('#ps-official-expurgos').checked = state.aplicarExpurgosOfficial;
   document.querySelector('#ps-include-pchs').checked = state.includePchs;
-  document.querySelector('#ps-chart-labels').checked = state.chartLabels;
 }
 
 function renderKpis() {
@@ -881,6 +888,35 @@ function renderIdAndFidMatrices() {
   }).join('');
 }
 
+function getAvailabilityTargets() {
+  if (state.dados?.sql_aviso) return [];
+  if (!state.availabilityTargets) {
+    const plants = state.evaluations.map((ev) => evaluateAvailabilityTargets(state.dados, {
+      codCeg: ev.cod_ceg,
+      year: state.selectedYear,
+      chartEndYear: projectionEndYear,
+      hdfMode: state.hdfMode,
+      aplicarExpurgosOfficial: state.aplicarExpurgosOfficial
+    }));
+    state.availabilityTargets = plants.length > 1 ? [consolidateAvailabilityTargets(plants), ...plants] : plants;
+  }
+  return state.availabilityTargets;
+}
+
+function renderAvailabilityTargetsTable() {
+  const tbody = document.querySelector('#ps-targets-tbody');
+  const rows = getAvailabilityTargets();
+  if (!rows.length) {
+    const message = state.dados?.sql_aviso ? 'Plano oficial indisponível.' : 'Nenhuma UHE com projeção disponível.';
+    tbody.innerHTML = `<tr><td colspan="13">${message}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.flatMap(({ name, targets }) => targets.map(({ level, monthly }) => {
+    const cells = monthly.map((value) => `<td>${value === null ? '—' : fmtPct(value)}</td>`).join('');
+    return `<tr data-target-level="${level}"><th scope="row">${escapeHtml(name)} · ${level}% <span class="ps-source-mini">${TARGET_RULE_LABELS[level]}</span></th>${cells}</tr>`;
+  })).join('');
+}
+
 function fmtMesLabel(ym) {
   const [y, m] = String(ym || '').split('-');
   if (!y || !m) return ym || '';
@@ -896,7 +932,7 @@ function syncChartControlsState() {
 
   const granBtns = document.querySelectorAll('#ps-chart-granularity .sim-seg');
   if (granBtns.length >= 2) {
-    if (state.chartMode === 'fid1') {
+    if (state.chartMode === 'fid1' || state.chartMode === 'targets') {
       granBtns[0].textContent = 'Dezembro (anual)';
       granBtns[1].textContent = 'Mensal (ano)';
     } else {
@@ -909,11 +945,24 @@ function syncChartControlsState() {
   }
 
   const labelsWrap = document.querySelector('#ps-chart-labels-wrap');
-  if (labelsWrap) labelsWrap.hidden = state.chartMode !== 'fid1';
+  const isTargets = state.chartMode === 'targets';
+  labelsWrap.hidden = !isTargets && state.chartMode !== 'fid1';
+  labelsWrap.querySelector('input').checked = isTargets ? state.targetsChartLabels : state.chartLabels;
+  labelsWrap.querySelector('span').textContent = isTargets ? 'Rótulos (ID%)' : 'Rótulos (ID% / meses)';
+  document.querySelector('#ps-chart-horizon-wrap').hidden = state.chartGranularity === 'monthly';
 
   const plantWrap = document.querySelector('#ps-chart-plant-wrap');
   const plantSel = document.querySelector('#ps-chart-plant-select');
   if (!plantWrap || !plantSel) return;
+
+  if (state.chartMode === 'targets') {
+    const rows = getAvailabilityTargets();
+    plantWrap.hidden = rows.length <= 1;
+    if (!rows.some((row) => row.codCeg === state.targetsChartPlantCeg)) state.targetsChartPlantCeg = '';
+    plantSel.replaceChildren(...rows.map((row) => new Option(row.name, row.codCeg)));
+    plantSel.value = state.targetsChartPlantCeg;
+    return;
+  }
 
   if (state.chartMode === 'fid1' || evals.length <= 1) {
     plantWrap.hidden = true;
@@ -944,6 +993,10 @@ function syncChartControlsState() {
   }
 }
 
+function isWithinChartHorizon({ mes }) {
+  return mes <= `${state.chartEndYear}-12`;
+}
+
 function renderChartFid1(evals, p, mob) {
   const eyebrowEl = document.querySelector('#ps-chart-eyebrow');
   const titleEl = document.querySelector('#ps-chart-title');
@@ -956,13 +1009,13 @@ function renderChartFid1(evals, p, mob) {
   }
 
   const categories = state.chartGranularity === 'annual'
-    ? (evals[0]?.decemberSeries || []).map((pt) => pt.label)
+    ? evals[0].decemberSeries.filter(isWithinChartHorizon).map((pt) => pt.label)
     : MONTH_LABELS.map((m) => m.slice(0, 3));
 
   const series = evals.map((ev, idx) => {
     const color = getColorForCeg(ev.cod_ceg, idx);
     const points = state.chartGranularity === 'annual'
-      ? ev.decemberSeries
+      ? ev.decemberSeries.filter(isWithinChartHorizon)
       : ev.monthlyMetrics;
 
     const data = points.map((pt) => ({
@@ -976,7 +1029,8 @@ function renderChartFid1(evals, p, mob) {
       name: ev.sigla || ev.usina,
       fullName: `${ev.usina} (${ev.sourceLabel})`,
       type: 'line',
-      smooth: false,
+      smooth: 0.2,
+      smoothMonotone: 'x',
       symbol: 'circle',
       symbolSize: 7,
       lineStyle: { width: 2.5, color },
@@ -1092,7 +1146,7 @@ function renderChartTaxas(evals, p, mob) {
 
   const getPoints = (ev) => (onlySelectedYear
     ? ev.monthlyMetrics
-    : (ev.projectedSeries || ev.monthlyMetrics));
+    : ev.projectedSeries.filter(isWithinChartHorizon));
 
   const basePoints = getPoints(activeEvals[0]);
   const categories = basePoints.map((pt) => fmtMesLabel(pt.mes));
@@ -1219,7 +1273,7 @@ function renderChartFluxo(evals, p, mob) {
   const rawFlow = ev.flowSeries || [];
   const flowSeries = onlySelectedYear
     ? rawFlow.filter((f) => String(f.mes).startsWith(`${state.selectedYear}-`))
-    : rawFlow;
+    : rawFlow.filter(isWithinChartHorizon);
 
   if (eyebrowEl) eyebrowEl.textContent = 'TRAJETÓRIA REGULATÓRIA · JANELA MÓVEL 60 MESES · ENTRADA / SAÍDA (60M)';
   titleEl.textContent = `${ev.usina} — Entrada, Saída Mensal e Saldo Acumulado (FID = 1)`;
@@ -1336,7 +1390,8 @@ function renderChartFluxo(evals, p, mob) {
         name: 'Saldo acumulado FID = 1 (h·UG)',
         type: 'line',
         yAxisIndex: 1,
-        smooth: false,
+        smooth: 0.2,
+        smoothMonotone: 'x',
         symbol: 'circle',
         symbolSize: 6,
         z: 5,
@@ -1352,6 +1407,87 @@ function renderChartFluxo(evals, p, mob) {
         }
       }
     ]
+  }, true);
+}
+
+function renderChartAvailabilityTargets(p, mob) {
+  const rows = getAvailabilityTargets();
+  const row = rows.find((entry) => entry.codCeg === state.targetsChartPlantCeg) || rows[0];
+  const annual = state.chartGranularity === 'annual';
+  document.querySelector('#ps-chart-eyebrow').textContent = 'ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES';
+  document.querySelector('#ps-chart-title').textContent = row && !annual
+    ? `Metas de disponibilidade CTG Brasil — ${state.selectedYear}`
+    : 'Metas de disponibilidade CTG Brasil';
+
+  if (!row) {
+    state.chartFid1.setOption({
+      title: { text: 'Plano oficial indisponível.', left: 'center', top: 'middle', textStyle: { color: p.text, fontSize: 13 } }
+    }, true);
+    return;
+  }
+
+  const colors = [p.green, p.blue, p.amber];
+  const months = annual ? row.decembers.filter((mes) => isWithinChartHorizon({ mes })) : row.months;
+  const categories = months.map(fmtMesLabel);
+  const series = row.targets.map(({ level, annual: decemberValues, monthly }, index) => ({
+    name: `Meta ${level}%`,
+    type: 'line',
+    smooth: 0.2,
+    smoothMonotone: 'x',
+    symbol: ['circle', 'diamond', 'triangle'][index],
+    symbolSize: [8, 7, 6][index],
+    lineStyle: { width: 2.5, type: ['dotted', 'dashed', 'dotted'][index] },
+    label: {
+      show: state.targetsChartLabels,
+      position: ['top', 'left', 'bottom'][index],
+      distance: 6,
+      fontSize: 11,
+      fontWeight: 600,
+      color: p.labelDark,
+      textBorderColor: p.bg,
+      textBorderWidth: 2.5,
+      formatter: ({ value }) => Number.isFinite(value) ? fmtPct(value) : ''
+    },
+    labelLayout: { hideOverlap: true },
+    data: annual ? decemberValues.slice(0, months.length) : monthly
+  }));
+
+  state.chartFid1.setOption({
+    color: colors,
+    tooltip: {
+      ...tooltipChrome({ trigger: 'axis', appendToBody: !mob, confine: mob, isDark: p.dark }),
+      formatter: (items) => {
+        if (!items?.length) return '';
+        return renderTooltipCard({
+          title: items[0].axisValueLabel,
+          subtitle: row.name,
+          rows: items.map((item) => ({
+            label: `${item.seriesName} · ${TARGET_RULE_LABELS[row.targets[item.seriesIndex].level]}`,
+            value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
+            color: item.color
+          })),
+          isDark: p.dark
+        });
+      }
+    },
+    legend: { top: 4, textStyle: { color: p.legendText, fontSize: 12 } },
+    toolbox: buildPlanToolbox(p, mob),
+    grid: { top: 52, left: 64, right: 28, bottom: 40 },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisLabel: { color: p.text, fontSize: 11 },
+      axisLine: { lineStyle: { color: p.axisLine } }
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      name: 'ID (%)',
+      nameTextStyle: { color: p.text, fontSize: 11 },
+      axisLabel: { color: p.text, fontSize: 11, formatter: (value) => fmtPct(value) },
+      splitLine: { lineStyle: { color: p.grid } }
+    },
+    series
   }, true);
 }
 
@@ -1379,14 +1515,14 @@ function renderChartSection() {
     renderChartTaxas(evals, p, mob);
   } else if (state.chartMode === 'fluxo') {
     renderChartFluxo(evals, p, mob);
+  } else if (state.chartMode === 'targets') {
+    renderChartAvailabilityTargets(p, mob);
   } else {
     renderChartFid1(evals, p, mob);
   }
 }
 
 function syncMatrixCardView() {
-  const tab = ['hdp', 'hdf', 'id', 'fid'].includes(state.matrixTab) ? state.matrixTab : 'hdp';
-  state.matrixTab = tab;
   const year = state.selectedYear ?? '—';
 
   const metaByTab = {
@@ -1405,8 +1541,14 @@ function syncMatrixCardView() {
     fid: {
       eyebrow: 'FATOR DO ÍNDICE DE DISPONIBILIDADE (ID / ID REF)',
       title: `Projeção do FID para ${year}`
+    },
+    targets: {
+      eyebrow: 'ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES',
+      title: `Metas de disponibilidade CTG Brasil — ${year}`
     }
   };
+  const tab = Object.hasOwn(metaByTab, state.matrixTab) ? state.matrixTab : 'hdp';
+  state.matrixTab = tab;
 
   const eyebrowEl = document.querySelector('#ps-matrix-eyebrow');
   const titleEl = document.querySelector('#ps-matrix-title');
@@ -1419,14 +1561,8 @@ function syncMatrixCardView() {
     btn.setAttribute('aria-selected', String(active));
   });
 
-  const panelMap = {
-    hdp: '#ps-panel-hdp',
-    hdf: '#ps-panel-hdf',
-    id: '#ps-panel-id',
-    fid: '#ps-panel-fid'
-  };
-  for (const [key, sel] of Object.entries(panelMap)) {
-    const panel = document.querySelector(sel);
+  for (const key of Object.keys(metaByTab)) {
+    const panel = document.querySelector(`#ps-panel-${key}`);
     if (panel) panel.hidden = key !== tab;
   }
 
@@ -1436,6 +1572,7 @@ function syncMatrixCardView() {
   if (idBadge) idBadge.hidden = tab !== 'id';
   const fidBadge = document.querySelector('#ps-fid-badge');
   if (fidBadge) fidBadge.hidden = tab !== 'fid';
+  if (tab === 'targets') renderAvailabilityTargetsTable();
 }
 
 function renderAll() {
@@ -1611,10 +1748,9 @@ function bindEvents() {
     evaluateAll();
     renderAll();
   });
-  document.querySelector('#ps-chart-end-year')?.addEventListener('change', (e) => {
-    state.chartEndYear = Number(e.target.value) || 2032;
-    evaluateAll();
-    renderAll();
+  chartEndYearSelect.addEventListener('change', () => {
+    state.chartEndYear = Number(chartEndYearSelect.value);
+    renderChartSection();
   });
   document.querySelector('#ps-official-expurgos')?.addEventListener('change', (e) => {
     state.aplicarExpurgosOfficial = e.target.checked;
@@ -1721,7 +1857,8 @@ function bindEvents() {
     renderChartSection();
   });
   document.querySelector('#ps-chart-plant-select')?.addEventListener('change', (e) => {
-    state.chartPlantCeg = e.target.value;
+    if (state.chartMode === 'targets') state.targetsChartPlantCeg = e.target.value;
+    else state.chartPlantCeg = e.target.value;
     renderChartSection();
   });
   document.querySelector('#ps-chart-granularity')?.addEventListener('click', (e) => {
@@ -1731,7 +1868,8 @@ function bindEvents() {
     renderChartSection();
   });
   document.querySelector('#ps-chart-labels')?.addEventListener('change', (e) => {
-    state.chartLabels = e.target.checked;
+    if (state.chartMode === 'targets') state.targetsChartLabels = e.target.checked;
+    else state.chartLabels = e.target.checked;
     renderChartSection();
   });
 

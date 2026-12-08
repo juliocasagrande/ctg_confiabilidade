@@ -196,6 +196,47 @@ test('computeAnnualHdfReference aplica TEIFa * HP e piso mínimo de 48 horas em 
   assert.equal(evalJurSim.hdfTable.total, 48);
 });
 
+test('Metas CTG projetam o plano oficial com acréscimos aplicados somente a HDP', async () => {
+  const { evaluateAvailabilityTargets, evaluatePlanPlant } = await planModelPromise;
+  const { construirEdicoesPlano, projetar } = await enginePromise;
+  const dados = await buildMultiPlantFixture();
+  const codCeg = 'UHE.CHV.001';
+  Object.assign(dados.manutencoes_mensal[0], {
+    hdf_forcado: 10, hedp_programado: 30, hrd_expurgado: 40
+  });
+  const options = { codCeg, year: 2027, chartEndYear: 2028, aplicarExpurgosOfficial: true };
+  const metas = evaluateAvailabilityTargets(dados, options);
+  const official = evaluatePlanPlant(dados, { ...options, hdfMode: 'explicit' });
+
+  assert.deepEqual(metas.targets.map((target) => target.level), [120, 100, 80]);
+  assert.deepEqual(metas.targets[0].monthly, official.monthlyMetrics.map((row) => row.id_verificado));
+  for (const [index, hdp] of [[1, 52.8], [2, 57.6]]) {
+    const editions = construirEdicoesPlano(dados, codCeg, 26);
+    editions['2027-02|1'].HDP = hdp;
+    const { resultados } = projetar(dados, codCeg, 26, editions);
+    const expected = resultados.find((row) => row.mes === '2027-02').id_verificado;
+    assert.ok(Math.abs(metas.targets[index].monthly[1] - expected) < 1e-12);
+    assert.equal(metas.targets[index].annual[0], metas.targets[0].annual[0]);
+    assert.equal(metas.targets[index].annual[metas.decembers.indexOf('2027-12')], metas.targets[index].monthly[11]);
+  }
+  assert.equal(dados.manutencoes_mensal[0].hdp_programado, 48);
+});
+
+test('Metas CTG respeitam horas por UG e consolidam as UHEs pela potência', async () => {
+  const { evaluateAvailabilityTargets, consolidateAvailabilityTargets } = await planModelPromise;
+  const dados = await buildMultiPlantFixture();
+  Object.assign(dados.manutencoes_mensal[0], { hdp_programado: 622, hedp_programado: 44, hdf_forcado: 6 });
+  const options = { year: 2027, chartEndYear: 2027, hdfMode: 'teifa_reserve' };
+  const chv = evaluateAvailabilityTargets(dados, { ...options, codCeg: 'UHE.CHV.001' });
+  const jur = evaluateAvailabilityTargets(dados, { ...options, codCeg: 'UHE.JUR.001' });
+  const selection = consolidateAvailabilityTargets([chv, jur]);
+
+  assert.ok(Number.isFinite(chv.targets[2].monthly[1]));
+  assert.equal(chv.targets[2].monthly[1], chv.targets[0].monthly[1]);
+  const expected = (chv.targets[1].monthly[1] * 414 + jur.targets[1].monthly[1] * 100.96) / 514.96;
+  assert.ok(Math.abs(selection.targets[1].monthly[1] - expected) < 1e-12);
+});
+
 test('Tempo para FID = 1 reproduz janela histórica do snapshot ONS (Dez/2024) com precisão', async () => {
   const { evaluatePlanPlant } = await planModelPromise;
   const snapPath = path.resolve(__dirname, '../data/ons/ons_snapshot.json');
@@ -385,11 +426,11 @@ test('evaluatePlanPlant expõe flowSeries e projectedSeries para TEIFa/TEIP e En
   assert.ok(Number.isFinite(fev27.saldoAcumulado));
 
   const html = fs.readFileSync(path.resolve(__dirname, '../public/fid-plan-simulator.html'), 'utf8');
-  for (const mode of ['data-chart-mode="fid1"', 'data-chart-mode="taxas"', 'data-chart-mode="fluxo"']) {
+  for (const mode of ['data-chart-mode="fid1"', 'data-chart-mode="taxas"', 'data-chart-mode="fluxo"', 'data-chart-mode="targets"']) {
     assert.equal(html.includes(mode), true, `fid-plan-simulator.html deve conter ${mode}`);
   }
   assert.equal(html.includes('id="ps-matrix-card"'), true, 'fid-plan-simulator.html deve conter o card consolidado #ps-matrix-card');
-  for (const tab of ['data-matrix-tab="hdp"', 'data-matrix-tab="hdf"', 'data-matrix-tab="id"', 'data-matrix-tab="fid"']) {
+  for (const tab of ['data-matrix-tab="hdp"', 'data-matrix-tab="hdf"', 'data-matrix-tab="id"', 'data-matrix-tab="fid"', 'data-matrix-tab="targets"']) {
     assert.equal(html.includes(tab), true, `fid-plan-simulator.html deve conter ${tab}`);
   }
   for (const grp of ['ps-grp-mpp0', 'ps-grp-mpp1', 'ps-grp-mpp2']) {
@@ -401,7 +442,7 @@ test('evaluatePlanPlant expõe flowSeries e projectedSeries para TEIFa/TEIP e En
   assert.equal(html.includes('id="btn-ps-matrix-png"'), true, 'fid-plan-simulator.html deve conter #btn-ps-matrix-png');
 
   const js = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-plan-simulator.js'), 'utf8');
-  assert.equal(js.includes("./fid-plan-model.mjs?v=20261204-6"), true);
+  assert.match(js, /\.\/fid-plan-model\.mjs\?v=\d{8}-\d+/);
   assert.equal(js.includes("./fid-flow-tooltip.mjs?v=20261204-5"), true);
   assert.equal(js.includes('saveAsImage'), true);
   assert.equal(js.includes('myResetY'), true);

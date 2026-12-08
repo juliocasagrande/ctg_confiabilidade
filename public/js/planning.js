@@ -6,8 +6,8 @@ import { createToast } from './ui-feedback.mjs?v=20261207-3';
 import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261207-4';
 import {
   bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
-  maintenanceBarColor, maintenanceSearch, renderMaintenanceLegend, renderPoloOptions
-} from './gantt-controls.mjs?v=20261207-6';
+  maintenanceBarColor, maintenanceSearch, poloNames, renderMaintenanceLegend
+} from './gantt-controls.mjs?v=20261208-2';
 
 const currentYear = new Date().getFullYear();
 
@@ -19,6 +19,7 @@ const state = {
 
 const showToast = createToast('#planning-toast', 3200);
 let yearRange;
+let poloFilter;
 let plantFilter;
 let unitFilter;
 let typeFilter;
@@ -361,13 +362,12 @@ async function requestJson(endpoint, options) {
   return data;
 }
 
-function plantsInPolo() {
-  const polo = document.querySelector('#planning-polo-filter').value;
-  return polo ? state.plants.filter((plant) => plant.complexName === polo) : state.plants;
+function plantsInPolos(polos = poloFilter.values()) {
+  return polos.length ? state.plants.filter((plant) => polos.includes(plant.complexName)) : state.plants;
 }
 
 function renderPlantOptions() {
-  plantFilter.render(plantsInPolo().map((plant) => ({
+  plantFilter.render(plantsInPolos().map((plant) => ({
     id: plant.id,
     label: plant.acronym ? `${plant.acronym} — ${plant.name}` : plant.name
   })));
@@ -375,7 +375,7 @@ function renderPlantOptions() {
 
 function selectedPlants() {
   const selected = plantFilter.values();
-  const plants = plantsInPolo();
+  const plants = plantsInPolos();
   return selected.length ? plants.filter((plant) => selected.includes(String(plant.id))) : plants;
 }
 
@@ -396,6 +396,7 @@ function renderTypeOptions() {
 }
 
 function filteredPlanningItems() {
+  if (!typeFilter.values().length) return [];
   const matches = maintenanceSearch(state.searchText);
   if (!matches) return state.items;
   return state.items.filter((item) => matches([
@@ -786,8 +787,8 @@ async function loadPlanning() {
   const [year, endYear] = yearRange.values();
   const filters = new URLSearchParams({ year, endYear });
   const explicitPlants = plantFilter.values();
-  const polo = document.querySelector('#planning-polo-filter').value;
-  const ids = explicitPlants.length ? explicitPlants : polo ? plantsInPolo().map((plant) => plant.id) : [];
+  const polos = poloFilter.values();
+  const ids = explicitPlants.length ? explicitPlants : polos.length ? plantsInPolos(polos).map((plant) => plant.id) : [];
   ids.forEach((id) => filters.append('plant', id));
   unitFilter.values().forEach((id) => filters.append('unit', id));
   typeFilter.values().forEach((id) => filters.append('type', id));
@@ -805,7 +806,7 @@ async function loadPlanning() {
   state.states = Array.isArray(data.states) ? data.states : [];
   state.year = year;
   state.endYear = endYear;
-  renderPoloOptions(document.querySelector('#planning-polo-filter'), state.plants);
+  poloFilter.render(poloNames(state.plants).map((name) => ({ id: name, label: name })));
   renderPlantOptions();
   renderUnitOptions();
   renderTypeOptions();
@@ -1525,12 +1526,17 @@ function bindInteractions() {
   yearRange = createYearRange(document.querySelector('#planning-year-filter'), {
     currentYear, minYear: currentYear - 5, maxYear: currentYear + 30, onChange: reloadFilters
   });
+  poloFilter = createMultiSelectFilter(document.querySelector('#planning-polo-filter'), 'polo', () => {
+    renderPlantOptions();
+    renderUnitOptions();
+    reloadFilters();
+  });
   plantFilter = createMultiSelectFilter(document.querySelector('#planning-plant-filter'), 'plant', () => {
     renderUnitOptions();
     reloadFilters();
   });
   unitFilter = createMultiSelectFilter(document.querySelector('#planning-unit-filter'), 'unit', reloadFilters);
-  typeFilter = createMultiSelectFilter(document.querySelector('#planning-type-filter'), 'type', reloadFilters);
+  typeFilter = createMultiSelectFilter(document.querySelector('#planning-type-filter'), 'type', reloadFilters, { selectAll: true });
   document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   document.querySelector('#new-planning-button').addEventListener('click', openNewDialog);
@@ -1558,11 +1564,6 @@ function bindInteractions() {
   document.querySelector('#export-planning-button').addEventListener('click', exportPlanningToExcel);
   document.querySelector('#planning-refresh').addEventListener('click', async () => {
     try { await loadPlanning(); showToast('Planejamentos atualizados.', 'success'); } catch (error) { showToast(error.message, 'error'); }
-  });
-  document.querySelector('#planning-polo-filter').addEventListener('change', () => {
-    renderPlantOptions();
-    renderUnitOptions();
-    reloadFilters();
   });
   const planningForm = document.querySelector('#planning-form');
   const stateForm = document.querySelector('#state-form');

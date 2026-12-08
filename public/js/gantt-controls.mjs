@@ -289,44 +289,60 @@ export function createYearRange(container, { currentYear, minYear, maxYear, onCh
   return { setBounds, setRange, values: () => [start.valueAsNumber, end.valueAsNumber] };
 }
 
+export function poloNames(plants) {
+  return [...new Set(plants.map((plant) => plant.complexName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
 export function renderPoloOptions(select, plants) {
   const selected = select.value;
-  const polos = [...new Set(plants.map((plant) => plant.complexName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const polos = poloNames(plants);
   select.replaceChildren(new Option('Todos os polos', ''), ...polos.map((polo) => new Option(polo, polo)));
   if (polos.includes(selected)) select.value = selected;
 }
 
 const filterLabels = {
+  polo: { label: 'Polo', allLabel: 'Todos os polos', selectedLabel: 'polos selecionados' },
   plant: { label: 'UHE', allLabel: 'Todas as UHEs', selectedLabel: 'UHEs selecionadas' },
   unit: { label: 'UG', allLabel: 'Todas as UGs', selectedLabel: 'UGs selecionadas' },
   type: { label: 'Tipo de manutenção', allLabel: 'Todos os tipos', selectedLabel: 'tipos selecionados' }
 };
 
-export function createMultiSelectFilter(container, kind, onChange) {
+export function createMultiSelectFilter(container, kind, onChange, { selectAll = false } = {}) {
   const { label, allLabel, selectedLabel } = filterLabels[kind];
   container.innerHTML = `
     <span class="gantt-filter-label">${label}</span>
     <details class="gantt-multi-filter">
       <summary></summary>
-      <div class="gantt-multi-menu">
-        <button type="button">${allLabel}</button>
+      <div class="gantt-multi-menu${selectAll ? ' gantt-multi-options' : ''}">
+        ${selectAll ? '<label><input type="checkbox" checked /> <span>Selecionar todos</span></label>' : `<button type="button">${allLabel}</button>`}
         <div class="gantt-multi-options" role="group" aria-label="${label}"></div>
       </div>
     </details>`;
   const details = container.querySelector('details');
   const summary = details.querySelector('summary');
-  const options = details.querySelector('.gantt-multi-options');
-  const all = details.querySelector('button');
+  const options = details.querySelector('[role="group"]');
+  const all = details.querySelector(selectAll ? 'input' : 'button');
   let optionsKey;
 
   const values = () => Array.from(options.querySelectorAll('input:checked'), (input) => input.value);
   const updateSummary = () => {
     const labels = Array.from(options.querySelectorAll('input:checked'), (input) => input.nextElementSibling.textContent);
-    summary.textContent = labels.length === 1 ? labels[0] : labels.length ? `${labels.length} ${selectedLabel}` : allLabel;
+    let text = labels.length === 1 ? labels[0] : labels.length ? `${labels.length} ${selectedLabel}` : allLabel;
+    if (selectAll) {
+      const total = options.querySelectorAll('input').length;
+      if (total) all.checked = labels.length === total;
+      all.indeterminate = labels.length > 0 && !all.checked;
+      all.disabled = total === 0;
+      if (all.checked) text = allLabel;
+      else if (!labels.length) text = 'Nenhum tipo selecionado';
+    } else {
+      all.disabled = labels.length === 0;
+    }
+    summary.textContent = text;
     summary.setAttribute('aria-label', `${label}: ${summary.textContent}`);
-    all.disabled = labels.length === 0;
   };
   const clear = () => {
+    if (selectAll) all.checked = false;
     options.querySelectorAll('input:checked').forEach((input) => { input.checked = false; });
     updateSummary();
     details.open = false;
@@ -335,9 +351,14 @@ export function createMultiSelectFilter(container, kind, onChange) {
     updateSummary();
     onChange();
   });
-  all.addEventListener('click', () => {
-    clear();
-    summary.focus();
+  all.addEventListener(selectAll ? 'change' : 'click', () => {
+    if (selectAll) {
+      options.querySelectorAll('input').forEach((input) => { input.checked = all.checked; });
+      updateSummary();
+    } else {
+      clear();
+      summary.focus();
+    }
     onChange();
   });
   document.addEventListener('click', (event) => {
@@ -349,7 +370,7 @@ export function createMultiSelectFilter(container, kind, onChange) {
     summary.focus();
   });
 
-  const render = (items, selected = values()) => {
+  const render = (items, selected = selectAll && all.checked ? items.map(({ id }) => String(id)) : values()) => {
     const key = JSON.stringify(items.map(({ id, label }) => [id, label]));
     if (key !== optionsKey) {
       optionsKey = key;
