@@ -4,7 +4,8 @@ import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { flowTooltipChrome, renderFlowImpactTooltip } from './fid-flow-tooltip.mjs?v=20261204-5';
 import { normalizeScenario, formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
-import { exportTableToPng } from './table-to-png.mjs?v=20261203-5';
+import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
+import { bindScrollableGanttTooltip } from './gantt-controls.mjs?v=20261208-3';
 import {
   PLAN_POLOS,
   MONTH_LABELS,
@@ -16,7 +17,7 @@ import {
   evaluateAvailabilityTargets,
   consolidateAvailabilityTargets,
   buildHorimetroRows
-} from './fid-plan-model.mjs?v=20261208-4';
+} from './fid-plan-model.mjs?v=20261208-5';
 
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
 const TARGET_RULE_LABELS = { 120: 'Plano oficial', 100: 'HDP +10%', 80: 'HDP +20%' };
@@ -673,8 +674,153 @@ function renderKpis() {
   }
 }
 
+const MPP_TOOLTIP_ACCENT = {
+  mpp0: '#6b9ac4',
+  mpp1: '#7bb698',
+  mpp2: '#a68fd1'
+};
+
+function formatDeltaDaysLabel(deltaDays) {
+  if (deltaDays === null || deltaDays === undefined || !Number.isFinite(Number(deltaDays))) return '—';
+  const d = Math.round(Number(deltaDays));
+  if (d === 0) return 'Na data sugerida (0 dias)';
+  const abs = Math.abs(d);
+  const approxMonths = abs >= 45 ? ` (~${fmtNum(abs / 30.4375, 1)} meses)` : '';
+  return d < 0
+    ? `${fmtNum(abs, 0)} dias antes da sugestão${approxMonths}`
+    : `${fmtNum(abs, 0)} dias após a sugestão${approxMonths}`;
+}
+
+function buildHorimetroMppTooltipContent(row, kindKey) {
+  const mppMeta = row?.mppMeta;
+  const info = mppMeta?.[kindKey];
+  if (!info) return '';
+
+  const factorSourceLabel = row.fatorOrigem === 'PI'
+    ? 'PI System'
+    : row.fatorOrigem === 'HORIMETRO'
+      ? 'Horímetro (CHT)'
+      : row.modoCalculo === 'PI'
+        ? 'Manual · PI pend.'
+        : 'Manual';
+
+  const plannedSourceLabel = info.plannedSource === 'scenario'
+    ? 'Cenário simulado'
+    : info.plannedSource === 'official'
+      ? 'Plano oficial'
+      : 'Sem cadastro';
+
+  let statusBadge = 'No prazo';
+  if (!info.plannedDate && info.suggestedDate) {
+    statusBadge = info.overdueDays > 0 ? 'Vencida (sem plano)' : 'Sugerida (sem plano)';
+  } else if (info.overdueDays > 0) {
+    statusBadge = 'Sugestão vencida';
+  } else if (info.deltaDays !== null) {
+    if (info.deltaDays > 30) statusBadge = 'Após sugestão';
+    else if (info.deltaDays < -30) statusBadge = 'Adiantada';
+    else statusBadge = 'Alinhada';
+  }
+
+  const zeroLabel = mppMeta.zeroDate
+    ? `Marco zero (MPP2/MOD): ${formatDateBr(mppMeta.zeroDate)}`
+    : 'Marco zero (MPP2/MOD): não registrado';
+
+  const intervalLabel = info.usesFactor
+    ? `${fmtNum(info.intervalHours, 0)} h ÷ ${fmtPct(row.fatorUtilizacao, 2)} = ${fmtNum(info.calendarIntervalHours, 0)} h (~${fmtNum(info.calendarIntervalHours / 8760, 1)} anos)`
+    : `${fmtNum(info.limit, 1)} anos (${fmtNum(info.intervalHours, 0)} h · calendário fixo)`;
+
+  const factorLabel = info.usesFactor
+    ? `${fmtPct(row.fatorUtilizacao, 2)} <small>(${escapeHtml(factorSourceLabel)})</small>`
+    : `Calendário fixo <small>(sem fator)</small>`;
+
+  const sinceZeroLabel = mppMeta.anosDesdeZero != null
+    ? `${fmtNum(mppMeta.anosDesdeZero, 1)} anos <small>(${fmtNum(mppMeta.horasDesdeZeroComFator, 1)} h equiv.)</small>`
+    : '—';
+
+  const cycleNote = kindKey === 'mpp0' && info.cycleStep != null
+    ? `Marco ${info.cycleStep}× (${fmtNum(info.cycleStep * info.limit, 1)} anos desde MPP2/MOD)`
+    : kindKey === 'mpp1' && info.hasMpp1AfterZero
+      ? `MPP1 intermediária em ${formatDateBr(row.ultimaMpp1)} · próx. marco em ${fmtNum(info.targetHoursFromZero, 0)} h equiv.`
+      : mppMeta.zeroDate
+        ? `Alvo em ${fmtNum(info.targetHoursFromZero, 0)} h equiv. desde a última MPP2/MOD`
+        : 'Sem data de última MPP2/MOD para ancoragem';
+
+  const fmtMetric = (val) => {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+    return info.unitLabel === 'anos' ? `${fmtNum(val, 2)} anos` : `${fmtNum(val, 1)} h`;
+  };
+
+  const remainingLabel = info.remaining == null
+    ? '—'
+    : info.remaining >= 0
+      ? fmtMetric(info.remaining)
+      : `+${fmtMetric(Math.abs(info.remaining))}`;
+  const remainingTitle = info.remaining != null && info.remaining < 0 ? 'Excedido' : 'Saldo';
+
+  const comparisonValue = info.plannedDate && info.suggestedDate
+    ? formatDeltaDaysLabel(info.deltaDays)
+    : info.overdueDays > 0
+      ? `Vencida há ${fmtNum(info.overdueDays, 0)} dias (~${fmtNum(info.overdueDays / 30.4375, 1)} meses)`
+      : '—';
+
+  const suggestedSubtitle = info.usesFactor ? 'Pelo fator' : 'Calendário fixo';
+
+  return `
+    <div class="gantt-tip-head">
+      <strong class="gantt-tip-title">Próxima ${escapeHtml(info.kind)}</strong>
+      <span class="gantt-tip-badge">${escapeHtml(statusBadge)}</span>
+    </div>
+    <div class="gantt-tip-sub">${escapeHtml(row.plantName)} / ${escapeHtml(row.unitName)} · ${escapeHtml(zeroLabel)}</div>
+
+    <div class="ps-mpp-tip-compare">
+      <div class="ps-mpp-tip-date-box">
+        <span>Cadastrada · ${escapeHtml(plannedSourceLabel)}</span>
+        <strong>${escapeHtml(info.plannedDate ? formatDateBr(info.plannedDate) : 'Não cadastrada')}</strong>
+      </div>
+      <div class="ps-mpp-tip-date-box is-suggested">
+        <span>Sugerida · ${escapeHtml(suggestedSubtitle)}</span>
+        <strong>${escapeHtml(info.suggestedDate ? formatDateBr(info.suggestedDate) : '—')}</strong>
+      </div>
+      <div class="ps-mpp-tip-delta">
+        <span>Desvio</span>
+        <strong>${escapeHtml(comparisonValue)}</strong>
+      </div>
+    </div>
+
+    <div class="ps-mpp-tip-section">
+      <div class="ps-mpp-tip-section-title">Parâmetros do cálculo</div>
+      <div class="ps-mpp-tip-params">
+        <div class="gantt-tip-kv">
+          <span>Fator de utilização</span>
+          <strong>${factorLabel}</strong>
+        </div>
+        <div class="gantt-tip-kv">
+          <span>Desde última MPP2/MOD</span>
+          <strong>${sinceZeroLabel}</strong>
+        </div>
+        <div class="gantt-tip-kv ps-mpp-tip-full">
+          <span>Intervalo efetivo</span>
+          <strong>${escapeHtml(intervalLabel)}</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="ps-mpp-tip-section">
+      <div class="ps-mpp-tip-section-title">Consumo do ciclo atual</div>
+      <div class="gantt-tip-hours">
+        <div class="gantt-tip-hour-pill"><span>Acumulado</span><strong>${escapeHtml(fmtMetric(info.elapsed))}</strong></div>
+        <div class="gantt-tip-hour-pill"><span>Limite</span><strong>${escapeHtml(fmtMetric(info.limit))}</strong></div>
+        <div class="gantt-tip-hour-pill"><span>${escapeHtml(remainingTitle)}</span><strong>${escapeHtml(remainingLabel)}</strong></div>
+      </div>
+    </div>
+
+    <div class="gantt-tip-obs"><strong>Referência:</strong> ${escapeHtml(cycleNote)}</div>
+  `;
+}
+
 function renderHorimetroTable() {
   const tbody = document.querySelector('#ps-horimetro-tbody');
+  const tableWrap = document.querySelector('.ps-horimetro-wrap') || tbody;
   const piBadge = document.querySelector('#ps-pi-status-badge');
   const activeScenarios = getActiveScenariosMap();
   const selectedPolos = getSelectedPolos();
@@ -714,7 +860,7 @@ function renderHorimetroTable() {
     return;
   }
 
-  tbody.innerHTML = filtered.map((r) => {
+  tbody.innerHTML = filtered.map((r, idx) => {
     const factorTag = r.fatorOrigem === 'PI'
       ? '<span class="ps-factor-tag is-pi" title="Lido do PI System">PI</span>'
       : r.fatorOrigem === 'HORIMETRO'
@@ -736,16 +882,26 @@ function renderHorimetroTable() {
         <td><span class="ps-factor-cell">${factorTag}<span>${fmtPct(r.fatorUtilizacao, 2)}</span></span></td>
         <td class="ps-col-mpp0 ps-col-group-start">${formatDateBr(r.ultimaMpp0)}</td>
         <td class="ps-col-mpp0 ${mpp0Class}">${r.periodoDesdeUltMppAnos != null ? `${fmtNum(r.periodoDesdeUltMppAnos, 1)} anos` : '—'}</td>
-        <td class="ps-col-mpp0">${formatDateBr(r.proximaMpp0)}</td>
+        <td class="ps-col-mpp0 ps-mpp-next-cell" data-mpp-tip="${idx}|mpp0" tabindex="0"><span class="ps-mpp-next-date">${formatDateBr(r.proximaMpp0)}</span></td>
         <td class="ps-col-mpp1 ps-col-group-start">${formatDateBr(r.ultimaMpp1)}</td>
         <td class="ps-col-mpp1 ${mpp1Class}">${r.horasDesdeMpp1 != null ? fmtNum(r.horasDesdeMpp1, 1) : '—'}</td>
-        <td class="ps-col-mpp1">${formatDateBr(r.proximaMpp1)}</td>
+        <td class="ps-col-mpp1 ps-mpp-next-cell" data-mpp-tip="${idx}|mpp1" tabindex="0"><span class="ps-mpp-next-date">${formatDateBr(r.proximaMpp1)}</span></td>
         <td class="ps-col-mpp2 ps-col-group-start">${formatDateBr(r.ultimaMpp2Mod)}</td>
         <td class="ps-col-mpp2 ${mpp2Class}">${r.horasDesdeMpp2Mod != null ? fmtNum(r.horasDesdeMpp2Mod, 1) : '—'}</td>
-        <td class="ps-col-mpp2">${formatDateBr(r.proximaMpp2Mod)}</td>
+        <td class="ps-col-mpp2 ps-mpp-next-cell" data-mpp-tip="${idx}|mpp2" tabindex="0"><span class="ps-mpp-next-date">${formatDateBr(r.proximaMpp2Mod)}</span></td>
       </tr>
     `;
   }).join('');
+
+  bindScrollableGanttTooltip(tableWrap, '[data-mpp-tip]', (cell) => {
+    const [rawIdx, kindKey] = String(cell.dataset.mppTip || '').split('|');
+    const row = filtered[Number(rawIdx)];
+    if (!row || !row.mppMeta?.[kindKey]) return null;
+    return {
+      accent: MPP_TOOLTIP_ACCENT[kindKey] || '#0066b3',
+      content: () => buildHorimetroMppTooltipContent(row, kindKey)
+    };
+  });
 }
 
 function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
@@ -1808,6 +1964,7 @@ function bindEvents() {
         subtitle: 'CONTADOR DE HORAS TRABALHADAS (CHT)',
         title: `Horímetro das Unidades Geradoras${state.selectedYear ? ` — ${state.selectedYear}` : ''}`,
         badge: document.querySelector('#ps-pi-status-badge')?.textContent?.trim() || '',
+        omitSelectors: ['.ps-factor-tag'],
         legendItems: [
           { color: '#dc2626', label: 'Intervalo atingido / vencido (100%+)' },
           { color: '#d97706', label: 'Alerta preventivo (80%–99%)' },

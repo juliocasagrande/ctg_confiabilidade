@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createRequire } = require('node:module');
 
 const root = path.resolve(__dirname, '..');
 const config = {
@@ -77,8 +78,10 @@ test('sessão vencida produz JSON nas APIs e redirecionamento apenas na navegaç
   };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'backend/controllers/authController.js'), 'utf8'), authContext);
   let handler;
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), {
-    __dirname: root, URL, process: { env: {} }, console: { log() {}, error() {} },
+  const serverPath = path.join(root, 'server.js');
+  const requireFromServer = createRequire(serverPath);
+  vm.runInNewContext(fs.readFileSync(serverPath, 'utf8'), {
+    __dirname: root, URL, Buffer, process: { env: {}, on() {} }, console: { log() {}, error() {} },
     require(name) {
       if (name === 'node:http') return { createServer: fn => { handler = fn; return { listen() {} }; } };
       if (name === 'node:path') return path;
@@ -89,7 +92,8 @@ test('sessão vencida produz JSON nas APIs e redirecionamento apenas na navegaç
       if (name === 'dotenv') return { config() {} };
       if (name.includes('authController')) return authContext.module.exports;
       if (name.includes('config/auth')) return { getAuthConfig: () => config };
-      return {};
+      if (name.includes('dashboardController')) return { handleApiRequest: async () => false };
+      return requireFromServer(name);
     }
   });
   async function get(url) {

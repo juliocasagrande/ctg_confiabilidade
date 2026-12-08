@@ -3,11 +3,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createReadCache } = require('../backend/services/readCache');
 
 function repository(recordset) {
+  const executiveCache = createReadCache();
   const context = {
     module: { exports: {} },
-    require: () => ({ getPool: async () => ({ request: () => ({ query: async () => ({ recordset }) }) }) })
+    require(name) {
+      if (name === '../services/readCache') return { executiveCache };
+      if (name === '../config/database') {
+        return { getPool: async () => ({ request: () => ({ query: async () => ({ recordset }) }) }) };
+      }
+      throw new Error(`Unexpected require: ${name}`);
+    }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/repositories/performanceRepository.js'), 'utf8'), context);
   return context.module.exports;

@@ -49,10 +49,28 @@ test('nomes ZIP que o JSZip normalizaria não contornam a validação dos índic
 
 test('metadados não podem ampliar intervalos em milhões de objetos', async () => {
   for (const xml of ['<worksheet><mergeCell ref="A10000:BL1"/></worksheet>',
-    '<worksheet><dataValidation sqref="A1:BL10000"/></worksheet>',
-    '<workbook><definedNames><definedName name="x">Sheet1!$A$1:$XFD$1048576</definedName></definedNames></workbook>']) {
+    '<worksheet><dataValidation sqref="A1:BL10000"/></worksheet>']) {
     await assert.rejects(validateWorkbookArchive(await zipWith(xml)), e => [400, 413].includes(e.statusCode));
   }
+});
+
+test('importação descarta nomes definidos do workbook e preserva os eventos', async () => {
+  const ugs = [{ ug: 1 }];
+  const buffer = await buildFidEventsWorkbookBuffer({
+    usina: { usina: 'Teste' },
+    ugs,
+    events: [{ ug: '1', data_inicio: '2026-01-01', data_fim: '2026-01-02', tipo_codigo: 'MPP1', classificacao: 'GUM' }]
+  });
+  const zip = await JSZip.loadAsync(buffer);
+  const workbookPath = 'xl/workbook.xml';
+  const workbookXml = await zip.file(workbookPath).async('string');
+  const definedNames = '<definedNames><definedName name="x">Teste!$A$1:$XFD$1048576</definedName></definedNames>';
+  zip.file(workbookPath, workbookXml.replace(/<\/workbook>/, `${definedNames}</workbook>`));
+
+  const imported = await parseFidEventsWorkbookBuffer(await zip.generateAsync({ type: 'nodebuffer' }), { ugs });
+  assert.equal(imported.items.length, 1);
+  assert.equal(imported.items[0].ug, '1');
+  assert.equal(imported.items[0].data_inicio, '2026-01-01');
 });
 
 test('referências malformadas não são interpretadas permissivamente pelo consumidor', async () => {

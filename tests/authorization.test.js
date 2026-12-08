@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { createRequire } = require('node:module');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 function service(repository = {}) {
@@ -113,7 +114,9 @@ test('servidor protege paginas/Settings inclusive caminhos codificados, mantendo
   let user={id:'2',admin:false};
   const s=service({listUserPermissions:async()=>[]});
   const root=path.resolve(__dirname,'..');
-  const context={__dirname:root,URL,process:{env:{}},console:{log(){},error(){}},require:name=>{
+  const serverPath=path.join(root,'server.js');
+  const requireFromServer=createRequire(serverPath);
+  const context={__dirname:root,URL,Buffer,process:{env:{},on(){}},console:{log(){},error(){}},require:name=>{
     if(name==='node:http')return {createServer:fn=>{handler=fn;return {listen(){}};}};
     if(name==='node:path')return path;
     if(name==='node:fs')return {stat:(_,callback)=>callback(null,{isFile:()=>true,size:4,mtimeMs:1}),createReadStream:()=>({on(){return this;},pipe:res=>res.end('page')})};
@@ -123,9 +126,9 @@ test('servidor protege paginas/Settings inclusive caminhos codificados, mantendo
     if(name.includes('authController'))return {authenticateRequest:async()=>user};
     if(name.includes('authorizationService'))return s;
     if(name.includes('config/auth'))return {getAuthConfig(){return {};}};
-    throw new Error(name);
+    return requireFromServer(name);
   }};
-  vm.runInNewContext(fs.readFileSync(path.join(root,'server.js'),'utf8'),context);
+  vm.runInNewContext(fs.readFileSync(serverPath,'utf8'),context);
   async function get(url) {
     const response={status:0,headers:{},setHeader(name,value){this.headers[name]=value;},writeHead(status,headers){this.status=status;this.headers=headers;},end(body){this.body=body;}};
     await handler({url,method:'GET',headers:{host:'localhost'}},response);return response;
