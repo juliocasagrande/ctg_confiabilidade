@@ -12,6 +12,7 @@ import {
   horasMes,
   indicadores,
   projetar,
+  construirEdicoesPlano,
   calcularMargemJanela
 } from './fid-engine.mjs?v=20261204-5';
 import {
@@ -26,6 +27,11 @@ import { buildMonthlyFlowEventsIndex } from './fid-flow-tooltip.mjs?v=20261204-5
 
 export const HORAS_POR_MES_MEDIO = 730.5;
 export const DEFAULT_MIN_HDF_HOURS = 48;
+export const AVAILABILITY_TARGETS = Object.freeze([
+  { level: 120, hdpFactor: 1 },
+  { level: 100, hdpFactor: 1.10 },
+  { level: 80, hdpFactor: 1.20 }
+]);
 export const PLAN_POLOS = Object.freeze([
   'Polo Jupiá',
   'Polo Ilha Solteira',
@@ -702,6 +708,82 @@ export function evaluatePlanPlant(dados, {
     decemberSeries,
     projectedSeries,
     flowSeries
+  };
+}
+
+/** Metas do plano oficial, com o mesmo ID em janela móvel de 60 meses do simulador. */
+export function evaluateAvailabilityTargets(dados, {
+  codCeg,
+  year,
+  chartEndYear,
+  hdfMode,
+  aplicarExpurgosOfficial
+}) {
+  const base = mesDe(dados.mes_base);
+  const endYear = Math.max(year, chartEndYear);
+  const horizonte = Math.min(264, Math.max(24, diffMonths(base, `${endYear}-12`)));
+  const usina = findUsinaInData(dados, { codCeg });
+  const idRef = resolveOfficialIdRefPct(dados, usina) / 100;
+  const official = construirEdicoesPlano(dados, codCeg, horizonte, { aplicarExpurgos: aplicarExpurgosOfficial });
+  const editions = hdfMode === 'teifa_reserve'
+    ? applyHdfReserveToEditions(dados, codCeg, official, horizonte).edicoes
+    : official;
+
+  const months = Array.from({ length: 12 }, (_, index) => moverMes(`${year}-01`, index));
+  const firstYear = Math.min(2024, year, Number(base.slice(0, 4)) - 1);
+  const decembers = Array.from({ length: endYear - firstYear + 1 }, (_, index) => `${firstYear + index}-12`);
+  const requestedMonths = [...new Set([...months, ...decembers])];
+  const historicalId = new Map(requestedMonths.filter((month) => month <= base).map((month) => [
+    month, computeHistoricalWindowMetrics(dados, codCeg, month, idRef).id_verificado
+  ]));
+  const targets = AVAILABILITY_TARGETS.map(({ level, hdpFactor }) => {
+    const adjusted = hdpFactor === 1 ? editions : Object.fromEntries(Object.entries(editions).map(([key, slot]) => {
+      if (!slot.HDP) return [key, slot];
+      const otherHours = (slot.HDF || 0) + (slot.HEDP || 0) + (slot.HEDF || 0) + (slot.HRD || 0) + (slot.HDCE || 0);
+      const hp = horasMes(key);
+      return [key, { ...slot, HDP: Math.min(slot.HDP * hdpFactor, Math.max(0, hp - otherHours)) }];
+    }));
+    const { resultados } = projetar(dados, codCeg, horizonte, adjusted, idRef, undefined, [], {
+      includePlano: false,
+      includeMargemPorMes: false,
+      includeMargemFinal: false
+    });
+    const projected = new Map(resultados.map((row) => [row.mes, row.id_verificado]));
+    const valueAt = (month) => (month <= base ? historicalId : projected).get(month) ?? null;
+    return {
+      level,
+      monthly: months.map(valueAt),
+      annual: decembers.map(valueAt)
+    };
+  });
+
+  const { potMedia, numUgs } = getPotMediaForCeg(dados, codCeg);
+  return { codCeg, name: usina.usina, weight: potMedia * numUgs, months, decembers, targets };
+}
+
+export function consolidateAvailabilityTargets(plants) {
+  const { months, decembers } = plants[0];
+  const average = (levelIndex, period, index) => {
+    let total = 0;
+    let weight = 0;
+    for (const plant of plants) {
+      const value = plant.targets[levelIndex][period][index];
+      if (!Number.isFinite(value) || plant.weight <= 0) continue;
+      total += value * plant.weight;
+      weight += plant.weight;
+    }
+    return weight ? total / weight : null;
+  };
+  return {
+    codCeg: '',
+    name: 'Consolidado da seleção',
+    months,
+    decembers,
+    targets: AVAILABILITY_TARGETS.map(({ level }, index) => ({
+      level,
+      monthly: months.map((_, monthIndex) => average(index, 'monthly', monthIndex)),
+      annual: decembers.map((_, yearIndex) => average(index, 'annual', yearIndex))
+    }))
   };
 }
 

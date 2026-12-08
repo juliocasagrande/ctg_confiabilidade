@@ -1317,17 +1317,18 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const uiVersion = '20261207-3';
   const ganttDragVersion = '20261207-4';
   const legendVersion = '20261207-6';
+  const planningControlsVersion = '20261208-2';
   const scenarioPlanningVersion = '20261207-8';
   const planningVersion = '20261207-8';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
-  assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${legendVersion}`), true);
+  assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${planningControlsVersion}`), true);
   assert.equal(planningJs.includes(`./ui-feedback.mjs?v=${uiVersion}`), true);
   assert.equal(scenarioJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(scenarioJs.includes(`./gantt-controls.mjs?v=${legendVersion}`), true);
   assert.equal(scenarioJs.includes(`./ui-feedback.mjs?v=${uiVersion}`), true);
   assert.equal(planningHtml.includes(`/css/planning.css?v=${planningVersion}`), true);
-  assert.equal(planningHtml.includes(`/js/planning.js?v=${planningVersion}`), true);
+  assert.equal(planningHtml.includes(`/js/planning.js?v=${planningControlsVersion}`), true);
   assert.equal(scenarioHtml.includes(`/css/planning.css?v=${planningVersion}`), true);
   assert.equal(scenarioHtml.includes(`/js/fid-scenario-planning.js?v=${scenarioPlanningVersion}`), true);
 

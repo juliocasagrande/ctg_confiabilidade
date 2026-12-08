@@ -19,12 +19,12 @@
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-1" />
-    <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261203-5" />
+    <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261208-5" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-plan-simulator.js?v=20261204-6"></script>
+    <script type="module" src="/js/fid-plan-simulator.js?v=20261208-6"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -160,16 +160,6 @@
                   <option value="faixa2028">Projeção Faixa SIN 2028</option>
                 </select>
               </label>
-              <label class="ps-premise-field" title="Último dezembro exibido no gráfico plurianual de Tempo para FID = 1 e na projeção de horizonte completo">
-                <span>Horizonte anual (gráficos)</span>
-                <select id="ps-chart-end-year">
-                  <option value="2030">Até Dez/2030</option>
-                  <option value="2031">Até Dez/2031</option>
-                  <option value="2032" selected>Até Dez/2032</option>
-                  <option value="2034">Até Dez/2034</option>
-                  <option value="2036">Até Dez/2036</option>
-                </select>
-              </label>
               <label class="ps-premise-check" title="Aplicar expurgos regulatórios ONS (HRD/HDCE) nas UHEs usando Plano Oficial">
                 <input type="checkbox" id="ps-official-expurgos" checked />
                 <span>Expurgos ONS (Plano Oficial)</span>
@@ -269,7 +259,6 @@
               </div>
             </section>
 
-            <!-- Quadros mensais consolidados (HDP / HDF / ID / FID) -->
             <section class="planning-panel ps-section-panel" id="ps-matrix-card" aria-label="Quadros mensais do ano selecionado">
               <div class="planning-panel-header ps-panel-header-wrap ps-chart-header">
                 <div>
@@ -282,6 +271,7 @@
                     <button type="button" class="sim-seg" data-matrix-tab="hdf" role="tab" aria-selected="false">HDF</button>
                     <button type="button" class="sim-seg" data-matrix-tab="id" role="tab" aria-selected="false">Projeção ID</button>
                     <button type="button" class="sim-seg" data-matrix-tab="fid" role="tab" aria-selected="false">Projeção FID</button>
+                    <button type="button" class="sim-seg" id="ps-tab-targets" data-matrix-tab="targets" role="tab" aria-selected="false" aria-controls="ps-panel-targets">Metas CTG</button>
                   </div>
                   <div class="sim-panel-actions ps-matrix-tree-actions" id="ps-matrix-tree-actions">
                     <button type="button" class="sim-btn-mini" id="btn-ps-matrix-expand">Expandir UGs</button>
@@ -376,9 +366,23 @@
                   </table>
                 </div>
               </div>
+
+              <div class="ps-matrix-pane" id="ps-panel-targets" role="tabpanel" aria-labelledby="ps-tab-targets" hidden>
+                <div class="sim-table-wrap ps-matrix-wrap">
+                  <table class="sim-table ps-table ps-matrix-table ps-table-targets">
+                    <thead>
+                      <tr>
+                        <th scope="col">UHE / Meta</th>
+                        <th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
+                        <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ps-targets-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
             </section>
 
-            <!-- Gráficos: Tempo para FID = 1, TEIFa & TEIP e Entrada / Saída (60m) -->
             <section class="planning-panel sim-chart-panel ps-section-panel" aria-label="Gráficos de disponibilidade e margem">
               <div class="planning-panel-header ps-panel-header-wrap">
                 <div>
@@ -390,8 +394,9 @@
                     <button type="button" class="sim-seg is-active" data-chart-mode="fid1">Tempo para FID = 1</button>
                     <button type="button" class="sim-seg" data-chart-mode="taxas">TEIFa &amp; TEIP</button>
                     <button type="button" class="sim-seg" data-chart-mode="fluxo">Entrada / Saída (60m)</button>
+                    <button type="button" class="sim-seg" data-chart-mode="targets">Metas CTG</button>
                   </div>
-                  <label class="ps-chart-plant-wrap" id="ps-chart-plant-wrap" hidden>
+                  <label class="ps-chart-field" id="ps-chart-plant-wrap" hidden>
                     <span>UHE</span>
                     <select id="ps-chart-plant-select" aria-label="Usina exibida no gráfico"></select>
                   </label>
@@ -399,13 +404,23 @@
                     <button type="button" class="sim-seg is-active" data-granularity="annual">Dezembro (anual)</button>
                     <button type="button" class="sim-seg" data-granularity="monthly">Mensal (ano)</button>
                   </div>
+                  <label class="ps-chart-field" id="ps-chart-horizon-wrap">
+                    <span>Horizonte</span>
+                    <select id="ps-chart-end-year">
+                      <option value="2030">Até Dez/2030</option>
+                      <option value="2031">Até Dez/2031</option>
+                      <option value="2032" selected>Até Dez/2032</option>
+                      <option value="2034">Até Dez/2034</option>
+                      <option value="2036">Até Dez/2036</option>
+                    </select>
+                  </label>
                   <label class="ps-inline-check" id="ps-chart-labels-wrap">
                     <input type="checkbox" id="ps-chart-labels" checked />
                     <span>Rótulos (ID% / meses)</span>
                   </label>
                 </div>
               </div>
-              <div id="ps-chart-fid1" class="sim-chart sim-chart-tall" role="img" aria-label="Gráfico de Tempo para FID = 1, TEIFa & TEIP e Entrada/Saída 60m"></div>
+              <div id="ps-chart-fid1" class="sim-chart sim-chart-tall" role="img" aria-labelledby="ps-chart-title"></div>
             </section>
           </div>
         </section>
