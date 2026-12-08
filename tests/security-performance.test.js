@@ -3,14 +3,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { EventEmitter } = require('node:events');
+const { createRequire } = require('node:module');
+const { EventEmitter, once } = require('node:events');
 const { Readable } = require('node:stream');
 const { createReadCache } = require('../backend/services/readCache');
 const root = path.resolve(__dirname, '..');
+const serverPath = path.join(root, 'server.js');
+const requireFromServer = createRequire(serverPath);
 function serverHarness() {
   let handler, reads = 0, calls = 0, clears = 0;
   let user = { id: '1', admin: true };
-  const context = { __dirname: root, URL, process: { env: {} }, console: { log() {}, error() {} }, require(name) {
+  const context = { __dirname: root, URL, Buffer, process: { env: {}, on() {} }, console: { log() {}, error() {} }, require(name) {
     if (name === 'node:http') return { createServer(fn) { handler = fn; return { listen() {} }; } };
     if (name === 'node:path') return path;
     if (name === 'node:fs') return { stat: (_, cb) => cb(null, { isFile: () => true, size: 123, mtimeMs: 456 }),
@@ -26,9 +29,9 @@ function serverHarness() {
       return { ...auth.module.exports, authenticateRequest: async () => { reads++; return user; } };
     }
     if (name.includes('dashboardController')) return { handleApiRequest: async (req, res, url, send) => { calls++; send(res, 200, { ok: true }); return true; } };
-    throw Error(name);
+    return requireFromServer(name);
   } };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(serverPath, 'utf8'), context);
   return { async invoke(url, method = 'GET', headers = {}) {
     const res = new EventEmitter(); res.headers = {}; res.headersSent = false;
     res.setHeader = (key, value) => { res.headers[key.toLowerCase()] = value; };
@@ -112,8 +115,11 @@ test('cache não guarda falhas, limita chaves pendentes e invalida consultas ant
 });
 test('painel executivo compartilha consultas e não duplica capacidade no consolidado', async () => {
   const counts = {}; const cache = createReadCache();
-  const result = { listActiveCapacityByPrefix: [], listCurrentYearAvailabilityProjection: { items: [], history: {}, fidHistory: {} },
-    listExecutiveKpis: [], listForcedOutageHistory: [], listPlantPerformance: [], listPeriodSummary: {}, listExecutiveLastUpdate: 'now' };
+  const result = {
+    listActiveCapacityByPrefix: [],
+    getExecutiveKpiData: { annualAvailability: { items: [], history: {}, fidHistory: {} }, kpis: [], ctgKpis: null },
+    listForcedOutageHistory: [], listPlantPerformance: [], listPeriodSummary: {}, listExecutiveLastUpdate: 'now'
+  };
   const repo = Object.fromEntries(Object.entries(result).map(([name, value]) => [name, async () => { counts[name] = (counts[name] || 0) + 1; return value; }]));
   const context = { module: { exports: {} }, Buffer, require: name => name.includes('readCache') ? { executiveCache: cache } : repo };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'backend/controllers/dashboardController.js'), 'utf8'), context);
@@ -141,11 +147,10 @@ test('cabeçalhos de segurança estritos (CSP, HSTS, CORP, Permissions-Policy), 
   let secureCookie = true;
   const zlib = require('node:zlib');
   const context = {
-    __dirname: root, URL, Buffer, process: { env: {} }, console: { log() {}, error() {} },
+    __dirname: root, URL, Buffer, process: { env: {}, on() {} }, console: { log() {}, error() {} },
     require(name) {
       if (name === 'node:http') return { createServer(fn) { handler = fn; return { listen() {} }; } };
       if (name === 'node:path') return path;
-      if (name === 'node:zlib') return zlib;
       if (name === 'node:fs') return {
         realpathSync: (p) => p,
         realpath: (p, cb) => cb(null, p.includes('escape') ? path.resolve(root, 'outside.txt') : p),
@@ -163,18 +168,21 @@ test('cabeçalhos de segurança estritos (CSP, HSTS, CORP, Permissions-Policy), 
         return { ...auth.module.exports, authenticateRequest: async () => user };
       }
       if (name.includes('dashboardController')) return {
-        handleApiRequest: async (req, res, url, send) => { send(res, 200, { data: 'x'.repeat(2048) }); return true; }
+        handleApiRequest: async (req, res, url, send) => { await send(res, 200, { data: 'x'.repeat(2048) }); return true; }
       };
-      throw Error(name);
+      return requireFromServer(name);
     }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(serverPath, 'utf8'), context);
   const invoke = async (url, method = 'GET', headers = {}) => {
     const res = new EventEmitter(); res.headers = {}; res.headersSent = false;
     res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
     res.writeHead = (s, vals = {}) => { res.status = s; for (const [k, v] of Object.entries(vals)) res.setHeader(k, v); res.headersSent = true; };
-    res.end = b => { res.body = b; res.emit('finish'); }; res.destroy = () => { res.destroyed = true; };
+    res.end = b => { res.body = b; res.emit('finish'); };
+    res.destroy = () => { res.destroyed = true; res.emit('close'); };
+    const finished = once(res, 'finish');
     await handler({ url, method, headers: { host: 'dashboard.test', ...headers }, socket: { remoteAddress: '127.0.0.1' } }, res);
+    await finished;
     return res;
   };
 
@@ -222,13 +230,22 @@ test('logout revoga o JWT da sessão no servidor antes da expiração', async ()
   const jose = await import('jose');
   const secret = 'revocation-test-secret-with-more-than-32-characters';
   const cfg = { sessionSecret: secret, sessionDurationHours: 8, sessionCookieName: 'sid', tenantId: 't', clientId: 'c', issuer: 'i', jwksUri: 'https://example.invalid/k' };
+  const revoked = new Set();
   const context = {
     module: { exports: {} }, URL, TextEncoder,
     jose,
     require(name) {
       if (name === 'node:crypto') return require(name);
       if (name.includes('config/auth')) return { getAuthConfig: () => cfg };
-      return { findCurrentSessionUser: async () => ({ employeeId: '7', name: 'Ana', ssoEnabled: true, employeeActive: true, blocked: false }) };
+      if (name === '../repositories/authRepository') {
+        return {
+          findCurrentSessionUser: async (_employeeId, sessionId) => revoked.has(sessionId) ? null : {
+            employeeId: '7', name: 'Ana', ssoEnabled: true, employeeActive: true, blocked: false
+          },
+          revokeStoredSession: async sessionId => { revoked.add(sessionId); }
+        };
+      }
+      throw new Error(`Unexpected require: ${name}`);
     }
   };
   const source = fs.readFileSync(path.join(root, 'backend/services/authService.js'), 'utf8').replace("import('jose')", 'Promise.resolve(jose)');

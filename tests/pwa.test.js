@@ -3,10 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createRequire } = require('node:module');
 const { EventEmitter } = require('node:events');
 
 const root = path.resolve(__dirname, '..');
 const publicDir = path.join(root, 'public');
+const serverPath = path.join(root, 'server.js');
+const requireFromServer = createRequire(serverPath);
 
 function createServerHarness() {
   let handler;
@@ -14,7 +17,7 @@ function createServerHarness() {
   const context = {
     __dirname: root,
     URL,
-    process: { env: {} },
+    process: { env: {}, on() {} },
     console: { log() {}, error() {} },
     require(name) {
       if (name === 'node:http') return { createServer(fn) { handler = fn; return { listen() {} }; } };
@@ -37,10 +40,10 @@ function createServerHarness() {
         };
       }
       if (name.includes('dashboardController')) return { handleApiRequest: async () => false };
-      throw new Error(`Unexpected require: ${name}`);
+      return requireFromServer(name);
     }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(serverPath, 'utf8'), context);
 
   return {
     setUser(value) { user = value; },
@@ -144,9 +147,14 @@ function createServiceWorkerHarness({ fetchImpl } = {}) {
 
   const source = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8');
   vm.runInNewContext(source, context);
+  const { staticCache, runtimeCache } = vm.runInContext(
+    '({ staticCache: STATIC_CACHE, runtimeCache: RUNTIME_CACHE })', context
+  );
 
   return {
     stores,
+    staticCache,
+    runtimeCache,
     FakeResponse,
     get skipWaitingCalled() { return skipWaitingCalled; },
     get claimCalled() { return claimCalled; },
@@ -265,7 +273,7 @@ test('Service Worker pré-armazena arquivos existentes, limpa caches antigos e r
   sw.stores.set('other-cache', new Map([['/keep', {}]]));
 
   await sw.triggerInstall();
-  const precached = sw.stores.get('ctg-pwa-static-v1');
+  const precached = sw.stores.get(sw.staticCache);
   assert.ok(precached && precached.size > 0);
   for (const url of precached.keys()) {
     const filePath = path.join(publicDir, url.replace(/^\//, ''));
@@ -308,7 +316,7 @@ test('Service Worker nunca intercepta APIs, MSAL bridge ou requisições externa
   const onlineNav = await sw.dispatchFetch({ url: 'https://dashboard.test/index.html', mode: 'navigate' });
   assert.equal(onlineNav.responded, true);
   assert.equal(onlineNav.response.body, 'live:https://dashboard.test/index.html');
-  assert.equal(sw.stores.get('ctg-pwa-runtime-v1')?.has('/index.html') || false, false);
+  assert.equal(sw.stores.get(sw.runtimeCache)?.has('/index.html') ?? false, false);
 
   // Navegação HTML offline devolve a página /offline.html pré-armazenada.
   networkAvailable = false;
