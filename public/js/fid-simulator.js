@@ -127,7 +127,7 @@ function connectScenario(sc) {
     id: sc.id,
     version: sc.alterado_em || sc.criado_em,
     canEdit: canEditActiveScenario(sc) && state.canSaveScenario
-      && (!sc.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', sc.plantId, 'SIMULADOR_FID'))
+      && (!sc.plantId || canAccess('ENGENHARIA', 'SALVAR_CENARIO', sc.plantId, 'SIMULADOR_FID'))
   });
 }
 
@@ -2693,7 +2693,7 @@ function updateActiveScenarioPill() {
   const sharedList = Array.isArray(sc.compartilhado_com) ? sc.compartilhado_com : [];
   const sharedCount = Number(sc.compartilhado_com_count ?? sharedList.length ?? 0);
   const usina = getSelectedUsina();
-  const canSavePlant = state.canSaveScenario && (!usina?.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
+  const canSavePlant = state.canSaveScenario && (!usina?.plantId || canAccess('ENGENHARIA', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
 
   nameEl.textContent = sc.nome;
   nameEl.title = sc.descricao ? `${sc.nome} — ${sc.descricao}` : sc.nome;
@@ -2727,8 +2727,8 @@ function updateActiveScenarioPill() {
 
 function updateButtonsState() {
   const usina = getSelectedUsina();
-  const canSavePlant = state.canSaveScenario && (!usina?.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
-  const canCommitPlant = state.canCommitProduction && (!usina?.plantId || canAccess('PLANEJAMENTO', 'GRAVAR_PRODUCAO', usina.plantId, 'SIMULADOR_FID'));
+  const canSavePlant = state.canSaveScenario && (!usina?.plantId || canAccess('ENGENHARIA', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
+  const canCommitPlant = state.canCommitProduction && (!usina?.plantId || canAccess('ENGENHARIA', 'GRAVAR_PRODUCAO', usina.plantId, 'SIMULADOR_FID'));
 
   const saveMenuWrap = document.querySelector('#sim-menu-save');
   const saveBtn = document.querySelector('#btn-open-save');
@@ -3328,7 +3328,7 @@ function renderBulkPlantMeta(codCeg) {
       : 'Carregar Plano da Usina (0)';
   }
 
-  const canSavePlant = state.canSaveScenario && (!usina.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
+  const canSavePlant = state.canSaveScenario && (!usina.plantId || canAccess('ENGENHARIA', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
   const saveBtn = document.querySelector('#btn-bulk-apply-save');
   if (saveBtn) saveBtn.hidden = !canSavePlant;
 }
@@ -4746,7 +4746,7 @@ function renderScenariosTable() {
     });
     actWrap.append(loadBtn);
 
-    const canManagePlant = state.canSaveScenario && (!sc.plantId || canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', sc.plantId, 'SIMULADOR_FID'));
+    const canManagePlant = state.canSaveScenario && (!sc.plantId || canAccess('ENGENHARIA', 'SALVAR_CENARIO', sc.plantId, 'SIMULADOR_FID'));
     if (isOwner && canManagePlant) {
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
@@ -5699,7 +5699,7 @@ function bindEvents() {
       defaultStart,
       defaultEnd,
       canEdit: state.canSaveScenario,
-      canSavePlant: (plantId) => canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', plantId, 'SIMULADOR_FID'),
+      canSavePlant: (plantId) => canAccess('ENGENHARIA', 'SALVAR_CENARIO', plantId, 'SIMULADOR_FID'),
       onApplyToSimulator: ({ windowStart, windowEnd, tipos, mode, unitIds, events }) => {
         const plantCeg = state.ceg;
         const mppTipos = (tipos || []).map((t) => String(t).toUpperCase()).filter((t) => MPP_ONLY_TYPES.has(t));
@@ -6395,8 +6395,8 @@ async function init() {
       ? getJson(`/api/fid-simulator/scenarios/${state.pendingScenarioUrlId}`).catch(() => null)
       : Promise.resolve(null);
     await initializeAuthenticatedPage();
-    state.canSaveScenario = canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', null, 'SIMULADOR_FID');
-    state.canCommitProduction = canAccess('PLANEJAMENTO', 'GRAVAR_PRODUCAO', null, 'SIMULADOR_FID');
+    state.canSaveScenario = canAccess('ENGENHARIA', 'SALVAR_CENARIO', null, 'SIMULADOR_FID');
+    state.canCommitProduction = canAccess('ENGENHARIA', 'GRAVAR_PRODUCAO', null, 'SIMULADOR_FID');
     const [prefetched, prefetchedScenarios, prefetchedUrlScenario] = await Promise.all([
       dataPrefetch,
       scenariosPrefetch,

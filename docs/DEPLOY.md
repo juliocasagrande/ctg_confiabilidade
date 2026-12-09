@@ -46,8 +46,6 @@ Se ainda não aplicada no banco de destino, a migração de cenários simulados 
 
 A sincronização automática dos Parquets públicos do ONS é controlada por `ONS_AUTO_UPDATE_HOURS` (padrão `24`; `0` desativa) e armazena os arquivos em `ONS_DATA_DIR` (padrão `./data/ons`). A escrita automática em `dbo.PERF_KPI_PARAMETROS` permanece desativada por padrão (`ONS_SYNC_WRITE_SQL=false`) para proteger o banco de produção.
 
-Opcionalmente, a aplicação pode ser executada via Docker usando `Dockerfile` e `docker-compose.yml` incluídos na raiz do projeto, preservando integralmente o deploy tradicional com `npm start` e `npm run dist`.
-
 Se ainda não aplicada no banco de destino, a migração de numeração de riscos
 está disponível em `npm run db:migrate:risks`. A migração
 `npm run db:migrate:access` trata o controle de acesso legado ESCOVAS; consulte
@@ -118,8 +116,7 @@ em produção. O .env existente não é alterado pela atualização. Os padrões
 conexão são SQL_ENCRYPT=true e SQL_TRUST_SERVER_CERTIFICATE=false; o SQL Server precisa
 apresentar certificado válido e confiável. Configurações explícitas antigas prevalecem:
 revise o .env de produção antes da implantação. Nunca habilite DEV_AUTH_BYPASS em um
-servidor acessível por usuários. A imagem Docker executa como usuário node; o volume
-/app/data/ons deve permitir escrita pelo UID 1000.
+servidor acessível por usuários. O usuário do serviço deve ter permissão de escrita em `ONS_DATA_DIR`.
 
 Todas as mutações verificam Origin contra a origem de AZURE_REDIRECT_URI e recusam
 Sec-Fetch-Site: cross-site. POST/PUT/PATCH de dados exigem application/json; clientes
@@ -172,3 +169,11 @@ quantitativo em produção, nem validam o certificado SQL ou o fluxo real Entra 
 Referências: [HTTP Node.js](https://nodejs.org/docs/latest-v24.x/api/http.html),
 [node-mssql](https://tediousjs.github.io/node-mssql/),
 [JSZip](https://stuk.github.io/jszip/documentation/limitations.html).
+
+## API de leitura do Lakehouse
+
+O menu **Lakehouse → API de leitura** abre `/lakehouse-api.html`. O acesso exige a permissão **Lakehouse & Dados** e o escopo de usinas é aplicado pelo servidor. A correspondência com o catálogo Lakehouse usa o prefixo da UHE ativa em `ENG_UHES`. Prefixos ausentes ou ambíguos ficam fora do escopo.
+
+Publique a aplicação por HTTPS. No servidor local, o proxy reverso encaminha para o Node.js pelo loopback. Se usar IIS, mantenha `ENG_TRUST_IIS_PROXY=true` e faça o proxy sobrescrever `X-Eng-Client-IP` conforme `web.config`, para o limite por IP considerar o cliente. A API usa a integração existente entre a aplicação e o serviço Lakehouse, configurada por `LAKEHOUSE_API_URL` e pelo mesmo `LAKEHOUSE_PROXY_SECRET` nos dois serviços.
+
+Os limites iniciais são 30 consultas por usuário/minuto, 90 tentativas por IP/minuto, 120 consultas e 300 tentativas totais por minuto e duas requisições simultâneas por instância. As consultas usam o PostgreSQL local em transações de leitura, com limite de dois segundos por instrução e até 100 linhas por página. A amostragem local de 10 pares concorrentes teve mediana de 10 ms e máximo de 117 ms por par, em baixa carga. As cotas e chaves ficam em memória por instância e as chaves são invalidadas no reinício. Em uma implantação com múltiplas instâncias, seria necessário compartilhar esse estado para preservar as cotas globais.

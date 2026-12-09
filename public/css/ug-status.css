@@ -1091,3 +1091,205 @@
     align-items: flex-start;
   }
 }
+
+/* ===== AJUSTE MANUAL DE HORAS (PERMISSÃO CONFIGURAÇÃO) ===== */
+.ug-feedback.is-success {
+  color: #047857;
+  background: color-mix(in srgb, #10b981 14%, transparent);
+}
+
+[data-theme="dark"] .ug-feedback.is-success {
+  color: #34d399;
+}
+
+.ug-unit-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ug-unit-foot .ug-unit-details {
+  flex: 1 1 160px;
+}
+
+.ug-unit-edit-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 45%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-container-lowest));
+  color: var(--color-primary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ug-unit-edit-btn:hover {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface-container-lowest));
+}
+
+.ug-hours-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(520px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: 14px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  box-shadow: 0 22px 54px rgba(4, 15, 28, 0.35);
+}
+
+[data-theme="dark"] .ug-hours-dialog {
+  background: #141c24;
+  border-color: rgba(148, 173, 198, 0.24);
+}
+
+.ug-hours-dialog::backdrop {
+  background: rgba(5, 14, 24, 0.58);
+  backdrop-filter: blur(2px);
+}
+
+.ug-hours-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ug-hours-dialog-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.ug-hours-close {
+  height: 34px;
+  padding: 0 12px;
+}
+
+.ug-hours-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--color-surface-container);
+  font-size: 0.8rem;
+  color: var(--color-on-surface-variant);
+}
+
+[data-theme="dark"] .ug-hours-meta {
+  background: #1b2632;
+}
+
+.ug-hours-form {
+  display: grid;
+  gap: 14px;
+}
+
+.ug-hours-field {
+  display: grid;
+  gap: 6px;
+}
+
+.ug-hours-field > span {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-on-surface);
+}
+
+.ug-hours-field input[type="number"] {
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="dark"] .ug-hours-field input[type="number"] {
+  background: #0f1720;
+  border-color: rgba(148, 173, 198, 0.25);
+}
+
+.ug-hours-field input[type="number"]:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+.ug-hours-field input[type="number"]:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ug-hours-field small {
+  font-size: 0.76rem;
+  color: var(--color-on-surface-variant);
+  line-height: 1.35;
+}
+
+.ug-hours-preview {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
+.ug-hours-preview.is-error {
+  color: #dc2626;
+  background: color-mix(in srgb, #ef4444 12%, transparent);
+}
+
+.ug-hours-status {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #dc2626;
+  background: color-mix(in srgb, #ef4444 12%, transparent);
+}
+
+.ug-hours-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ug-btn-primary {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.ug-btn-primary:hover {
+  filter: brightness(1.07);
+}
+
+.ug-btn-primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}

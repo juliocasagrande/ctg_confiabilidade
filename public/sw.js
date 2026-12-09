@@ -1,6 +1,6 @@
 /* Service Worker do Dashboard de Confiabilidade — CTG Brasil.
  * Política de segurança:
- * - Nunca intercepta ou armazena rotas /api/*, /blank.html ou requisições de outros domínios.
+ * - Nunca intercepta ou armazena rotas /api/*, /lakehouse-api/*, /blank.html ou requisições de outros domínios.
  * - Nunca armazena documentos HTML autenticados em cache (sempre rede, com fallback /offline.html).
  * - Armazena apenas assets estáticos públicos (CSS, JS, ícones, vendor e página offline).
  */
@@ -29,7 +29,7 @@ const PRECACHE_URLS = [
   '/assets/pwa/apple-touch-icon.png'
 ];
 
-const IMMUTABLE_PREFIXES = ['/vendor/', '/assets/icons/', '/assets/pwa/'];
+const IMMUTABLE_PREFIXES = ['/vendor/', '/assets/icons/', '/assets/pwa/', '/lakehouse/assets/'];
 const STATIC_ASSET_PREFIXES = ['/css/', '/js/', '/assets/'];
 
 /** Identifica respostas estáticas válidas para armazenamento em cache. */
@@ -145,8 +145,8 @@ self.addEventListener('fetch', (event) => {
   const pathname = url.pathname;
   const lowerPath = pathname.toLowerCase();
 
-  // Nunca intercepta APIs, o próprio Service Worker ou o bridge de redirecionamento MSAL.
-  if (lowerPath.startsWith('/api/') || lowerPath === '/sw.js' || lowerPath === '/blank.html') {
+  // Nunca intercepta APIs, proxy Lakehouse (JSON/SSE), o próprio Service Worker ou o bridge de redirecionamento MSAL.
+  if (lowerPath.startsWith('/api/') || lowerPath.startsWith('/lakehouse-api/') || lowerPath === '/sw.js' || lowerPath === '/blank.html') {
     return;
   }
 

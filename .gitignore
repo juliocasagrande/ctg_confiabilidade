@@ -71,3 +71,15 @@ backend/scripts/__pycache__/
 *.toc
 *.gz
 *.rar
+
+# Serviço Lakehouse (ambiente local, dados, logs, builds e caches)
+lakehouse/.env
+lakehouse/.env.*
+!lakehouse/.env.example
+lakehouse/data/
+lakehouse/logs/
+lakehouse/**/node_modules/
+lakehouse/**/dist/
+lakehouse/**/__pycache__/
+lakehouse/**/.venv/
+lakehouse/**/.pytest_cache/

@@ -2,7 +2,7 @@
 
 > **Versão do pacote:** `1.0.0` (Release Novembro/2026 — Consolidação 24/11 a 29/11/2026)  
 > **Ambiente alvo:** SQL Server `JUPFPMDMHM` / Banco `Engenharia` (SQL Server 2016 SP1 Standard — compatibilidade `130`)  
-> **Modelo de implantação principal:** Pacote tradicional (`npm run dist` + Serviço Node.js 24 LTS atrás de proxy HTTPS), mantendo suporte pronto para Docker (`Dockerfile` + `docker-compose.yml`).  
+> **Modelo de implantação:** Pacote `npm run dist` com serviço Node.js 24 LTS atrás de proxy HTTPS.
 > **Estratégia `PERF_ONS_PARAMETROS`:** Substituição integral dos valores oficiais ONS de **2020–2026** (5.576 registros validados dos Parquets oficiais), **preservando os 4.086 registros históricos de 2014–2019**.
 
 ---
@@ -51,9 +51,9 @@ Levantamento somente leitura executado em `JUPFPMDMHM` antes da virada:
 O repositório está configurado permanentemente com **dual-push simultâneo** em `origin` (validado pelo hook `.githooks/pre-push` e replicável com `node scripts/setup-git-remotes.js`):
 
 1. **Gitea interno:** `http://jupfpeamon:3000/masilva/Reliability_Dashboard`
-2. **GitHub:** `https://github.com/juliocasagrande/reliability_dashboard`
+2. **GitHub:** `https://github.com/juliocasagrande/ctg_confiabilidade`
 
-A partir de qualquer commit futuro, um `git push` padrão envia automaticamente para os dois endereços e aciona os pipelines `.github/workflows/ci.yml` e `.github/workflows/docker-verify.yml` (compatíveis com GitHub Actions e Gitea Actions).
+A partir de qualquer commit futuro, um `git push` padrão envia automaticamente para os dois endereços e aciona o pipeline `.github/workflows/ci.yml` (compatível com GitHub Actions e Gitea Actions).
 
 ### Comando Único de Virada (após parar o serviço de produção e garantir o BACKUP FULL)
 
@@ -101,7 +101,7 @@ node scripts/deploy-production.js --confirm-prod
 ### Fase 1 — Implantação do Pacote `dist` e Revisão do `.env`
 
 1. Copie **todo o conteúdo** da pasta `dist/` gerada no ambiente de preparação para o diretório de produção no servidor (ex.: `C:\Apps\reliability_dashboard`).
-   - O pacote já inclui: `server.js`, `backend/` (incluindo `migrations/` e `scripts/`), `public/` (incluindo PWA, ícones e bibliotecas locais), `data/ons/` (Parquets oficiais ONS + seed MME `REFERENCIAS_FID.parquet` + `ons_snapshot.json`), `docs/`, `scripts/`, `node_modules/`, `.env.example`, `.env.production.example`, `Dockerfile` e `docker-compose.yml`.
+   - O pacote já inclui: `server.js`, `backend/` (incluindo `migrations/` e `scripts/`), `public/` (incluindo PWA, ícones e bibliotecas locais), `data/ons/` (Parquets oficiais ONS + seed MME `REFERENCIAS_FID.parquet` + `ons_snapshot.json`), `docs/`, `scripts/`, `node_modules/`, `.env.example` e `.env.production.example`.
    - Não copia `.env` de desenvolvimento, testes nem pastas temporárias de revisão.
 2. **Preservar ou criar o `.env` de produção** usando `.env.production.example` como referência e revisando obrigatoriamente:
    - `SQL_SERVER=JUPFPMDMHM`
@@ -181,7 +181,7 @@ node backend/scripts/runProductionMigration.js --confirm-prod --report=.\migrati
 
 ### Fase 4 — Inicialização do Serviço e Proxy Reverso
 
-#### Opção A (Padrão) — Serviço Node.js (Windows Service / Linux systemd)
+#### Serviço Node.js (Windows Service / Linux systemd)
 
 1. Inicie o serviço configurado para executar `node server.js` com diretório de trabalho `C:\Apps\reliability_dashboard`.
 2. Valide os logs iniciais: deve registrar `Dashboard disponível em http://localhost:<ENG_PORT>` sem erros de `.env`, autenticação ou agendamento ONS.
@@ -189,16 +189,6 @@ node backend/scripts/runProductionMigration.js --confirm-prod --report=.\migrati
    - Encaminhe todas as rotas para `http://127.0.0.1:<ENG_PORT>`, preservando cabeçalhos `Host`, `Origin`, `Cookie`, `Accept-Encoding` e `Sec-Fetch-Site`.
    - Não cacheie documentos `.html` nem `/api/*` no proxy (a aplicação já envia `Cache-Control: no-store` para HTML/API, `no-cache` para `/sw.js` e `ETag` + Brotli/Gzip para assets).
    - Garanta limite de corpo do proxy de pelo menos `8 MB` para suportar upload de fotos (5 MB) e importação XLSX (5 MiB).
-
-#### Opção B (Alternativa Pronta) — Docker / Docker Compose
-
-1. Na pasta de produção com `.env` configurado:
-   ```sh
-   docker compose build --no-cache
-   docker compose up -d
-   docker compose ps
-   ```
-2. Garanta que o volume `ons_data` montado em `/app/data/ons` permita escrita pelo UID `1000` (`node`). O container executa com `read_only: true`, `cap_drop: ALL`, `no-new-privileges: true` e healthcheck automático em `/api/health`.
 
 ---
 

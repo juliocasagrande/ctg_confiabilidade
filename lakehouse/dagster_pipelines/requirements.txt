@@ -1,0 +1,9 @@
+dagster==1.7.7
+dagster-webserver==1.7.7
+dagster-postgres==0.23.7
+SQLAlchemy==2.0.36
+duckdb==0.10.2
+pandas==2.2.2
+pyarrow==16.0.0
+s3fs==2024.3.1
+psycopg2-binary==2.9.9

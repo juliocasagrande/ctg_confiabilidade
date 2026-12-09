@@ -142,8 +142,6 @@ function verifyDistPackage() {
     'server.js',
     '.env.example',
     '.env.production.example',
-    'Dockerfile',
-    'docker-compose.yml',
     'LEIA-ME-DEPLOY.md',
     'docs/PLANO_MIGRACAO_PRODUCAO.md',
     'docs/RESUMO_ALTERACOES_PRODUCAO.html',

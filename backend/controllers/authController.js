@@ -98,9 +98,9 @@ function assertSameOrigin(request) {
 }
 
 /** Recupera e revalida o usuário associado ao cookie recebido. */
-async function authenticateRequest(request) {
+async function authenticateRequest(request, { includeSession = false } = {}) {
   if (
-    process.env.NODE_ENV === 'development'
+    !includeSession && process.env.NODE_ENV === 'development'
     && process.env.DEV_AUTH_BYPASS === 'true'
   ) {
     const remoteAddress = String(request.socket?.remoteAddress || '127.0.0.1');
@@ -114,7 +114,7 @@ async function authenticateRequest(request) {
     }
   }
   const config = getAuthConfig();
-  return verifySessionToken(parseCookies(request)[config.sessionCookieName]);
+  return verifySessionToken(parseCookies(request)[config.sessionCookieName], { includeSession });
 }
 
 /** Atende configuração pública, login Azure, consulta de sessão e logout local. */

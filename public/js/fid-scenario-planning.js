@@ -151,7 +151,7 @@ function canEditCurrentScenario() {
 
 function canSaveCopy() {
   if (!state.scenario) return false;
-  return canAccess('PLANEJAMENTO', 'SALVAR_CENARIO', state.scenario.plantId, 'SIMULADOR_FID');
+  return canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.scenario.plantId, 'SIMULADOR_FID');
 }
 
 async function sendJson(url, method, body) {

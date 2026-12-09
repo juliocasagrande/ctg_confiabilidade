@@ -67,7 +67,7 @@
               ><i data-local-icon="orbit"></i
               ><span>Desempenho - Forecast</span></a
             >
-            <div hidden class="sim-nav-group" data-access-application="PLANEJAMENTO">
+            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
               <div class="sim-nav-row">
                 <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de FID em 60 meses"
                   ><i data-local-icon="trending-up"></i
@@ -104,6 +104,22 @@
               ><i data-local-icon="cpu-ai"></i
               ><span>Preditiva</span></a
             >
+            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
+              <div class="sim-nav-row">
+                <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
+                  ><i data-local-icon="workflow"></i><span>Lakehouse</span></a
+                >
+                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="lakehouse-nav-submenu" title="Expandir subpáginas do Lakehouse" aria-label="Expandir subpáginas do Lakehouse">
+                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
+                </button>
+              </div>
+              <div class="sim-submenu" id="lakehouse-nav-submenu" hidden>
+                <a hidden class="sim-submenu-link" href="/lakehouse-health.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="SAUDE_PI_MDM"><i data-local-icon="circle-check-big"></i><span>Saúde PI &amp; MDM</span></a>
+                <a class="sim-submenu-link" href="/lakehouse-analysis.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estática</span></a>
+                <a hidden class="sim-submenu-link" href="/lakehouse-data.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="cpu"></i><span>Lakehouse &amp; Dados</span></a>
+                <a hidden class="sim-submenu-link" href="/lakehouse-api.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="file-text"></i><span>API de leitura</span></a>
+              </div>
+            </div>
           </div>
 
           <div class="nav-section">

@@ -57,7 +57,7 @@ function loadController(access, overrides = {}) {
 test('the scenario owner can open both the scenario and its collaborative session', async (t) => {
   t.after(() => fidCollabService.closeAll());
   const permissions = ['VISUALIZAR', 'SALVAR_CENARIO'].map((permission) => ({
-    application: 'PLANEJAMENTO', module: 'SIMULADOR_FID', plantId: 1, permission
+    application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 1, permission
   }));
   permissions.push({ application: 'PLANEJAMENTO', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' });
   const scenario = { id: 45, plantId: 1, isOwner: true, config: {}, eventos: [] };
@@ -75,13 +75,14 @@ test('the scenario owner can open both the scenario and its collaborative sessio
 
 test('RBAC protege paginas e APIs do Simulador FID, Projecao ID Ref, Analytics e ONS Sync', async () => {
   const auth = loadAuthService({ listUserPermissions: async () => [] });
-  assert.equal(auth.PAGE_APPLICATIONS['/fid-simulator.html'], 'PLANEJAMENTO');
+  assert.deepEqual({ ...auth.PAGE_APPLICATIONS['/fid-simulator.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
   assert.equal(auth.PAGE_APPLICATIONS['/id-ref-projection.html'], 'KPIS');
 
   const viewer = {
     admin: false,
     permissions: [
       { application: 'PLANEJAMENTO', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' },
+      { application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 1, permission: 'VISUALIZAR' },
       { application: 'KPIS', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' }
     ]
   };
@@ -116,8 +117,8 @@ test('RBAC protege paginas e APIs do Simulador FID, Projecao ID Ref, Analytics e
     admin: false,
     permissions: [
       { application: 'PLANEJAMENTO', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' },
-      { application: 'PLANEJAMENTO', module: 'SIMULADOR_FID', plantId: 1, permission: 'VISUALIZAR' },
-      { application: 'PLANEJAMENTO', module: 'SIMULADOR_FID', plantId: 1, permission: 'SALVAR_CENARIO' }
+      { application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 1, permission: 'VISUALIZAR' },
+      { application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 1, permission: 'SALVAR_CENARIO' }
     ]
   };
   const cScenario = loadController(scenarioSaver);
@@ -133,8 +134,8 @@ test('RBAC protege paginas e APIs do Simulador FID, Projecao ID Ref, Analytics e
     admin: false,
     permissions: [
       { application: 'PLANEJAMENTO', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' },
-      { application: 'PLANEJAMENTO', module: 'SIMULADOR_FID', plantId: 1, permission: 'VISUALIZAR' },
-      { application: 'PLANEJAMENTO', module: 'SIMULADOR_FID', plantId: 1, permission: 'GRAVAR_PRODUCAO' }
+      { application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 1, permission: 'VISUALIZAR' },
+      { application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 1, permission: 'GRAVAR_PRODUCAO' }
     ]
   };
   const cProd = loadController(prodCommitter);

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { referenceDate, matchUnit, calculatePiFactor } = require('../backend/services/ugRealtimeModel');
+const { referenceDate, matchUnit, calculatePiFactor, buildManualHoursAdjustment } = require('../backend/services/ugRealtimeModel');
 
 const origin = Date.parse('2020-01-01T00:00:00Z') / 1000;
 const unit = { unitId: 1, plantId: 1, plantAcronym: 'ILS', numeroUg: 1,
@@ -133,23 +133,123 @@ test('servidor compartilha uma coleta entre usuários e filtra UHEs antes de res
   assert.equal(counts().snapshots, 1);
   service.stopRealtimeUpdates();
 });
-test('rota e página exigem PLANEJAMENTO/VISUALIZAR, sem acesso por herança da cache', async () => {
-  const authContext = { module: { exports: {} }, require: () => ({ listUserPermissions: async () => [] }) };
+test('rota e página exigem ENGENHARIA/FATOR_UTILIZACAO_UGS (Supervisão leitura; Configuração edição)', async () => {
+  const authContext = {
+    module: { exports: {} },
+    require: () => ({
+      listUserPermissions: async () => [],
+      getRecordPlant: async (_kind, id) => (Number(id) === 10 ? 7 : 8)
+    })
+  };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../backend/services/authorizationService.js'), 'utf8'), authContext);
   const auth = authContext.module.exports;
+  assert.deepEqual({ ...auth.PAGE_APPLICATIONS['/ug-status.html'] }, { application: 'ENGENHARIA', module: 'FATOR_UTILIZACAO_UGS' });
   await assert.rejects(auth.authorizePage({ id: 5, admin: false }, '/ug-status.html'), error => error.statusCode === 403);
-  const access = { admin: false, permissions: [{ application: 'PLANEJAMENTO', permission: 'VISUALIZAR', module: 'GERAL', plantId: 7 }] };
+
+  const access = {
+    admin: false,
+    permissions: [{ application: 'ENGENHARIA', permission: 'VISUALIZAR', module: 'FATOR_UTILIZACAO_UGS', plantId: 7 }]
+  };
   let allowed;
-  const context = { module: { exports: {} }, Buffer, require: name => name.includes('authorizationService')
-    ? { ...auth, loadAuthorization: async () => access }
-    : name.includes('ugRealtimeService') ? { getRealtimeStatus: async ids => { allowed = ids; return { units: [] }; } } : {} };
+  let adjusted = null;
+  const context = {
+    module: { exports: {} },
+    Buffer,
+    require: name => name.includes('authorizationService')
+      ? { ...auth, loadAuthorization: async () => access }
+      : name.includes('ugRealtimeService')
+        ? {
+            getRealtimeStatus: async ids => { allowed = ids; return { units: [] }; },
+            adjustUnitHours: async (unitId, payload) => { adjusted = { unitId, payload }; return { item: { unitId } }; }
+          }
+        : {}
+  };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
+
+  // Supervisão (VISUALIZAR) pode ler a UHE autorizada
   await context.module.exports.handleApiRequest({ method: 'GET', auth: {} }, {},
     new URL('http://localhost/api/ug-realtime'), () => {});
   assert.deepEqual(Array.from(allowed), [7]);
-  access.permissions = [];
+
+  // Supervisão (somente VISUALIZAR) NÃO pode ajustar horas manualmente (403)
+  const makePutReq = (body) => ({
+    method: 'PUT',
+    auth: { id: 5 },
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)); }
+  });
+  await assert.rejects(
+    context.module.exports.handleApiRequest(makePutReq({ horimeter: 12000 }), {},
+      new URL('http://localhost/api/ug-realtime/units/10/hours'), () => {}),
+    error => error.statusCode === 403
+  );
+
+  // Configuração (VISUALIZAR + EDITAR_HORAS) pode ajustar horas na UHE 7 (UG 10), mas não na UHE 8 (UG 11)
+  access.permissions.push({ application: 'ENGENHARIA', permission: 'EDITAR_HORAS', module: 'FATOR_UTILIZACAO_UGS', plantId: 7 });
+  let statusSent = null;
+  await context.module.exports.handleApiRequest(makePutReq({ horimeter: 12345.5, operatingHours: 80 }), {},
+    new URL('http://localhost/api/ug-realtime/units/10/hours'), (_res, code) => { statusSent = code; });
+  assert.equal(statusSent, 200);
+  assert.deepEqual({ unitId: adjusted.unitId, payload: { ...adjusted.payload } }, { unitId: 10, payload: { horimeter: 12345.5, operatingHours: 80 } });
+
+  await assert.rejects(
+    context.module.exports.handleApiRequest(makePutReq({ horimeter: 12345.5 }), {},
+      new URL('http://localhost/api/ug-realtime/units/11/hours'), () => {}),
+    error => error.statusCode === 403
+  );
+
+  // Permissão apenas em PLANEJAMENTO/GERAL não libera Fator Utilização UGs
+  access.permissions = [{ application: 'PLANEJAMENTO', permission: 'VISUALIZAR', module: 'GERAL', plantId: 7 }];
   await assert.rejects(context.module.exports.handleApiRequest({ method: 'GET', auth: {} }, {},
     new URL('http://localhost/api/ug-realtime'), () => {}), error => error.statusCode === 403);
+});
+
+test('buildManualHoursAdjustment ajusta horímetro e horas em operação e realinha baseline PI', () => {
+  const unitPi = { ...seeded(), horimetroAtual: 10000 };
+  const liveSnap = snapshot(100);
+  const liveReading = reading(100);
+
+  // Ajuste manual reduzindo horímetro e alterando horas em operação (75h de 100h => fator 0.75)
+  const adj = buildManualHoursAdjustment(unitPi, { horimeter: 9500.25, operatingHours: 75 }, liveSnap, liveReading);
+  assert.equal(adj.hasHorimeter, true);
+  assert.equal(adj.horimeter, 9500.25);
+  assert.equal(adj.factor, 0.75);
+  assert.equal(adj.piFactor, 0.75);
+  assert.equal(adj.baseline.baseHorimeter, 9500.25);
+  assert.equal(adj.baseline.operatingHours, 75);
+
+  // Próxima leitura PI (+10h em operação) acumula sobre os valores ajustados manualmente
+  const after = calculatePiFactor(
+    { ...unitPi, horimetroAtual: adj.horimeter, fatorUtilizacao: adj.factor, fatorPi: adj.piFactor, piBaseline: adj.baseline },
+    reading(100 + 36000),
+    snapshot(110)
+  );
+  assert.equal(after.issue, null);
+  assert.equal(after.horimeter, 9510.25);
+  assert.equal(after.operatingHours, 85);
+  assert.equal(after.totalHours, 110);
+  assert.equal(after.factor, 85 / 110);
+
+  // Validações de erro
+  assert.throws(() => buildManualHoursAdjustment(unitPi, {}, liveSnap, liveReading), err => err.statusCode === 400);
+  assert.throws(() => buildManualHoursAdjustment(unitPi, { horimeter: -1 }, liveSnap, liveReading), err => err.statusCode === 400);
+  assert.throws(() => buildManualHoursAdjustment(unitPi, { operatingHours: 150 }, liveSnap, liveReading), err => err.statusCode === 400);
+});
+
+test('migration 022 cria módulo Fator Utilização UGs sob ENGENHARIA com perfis Supervisão e Configuração', () => {
+  const sql = fs.readFileSync(path.resolve(__dirname, '../backend/migrations/022_add_fator_utilizacao_ugs_access.sql'), 'utf8');
+  for (const token of [
+    "'ENGENHARIA'",
+    "'FATOR_UTILIZACAO_UGS'",
+    "N'Fator Utilização UGs'",
+    "'VISUALIZAR'",
+    "'EDITAR_HORAS'",
+    "'FATOR_UG_SUPERVISAO'",
+    "N'Supervisão'",
+    "'FATOR_UG_CONFIGURACAO'",
+    "N'Configuração'"
+  ]) {
+    assert.match(sql, new RegExp(token));
+  }
 });
 
 test('calculatePiFactor atualiza horímetro sem duplicar e referenceDate ignora MOD futura quando informado asOfIso', async () => {

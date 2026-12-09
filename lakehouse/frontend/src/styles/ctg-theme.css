@@ -1,0 +1,936 @@
+/* ============================================================================
+ * CTG Brasil — Paleta Institucional & Shell da Sidebar (compatível com ctg_confiabilidade)
+ * Mantém a estrutura de árvore ISA-95 e painéis do Lakehouse alinhados ao design system
+ * de themes-CTG.css + index.css (modos Claro e Escuro sincronizados via data-theme).
+ * ============================================================================ */
+
+:root {
+  --ptn-blue-900: #124680;
+  --ptn-blue-700: #005bac;
+  --ptn-blue-600: #1e74bb;
+  --ptn-blue-400: #3eb4e4;
+
+  --ptn-gray: #626366;
+  --ptn-green: #6ebe44;
+  --ptn-orange: #f59721;
+  --ptn-red: #ec4023;
+
+  --radius: 0.125rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.5rem;
+  --radius-full: 0.75rem;
+  --sidebar-width: 194px;
+  --theme-transition: 180ms ease;
+
+  --font-body-md: Inter, system-ui, -apple-system, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", Inter, sans-serif;
+  --font-technical: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --color-primary: var(--ptn-blue-700);
+  --color-on-primary: #ffffff;
+  --color-primary-container: #d7ebff;
+  --color-on-primary-container: var(--ptn-blue-900);
+
+  --color-secondary: var(--ptn-blue-600);
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #dcecff;
+  --color-on-secondary-container: #123f6a;
+
+  --color-tertiary: #94600b;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #ffddb0;
+  --color-on-tertiary-container: #452b00;
+
+  --color-background: #f8f9fb;
+  --color-on-background: #191c1e;
+
+  --color-surface: #f8f9fb;
+  --color-on-surface: #191c1e;
+  --color-on-surface-variant: #42474e;
+
+  --color-surface-dim: #d8dadd;
+  --color-surface-bright: #f8f9fb;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f2f4f7;
+  --color-surface-container: #eceef1;
+  --color-surface-container-high: #e6e8eb;
+  --color-surface-container-highest: #e0e2e5;
+
+  --color-outline: #72777f;
+  --color-outline-variant: #c2c7cf;
+
+  --color-success: #3e7d24;
+  --color-on-success: #ffffff;
+  --color-success-container: #d0f5b9;
+  --color-on-success-container: #102a05;
+
+  --color-attention: #805600;
+  --color-on-attention: #ffffff;
+  --color-attention-container: #ffddb0;
+  --color-on-attention-container: #291800;
+
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #410002;
+
+  --color-inverse-surface: #2e3133;
+  --color-inverse-on-surface: #f0f1f3;
+  --color-inverse-primary: var(--ptn-blue-400);
+
+  --color-shadow: rgba(18, 70, 128, 0.16);
+  --color-scrim: rgba(25, 28, 30, 0.45);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-primary: var(--ptn-blue-400);
+  --color-on-primary: #00344f;
+  --color-primary-container: var(--ptn-blue-900);
+  --color-on-primary-container: #d2e7ff;
+
+  --color-secondary: #a7c8eb;
+  --color-on-secondary: #0a3458;
+  --color-secondary-container: #244b70;
+  --color-on-secondary-container: #d2e7ff;
+
+  --color-tertiary: #ffb95e;
+  --color-on-tertiary: #492900;
+  --color-tertiary-container: #693d00;
+  --color-on-tertiary-container: #ffddb0;
+
+  --color-background: #1b2025;
+  --color-on-background: #e0e3e6;
+
+  --color-surface: #101417;
+  --color-on-surface: #e0e3e6;
+  --color-on-surface-variant: #c2c7cf;
+
+  --color-surface-dim: #101417;
+  --color-surface-bright: #363a3e;
+  --color-surface-container-lowest: #0b0f12;
+  --color-surface-container-low: #181c20;
+  --color-surface-container: #1c2024;
+  --color-surface-container-high: #272b2f;
+  --color-surface-container-highest: #32363a;
+
+  --color-outline: #8c9199;
+  --color-outline-variant: #42474e;
+
+  --color-success: #94d879;
+  --color-on-success: #143806;
+  --color-success-container: #285315;
+  --color-on-success-container: #d0f5b9;
+
+  --color-attention: #ffb95e;
+  --color-on-attention: #492900;
+  --color-attention-container: #693d00;
+  --color-on-attention-container: #ffddb0;
+
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-error-container: #93000a;
+  --color-on-error-container: #ffdad6;
+
+  --color-inverse-surface: #e0e3e6;
+  --color-inverse-on-surface: #2e3133;
+  --color-inverse-primary: var(--ptn-blue-700);
+
+  --color-shadow: rgba(0, 0, 0, 0.45);
+  --color-scrim: rgba(0, 0, 0, 0.6);
+}
+
+html,
+body {
+  background: var(--color-background);
+  color: var(--color-on-background);
+  font-family: var(--font-body-md);
+}
+
+/* ============================================================================
+ * SHELL PRINCIPAL + SIDEBAR PADRÃO CTG_CONFIABILIDADE
+ * ============================================================================ */
+
+.ctg-app-shell {
+  min-height: 100vh;
+  display: flex;
+  background: var(--color-background);
+  color: var(--color-on-background);
+}
+
+.ctg-sidebar {
+  position: fixed;
+  z-index: 50;
+  inset: 0 auto 0 0;
+  width: var(--sidebar-width);
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--color-outline-variant);
+  box-shadow: 8px 0 30px var(--color-shadow);
+  background: var(--color-surface-container-lowest);
+  font-family: var(--font-display);
+  transition: transform 0.2s ease;
+}
+
+.ctg-sidebar-backdrop {
+  display: none;
+}
+
+.ctg-brand {
+  height: 58px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 50%, transparent);
+  color: var(--color-on-surface);
+  text-decoration: none;
+}
+
+.ctg-brand .logo {
+  height: 40px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.ctg-side-nav {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-outline-variant) 70%, transparent) transparent;
+}
+
+.ctg-nav-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px 2px;
+}
+
+.ctg-nav-section + .ctg-nav-section {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+}
+
+.ctg-nav-section-title {
+  padding: 2px 10px 4px;
+  color: var(--color-on-surface-variant);
+  opacity: 0.72;
+  font: 700 10px/1.2 Inter, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.ctg-nav-item {
+  min-height: 32px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-on-surface);
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ctg-nav-item svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+  flex: none;
+  opacity: 0.84;
+}
+
+.ctg-nav-item span {
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctg-nav-item:hover {
+  color: var(--color-on-surface);
+  background: var(--color-surface-container);
+}
+
+.ctg-nav-item:hover svg,
+.ctg-nav-item.active svg {
+  opacity: 1;
+}
+
+.ctg-nav-item.active,
+.ctg-nav-item.active:hover {
+  color: var(--color-on-primary);
+  background: var(--color-primary);
+}
+
+.ctg-nav-item.active span {
+  font-weight: 600;
+}
+
+/* Grupo expansível no padrão exato do Simulador FID */
+.ctg-sim-nav-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.ctg-sim-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ctg-sim-nav-row .ctg-sim-nav-parent {
+  flex: 1;
+  min-width: 0;
+}
+
+.ctg-sim-nav-parent.is-branch-active {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  font-weight: 600;
+}
+
+.ctg-sim-nav-expander {
+  width: 26px;
+  height: 30px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ctg-sim-nav-expander:hover,
+.ctg-sim-nav-expander:focus-visible {
+  background: var(--color-surface-container);
+  color: var(--color-primary);
+}
+
+.ctg-sim-nav-chevron {
+  width: 14px;
+  height: 14px;
+  opacity: 0.9;
+  transition: transform 0.18s ease;
+}
+
+.ctg-sim-nav-expander[aria-expanded="true"] .ctg-sim-nav-chevron {
+  transform: rotate(180deg);
+}
+
+.ctg-sim-submenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px 4px 20px;
+}
+
+.ctg-sim-submenu-link {
+  min-height: 28px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border: 0;
+  border-left: 1px solid var(--color-outline-variant);
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ctg-sim-submenu-link svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  opacity: 0.82;
+}
+
+.ctg-sim-submenu-link:hover,
+.ctg-sim-submenu-link:focus-visible {
+  border-left-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-surface-container);
+}
+
+.ctg-sim-submenu-link.active {
+  border-left: 2px solid var(--color-primary);
+  color: var(--color-on-primary);
+  background: var(--color-primary);
+  font-weight: 600;
+}
+
+.ctg-sim-submenu-link.active svg {
+  opacity: 1;
+}
+
+/* Rodapé fixo da Sidebar */
+.ctg-sidebar-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 9px;
+  border-top: 1px solid var(--color-outline-variant);
+  color: var(--color-on-surface-variant);
+  font-family: var(--font-body-md);
+}
+
+.ctg-sidebar-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.ctg-sidebar-meta-copy {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--color-on-surface-variant);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ctg-sidebar-user-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 2px;
+}
+
+.ctg-sidebar-avatar {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+  object-fit: cover;
+}
+
+.ctg-sidebar-user-name {
+  min-width: 0;
+  flex: 1;
+  color: var(--color-on-surface-variant);
+  font: 500 11.5px/1.25 Inter, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctg-sidebar-utility-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+}
+
+.ctg-sidebar-utility-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ctg-sidebar-icon-btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ctg-sidebar-icon-btn:hover,
+.ctg-sidebar-icon-btn:focus-visible {
+  background: var(--color-surface-container);
+  color: var(--color-primary);
+  outline: none;
+}
+
+.ctg-sidebar-icon-btn.is-logout:hover,
+.ctg-sidebar-icon-btn.is-logout:focus-visible {
+  background: color-mix(in srgb, var(--color-error) 14%, transparent);
+  color: var(--color-error);
+}
+
+/* Seletor compacto de tema (idêntico a themes-CTG.css) */
+.ctg-theme-toggle-compact {
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 5px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 75%, transparent);
+  border-radius: 999px;
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  transition: border-color var(--theme-transition), background var(--theme-transition);
+}
+
+.ctg-theme-toggle-compact:hover {
+  border-color: var(--color-primary);
+  background: var(--color-surface-container);
+}
+
+.ctg-theme-toggle-icons {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--color-attention);
+}
+
+.ctg-theme-toggle-icons svg {
+  grid-area: 1 / 1;
+  width: 14px;
+  height: 14px;
+  transition: opacity var(--theme-transition), transform var(--theme-transition);
+}
+
+.ctg-theme-icon-sun {
+  opacity: 0;
+  transform: rotate(-45deg) scale(0.7);
+}
+
+.ctg-theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0) scale(1);
+}
+
+[data-theme="light"] .ctg-theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0) scale(1);
+}
+
+[data-theme="light"] .ctg-theme-icon-moon {
+  opacity: 0;
+  transform: rotate(45deg) scale(0.7);
+}
+
+.ctg-theme-track {
+  width: 26px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--color-outline);
+}
+
+.ctg-theme-track i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-on-surface);
+  box-shadow: 0 1px 3px var(--color-shadow);
+  transform: translateX(0);
+  transition: transform var(--theme-transition), background var(--theme-transition);
+}
+
+[data-theme="light"] .ctg-theme-track {
+  background: var(--color-primary);
+}
+
+[data-theme="light"] .ctg-theme-track i {
+  background: var(--color-on-primary);
+  transform: translateX(12px);
+}
+
+/* ============================================================================
+ * ÁREA DE CONTEÚDO + CABEÇALHO DE SUBPÁGINA (PADRÃO PLANNING / SIMULADOR FID)
+ * ============================================================================ */
+
+.ctg-main-shell {
+  flex: 1;
+  min-width: 0;
+  min-height: 100vh;
+  margin-left: var(--sidebar-width);
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(
+    circle at 44% 0,
+    var(--color-surface-container) 0,
+    var(--color-background) 45%,
+    var(--color-background) 100%
+  );
+}
+
+.ctg-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 62px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+}
+
+.ctg-page-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ctg-page-eyebrow {
+  font: 700 10.5px/1.2 Inter, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+}
+
+.ctg-page-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ctg-page-title-row h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--color-on-surface);
+}
+
+.ctg-page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctg-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface-variant);
+  font: 600 11.5px/1.2 Inter, sans-serif;
+}
+
+.ctg-header-pill.is-live {
+  border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-success) 12%, var(--color-surface-container-lowest));
+  color: var(--color-success);
+}
+
+.ctg-header-pill.is-warn {
+  border-color: color-mix(in srgb, var(--color-attention) 45%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-attention) 12%, var(--color-surface-container-lowest));
+  color: var(--color-attention);
+}
+
+.ctg-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+  font: 600 12px/1 Inter, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ctg-header-btn:hover {
+  border-color: var(--color-primary);
+  background: var(--color-surface-container);
+  color: var(--color-primary);
+}
+
+.ctg-header-btn.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.ctg-header-btn.is-sim-on {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-success) 14%, var(--color-surface-container-lowest));
+  color: var(--color-success);
+}
+
+.ctg-header-btn.is-sim-off {
+  border-color: color-mix(in srgb, var(--color-error) 55%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-error) 14%, var(--color-surface-container-lowest));
+  color: var(--color-error);
+}
+
+.ctg-mobile-menu-btn {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .ctg-mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .ctg-sidebar {
+    transform: translateX(-100%);
+  }
+
+  .ctg-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .ctg-sidebar-backdrop.is-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: var(--color-scrim);
+  }
+
+  .ctg-main-shell {
+    margin-left: 0;
+  }
+}
+
+/* ============================================================================
+ * ADAPTAÇÃO DE PALETA CTG PARA PAINÉIS, ÁRVORE ISA-95 E COMPONENTES LAKEHOUSE
+ * Preserva integralmente o layout, árvore e relatórios A4 (.a4-page).
+ * ============================================================================ */
+
+/* Acentos azuis corporativos CTG Brasil (em ambos os temas) */
+.ctg-lakehouse-workspace .bg-blue-600 {
+  background-color: var(--color-primary) !important;
+  color: var(--color-on-primary) !important;
+}
+
+.ctg-lakehouse-workspace .hover\:bg-blue-700:hover,
+.ctg-lakehouse-workspace .bg-blue-700 {
+  background-color: var(--ptn-blue-900) !important;
+  color: #ffffff !important;
+}
+
+.ctg-lakehouse-workspace .text-blue-600,
+.ctg-lakehouse-workspace .text-blue-700 {
+  color: var(--color-primary) !important;
+}
+
+.ctg-lakehouse-workspace .bg-blue-50,
+.ctg-lakehouse-workspace .bg-blue-50\/60,
+.ctg-lakehouse-workspace .bg-blue-50\/30 {
+  background-color: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-container-lowest)) !important;
+}
+
+.ctg-lakehouse-workspace .border-blue-500,
+.ctg-lakehouse-workspace .border-blue-400,
+.ctg-lakehouse-workspace .border-blue-300,
+.ctg-lakehouse-workspace .border-blue-200 {
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-outline-variant)) !important;
+}
+
+/* Modo Claro: superfícies alinhadas a themes-CTG.css */
+[data-theme="light"] .ctg-lakehouse-workspace .bg-slate-50,
+[data-theme="light"] .ctg-lakehouse-workspace .bg-slate-50\/80 {
+  background-color: var(--color-surface-container-low) !important;
+}
+
+[data-theme="light"] .ctg-lakehouse-workspace .bg-white,
+[data-theme="light"] .ctg-lakehouse-workspace .bg-white\/95 {
+  background-color: var(--color-surface-container-lowest) !important;
+}
+
+[data-theme="light"] .ctg-lakehouse-workspace .border-slate-200,
+[data-theme="light"] .ctg-lakehouse-workspace .border-slate-200\/80,
+[data-theme="light"] .ctg-lakehouse-workspace .border-slate-100 {
+  border-color: var(--color-outline-variant) !important;
+}
+
+/* Modo Escuro: superfícies, textos, inputs e tabelas mapeados para tokens CTG dark
+   (exceto .a4-page que permanece folha branca para impressão/PDF) */
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-white, .bg-white\/95, .bg-white\/90):not(.a4-page):not(.a4-page *) {
+  background-color: var(--color-surface-container-low) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-slate-50, .bg-slate-50\/80, .bg-slate-50\/60, .bg-slate-50\/50):not(.a4-page):not(.a4-page *) {
+  background-color: var(--color-surface-container) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-slate-100, .bg-slate-100\/80, .bg-slate-200\/60):not(.a4-page):not(.a4-page *) {
+  background-color: var(--color-surface-container-high) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-slate-900, .bg-slate-950):not(.a4-page):not(.a4-page *) {
+  background-color: var(--color-surface-container-lowest) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.border-slate-100, .border-slate-200, .border-slate-200\/80, .border-slate-300):not(.a4-page):not(.a4-page *) {
+  border-color: var(--color-outline-variant) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.divide-slate-100, .divide-slate-200):not(.a4-page):not(.a4-page *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--color-outline-variant) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-slate-900, .text-slate-800):not(.a4-page):not(.a4-page *) {
+  color: var(--color-on-surface) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-slate-700, .text-slate-600):not(.a4-page):not(.a4-page *) {
+  color: var(--color-on-surface-variant) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-slate-500, .text-slate-400):not(.a4-page):not(.a4-page *) {
+  color: var(--color-outline) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-slate-200):not(.a4-page):not(.a4-page *):hover {
+  background-color: var(--color-surface-container-high) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.hover\:text-slate-800, .hover\:text-slate-900):not(.a4-page):not(.a4-page *):hover {
+  color: var(--color-on-surface) !important;
+}
+
+/* Badges de status semântico no modo escuro */
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-emerald-50, .bg-emerald-100):not(.a4-page):not(.a4-page *) {
+  background-color: color-mix(in srgb, var(--color-success) 18%, var(--color-surface-container-lowest)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-emerald-700, .text-emerald-600, .text-emerald-800):not(.a4-page):not(.a4-page *) {
+  color: var(--color-success) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.border-emerald-200, .border-emerald-300):not(.a4-page):not(.a4-page *) {
+  border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-outline-variant)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-rose-50, .bg-rose-50\/15, .bg-rose-100, .bg-red-50, .bg-red-100):not(.a4-page):not(.a4-page *) {
+  background-color: color-mix(in srgb, var(--color-error) 16%, var(--color-surface-container-lowest)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-rose-700, .text-rose-600, .text-red-700, .text-red-600):not(.a4-page):not(.a4-page *) {
+  color: var(--color-error) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.border-rose-200, .border-rose-300, .border-red-200, .border-red-300):not(.a4-page):not(.a4-page *) {
+  border-color: color-mix(in srgb, var(--color-error) 45%, var(--color-outline-variant)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-amber-50, .bg-amber-100, .bg-yellow-50, .bg-yellow-100):not(.a4-page):not(.a4-page *) {
+  background-color: color-mix(in srgb, var(--color-attention) 16%, var(--color-surface-container-lowest)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-amber-700, .text-amber-800, .text-amber-600, .text-yellow-700, .text-yellow-800):not(.a4-page):not(.a4-page *) {
+  color: var(--color-attention) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.border-amber-200, .border-amber-300, .border-yellow-300):not(.a4-page):not(.a4-page *) {
+  border-color: color-mix(in srgb, var(--color-attention) 45%, var(--color-outline-variant)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.bg-violet-50, .bg-indigo-50, .bg-purple-50, .bg-sky-50, .bg-cyan-50):not(.a4-page):not(.a4-page *) {
+  background-color: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface-container-lowest)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.text-violet-700, .text-indigo-700, .text-sky-700, .text-cyan-700):not(.a4-page):not(.a4-page *) {
+  color: var(--color-primary) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(.border-violet-200, .border-indigo-200, .border-sky-200):not(.a4-page):not(.a4-page *) {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-outline-variant)) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(input, select, textarea):not(.a4-page *) {
+  background-color: var(--color-surface-container-lowest) !important;
+  border-color: var(--color-outline-variant) !important;
+  color: var(--color-on-surface) !important;
+}
+
+[data-theme="dark"] .ctg-lakehouse-workspace :where(input::placeholder, textarea::placeholder):not(.a4-page *) {
+  color: var(--color-outline) !important;
+}
+
+/* Árvore ISA-95 integrada ao esquema de superfícies CTG */
+.ctg-asset-tree-wrap aside {
+  background-color: var(--color-surface-container-lowest) !important;
+  border-right-color: var(--color-outline-variant) !important;
+}
+
+@media print {
+  .ctg-sidebar,
+  .ctg-sidebar-backdrop,
+  .ctg-page-header {
+    display: none !important;
+  }
+
+  .ctg-main-shell {
+    margin-left: 0 !important;
+    background: #ffffff !important;
+  }
+}

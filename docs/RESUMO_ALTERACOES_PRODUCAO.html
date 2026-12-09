@@ -505,7 +505,7 @@
         <div><strong>Versão:</strong> 1.0.0 (Nov/2026)</div>
         <div><strong>Servidor SQL:</strong> JUPFPMDMHM (SQL Server 2016 SP1 Standard · Compat 130)</div>
         <div><strong>Banco Alvo:</strong> Engenharia <span style="opacity:.75;">(validado em Engenharia_Teste)</span></div>
-        <div><strong>Runtime:</strong> Node.js 24 LTS (Pacote <code>dist</code> + Docker)</div>
+        <div><strong>Runtime:</strong> Node.js 24 LTS (Pacote <code>dist</code>)</div>
         <div><strong>Base ONS:</strong> Mês base 2026-10 (12 UHEs · 68 UGs)</div>
       </div>
     </div>
@@ -725,15 +725,14 @@
 
         <article class="change-card" data-category="performance">
           <div class="change-head">
-            <h3>Empacotamento de Produção (<code>dist</code>), Docker &amp; Templates</h3>
+            <h3>Empacotamento de Produção (<code>dist</code>) e templates</h3>
             <span class="badge badge-ok">Infraestrutura</span>
           </div>
           <ul>
-            <li><code>build-dist.js</code> atualizado para gerar pasta <code>dist/</code> autocontida com app, <code>node_modules</code>, Parquets ONS, migrações SQL, docs, <code>.env.production.example</code>, <code>Dockerfile</code> e <code>docker-compose.yml</code>.</li>
-            <li>Imagem Docker endurecida (<code>node:24-alpine</code>, usuário não-root <code>node</code>, <code>read_only: true</code>, <code>cap_drop: ALL</code>, <code>no-new-privileges</code>, healthcheck integrado).</li>
+            <li><code>build-dist.js</code> atualizado para gerar pasta <code>dist/</code> autocontida com app, <code>node_modules</code>, Parquets ONS, migrações SQL, docs e <code>.env.production.example</code>.</li>
             <li>Template <code>.env.production.example</code> com todas as variáveis obrigatórias e padrões seguros de produção.</li>
           </ul>
-          <div class="files-list">scripts/build-dist.js · .env.example · .env.production.example · Dockerfile · docker-compose.yml · .dockerignore · docs/DEPLOY.md · docs/PLANO_MIGRACAO_PRODUCAO.md</div>
+          <div class="files-list">scripts/build-dist.js · .env.example · .env.production.example · docs/DEPLOY.md · docs/PLANO_MIGRACAO_PRODUCAO.md</div>
         </article>
 
         <article class="change-card" data-category="seguranca">
@@ -754,11 +753,11 @@
             <span class="badge badge-ok">CI/CD</span>
           </div>
           <ul>
-            <li>Repositório configurado permanentemente com <strong>dual-push simultâneo</strong> em <code>origin</code> para <code>http://jupfpeamon:3000/masilva/Reliability_Dashboard</code> e <code>https://github.com/juliocasagrande/reliability_dashboard</code> (protegido pelo hook <code>.githooks/pre-push</code>).</li>
-            <li>Pipelines <code>.github/workflows/ci.yml</code> (sintaxe, 138+ testes, higiene, build/validação <code>dist</code>) e <code>docker-verify.yml</code> compatíveis com GitHub Actions e Gitea Actions.</li>
+            <li>Repositório configurado permanentemente com <strong>dual-push simultâneo</strong> em <code>origin</code> para <code>http://jupfpeamon:3000/masilva/Reliability_Dashboard</code> e <code>https://github.com/juliocasagrande/ctg_confiabilidade</code> (protegido pelo hook <code>.githooks/pre-push</code>).</li>
+            <li>Pipeline <code>.github/workflows/ci.yml</code> (sintaxe, 138+ testes, higiene, build/validação <code>dist</code>) compatível com GitHub Actions e Gitea Actions.</li>
             <li>Orquestrador único <code>scripts/deploy-production.js</code> (e <code>deploy-prod.cmd</code>): executa CI local, migrações <code>006–010</code>, substituição ONS <code>2020–2026</code> (preservando <code>2014–2019</code>), build <code>dist/</code>, commit e push simultâneo verificando sincronia dos 2 repositórios.</li>
           </ul>
-          <div class="files-list">scripts/deploy-production.js · scripts/setup-git-remotes.js · deploy-prod.cmd · .githooks/pre-push · .github/workflows/ci.yml · .github/workflows/docker-verify.yml</div>
+          <div class="files-list">scripts/deploy-production.js · scripts/setup-git-remotes.js · deploy-prod.cmd · .githooks/pre-push · .github/workflows/ci.yml</div>
         </article>
       </div>
     </section>
@@ -952,7 +951,7 @@
     <section id="plano-migracao">
       <h2><span class="sec-num">6</span> Resumo Executivo do Plano de Migração (Cutover)</h2>
       <p style="margin:0 0 14px; color:var(--muted);">
-        Documentação operacional completa com comandos SQL/PowerShell/Docker e rollback detalhado disponível em <code>docs/PLANO_MIGRACAO_PRODUCAO.md</code>.
+        Documentação operacional completa com comandos SQL e PowerShell e rollback detalhado disponível em <code>docs/PLANO_MIGRACAO_PRODUCAO.md</code>.
       </p>
 
       <div class="callout ok" style="margin-bottom:16px;">
@@ -999,8 +998,8 @@
         <div class="phase-item">
           <div class="phase-tag"><span>Fase 4</span>Subida</div>
           <div>
-            <h3>Iniciar serviço Node.js (ou Docker) e validar Proxy HTTPS</h3>
-            <p style="margin:4px 0 0;">Iniciar o serviço <code>node server.js</code> (ou <code>docker compose up -d</code>). Garantir encaminhamento de <code>Host</code>, <code>Origin</code>, <code>Cookie</code>, <code>Accept-Encoding</code>, <code>Sec-Fetch-Site</code> e limite de upload &ge; 8 MB no proxy reverso.</p>
+            <h3>Iniciar serviço Node.js e validar Proxy HTTPS</h3>
+            <p style="margin:4px 0 0;">Iniciar o serviço <code>node server.js</code>. Garantir encaminhamento de <code>Host</code>, <code>Origin</code>, <code>Cookie</code>, <code>Accept-Encoding</code>, <code>Sec-Fetch-Site</code> e limite de upload &ge; 8 MB no proxy reverso.</p>
           </div>
         </div>
 

@@ -331,7 +331,7 @@ test('parseScenarioPayload validates and deduplicates config.oficialExclusoes', 
   }
 });
 
-test('authorizationService maps new FID subpages to PLANEJAMENTO and enforces access', async () => {
+test('authorizationService maps new FID subpages to ENGENHARIA/SIMULADOR_FID and enforces access', async () => {
   const authPath = path.resolve(__dirname, '../backend/services/authorizationService.js');
   const mod = { exports: {} };
   let granted = [];
@@ -350,9 +350,9 @@ test('authorizationService maps new FID subpages to PLANEJAMENTO and enforces ac
   });
   const { PAGE_APPLICATIONS, authorizePage } = mod.exports;
 
-  assert.equal(PAGE_APPLICATIONS['/fid-compare.html'], 'PLANEJAMENTO');
-  assert.equal(PAGE_APPLICATIONS['/fid-scenario-planning.html'], 'PLANEJAMENTO');
-  assert.equal(PAGE_APPLICATIONS['/fid-plan-simulator.html'], 'PLANEJAMENTO');
+  assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-compare.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
+  assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-scenario-planning.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
+  assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-plan-simulator.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
 
   granted = [];
   await assert.rejects(
@@ -368,7 +368,7 @@ test('authorizationService maps new FID subpages to PLANEJAMENTO and enforces ac
     { statusCode: 403 }
   );
 
-  granted = [{ application: 'PLANEJAMENTO', permission: 'VISUALIZAR', module: 'GERAL', plantId: 10 }];
+  granted = [{ application: 'ENGENHARIA', permission: 'VISUALIZAR', module: 'SIMULADOR_FID', plantId: 10 }];
   await authorizePage({ id: 42, admin: false }, '/fid-compare.html');
   await authorizePage({ id: 42, admin: false }, '/fid-scenario-planning.html');
   await authorizePage({ id: 42, admin: false }, '/fid-plan-simulator.html');
@@ -713,7 +713,7 @@ test('Planejamento do Cenário carrega o rascunho compartilhado e grava alteraç
       body: { classList: { contains: () => false } }
     },
     window: { location: { href: 'http://localhost/fid-scenario-planning.html' }, history: { replaceState() {} } },
-    canAccess: (...args) => args.join('/') === 'PLANEJAMENTO/SALVAR_CENARIO/10/SIMULADOR_FID',
+    canAccess: (...args) => args.join('/') === 'ENGENHARIA/SALVAR_CENARIO/10/SIMULADOR_FID',
     getJson: async () => ({ item: { ...scenario, canEdit } }),
     async fetch(url, { method, body }) {
       if (method === 'GET') {

@@ -1,4 +1,4 @@
-import { initializeAuthenticatedPage, redirectToLogin } from './auth-session.js';
+import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
 import { replaceLocalIcons } from './icons.js';
 import {
   STATUS,
@@ -44,6 +44,30 @@ let disposed = false;
 let selectedCompareIds = new Set();
 let initializedSelection = false;
 let selectedPlantId = null;
+let editingUnit = null;
+let savingHours = false;
+let transientNotice = '';
+let transientNoticeTimer = null;
+
+function canEditPlant(plantId) {
+  return canAccess('ENGENHARIA', 'EDITAR_HORAS', plantId, 'FATOR_UTILIZACAO_UGS');
+}
+
+function showTransientNotice(message) {
+  transientNotice = message;
+  clearTimeout(transientNoticeTimer);
+  const fb = $('#ug-feedback');
+  if (fb) {
+    fb.textContent = message;
+    fb.classList.add('is-success');
+    fb.hidden = false;
+  }
+  transientNoticeTimer = setTimeout(() => {
+    transientNotice = '';
+    if (fb) fb.classList.remove('is-success');
+    renderConnection();
+  }, 5000);
+}
 
 function filters() {
   return {
@@ -112,6 +136,13 @@ function renderConnection() {
     ? 'Não foi possível atualizar. Os últimos valores continuam visíveis.'
     : data.sourceError || (fresh ? '' : 'Valores preservados até a última cobertura confirmada.');
   const fb = $('#ug-feedback');
+  if (transientNotice && !failures && !data.sourceError) {
+    fb.textContent = transientNotice;
+    fb.classList.add('is-success');
+    fb.hidden = false;
+    return;
+  }
+  fb.classList.remove('is-success');
   fb.textContent = msg;
   fb.hidden = !msg;
 }
@@ -292,6 +323,11 @@ function renderUnitGaugeCard(unit) {
     ? `<p class="ug-factor-warning">${esc(ISSUES[unit.factorIssue] || 'Revise a configuração.')}</p>`
     : '';
 
+  const canEdit = canEditPlant(unit.plantId);
+  const editBtnHtml = canEdit
+    ? `<button type="button" class="ug-unit-edit-btn" data-edit-unit="${esc(unit.unitId)}" title="Ajustar horímetro e horas em operação manualmente">Ajustar horas</button>`
+    : '';
+
   return `
     <article data-unit-id="${esc(unit.unitId)}" class="ug-unit-card ${esc(unit.status)}">
       <div class="ug-unit-top">
@@ -326,17 +362,20 @@ function renderUnitGaugeCard(unit) {
         </div>
       </div>
       ${issueHtml}
-      <details class="ug-unit-details" data-unit-id="${esc(unit.unitId)}">
-        <summary>Detalhes técnicos e tag PI ▾</summary>
-        <dl>
-          <dt>Referência MPP2/Mod.</dt><dd>${esc(unit.reference ? unit.reference.split('-').reverse().join('/') : 'Não cadastrada')}</dd>
-          <dt>Horas desde referência</dt><dd>${fmt(unit.totalHours)} h</dd>
-          <dt>Sessão PI (operação)</dt><dd>${fmt(unit.seconds ? unit.seconds.operacao / 3600 : null)} h</dd>
-          <dt>Estado desde</dt><dd>${esc(formatDateTime(unit.stateSince))}</dd>
-          <dt>Cobertura coleta</dt><dd>${esc(formatDateTime(unit.coveredUntil))}</dd>
-          <dt>Tag PI</dt><dd>${esc(unit.tag || 'Sem associação')}</dd>
-        </dl>
-      </details>
+      <div class="ug-unit-foot">
+        <details class="ug-unit-details" data-unit-id="${esc(unit.unitId)}">
+          <summary>Detalhes técnicos e tag PI ▾</summary>
+          <dl>
+            <dt>Referência MPP2/Mod.</dt><dd>${esc(unit.reference ? unit.reference.split('-').reverse().join('/') : 'Não cadastrada')}</dd>
+            <dt>Horas desde referência</dt><dd>${fmt(unit.totalHours)} h</dd>
+            <dt>Sessão PI (operação)</dt><dd>${fmt(unit.seconds ? unit.seconds.operacao / 3600 : null)} h</dd>
+            <dt>Estado desde</dt><dd>${esc(formatDateTime(unit.stateSince))}</dd>
+            <dt>Cobertura coleta</dt><dd>${esc(formatDateTime(unit.coveredUntil))}</dd>
+            <dt>Tag PI</dt><dd>${esc(unit.tag || 'Sem associação')}</dd>
+          </dl>
+        </details>
+        ${editBtnHtml}
+      </div>
     </article>
   `;
 }
@@ -580,6 +619,161 @@ async function init() {
     render();
   });
 
+function updateHoursPreview() {
+  const preview = $('#ug-edit-factor-preview');
+  const opInput = $('#ug-edit-operating');
+  if (!preview || !editingUnit) return;
+  const total = Number(editingUnit.totalHours);
+  if (!Number.isFinite(total) || total <= 0 || opInput.disabled || opInput.value.trim() === '') {
+    preview.hidden = true;
+    return;
+  }
+  const op = Number(opInput.value);
+  if (!Number.isFinite(op) || op < 0) {
+    preview.hidden = true;
+    return;
+  }
+  const exceeded = op > total + 0.01;
+  const ratio = Math.max(0.0001, Math.min(1, op / total));
+  preview.hidden = false;
+  preview.className = `ug-hours-preview${exceeded ? ' is-error' : ''}`;
+  preview.textContent = exceeded
+    ? `Valor acima das horas totais desde a referência (${fmt(total, 2)} h).`
+    : `Fator de utilização resultante: ${pct(ratio, 2)} (${fmt(op, 2)} h ÷ ${fmt(total, 2)} h)`;
+}
+
+function openHoursDialog(unitId) {
+  const unit = data?.units?.find((row) => String(row.unitId) === String(unitId));
+  if (!unit || !canEditPlant(unit.plantId)) return;
+  editingUnit = unit;
+  const dialog = $('#ug-hours-dialog');
+  const horInput = $('#ug-edit-horimeter');
+  const opInput = $('#ug-edit-operating');
+  const opHelp = $('#ug-edit-operating-help');
+  const statusEl = $('#ug-hours-status');
+
+  $('#ug-hours-dialog-title').textContent = `${unit.unitName} — ${unit.plantName}`;
+  const refLabel = unit.reference ? unit.reference.split('-').reverse().join('/') : 'Não cadastrada';
+  const totalLabel = unit.totalHours != null ? `${fmt(unit.totalHours, 2)} h` : '—';
+  $('#ug-hours-meta').innerHTML = `
+    <span><strong>Modo:</strong> ${esc(unit.mode || 'MANUAL')}</span>
+    <span><strong>Ref. MPP2/Mod.:</strong> ${esc(refLabel)}</span>
+    <span><strong>Horas totais:</strong> ${esc(totalLabel)}</span>
+  `;
+
+  horInput.value = unit.horimeter != null && Number.isFinite(Number(unit.horimeter))
+    ? Number(unit.horimeter).toFixed(2)
+    : '';
+
+  const hasTotal = Number.isFinite(Number(unit.totalHours)) && Number(unit.totalHours) > 0;
+  opInput.disabled = !hasTotal;
+  if (hasTotal) {
+    opInput.max = String(Number(unit.totalHours).toFixed(2));
+    opInput.value = unit.operatingHours != null && Number.isFinite(Number(unit.operatingHours))
+      ? Number(unit.operatingHours).toFixed(2)
+      : '';
+    opHelp.textContent = `Máximo permitido: ${fmt(unit.totalHours, 2)} h. Recalcula o fator de utilização automaticamente.`;
+  } else {
+    opInput.removeAttribute('max');
+    opInput.value = '';
+    opHelp.textContent = 'Cadastre uma data de referência MPP2/Modernização para ajustar horas em operação.';
+  }
+
+  statusEl.hidden = true;
+  statusEl.textContent = '';
+  updateHoursPreview();
+  if (!dialog.open) dialog.showModal();
+  horInput.focus();
+}
+
+function closeHoursDialog() {
+  if (savingHours) return;
+  const dialog = $('#ug-hours-dialog');
+  if (dialog?.open) dialog.close();
+  editingUnit = null;
+}
+
+async function submitHoursAdjustment(event) {
+  event.preventDefault();
+  if (savingHours || !editingUnit) return;
+  const horInput = $('#ug-edit-horimeter');
+  const opInput = $('#ug-edit-operating');
+  const statusEl = $('#ug-hours-status');
+  const saveBtn = $('#btn-ug-hours-save');
+
+  const payload = {};
+  if (horInput.value.trim() !== '') {
+    const val = Number(horInput.value);
+    if (!Number.isFinite(val) || val < 0 || val > 2000000) {
+      statusEl.textContent = 'Informe um horímetro válido (entre 0 e 2.000.000 h).';
+      statusEl.hidden = false;
+      horInput.focus();
+      return;
+    }
+    payload.horimeter = val;
+  }
+  if (!opInput.disabled && opInput.value.trim() !== '') {
+    const val = Number(opInput.value);
+    const maxHours = Number(editingUnit.totalHours);
+    if (!Number.isFinite(val) || val < 0) {
+      statusEl.textContent = 'Informe um valor válido de horas em operação (>= 0).';
+      statusEl.hidden = false;
+      opInput.focus();
+      return;
+    }
+    if (Number.isFinite(maxHours) && val > maxHours + 0.01) {
+      statusEl.textContent = `Horas em operação não podem ultrapassar ${fmt(maxHours, 2)} h.`;
+      statusEl.hidden = false;
+      opInput.focus();
+      return;
+    }
+    payload.operatingHours = val;
+  }
+  if (payload.horimeter === undefined && payload.operatingHours === undefined) {
+    statusEl.textContent = 'Informe ao menos um valor de horas para salvar.';
+    statusEl.hidden = false;
+    return;
+  }
+
+  savingHours = true;
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Salvando...';
+  statusEl.hidden = true;
+  try {
+    const response = await fetch(`/api/ug-realtime/units/${encodeURIComponent(editingUnit.unitId)}/hours`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (response.status === 401) {
+      disposed = true;
+      redirectToLogin();
+      return;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.error || 'Não foi possível salvar o ajuste manual de horas.');
+    }
+    if (result.item && data?.units) {
+      const idx = data.units.findIndex((row) => String(row.unitId) === String(result.item.unitId));
+      if (idx >= 0) data.units[idx] = result.item;
+    }
+    const label = `${editingUnit.unitName} (${editingUnit.plantName})`;
+    savingHours = false;
+    closeHoursDialog();
+    render();
+    showTransientNotice(`Horas ajustadas manualmente para ${label}.`);
+  } catch (error) {
+    statusEl.textContent = error.message || 'Erro ao salvar ajuste.';
+    statusEl.hidden = false;
+  } finally {
+    savingHours = false;
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Salvar ajuste';
+  }
+}
+
   $('#ug-polos').addEventListener('click', (event) => {
     const card = event.target.closest('[data-select-plant]');
     if (!card) return;
@@ -594,6 +788,21 @@ async function init() {
     }
     render();
   });
+
+  $('#ug-detail-units').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-edit-unit]');
+    if (!btn) return;
+    openHoursDialog(btn.dataset.editUnit);
+  });
+
+  $('#btn-ug-hours-close')?.addEventListener('click', closeHoursDialog);
+  $('#btn-ug-hours-cancel')?.addEventListener('click', closeHoursDialog);
+  $('#ug-hours-dialog')?.addEventListener('cancel', (event) => {
+    if (savingHours) event.preventDefault();
+    else editingUnit = null;
+  });
+  $('#ug-edit-operating')?.addEventListener('input', updateHoursPreview);
+  $('#ug-hours-form')?.addEventListener('submit', submitHoursAdjustment);
 
   $('#ug-refresh').addEventListener('click', () => {
     clearTimeout(timer);

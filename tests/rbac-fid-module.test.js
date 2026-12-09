@@ -13,8 +13,29 @@ test('migration 009 cria o módulo Simulador FID com as três permissões e perf
   for (const profile of ['SIMULADOR', 'PUBLICADOR_FID']) assert.match(sql, new RegExp(`'${profile}'`));
 });
 
-test('API e tela do Simulador FID avaliam salvar/efetivar no módulo SIMULADOR_FID', () => {
+test('migration 021 cria a aplicação Engenharia com os módulos Simulador FID e Lakehouse', () => {
+  const sql = read('backend/migrations/021_create_engenharia_application.sql');
+  for (const token of [
+    "'ENGENHARIA'",
+    "'SIMULADOR_FID'",
+    "'LAKEHOUSE'",
+    "'VISUALIZAR'",
+    "'SALVAR_CENARIO'",
+    "'GRAVAR_PRODUCAO'",
+    "'SAUDE_PI_MDM'",
+    "'GERENCIAR_CATALOGO'",
+    "'LAKEHOUSE_DADOS'",
+    "'ADMINISTRAR_LAKEHOUSE'",
+    "'SIMULADOR'",
+    "'PUBLICADOR_FID'"
+  ]) {
+    assert.match(sql, new RegExp(token));
+  }
+});
+
+test('API e tela do Simulador FID avaliam salvar/efetivar em ENGENHARIA/SIMULADOR_FID', () => {
   const controller = read('backend/controllers/dashboardController.js');
+  assert.match(controller, /const FID_APP = 'ENGENHARIA'/);
   assert.match(controller, /const FID_MODULE = 'SIMULADOR_FID'/);
   assert.doesNotMatch(controller, /'(?:SALVAR_CENARIO|GRAVAR_PRODUCAO)'\s*\)/, 'toda checagem deve informar o módulo');
   const page = read('public/js/fid-simulator.js');

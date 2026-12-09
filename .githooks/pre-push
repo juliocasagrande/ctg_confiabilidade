@@ -21,7 +21,7 @@ if [ "$REMOTE_NAME" = "origin" ]; then
       ;;
   esac
   case "$PUSH_URLS" in
-    *"https://github.com/juliocasagrande/reliability_dashboard"*) ;;
+    *"https://github.com/juliocasagrande/ctg_confiabilidade"*) ;;
     *)
       echo "ERRO: origin não possui pushurl do GitHub. Execute: node scripts/setup-git-remotes.js" >&2
       exit 1

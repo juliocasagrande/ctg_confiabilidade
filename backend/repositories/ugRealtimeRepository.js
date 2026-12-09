@@ -30,4 +30,82 @@ async function savePiReadings(items) {
       AND (G.CHT_ATUAL IS NULL OR U.horimeter >= G.CHT_ATUAL);
   `);
 }
-module.exports = { savePiReadings };
+
+/** Persiste ajuste manual de horímetro (CHT_ATUAL) e/ou horas em operação (fator e baseline PI). */
+async function saveManualHoursAdjustment({
+  unitId,
+  mode = 'MANUAL',
+  hasHorimeter = false,
+  horimeter = null,
+  updateConfig = false,
+  factor = null,
+  piFactor = null,
+  baseline = undefined,
+  coveredAt = null,
+  actorId = null
+}) {
+  const pool = await getPool();
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    if (hasHorimeter && horimeter != null) {
+      await new sql.Request(transaction)
+        .input('unitId', sql.Int, Number(unitId))
+        .input('horimeter', sql.Float, Number(horimeter))
+        .query(`
+          UPDATE dbo.ENG_UGS
+          SET CHT_ATUAL = @horimeter
+          WHERE UG_COD = @unitId;
+        `);
+    }
+
+    if (updateConfig) {
+      const hasFactor = factor != null && Number.isFinite(Number(factor));
+      const hasPiFactor = piFactor != null && Number.isFinite(Number(piFactor));
+      const baselineProvided = baseline !== undefined;
+      const baselineJson = baseline == null ? null : JSON.stringify(baseline);
+
+      await new sql.Request(transaction)
+        .input('unitId', sql.Int, Number(unitId))
+        .input('mode', sql.VarChar(10), String(mode || 'MANUAL').toUpperCase())
+        .input('hasFactor', sql.Bit, hasFactor ? 1 : 0)
+        .input('factor', sql.Decimal(6, 4), hasFactor ? Number(factor) : 1.0)
+        .input('hasPiFactor', sql.Bit, hasPiFactor ? 1 : 0)
+        .input('piFactor', sql.Decimal(6, 4), hasPiFactor ? Number(piFactor) : null)
+        .input('baselineProvided', sql.Bit, baselineProvided ? 1 : 0)
+        .input('baselineJson', sql.NVarChar(sql.MAX), baselineJson)
+        .input('coveredAt', sql.DateTime2, coveredAt ? new Date(coveredAt) : null)
+        .input('actorId', sql.BigInt, actorId != null && Number.isFinite(Number(actorId)) ? Number(actorId) : null)
+        .query(`
+          MERGE dbo.PLAN_MPP_CONFIG_UG WITH (HOLDLOCK) AS T
+          USING (SELECT @unitId AS UG_ID) AS S ON T.UG_ID = S.UG_ID
+          WHEN MATCHED THEN
+            UPDATE SET
+              FATOR_UTILIZACAO = CASE WHEN @hasFactor = 1 THEN @factor ELSE T.FATOR_UTILIZACAO END,
+              FATOR_PI = CASE WHEN @hasPiFactor = 1 THEN @piFactor ELSE T.FATOR_PI END,
+              PI_BASELINE_JSON = CASE WHEN @baselineProvided = 1 THEN @baselineJson ELSE T.PI_BASELINE_JSON END,
+              PI_ATUALIZADO_EM = CASE WHEN @coveredAt IS NOT NULL THEN @coveredAt ELSE T.PI_ATUALIZADO_EM END,
+              ALTERADO_POR = @actorId,
+              ALTERADO_EM = SYSUTCDATETIME()
+          WHEN NOT MATCHED THEN
+            INSERT (UG_ID, FATOR_UTILIZACAO, MODO_CALCULO, FATOR_PI, PI_ATUALIZADO_EM, PI_BASELINE_JSON, ALTERADO_POR)
+            VALUES (
+              @unitId,
+              @factor,
+              @mode,
+              CASE WHEN @hasPiFactor = 1 THEN @piFactor ELSE NULL END,
+              @coveredAt,
+              CASE WHEN @baselineProvided = 1 THEN @baselineJson ELSE NULL END,
+              @actorId
+            );
+        `);
+    }
+
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback().catch(() => {});
+    throw error;
+  }
+}
+
+module.exports = { savePiReadings, saveManualHoursAdjustment };

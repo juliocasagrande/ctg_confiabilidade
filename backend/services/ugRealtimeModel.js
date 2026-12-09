@@ -77,4 +77,113 @@ function calculatePiFactor(unit, reading, snapshot) {
     : currentHorimeter;
   return { factor: safeFactor, baseline, operatingHours, totalHours, horimeter: nextHorimeter, gapSeconds, issue: null };
 }
-module.exports = { referenceDate, matchUnit, calculatePiFactor, counters };
+
+/** Valida e prepara o ajuste manual de horímetro e/ou horas em operação desde a referência. */
+function buildManualHoursAdjustment(unit, input = {}, snapshot = null, reading = null) {
+  const hasHorimeter = input.horimeter !== undefined && input.horimeter !== null && input.horimeter !== '';
+  const hasOperatingHours = input.operatingHours !== undefined && input.operatingHours !== null && input.operatingHours !== '';
+  if (!hasHorimeter && !hasOperatingHours) {
+    throw Object.assign(new Error('Informe ao menos um valor de horas para ajustar.'), { statusCode: 400 });
+  }
+
+  const current = calculatePiFactor(unit, reading, snapshot);
+  const covered = Number(snapshot?.covered_until);
+  const liveCounters = counters(reading);
+  const hasLiveSnapshot = Boolean(reading && liveCounters && snapshot?.connection === 'live' && Number.isFinite(covered));
+  const asOfIso = hasLiveSnapshot
+    ? new Date(covered * 1000).toISOString().slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const reference = referenceDate(unit, asOfIso);
+  const referenceSeconds = reference ? Date.parse(reference + 'T00:00:00Z') / 1000 : NaN;
+
+  let nextHorimeter = current.horimeter ?? (Number.isFinite(Number(unit.horimetroAtual)) ? Number(unit.horimetroAtual) : null);
+  if (hasHorimeter) {
+    const parsedHorimeter = Number(input.horimeter);
+    if (!Number.isFinite(parsedHorimeter) || parsedHorimeter < 0 || parsedHorimeter > 2000000) {
+      throw Object.assign(new Error('Informe um horímetro válido (entre 0 e 2.000.000 h).'), { statusCode: 400 });
+    }
+    nextHorimeter = Number(parsedHorimeter.toFixed(2));
+  }
+
+  let nextOperatingHours = current.operatingHours;
+  let nextFactor = null;
+  let totalHoursForCalc = Number.isFinite(current.totalHours) && current.totalHours > 0
+    ? current.totalHours
+    : (Number.isFinite(referenceSeconds) ? (Date.now() / 1000 - referenceSeconds) / 3600 : null);
+
+  if (hasOperatingHours) {
+    const parsedOp = Number(input.operatingHours);
+    if (!Number.isFinite(parsedOp) || parsedOp < 0) {
+      throw Object.assign(new Error('Informe um valor válido de horas em operação (maior ou igual a zero).'), { statusCode: 400 });
+    }
+    if (!Number.isFinite(totalHoursForCalc) || totalHoursForCalc <= 0) {
+      throw Object.assign(new Error('Não é possível ajustar horas em operação sem data de referência MPP2/Modernização cadastrada.'), { statusCode: 400 });
+    }
+    if (parsedOp > totalHoursForCalc + 0.01) {
+      throw Object.assign(new Error('As horas em operação não podem ultrapassar as horas totais desde a referência.'), { statusCode: 400 });
+    }
+    nextOperatingHours = Number(Math.min(parsedOp, totalHoursForCalc).toFixed(2));
+    nextFactor = Number(Math.max(0.0001, Math.min(1, nextOperatingHours / totalHoursForCalc)).toFixed(4));
+  }
+
+  let updateConfig = hasOperatingHours;
+  let factorToPersist = hasOperatingHours ? nextFactor : null;
+  let piFactorToPersist = null;
+  let nextBaseline = undefined;
+  let coveredAt = null;
+
+  if (unit.modoCalculo === 'PI') {
+    updateConfig = true;
+    if (hasLiveSnapshot && reference && Number.isFinite(referenceSeconds) && covered > referenceSeconds) {
+      const liveTotalHours = (covered - referenceSeconds) / 3600;
+      const effOp = hasOperatingHours
+        ? Math.min(nextOperatingHours, liveTotalHours)
+        : (Number.isFinite(current.operatingHours)
+            ? current.operatingHours
+            : (unit.fatorPi ?? unit.fatorUtilizacao ?? 1) * liveTotalHours);
+      const effFactor = hasOperatingHours
+        ? nextFactor
+        : Number(Math.max(0.0001, Math.min(1, effOp / liveTotalHours)).toFixed(4));
+      nextBaseline = {
+        version: 1,
+        reference,
+        tag: reading.tag,
+        started: snapshot.started,
+        covered,
+        seconds: liveCounters,
+        operatingHours: Number(effOp.toFixed(4)),
+        baseHorimeter: nextHorimeter
+      };
+      coveredAt = new Date(covered * 1000).toISOString();
+      piFactorToPersist = effFactor;
+      if (hasOperatingHours) factorToPersist = effFactor;
+    } else if (hasOperatingHours) {
+      nextBaseline = null;
+      piFactorToPersist = nextFactor;
+      coveredAt = new Date().toISOString();
+    } else if (unit.piBaseline && !unit.piBaseline.invalid) {
+      nextBaseline = { ...unit.piBaseline, baseHorimeter: nextHorimeter };
+      piFactorToPersist = unit.fatorPi ?? unit.fatorUtilizacao ?? null;
+      coveredAt = unit.piUpdatedAt || null;
+    } else {
+      updateConfig = false;
+    }
+  }
+
+  return {
+    unitId: unit.unitId,
+    mode: unit.modoCalculo || 'MANUAL',
+    hasHorimeter,
+    horimeter: hasHorimeter ? nextHorimeter : null,
+    hasOperatingHours,
+    operatingHours: nextOperatingHours,
+    totalHours: totalHoursForCalc,
+    updateConfig,
+    factor: factorToPersist,
+    piFactor: piFactorToPersist,
+    baseline: nextBaseline,
+    coveredAt
+  };
+}
+
+module.exports = { referenceDate, matchUnit, calculatePiFactor, counters, buildManualHoursAdjustment };

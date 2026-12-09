@@ -4,7 +4,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const REMOTES = {
   gitea: 'http://jupfpeamon:3000/masilva/Reliability_Dashboard',
-  github: 'https://github.com/juliocasagrande/reliability_dashboard'
+  github: 'https://github.com/juliocasagrande/ctg_confiabilidade'
 };
 
 function git(args, { allowFail = false } = {}) {
@@ -25,7 +25,7 @@ function git(args, { allowFail = false } = {}) {
  * Configura de forma idempotente o padrão permanente de dual-push simultâneo:
  *  - origin (fetch: Gitea interno; push: Gitea interno + GitHub simultaneamente)
  *  - gitea  (http://jupfpeamon:3000/masilva/Reliability_Dashboard)
- *  - github (https://github.com/juliocasagrande/reliability_dashboard)
+ *  - github (https://github.com/juliocasagrande/ctg_confiabilidade)
  *  - core.hooksPath = .githooks (garante verificação de dual-push e proteção de .env em commits futuros)
  */
 function setupDualRemotes({ quiet = false } = {}) {

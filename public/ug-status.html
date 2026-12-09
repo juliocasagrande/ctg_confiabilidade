@@ -18,11 +18,11 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/ug-status.css?v=20261204-2" />
+    <link rel="stylesheet" href="/css/ug-status.css?v=20261209-2" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/ug-status.js?v=20261204-2"></script>
+    <script type="module" src="/js/ug-status.js?v=20261209-1"></script>
   </head>
   <body class="planning-body ug-status-body">
     <div class="app-shell">
@@ -40,7 +40,7 @@
             <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
             <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
             <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-            <div class="sim-nav-group" data-access-application="PLANEJAMENTO">
+            <div class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
               <div class="sim-nav-row">
                 <a class="nav-item sim-nav-parent" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
                 <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador FID" aria-label="Expandir páginas do Simulador FID"><i class="sim-nav-chevron" data-local-icon="chevron-down"></i></button>
@@ -70,6 +70,22 @@
                     <span>Usina (abrir UGs)</span>
                     <select id="ug-plant"><option value="">Visão consolidada por UHE</option></select>
                   </label>
+            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
+              <div class="sim-nav-row">
+                <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
+                  ><i data-local-icon="workflow"></i><span>Lakehouse</span></a
+                >
+                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="lakehouse-nav-submenu" title="Expandir subpáginas do Lakehouse" aria-label="Expandir subpáginas do Lakehouse">
+                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
+                </button>
+              </div>
+              <div class="sim-submenu" id="lakehouse-nav-submenu" hidden>
+                <a hidden class="sim-submenu-link" href="/lakehouse-health.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="SAUDE_PI_MDM"><i data-local-icon="circle-check-big"></i><span>Saúde PI &amp; MDM</span></a>
+                <a class="sim-submenu-link" href="/lakehouse-analysis.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estática</span></a>
+                <a hidden class="sim-submenu-link" href="/lakehouse-data.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="cpu"></i><span>Lakehouse &amp; Dados</span></a>
+                <a hidden class="sim-submenu-link" href="/lakehouse-api.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="file-text"></i><span>API de leitura</span></a>
+              </div>
+            </div>
                 </div>
                 <div class="ug-sb-section">
                   <span class="ug-sb-section-title">Monitoramento PI</span>
@@ -188,5 +204,34 @@
         </section>
       </main>
     </div>
+
+    <dialog class="ug-hours-dialog" id="ug-hours-dialog" aria-labelledby="ug-hours-dialog-title">
+      <div class="ug-hours-dialog-head">
+        <div>
+          <span class="ug-eyebrow">CONFIGURAÇÃO · AJUSTE MANUAL DE HORAS</span>
+          <h2 id="ug-hours-dialog-title">Ajustar horas da UG</h2>
+        </div>
+        <button type="button" class="ug-btn-ghost ug-hours-close" id="btn-ug-hours-close">Fechar</button>
+      </div>
+      <div class="ug-hours-meta" id="ug-hours-meta"></div>
+      <form class="ug-hours-form" id="ug-hours-form" novalidate>
+        <label class="ug-hours-field">
+          <span>Horímetro atual (h)</span>
+          <input id="ug-edit-horimeter" name="horimeter" type="number" step="0.01" min="0" max="2000000" placeholder="Ex.: 48250.50" />
+          <small>Atualiza o horímetro cadastrado (<code>CHT_ATUAL</code>) e realinha a base do PI quando aplicável.</small>
+        </label>
+        <label class="ug-hours-field">
+          <span>Horas em operação desde a referência (h)</span>
+          <input id="ug-edit-operating" name="operatingHours" type="number" step="0.01" min="0" placeholder="Ex.: 12400.00" />
+          <small id="ug-edit-operating-help">Recalcula automaticamente o fator de utilização com base nas horas desde MPP2/Modernização.</small>
+        </label>
+        <div class="ug-hours-preview" id="ug-edit-factor-preview" hidden></div>
+        <p class="ug-hours-status" id="ug-hours-status" role="alert" hidden></p>
+        <div class="ug-hours-actions">
+          <button type="button" class="ug-btn-ghost" id="btn-ug-hours-cancel">Cancelar</button>
+          <button type="submit" class="ug-btn-primary" id="btn-ug-hours-save">Salvar ajuste</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

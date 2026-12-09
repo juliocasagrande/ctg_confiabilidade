@@ -3,21 +3,29 @@ import { bindGlobalModalEnterConfirm } from './ui-feedback.mjs?v=20261207-3';
 
 let currentUser = null;
 /** Consulta a fotografia da sessão; o servidor revalida permissões a cada operação. */
-export function canAccess(application, permission='VISUALIZAR', plantId=null, module='GERAL') {
+export function canAccess(application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
   if (currentUser?.admin) return true;
   const rows = currentUser?.access?.permissions || [];
-  if (permission!=='VISUALIZAR') return rows.some(row=>row.application===application && row.permission===permission &&
-    (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId)) && canAccess(application,'VISUALIZAR',row.plantId,row.module));
-  return rows.some(row=>row.application===application && row.permission==='VISUALIZAR' &&
-    (module==null || row.module===module) && (plantId==null || String(row.plantId)===String(plantId)));
+  if (permission !== 'VISUALIZAR') {
+    return rows.some(row => row.application === application && row.permission === permission &&
+      (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId)) &&
+      canAccess(application, 'VISUALIZAR', row.plantId, row.module));
+  }
+  return rows.some(row => row.application === application && row.permission === 'VISUALIZAR' &&
+    (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId)));
 }
 const NAV_APPLICATIONS = [
-  ['a[href^="/ug-status.html"],a[href^="/planning.html"],a[href^="/availability.html"],a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]','PLANEJAMENTO'],
-  ['a[href^="/forced-outages.html"]','FORCED_OUTAGES'],
-  ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]','KPIS'],
-  ['a[href^="/risks.html"]','CONTROLE_RISCOS'],
-  ['a[title="Rotas MDM"],a[data-access-application="ROTEWEB"]','ROTEWEB'],
-  ['a[title="Atividades da Preditiva"],a[data-access-application="PREDITIVA"]','PREDITIVA']
+  ['a[href^="/planning.html"],a[href^="/availability.html"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
+  ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
+  ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
+  ['a[href^="/forced-outages.html"]', 'FORCED_OUTAGES', null, 'VISUALIZAR'],
+  ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]', 'KPIS', null, 'VISUALIZAR'],
+  ['a[href^="/risks.html"]', 'CONTROLE_RISCOS', null, 'VISUALIZAR'],
+  ['a[title="Rotas MDM"],a[data-access-application="ROTEWEB"]', 'ROTEWEB', null, 'VISUALIZAR'],
+  ['a[title="Atividades da Preditiva"],a[data-access-application="PREDITIVA"]', 'PREDITIVA', null, 'VISUALIZAR'],
+  ['a[href^="/lakehouse.html"],a[href^="/lakehouse-analysis.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="LAKEHOUSE"]', 'ENGENHARIA', 'LAKEHOUSE', 'VISUALIZAR'],
+  ['a[href^="/lakehouse-health.html"],[data-access-application="ENGENHARIA"][data-access-permission="SAUDE_PI_MDM"]', 'ENGENHARIA', 'LAKEHOUSE', 'SAUDE_PI_MDM'],
+  ['a[href^="/lakehouse-data.html"],a[href^="/lakehouse-api.html"],[data-access-application="ENGENHARIA"][data-access-permission="LAKEHOUSE_DADOS"]', 'ENGENHARIA', 'LAKEHOUSE', 'LAKEHOUSE_DADOS']
 ];
 function syncNavSectionsVisibility() {
   document.querySelectorAll('.nav-section').forEach((section) => {
@@ -27,8 +35,14 @@ function syncNavSectionsVisibility() {
 }
 
 export function applyAccessVisibility() {
-  NAV_APPLICATIONS.forEach(([selector, application])=>document.querySelectorAll(selector).forEach(element=>{element.hidden=!canAccess(application,'VISUALIZAR',null,null);}));
-  document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element=>{element.hidden=!currentUser?.admin;});
+  NAV_APPLICATIONS.forEach(([selector, application, moduleCode, permission = 'VISUALIZAR']) => {
+    document.querySelectorAll(selector).forEach(element => {
+      element.hidden = !canAccess(application, permission, null, moduleCode);
+    });
+  });
+  document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element => {
+    element.hidden = !currentUser?.admin;
+  });
   syncNavSectionsVisibility();
 }
 
@@ -82,7 +96,7 @@ async function updateUserPhoto(user) {
   }
 }
 
-/** Vincula os botões de expansão do submenu de Simulador FID na barra lateral. */
+/** Vincula os botões de expansão dos submenus (Simulador FID e Lakehouse) na barra lateral. */
 function bindSimNavSubmenus() {
   document.querySelectorAll('[data-sim-submenu-toggle]').forEach((toggle) => {
     if (toggle.dataset.simBound === '1') return;
@@ -106,8 +120,8 @@ function bindSimNavSubmenus() {
 
 /** Consulta a sessão HttpOnly e atualiza os elementos de usuário presentes na tela. */
 export async function initializeAuthenticatedPage() {
-  NAV_APPLICATIONS.forEach(([selector])=>document.querySelectorAll(selector).forEach(element=>{element.hidden=true;}));
-  document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element=>{element.hidden=true;});
+  NAV_APPLICATIONS.forEach(([selector]) => document.querySelectorAll(selector).forEach(element => { element.hidden = true; }));
+  document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element => { element.hidden = true; });
   syncNavSectionsVisibility();
   bindSimNavSubmenus();
   bindGlobalModalEnterConfirm();
@@ -154,4 +168,3 @@ export async function initializeAuthenticatedPage() {
 
   return session.user;
 }
-

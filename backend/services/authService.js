@@ -147,7 +147,7 @@ async function createSessionToken(user) {
 }
 
 /** Verifica o JWT local e consulta o banco para aplicar bloqueios e ADMIN imediatamente. */
-async function verifySessionToken(token) {
+async function verifySessionToken(token, { includeSession = false } = {}) {
   if (!token) return null;
   const config = getAuthConfig();
   const { jwtVerify } = await getJose();
@@ -161,13 +161,20 @@ async function verifySessionToken(token) {
     if (!/^\d+$/.test(String(payload.sub || ''))) return null;
     const user = await findCurrentSessionUser(payload.sub, payload.jti);
     assertUserCanSignIn(user);
-    return toSessionUser(user);
+    const current = toSessionUser(user);
+    return includeSession ? { ...current, sessionId: payload.jti, sessionExpiresAt: payload.exp * 1000 } : current;
   } catch {
     return null;
   }
 }
 
+async function revalidateSessionUser(employeeId, sessionId) {
+  const user = await findCurrentSessionUser(employeeId, sessionId);
+  return user?.ssoEnabled && !user.blocked && user.employeeActive === true ? toSessionUser(user) : null;
+}
+
 module.exports = {
+  revalidateSessionUser,
   authenticateAzureUser,
   createSessionToken,
   verifySessionToken,

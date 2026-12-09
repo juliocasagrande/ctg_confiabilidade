@@ -299,10 +299,12 @@ test('Service Worker nunca intercepta APIs, MSAL bridge ou requisições externa
   });
   await sw.triggerInstall();
 
-  // Nunca intercepta /api/*, /blank.html, /sw.js, POST ou origens externas.
+  // Nunca intercepta /api/*, /lakehouse-api/*, /blank.html, /sw.js, POST ou origens externas.
   for (const request of [
     { url: 'https://dashboard.test/api/executive' },
     { url: 'https://dashboard.test/api/auth/session' },
+    { url: 'https://dashboard.test/lakehouse-api/api/telemetry/stream' },
+    { url: 'https://dashboard.test/lakehouse-api/api/assets' },
     { url: 'https://dashboard.test/blank.html', mode: 'navigate' },
     { url: 'https://dashboard.test/sw.js' },
     { url: 'https://dashboard.test/index.html', method: 'POST' },

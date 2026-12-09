@@ -2,7 +2,7 @@
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
-const { matchUnit, referenceDate, calculatePiFactor } = require('./ugRealtimeModel');
+const { matchUnit, referenceDate, calculatePiFactor, buildManualHoursAdjustment } = require('./ugRealtimeModel');
 const executeFile = promisify(execFile);
 const root = path.resolve(__dirname, '../..');
 const intervalMs = Math.max(15000, Math.min(300000, Number(process.env.PI_REALTIME_REFRESH_MS) || 30000));
@@ -12,6 +12,7 @@ const factorDeltaThreshold = Math.max(0.00001, Math.min(0.1, Number(process.env.
 const horimeterDeltaThreshold = Math.max(0.01, Math.min(100, Number(process.env.PI_SQL_HORIMETER_DELTA) || 0.25));
 
 let latest = null;
+let latestSnapshot = null;
 let inFlight = null;
 let timer = null;
 let attemptedAt = 0;
@@ -98,6 +99,7 @@ async function collect({ forcePersist = false } = {}) {
   let sourceError = null;
   try {
     snapshot = await readSnapshot();
+    latestSnapshot = snapshot;
     if (snapshot?.connection && snapshot.connection !== 'live') ensureCollectorRunning();
   } catch {
     ensureCollectorRunning();
@@ -204,8 +206,35 @@ async function getRealtimeStatus(allowedPlantIds = null) {
   const age = data.coveredUntil == null ? Infinity : Date.now() / 1000 - data.coveredUntil;
   return { ...data, units, connection: age > data.staleAfter ? (data.coveredUntil == null ? 'waiting' : 'stale') : data.connection };
 }
+
+/** Aplica ajuste manual de horas em uma UG, persiste no SQL e atualiza o estado em memória. */
+async function adjustUnitHours(unitId, payload = {}, authUser = null) {
+  const numericUnitId = Number(unitId);
+  if (!Number.isInteger(numericUnitId) || numericUnitId < 1) {
+    throw Object.assign(new Error('Unidade geradora inválida.'), { statusCode: 400 });
+  }
+  if (inFlight) await inFlight.catch(() => null);
+  const configuration = await getConfigurationCached();
+  const unit = (configuration.units || []).find(row => Number(row.unitId) === numericUnitId);
+  if (!unit) {
+    throw Object.assign(new Error('Unidade geradora não encontrada.'), { statusCode: 404 });
+  }
+  const snapshot = latestSnapshot || { units: [], connection: 'waiting', covered_until: null };
+  const reading = matchUnit(unit, snapshot.units || []);
+  const adjustment = buildManualHoursAdjustment(unit, payload, snapshot, reading);
+  const { saveManualHoursAdjustment } = require('../repositories/ugRealtimeRepository');
+  const actorId = authUser?.id != null && Number.isFinite(Number(authUser.id)) ? Number(authUser.id) : null;
+  await saveManualHoursAdjustment({ ...adjustment, actorId });
+  invalidateMppConfigCache();
+  attemptedAt = 0;
+  const refreshed = await collect({ forcePersist: false });
+  const updatedUnit = refreshed.units.find(row => Number(row.unitId) === numericUnitId) || null;
+  return { item: updatedUnit, adjustment };
+}
+
 module.exports = {
   getRealtimeStatus,
+  adjustUnitHours,
   startRealtimeUpdates,
   stopRealtimeUpdates,
   readSnapshot,

@@ -134,6 +134,16 @@ export async function openUserAccess(employeeId) {
     const allUhes = uheScope === "all";
     const grant = selected || inherited;
     const activeUhes = data.uhes.filter((uhe) => uhe.active);
+    const currentApp = data.applications.find((app) => same(app.id, applicationId));
+    const currentModule = data.modules.find((mod) => same(mod.id, moduleId));
+    const defaultModuleNotice =
+      currentApp?.code === "ENGENHARIA" && currentModule?.code === "SIMULADOR_FID"
+        ? "Padrão ativo para todos os usuários em todas as UHEs: Simulador de Cenários. Demais opções (como Efetivação de Cenários no Planejamento) são delegadas manualmente abaixo."
+        : currentApp?.code === "ENGENHARIA" && currentModule?.code === "LAKEHOUSE"
+          ? "Padrão ativo para todos os usuários em todas as UHEs: Supervisão e Análise Estática. Demais opções (Saúde PI & MDM, Catálogo ISA-95 e Lakehouse & Dados) são delegadas manualmente abaixo."
+          : currentApp?.code === "ENGENHARIA" && currentModule?.code === "FATOR_UTILIZACAO_UGS"
+            ? "Padrão ativo para todos os usuários em todas as UHEs: Supervisão (somente visualização). A opção Configuração (ajuste manual de horas) é delegada manualmente abaixo."
+            : "";
     dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">USUÁRIO E ACESSOS</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div>
       <button type="button" class="secondary-button" data-access-close>Fechar</button></header>
       <form class="user-account-form" aria-label="Conta de usuário">
@@ -187,6 +197,7 @@ export async function openUserAccess(employeeId) {
         '<li class="user-access-tree-empty">Nenhuma aplicação cadastrada.</li>'
       }</ul></section>
       <form class="user-access-form"><div class="user-access-list-heading"><h3>${allUhes ? "Acesso à página em todas as UHEs" : selected ? "Editar acesso" : "Configurar acesso do módulo"}</h3></div>
+      ${defaultModuleNotice ? `<p class="user-access-notice">${escape(defaultModuleNotice)}</p>` : ""}
       ${!moduleId ? '<p class="user-access-notice">Selecione um módulo na árvore para configurar o acesso.</p>' : ""}
       ${inherited ? '<p class="user-access-notice">Esta UHE possui acesso para toda a aplicação. Ao salvar, a configuração deste módulo/UHE passa a prevalecer sobre o acesso geral, inclusive bloqueio, atividade e validade. A concessão geral é preservada para os demais módulos.</p>' : ""}
       <fieldset ${data.user.hasAccount && moduleId ? "" : "disabled"}>

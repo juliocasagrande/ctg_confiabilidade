@@ -9,6 +9,7 @@ const { handleApiRequest } = require('./backend/controllers/dashboardController'
 const { handleAuthRequest, authenticateRequest, assertSameOrigin } = require('./backend/controllers/authController');
 const { getAuthConfig } = require('./backend/config/auth');
 const { authorizePage } = require('./backend/services/authorizationService');
+const LAKEHOUSE_PROXY_PREFIX = '/lakehouse-api';
 
 const { executiveCache, catalogCache, clearFidCaches } = require('./backend/services/readCache');
 const SERIALIZED_PAYLOAD_CACHE = new WeakMap();
@@ -37,6 +38,13 @@ const MIME_TYPES = {
 
 const COMPRESSIBLE_EXTENSIONS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg']);
 const PUBLIC_HTML_PAGES = new Set(['/login.html', '/blank.html', '/offline.html']);
+const LAKEHOUSE_SPA_PAGES = new Set([
+  '/lakehouse.html',
+  '/lakehouse-health.html',
+  '/lakehouse-analysis.html',
+  '/lakehouse-data.html',
+  '/lakehouse-api.html'
+]);
 const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|commit-planning|scenarios(?:\/\d+(?:\/collab\/patch)?)?))$/;
 const READ_ONLY_POST_ROUTES = new Set([
   '/api/mpp-scheduler/preview',
@@ -51,6 +59,22 @@ const CSP_POLICY = [
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "connect-src 'self' https://login.microsoftonline.com",
+  "frame-src 'self' https://login.microsoftonline.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+  "form-action 'self'"
+].join('; ');
+
+const LAKEHOUSE_CSP_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.gstatic.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://login.microsoftonline.com https://www.gstatic.com",
   "frame-src 'self' https://login.microsoftonline.com",
   "worker-src 'self'",
   "manifest-src 'self'",
@@ -173,6 +197,7 @@ function redirectToLogin(response, url) {
 function isProtectedPage(pathname) {
   const normalized = pathname.toLowerCase();
   if (normalized === '/') return true;
+  if (normalized === '/lakehouse' || normalized === '/lakehouse/') return true;
   if (normalized.endsWith('.html')) return !PUBLIC_HTML_PAGES.has(normalized);
   return false;
 }
@@ -182,6 +207,9 @@ function staticCacheControl(normalizedPath, extension) {
   if (extension === '.html') return 'no-store';
   const lower = normalizedPath.toLowerCase();
   if (lower === '/sw.js') return 'no-cache, must-revalidate';
+  if (lower.startsWith('/lakehouse/assets/')) {
+    return 'public, max-age=31536000, immutable';
+  }
   if (lower.startsWith('/vendor/') || lower.startsWith('/assets/pwa/')) {
     return 'public, max-age=604800, stale-while-revalidate=86400';
   }
@@ -193,7 +221,13 @@ function staticCacheControl(normalizedPath, extension) {
 
 /** Resolve e entrega arquivos públicos, impedindo acesso fora de /public (inclusive symlinks). */
 function serveStatic(requestPath, response, request) {
-  const normalizedPath = requestPath === '/' ? '/index.html' : requestPath;
+  const lowerPath = requestPath.toLowerCase();
+  const normalizedPath =
+    requestPath === '/'
+      ? '/index.html'
+      : LAKEHOUSE_SPA_PAGES.has(lowerPath) || lowerPath === '/lakehouse' || lowerPath === '/lakehouse/'
+        ? '/lakehouse/index.html'
+        : requestPath;
   const filePath = path.resolve(PUBLIC_DIR, `.${normalizedPath}`);
 
   if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
@@ -320,7 +354,7 @@ function serveStatic(requestPath, response, request) {
   deliver(filePath);
 }
 
-/** Servidor HTTP principal: roteia API e arquivos estáticos. */
+/** Servidor HTTP principal: roteia API, proxy Lakehouse e arquivos estáticos. */
 async function handleRequest(request, response) {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -349,6 +383,26 @@ async function handleRequest(request, response) {
     url.pathname = decoded.replace(/\/{2,}/g, '/');
   }
   catch { respondJson(response, 400, { error: 'Caminho inválido.' }); return; }
+
+  // Proxy autenticado e assinado (HMAC) para o backend Lakehouse (suporta JSON, XLSX e SSE)
+  if (url.pathname.startsWith(`${LAKEHOUSE_PROXY_PREFIX}/`)) {
+    try {
+      const { proxyLakehouseRequest } = require('./backend/services/lakehouseProxyService');
+      await proxyLakehouseRequest(request, response, url, respondJson);
+    } catch (error) {
+      console.error(`Falha no proxy Lakehouse ${url.pathname}:`, error.message);
+      const statusCode = error.statusCode || 500;
+      const message = statusCode < 500 ? error.message : 'Não foi possível consultar o serviço Lakehouse.';
+      if (!response.headersSent) respondJson(response, statusCode, { error: message });
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/lakehouse/access-token' || url.pathname === '/api/lakehouse/v1' || url.pathname.startsWith('/api/lakehouse/v1/')) {
+    const { handleLakehouseReadApi } = require('./backend/services/lakehouseReadApi');
+    await handleLakehouseReadApi(request, response, url, respondJson);
+    return;
+  }
 
   if (url.pathname.startsWith('/api/')) {
     try {
@@ -419,6 +473,11 @@ async function handleRequest(request, response) {
     return;
   }
 
+  const lowerPathname = url.pathname.toLowerCase();
+  if (LAKEHOUSE_SPA_PAGES.has(lowerPathname) || lowerPathname.startsWith('/lakehouse/')) {
+    response.setHeader('Content-Security-Policy', LAKEHOUSE_CSP_POLICY);
+  }
+
   if (isProtectedPage(url.pathname)) {
     try {
       const user = await authenticateRequest(request);
@@ -426,7 +485,11 @@ async function handleRequest(request, response) {
         redirectToLogin(response, url);
         return;
       }
-      await authorizePage(user, url.pathname);
+      const authTarget =
+        lowerPathname === '/lakehouse' || lowerPathname === '/lakehouse/'
+          ? '/lakehouse.html'
+          : url.pathname;
+      await authorizePage(user, authTarget);
     } catch (error) {
       if (error.statusCode === 403) {
         response.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });

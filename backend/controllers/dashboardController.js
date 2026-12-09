@@ -99,7 +99,7 @@ const {
   applyMppScheduleToPlanning
 } = require('../repositories/mppSchedulerRepository');
 
-const { getRealtimeStatus, invalidateMppConfigCache } = require('../services/ugRealtimeService');
+const { getRealtimeStatus, adjustUnitHours, invalidateMppConfigCache } = require('../services/ugRealtimeService');
 const { executiveCache, catalogCache } = require('../services/readCache');
 const DEFAULT_JSON_BODY_BYTES = 512 * 1024;
 const MAX_JSON_BODY_BYTES = 14 * 1024 * 1024;
@@ -697,19 +697,27 @@ async function getExecutiveDashboard(complexName = '') {
  * Roteia os endpoints de leitura do dashboard.
  * Retorna true quando a rota foi reconhecida.
  */
-/** Módulo RBAC do Simulador FID (salvar cenários e efetivar no planejamento real). */
+/** Aplicação e módulos RBAC de Engenharia (Simulador FID e Fator Utilização UGs). */
+const FID_APP = 'ENGENHARIA';
 const FID_MODULE = 'SIMULADOR_FID';
+const FATOR_UG_APP = 'ENGENHARIA';
+const FATOR_UG_MODULE = 'FATOR_UTILIZACAO_UGS';
 
 async function handleApiRequest(request, response, url, sendJson) {
-  const application = /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/fid-simulator(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)|^\/api\/ug-realtime(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
-    : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
-      : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
-        : (url.pathname === '/api/forecast' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
+  const isFidRoute = /^\/api\/fid-simulator(?:\/|$)/.test(url.pathname);
+  const isFatorUgRoute = /^\/api\/ug-realtime(?:\/|$)/.test(url.pathname);
+  const application = isFidRoute ? FID_APP
+    : isFatorUgRoute ? FATOR_UG_APP
+      : /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
+        : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
+          : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
+            : (url.pathname === '/api/forecast' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
+  const moduleCode = isFidRoute ? FID_MODULE : isFatorUgRoute ? FATOR_UG_MODULE : 'GERAL';
   let access = null;
   if (application) {
     access = await loadAuthorization(request.auth);
-    assertPermission(access,application);
-    if (url.searchParams.get('plant')) assertPermission(access,application,'VISUALIZAR',url.searchParams.get('plant'));
+    assertPermission(access, application, 'VISUALIZAR', null, moduleCode);
+    if (url.searchParams.get('plant')) assertPermission(access, application, 'VISUALIZAR', url.searchParams.get('plant'), moduleCode);
   }
   if (url.pathname === '/api/risks/form') {
     if (request.method === 'GET') {
@@ -844,8 +852,8 @@ async function handleApiRequest(request, response, url, sendJson) {
     }
     const lazySager = url.searchParams.get('lazySager') === '1';
     const opts = lazySager
-      ? { allowedPlantIds: allowedPlants(access, application), includeSager: false }
-      : { allowedPlantIds: allowedPlants(access, application) };
+      ? { allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE), includeSager: false }
+      : { allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) };
     const data = await getFidSimulatorData(opts);
     sendJson(response, 200, data, { cacheable: true });
     return true;
@@ -857,7 +865,7 @@ async function handleApiRequest(request, response, url, sendJson) {
       return true;
     }
     const data = await getFidSagerEvents({
-      allowedPlantIds: allowedPlants(access, application),
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE),
       plantId: url.searchParams.get('plant')
     });
     sendJson(response, 200, data, { cacheable: true });
@@ -871,7 +879,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     }
     const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
     const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
-    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application) });
+    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -916,7 +924,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     }
     const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
     const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
-    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application) });
+    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -959,7 +967,7 @@ async function handleApiRequest(request, response, url, sendJson) {
       return true;
     }
     const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
-    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application) });
+    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -995,7 +1003,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     const data = await listShareableUsers({
       authUser: request.auth,
       plantId: url.searchParams.get('plant'),
-      allowedPlantIds: allowedPlants(access, application)
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE)
     });
     sendJson(response, 200, data);
     return true;
@@ -1027,7 +1035,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   const scenarioSharesMatch = url.pathname.match(/^\/api\/fid-simulator\/scenarios\/(\d+)\/shares$/);
   if (scenarioSharesMatch) {
     if (request.method === 'GET') {
-      const data = await getScenarioShares(scenarioSharesMatch[1], request.auth, allowedPlants(access, application));
+      const data = await getScenarioShares(scenarioSharesMatch[1], request.auth, allowedPlants(access, application, 'VISUALIZAR', FID_MODULE));
       sendJson(response, 200, data);
       return true;
     }
@@ -1057,7 +1065,7 @@ async function handleApiRequest(request, response, url, sendJson) {
   if (scenarioCollabMatch) {
     const scenarioIdParam = scenarioCollabMatch[1];
     const collabAction = scenarioCollabMatch[2];
-    const viewPlants = allowedPlants(access, application);
+    const viewPlants = allowedPlants(access, application, 'VISUALIZAR', FID_MODULE);
     const hasSaveRbacForPlant = (plantId) => {
       if (typeof can === 'function') {
         return can(access, application, 'SALVAR_CENARIO', plantId, FID_MODULE);
@@ -1174,7 +1182,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     if (request.method === 'GET' && !scenarioMatch[1]) {
       const data = await listScenarios({
         authUser: request.auth,
-        allowedPlantIds: allowedPlants(access, application),
+        allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE),
         plantId: url.searchParams.get('plant'),
         includeEvents: url.searchParams.get('includeEvents') === '1'
       });
@@ -1184,7 +1192,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     if (request.method === 'GET' && scenarioMatch[1]) {
       const item = await getScenarioById(scenarioMatch[1], {
         authUser: request.auth,
-        allowedPlantIds: allowedPlants(access, application)
+        allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE)
       });
       sendJson(response, 200, { item });
       return true;
@@ -1225,13 +1233,27 @@ async function handleApiRequest(request, response, url, sendJson) {
     return true;
   }
 
+  const ugHoursMatch = url.pathname.match(/^\/api\/ug-realtime\/units\/(\d+)\/hours$/);
+  if (ugHoursMatch) {
+    if (request.method !== 'PUT') {
+      sendJson(response, 405, { error: 'O ajuste manual de horas aceita apenas PUT.' });
+      return true;
+    }
+    const unitId = Number(ugHoursMatch[1]);
+    await assertRecord(access, FATOR_UG_APP, 'EDITAR_HORAS', 'unit', unitId, FATOR_UG_MODULE);
+    const payload = await readJsonBody(request);
+    const result = await adjustUnitHours(unitId, payload, request.auth);
+    sendJson(response, 200, result);
+    return true;
+  }
+
   if (request.method !== 'GET') {
     sendJson(response, 405, { error: 'A API aceita apenas consultas GET.' });
     return true;
   }
 
   const routes = {
-    '/api/ug-realtime': () => getRealtimeStatus(allowedPlants(access, application)),
+    '/api/ug-realtime': () => getRealtimeStatus(allowedPlants(access, application, 'VISUALIZAR', FATOR_UG_MODULE)),
     '/api/risks': () => listRisks({ allowedPlantIds:allowedPlants(access,application), plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status'), specialty: url.searchParams.get('specialty') }),
     '/api/forecast': () => listForecast(url.searchParams.get('year'),allowedPlants(access,application)),
     '/api/id-ref-projection': () => getIdRefProjectionData({ allowedPlantIds: allowedPlants(access, application) }),
