@@ -143,16 +143,16 @@ def _record_model_run(model_id: int, row_count: int, publish_uri: str):
 def _get_s3_fs() -> s3fs.S3FileSystem:
     endpoint = os.getenv("MINIO_ENDPOINT", "minio:9000")
     return s3fs.S3FileSystem(
-        key=os.getenv("MINIO_ACCESS_KEY""),
-        secret=os.getenv("MINIO_SECRET_KEY""),
+        key=os.environ["MINIO_ACCESS_KEY"],
+        secret=os.environ["MINIO_SECRET_KEY"],
         client_kwargs={"endpoint_url": f"http://{endpoint}"},
     )
 
 
 def _get_duckdb_s3_conn() -> duckdb.DuckDBPyConnection:
     endpoint = os.getenv("MINIO_ENDPOINT", "minio:9000")
-    access_key = os.getenv("MINIO_ACCESS_KEY"")
-    secret_key = os.getenv("MINIO_SECRET_KEY"")
+    access_key = os.environ["MINIO_ACCESS_KEY"]
+    secret_key = os.environ["MINIO_SECRET_KEY"]
     use_ssl = os.getenv("MINIO_USE_SSL", "false").lower() == "true"
     threads = max(1, int(os.getenv("DUCKDB_THREADS", "4")))
     memory_limit = re.sub(r"[^0-9A-Za-z.]", "", os.getenv("DUCKDB_MEMORY_LIMIT", "1GB")) or "1GB"
