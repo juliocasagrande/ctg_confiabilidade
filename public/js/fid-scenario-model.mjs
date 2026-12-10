@@ -14,8 +14,11 @@ import {
   normalizarPeriodosReferencia,
   construirEdicoesPlano,
   resumirManutencaoSimulada,
-  ratearManutencaoSimulada
+  ratearManutencaoSimulada,
+  buildEventDaySlices,
+  resolveDayPriorityIntervals
 } from './fid-engine.mjs?v=20261204-5';
+import { normalizePartialSchedule } from './partial-schedule.mjs?v=20261209-1';
 
 export const MPP_ONLY_TYPES = new Set(['MPP0', 'MPP1', 'MPP2']);
 
@@ -123,7 +126,8 @@ export function normalizeScenarioEvent(ev = {}, { codCeg = null, fallbackMonth =
     data_inicio: dataInicio,
     data_fim: dataFim,
     classificacao: cls,
-    retorno_diario: Boolean(ev.retorno_diario),
+    retorno_diario: Boolean(ev.retorno_diario || ev.partial_schedule || ev.partialSchedule),
+    partial_schedule: normalizePartialSchedule(ev.partial_schedule ?? ev.partialSchedule),
     horas_brutas: optionalHours(ev.horas_brutas ?? ev.horas),
     expurgada: Boolean(ev.expurgada || expHoras > 0 || clsInfo?.expurgo_integral),
     expurgo_horas: expHoras > 0 ? expHoras : (clsInfo?.expurgo_integral ? 999999 : 0),
@@ -243,9 +247,7 @@ export function buildFilteredOfficialEditions(dados, {
   const mesMin = moverMes(base, 1);
   const mesMax = moverMes(base, horizonte);
   const ugsValidos = new Set(getUgsForCeg(dados, codCeg).map((g) => Number(g.ug)));
-  const diasBloqueio = new Map();
-  const diasHrd = new Map();
-  const diasHdce = new Map();
+  const dayIntervals = new Map();
   const extraPorMes = new Map();
   const avisos = [];
 
@@ -270,39 +272,36 @@ export function buildFilteredOfficialEditions(dados, {
       : durOriginal * taxaPadrao;
     if (!Number.isFinite(horasBrutasRaw) || horasBrutasRaw <= 0) continue;
 
-    const maxBrutasOriginal = durOriginal * 24;
-    const dur = horasBrutasRaw > maxBrutasOriginal + 1e-6
-      ? Math.max(durOriginal, Math.ceil(horasBrutasRaw / 24 - 1e-9))
-      : durOriginal;
-    const taxaDia = Math.min(24, horasBrutasRaw / dur);
+    const { slices } = buildEventDaySlices(ev, horasBrutasRaw, { expandirDuracaoFracionaria: true });
+    if (!slices.length) continue;
+
     let expRestante = Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0));
     const destExp = (ev.destino_expurgo === 'HDCE' || ev.destino_ons === 'HDCE') ? 'HDCE' : 'HRD';
+    const expPrio = destExp === 'HDCE' ? 3 : 2;
     const tipoUp = String(ev.campo_impacto || ev.tipo_manut || '').trim().toUpperCase();
     const campoImpacto = ['HDF', 'HEDF', 'HEDP'].includes(tipoUp) ? tipoUp : 'HDP';
 
-    for (let i = 0; i < dur; i += 1) {
-      const dt = new Date(dIni.getTime() + i * 86400000);
-      const diaIso = dt.toISOString().slice(0, 10);
+    for (let i = 0; i < slices.length; i += 1) {
+      const { diaIso, startH, hours } = slices[i];
       const mes = diaIso.slice(0, 7);
-      const expD = Math.min(taxaDia, expRestante);
-      const indD = Math.max(0, taxaDia - expD);
+      const expD = Math.min(hours, expRestante);
+      const indD = Math.max(0, hours - expD);
       expRestante = Math.max(0, expRestante - expD);
 
       if (mes < mesMin || mes > mesMax) continue;
 
       if (campoImpacto === 'HDP') {
         const chaveDia = `${ugNum}|${diaIso}`;
-        const bloqD = Math.min(24, expD + indD);
-        if (bloqD > (diasBloqueio.get(chaveDia) || 0)) {
-          diasBloqueio.set(chaveDia, bloqD);
+        let list = dayIntervals.get(chaveDia);
+        if (!list) {
+          list = [];
+          dayIntervals.set(chaveDia, list);
         }
-
-        if (aplicarExpurgos && expD > 0) {
-          if (destExp === 'HDCE') {
-            if (expD > (diasHdce.get(chaveDia) || 0)) diasHdce.set(chaveDia, Math.min(24, expD));
-          } else if (expD > (diasHrd.get(chaveDia) || 0)) {
-            diasHrd.set(chaveDia, Math.min(24, expD));
-          }
+        if (aplicarExpurgos) {
+          if (expD > 1e-9) list.push([startH, startH + expD, expPrio]);
+          if (indD > 1e-9) list.push([startH + expD, startH + expD + indD, 1]);
+        } else if (expD + indD > 1e-9) {
+          list.push([startH, startH + expD + indD, 1]);
         }
       } else {
         const key = `${mes}|${ugNum}`;
@@ -322,7 +321,7 @@ export function buildFilteredOfficialEditions(dados, {
   }
 
   const acumuladoMes = new Map();
-  for (const [chaveDia, bloqRaw] of diasBloqueio.entries()) {
+  for (const [chaveDia, intervals] of dayIntervals.entries()) {
     const [ugStr, diaIso] = chaveDia.split('|');
     const mes = diaIso.slice(0, 7);
     const key = `${mes}|${ugStr}`;
@@ -331,16 +330,13 @@ export function buildFilteredOfficialEditions(dados, {
       slot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
       acumuladoMes.set(key, slot);
     }
+    const { hdceD, hrdD, hdpD, bloqD } = resolveDayPriorityIntervals(intervals);
     if (aplicarExpurgos) {
-      const hdceD = Math.min(24, diasHdce.get(chaveDia) || 0);
-      const hrdD = Math.min(Math.max(0, 24 - hdceD), diasHrd.get(chaveDia) || 0);
-      const expD = hdceD + hrdD;
-      const bloqD = Math.min(24, Math.max(bloqRaw, expD));
       slot.HDCE += hdceD;
       slot.HRD += hrdD;
-      slot.HDP += Math.max(0, bloqD - expD);
+      slot.HDP += hdpD;
     } else {
-      slot.HDP += Math.min(24, bloqRaw);
+      slot.HDP += bloqD;
     }
   }
 
@@ -680,7 +676,8 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
         data_inicio: dataInicio,
         data_fim: dataFim,
         duracao_dias: duracaoDias,
-        retorno_diario: Boolean(ev.retorno_diario),
+        retorno_diario: Boolean(ev.retorno_diario || ev.partial_schedule),
+        partial_schedule: normalizePartialSchedule(ev.partial_schedule),
         horas_brutas: horasBrutas,
         expurgada: expurgoHoras > 0,
         expurgo_horas: expurgoHoras,
@@ -737,7 +734,8 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
       data_inicio: ev.data_inicio,
       data_fim: ev.data_fim,
       duracao_dias: summary.duracao_dias,
-      retorno_diario: Boolean(ev.retorno_diario),
+      retorno_diario: Boolean(ev.retorno_diario || ev.partial_schedule),
+      partial_schedule: normalizePartialSchedule(ev.partial_schedule),
       horas_brutas: summary.horas_brutas,
       expurgada: Boolean(ev.expurgada || summary.expurgo_horas > 0),
       expurgo_horas: summary.expurgo_horas,
@@ -793,7 +791,8 @@ export function buildScenarioSavePayload(scenario, dados, { nomeOverride = null,
         ugs: ev.ugs || (ev.ug === 'ALL' ? ['ALL'] : [Number(ev.ug)]),
         inicio: ev.data_inicio,
         termino: ev.data_fim,
-        retorno_diario: Boolean(ev.retorno_diario),
+        retorno_diario: Boolean(ev.retorno_diario || ev.partial_schedule),
+        partial_schedule: normalizePartialSchedule(ev.partial_schedule),
         horas_brutas: preview.horas_brutas,
         expurgada: Boolean(ev.expurgada || preview.expurgo_horas > 0),
         expurgo_horas: preview.expurgo_horas,

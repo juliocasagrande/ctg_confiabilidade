@@ -69,10 +69,11 @@ function Find-Python([string]$Preferred) {
 }
 
 $cfg = Load-DotEnv $EnvFile
+$sqlServer = $cfg["LAKEHOUSE_DATABASE_ENGINE"] -eq "sqlserver"
 $PgPort = if ($cfg["POSTGRES_PORT"]) { $cfg["POSTGRES_PORT"] } else { "5433" }
 $PgUser = if ($cfg["POSTGRES_USER"]) { $cfg["POSTGRES_USER"] } else { "lakehouse_admin" }
 $PgPass = $cfg["POSTGRES_PASSWORD"]
-if (-not $PgPass) { throw "Configure POSTGRES_PASSWORD e DATABASE_URL no arquivo lakehouse/.env antes de iniciar." }
+if (-not $sqlServer -and -not $PgPass) { throw "Configure POSTGRES_PASSWORD e DATABASE_URL no arquivo lakehouse/.env antes de iniciar." }
 $PgDb   = if ($cfg["POSTGRES_DB"]) { $cfg["POSTGRES_DB"] } else { "industrial_catalog" }
 
 Write-Host "=== [1/5] Criando diretórios locais (storage, spool, logs) ==="
@@ -82,35 +83,36 @@ foreach ($sub in @("bronze", "silver", "gold", "raw-binaries", "ml-artifacts")) 
 New-Item -ItemType Directory -Path $SpoolDir -Force | Out-Null
 New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
 
-Write-Host "=== [2/5] Configurando cluster PostgreSQL isolado na porta $PgPort ==="
-$pgBin = Find-PostgresBin $PostgresBin
-Write-Host "PostgreSQL bin: $pgBin"
-$initdb = Join-Path $pgBin "initdb.exe"
-$pgExe  = Join-Path $pgBin "postgres.exe"
-$pgCtl  = Join-Path $pgBin "pg_ctl.exe"
-$psql   = Join-Path $pgBin "psql.exe"
-$pgReady = Join-Path $pgBin "pg_isready.exe"
+if (-not $sqlServer) {
+  Write-Host "=== [2/5] Configurando cluster PostgreSQL isolado na porta $PgPort ==="
+  $pgBin = Find-PostgresBin $PostgresBin
+  Write-Host "PostgreSQL bin: $pgBin"
+  $initdb = Join-Path $pgBin "initdb.exe"
+  $pgExe  = Join-Path $pgBin "postgres.exe"
+  $pgCtl  = Join-Path $pgBin "pg_ctl.exe"
+  $psql   = Join-Path $pgBin "psql.exe"
+  $pgReady = Join-Path $pgBin "pg_isready.exe"
 
-$firstInit = -not (Test-Path (Join-Path $PgDataDir "PG_VERSION"))
-if ($firstInit) {
-  New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
-  $pwFile = Join-Path $DataRoot ".pgpass.tmp"
-  [System.IO.File]::WriteAllText($pwFile, $PgPass, [System.Text.UTF8Encoding]::new($false))
-  try {
-    & $initdb -D $PgDataDir -U $PgUser --pwfile=$pwFile -E UTF8 --auth=scram-sha-256 --locale=C | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-      # Fallback para md5 caso PostgreSQL mais antigo rejeite scram-sha-256 no initdb
-      Remove-Item -Recurse -Force $PgDataDir
-      New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
-      & $initdb -D $PgDataDir -U $PgUser --pwfile=$pwFile -E UTF8 --auth=md5 --locale=C | Out-Host
-      if ($LASTEXITCODE -ne 0) { throw "Falha ao executar initdb." }
+  $firstInit = -not (Test-Path (Join-Path $PgDataDir "PG_VERSION"))
+  if ($firstInit) {
+    New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
+    $pwFile = Join-Path $DataRoot ".pgpass.tmp"
+    [System.IO.File]::WriteAllText($pwFile, $PgPass, [System.Text.UTF8Encoding]::new($false))
+    try {
+      & $initdb -D $PgDataDir -U $PgUser --pwfile=$pwFile -E UTF8 --auth=scram-sha-256 --locale=C | Out-Host
+      if ($LASTEXITCODE -ne 0) {
+        # Fallback para md5 caso PostgreSQL mais antigo rejeite scram-sha-256 no initdb
+        Remove-Item -Recurse -Force $PgDataDir
+        New-Item -ItemType Directory -Path $PgDataDir -Force | Out-Null
+        & $initdb -D $PgDataDir -U $PgUser --pwfile=$pwFile -E UTF8 --auth=md5 --locale=C | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao executar initdb." }
+      }
+    } finally {
+      Remove-Item $pwFile -Force -ErrorAction SilentlyContinue
     }
-  } finally {
-    Remove-Item $pwFile -Force -ErrorAction SilentlyContinue
-  }
 
-  $pgConf = Join-Path $PgDataDir "postgresql.conf"
-  Add-Content -Path $pgConf -Value @"
+    $pgConf = Join-Path $PgDataDir "postgresql.conf"
+    Add-Content -Path $pgConf -Value @"
 
 # Lakehouse native Windows overrides
 listen_addresses = '127.0.0.1'
@@ -119,48 +121,49 @@ max_connections = 100
 shared_buffers = 128MB
 work_mem = 8MB
 "@
-}
-
-# Inicia PostgreSQL temporariamente se ainda não estiver rodando
-# Usa pg_ctl sem -Wait nem pipe/redirecionamento: o pg_ctl reduz privilégio admin no Windows e grava em -l.
-$pgLog = Join-Path $LogsDir "postgres.log"
-& $pgReady -h 127.0.0.1 -p $PgPort -U $PgUser | Out-Null
-$startedHere = $false
-if ($LASTEXITCODE -ne 0) {
-  Start-Process -FilePath $pgCtl -ArgumentList @("-D", "`"$PgDataDir`"", "-l", "`"$pgLog`"", "-o", "`"-p $PgPort`"", "start") `
-    -WindowStyle Hidden | Out-Null
-  $startedHere = $true
-  $ready = $false
-  for ($i = 0; $i -lt 30; $i++) {
-    & $pgReady -h 127.0.0.1 -p $PgPort -U $PgUser | Out-Null
-    if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-    Start-Sleep -Milliseconds 500
-  }
-  if (-not $ready) { throw "PostgreSQL não respondeu na porta $PgPort. Verifique $pgLog." }
-}
-
-Write-Host "=== [3/5] Criando banco $PgDb e aplicando schema/seeds ==="
-$env:PGPASSWORD = $PgPass
-try {
-  $exists = & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$PgDb';"
-  if (("$exists").Trim() -ne "1") {
-    & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $PgDb;" | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao criar banco $PgDb." }
   }
 
-  $dbDir = Join-Path $LakehouseRoot "database"
-  foreach ($sqlFile in @("init.sql", "seed.sql", "03-pi-catalog-seed.sql")) {
-    $fullSql = Join-Path $dbDir $sqlFile
-    if (Test-Path $fullSql) {
-      Write-Host "Aplicando $sqlFile..."
-      & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d $PgDb -v ON_ERROR_STOP=1 -f $fullSql | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw "Falha ao aplicar $sqlFile." }
+  # Inicia PostgreSQL temporariamente se ainda não estiver rodando
+  # Usa pg_ctl sem -Wait nem pipe/redirecionamento: o pg_ctl reduz privilégio admin no Windows e grava em -l.
+  $pgLog = Join-Path $LogsDir "postgres.log"
+  & $pgReady -h 127.0.0.1 -p $PgPort -U $PgUser | Out-Null
+  $startedHere = $false
+  if ($LASTEXITCODE -ne 0) {
+    Start-Process -FilePath $pgCtl -ArgumentList @("-D", "`"$PgDataDir`"", "-l", "`"$pgLog`"", "-o", "`"-p $PgPort`"", "start") `
+      -WindowStyle Hidden | Out-Null
+    $startedHere = $true
+    $ready = $false
+    for ($i = 0; $i -lt 30; $i++) {
+      & $pgReady -h 127.0.0.1 -p $PgPort -U $PgUser | Out-Null
+      if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+      Start-Sleep -Milliseconds 500
     }
+    if (-not $ready) { throw "PostgreSQL não respondeu na porta $PgPort. Verifique $pgLog." }
   }
-} finally {
-  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-  if ($startedHere) {
-    Start-Process -FilePath $pgCtl -ArgumentList @("-D", "`"$PgDataDir`"", "stop", "-m", "fast") -WindowStyle Hidden -Wait | Out-Null
+
+  Write-Host "=== [3/5] Criando banco $PgDb e aplicando schema/seeds ==="
+  $env:PGPASSWORD = $PgPass
+  try {
+    $exists = & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$PgDb';"
+    if (("$exists").Trim() -ne "1") {
+      & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $PgDb;" | Out-Host
+      if ($LASTEXITCODE -ne 0) { throw "Falha ao criar banco $PgDb." }
+    }
+
+    $dbDir = Join-Path $LakehouseRoot "database"
+    foreach ($sqlFile in @("init.sql", "seed.sql", "03-pi-catalog-seed.sql")) {
+      $fullSql = Join-Path $dbDir $sqlFile
+      if (Test-Path $fullSql) {
+        Write-Host "Aplicando $sqlFile..."
+        & $psql -h 127.0.0.1 -p $PgPort -U $PgUser -d $PgDb -v ON_ERROR_STOP=1 -f $fullSql | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao aplicar $sqlFile." }
+      }
+    }
+  } finally {
+    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+    if ($startedHere) {
+      Start-Process -FilePath $pgCtl -ArgumentList @("-D", "`"$PgDataDir`"", "stop", "-m", "fast") -WindowStyle Hidden -Wait | Out-Null
+    }
   }
 }
 

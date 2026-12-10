@@ -1,15 +1,16 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import {
   mesDe,
   moverMes,
-  projetar,
-  construirEdicoesPlano,
+  idReferenciaPadraoPct,
+  projetarPlanoOficial,
   calcularProjecao2028,
   resolverSinUsinasNoMes
-} from './fid-engine.mjs?v=20261204-5';
+} from './fid-engine.mjs?v=20261210-2';
+import { computeHistoricalWindowMetrics } from './fid-plan-model.mjs?v=20261210-2';
 
 const CEG_JUPIA = 'UHE.PH.SP.001282-3.01';
 const POLOS_ORDEM = ['Polo Chavantes', 'Polo Capivara', 'Polo Jupiá', 'Polo Ilha Solteira'];
@@ -35,7 +36,7 @@ const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
 ));
 
-const ctgBaseCache = { dados: null, mesCorte: null, entries: null };
+const ctgBaseCache = { dados: null, entries: null };
 
 const fmtNum = (v, d = 3) => (Number.isFinite(Number(v))
   ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -104,20 +105,18 @@ function recalculateAndRender() {
 
   const faixaMap = new Map(faixas.map((f) => [f.faixa, f]));
 
-  if (ctgBaseCache.dados !== state.dados || ctgBaseCache.mesCorte !== mesCorte) {
+  if (ctgBaseCache.dados !== state.dados) {
     ctgBaseCache.dados = state.dados;
-    ctgBaseCache.mesCorte = mesCorte;
     ctgBaseCache.entries = (state.dados.usinas || []).map((u) => {
-      const atual = (state.dados.acumulado || []).find(
-        (r) => r.cod_ceg === u.cod_ceg && mesDe(r.mes_fim_historico) === mesCorte
-      );
+      const idRefPct = idReferenciaPadraoPct(u.id_referencia);
+      const atual = computeHistoricalWindowMetrics(state.dados, u.cod_ceg, state.dados.mes_base, idRefPct / 100);
       let proj24 = null;
-      try {
-        const plano24 = construirEdicoesPlano(state.dados, u.cod_ceg, 24, { mesBase: mesCorte });
-        const sim = projetar(state.dados, u.cod_ceg, 24, plano24, u.id_referencia, mesCorte);
-        proj24 = sim.resultados[sim.resultados.length - 1] || null;
-      } catch {
-        proj24 = null;
+      if (state.dados.sql_conectado) {
+        try {
+          proj24 = projetarPlanoOficial(state.dados, u.cod_ceg, 24).resultados.at(-1);
+        } catch {
+          // Mantém os dados históricos de usinas sem insumos suficientes para a projeção.
+        }
       }
       const qtdeUgs = (state.dados.ugs || []).filter((g) => g.cod_ceg === u.cod_ceg).length || u.quantidade_ugs_escopo || 0;
       return {
@@ -127,13 +126,14 @@ function recalculateAndRender() {
         teipPct: atual?.teip != null ? atual.teip * 100 : null,
         idAtualPct: atual?.id_verificado != null ? atual.id_verificado * 100 : null,
         idProj24Pct: proj24?.id_verificado != null ? proj24.id_verificado * 100 : null,
-        idRef2022Pct: u.id_referencia * 100
+        fidProj24: proj24?.fid_bruto ?? null,
+        idRef2022Pct: idRefPct
       };
     });
   }
 
   const ctgRows = ctgBaseCache.entries.map((entry) => {
-    const { u, qtdeUgs, teifaPct, teipPct, idAtualPct, idProj24Pct, idRef2022Pct } = entry;
+    const { u, qtdeUgs, teifaPct, teipPct, idAtualPct, idProj24Pct, fidProj24, idRef2022Pct } = entry;
     const fx = faixaMap.get(u.faixa);
     const idFaixa28Pct = fx?.id_proj_2028_pct ?? null;
     const deltaAtualPp = idAtualPct !== null && idFaixa28Pct !== null ? idAtualPct - idFaixa28Pct : null;
@@ -146,6 +146,7 @@ function recalculateAndRender() {
       teip_pct: teipPct,
       id_atual_pct: idAtualPct,
       id_proj24_pct: idProj24Pct,
+      fid_proj24: fidProj24,
       id_mme22_pct: idRef2022Pct,
       id_faixa28_pct: idFaixa28Pct,
       delta_atual_pp: deltaAtualPp,
@@ -175,17 +176,18 @@ function renderKpis() {
     ? `Ref. 2022: ${fmtNum(f3.id_ref_2022_pct, 2)}% · Δ ${f3.delta_2028_2022_pp >= 0 ? '+' : ''}${fmtNum(f3.delta_2028_2022_pp, 2)} p.p.`
     : '—';
 
-  const abaixo28 = ctgRows.filter((r) => (r.delta_proj_pp ?? r.delta_atual_pp) !== null && (r.delta_proj_pp ?? r.delta_atual_pp) < 0);
+  const comparaveis = ctgRows.filter((r) => r.delta_proj_pp !== null);
+  const abaixo28 = comparaveis.filter((r) => r.delta_proj_pp < 0);
   const abaixoCard = document.querySelector('#kpi-card-abaixo');
   abaixoCard.classList.remove('proj-kpi-ok', 'proj-kpi-alert');
   abaixoCard.classList.add(abaixo28.length ? 'proj-kpi-alert' : 'proj-kpi-ok');
-  document.querySelector('#kpi-ctg-abaixo').textContent = String(abaixo28.length);
+  document.querySelector('#kpi-ctg-abaixo').textContent = comparaveis.length ? String(abaixo28.length) : '—';
   document.querySelector('#kpi-ctg-abaixo-sub').textContent = abaixo28.length
     ? abaixo28.map((r) => r.usina).join(', ')
-    : 'Todas acima da nova referência projetada';
+    : comparaveis.length ? `Nenhuma das ${comparaveis.length} UHE(s) comparáveis abaixo da referência` : 'Projeção indisponível';
 
   document.querySelector('#kpi-horizonte-paradas').textContent = '+24 meses';
-  document.querySelector('#kpi-horizonte-sub').textContent = `Projeção até ${fmtMes(moverMes(mesCorte, 24))} c/ plano plurianual`;
+  document.querySelector('#kpi-horizonte-sub').textContent = `Projeção até ${fmtMes(moverMes(state.dados.mes_base, 24))} pelo plano oficial`;
 }
 
 function renderCharts() {
@@ -255,7 +257,7 @@ function renderCharts() {
           badge: row?.faixa ? `Faixa ${row.faixa}` : '',
           rows: items.map((it) => ({
             label: it.seriesName,
-            value: it.value == null ? '—' : `${fmtNum(it.value, 2)}%`,
+            value: it.value == null ? '—' : `${fmtNum(it.value, 4)}%`,
             color: typeof it.color === 'string' ? it.color : ''
           })),
           note,
@@ -286,14 +288,14 @@ function renderCharts() {
         type: 'bar',
         barMaxWidth: 16,
         itemStyle: { color: p.primary, borderRadius: [3, 3, 0, 0] },
-        data: ordCtg.map((r) => (r.id_atual_pct != null ? Number(r.id_atual_pct.toFixed(2)) : null))
+        data: ordCtg.map((r) => r.id_atual_pct)
       },
       {
         name: 'ID Projetado (+24m c/ Paradas)',
         type: 'bar',
         barMaxWidth: 16,
         itemStyle: { color: '#2db5ac', borderRadius: [3, 3, 0, 0] },
-        data: ordCtg.map((r) => (r.id_proj24_pct != null ? Number(r.id_proj24_pct.toFixed(2)) : null))
+        data: ordCtg.map((r) => r.id_proj24_pct)
       },
       {
         name: 'Faixa 2028 (%)',
@@ -349,30 +351,31 @@ function renderCtgTable() {
     const grpTr = document.createElement('tr');
     grpTr.className = 'proj-group-row';
     const grpTd = document.createElement('td');
-    grpTd.colSpan = 10;
+    grpTd.colSpan = 11;
     grpTd.textContent = polo;
     grpTr.append(grpTd);
     trs.push(grpTr);
 
     for (const r of grp) {
       const tr = document.createElement('tr');
-      const folga = r.delta_proj_pp ?? r.delta_atual_pp;
+      const folga = r.delta_proj_pp;
       const cols = [
         `${r.usina} (${r.sigla})`,
         String(r.qtde_ugs),
         `Faixa ${r.faixa}`,
         r.teifa_pct != null ? `${fmtNum(r.teifa_pct, 3)}%` : '—',
         r.teip_pct != null ? `${fmtNum(r.teip_pct, 3)}%` : '—',
-        `${fmtNum(r.id_mme22_pct, 3)}%`,
+        `${fmtNum(r.id_mme22_pct, 4)}%`,
         r.id_faixa28_pct != null ? `${fmtNum(r.id_faixa28_pct, 3)}%` : '—',
-        r.id_atual_pct != null ? `${fmtNum(r.id_atual_pct, 3)}%` : '—',
-        r.id_proj24_pct != null ? `${fmtNum(r.id_proj24_pct, 3)}%` : '—',
+        r.id_atual_pct != null ? `${fmtNum(r.id_atual_pct, 4)}%` : '—',
+        r.id_proj24_pct != null ? `${fmtNum(r.id_proj24_pct, 4)}%` : '—',
+        r.fid_proj24 != null ? fmtNum(r.fid_proj24, 6) : '—',
         folga != null ? `${folga >= 0 ? '+' : ''}${fmtNum(folga, 3)} p.p.` : '—'
       ];
       cols.forEach((val, idx) => {
         const td = document.createElement('td');
         td.textContent = val;
-        if (idx === 9 && folga != null) td.className = folga >= 0 ? 'proj-neg' : 'proj-pos';
+        if (idx === 10 && folga != null) td.className = folga >= 0 ? 'proj-neg' : 'proj-pos';
         tr.append(td);
       });
       trs.push(tr);
@@ -536,12 +539,11 @@ async function loadData() {
   mesSelect.replaceChildren(...meses.map((m) => new Option(fmtMes(m), m)));
   state.mesCorte = meses[0] || dados.mes_base;
   mesSelect.value = state.mesCorte || '';
-  showBanner('');
+  showBanner(dados.sql_aviso || '');
   recalculateAndRender();
 }
 
 function bindEvents() {
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelector('#proj-refresh').addEventListener('click', () => void loadData());
   document.querySelector('#proj-mes-corte').addEventListener('change', (e) => {
     state.mesCorte = e.target.value;

@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import {
@@ -1041,9 +1041,6 @@ async function loadInitialData() {
 }
 
 function bindEvents() {
-  document.querySelector('#menu-button')?.addEventListener('click', () => {
-    document.querySelector('#sidebar')?.classList.toggle('open');
-  });
 
   document.querySelector('#cmp-refresh')?.addEventListener('click', () => {
     state.scenarioDetailsCache.clear();

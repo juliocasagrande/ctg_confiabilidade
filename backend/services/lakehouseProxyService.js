@@ -21,6 +21,9 @@ function getLakehouseProxyConfig() {
  * para o perfil hierárquico e permissões granulares do backend Lakehouse.
  */
 function resolveLakehouseAccess(user, access) {
+  if (!can(access, 'ENGENHARIA', 'VISUALIZAR', null, 'LAKEHOUSE')) {
+    return { authorized: false, role: null, permissions: [], allowedPlantIds: [] };
+  }
   if (access?.admin || user?.admin) {
     return {
       authorized: true,
@@ -36,18 +39,12 @@ function resolveLakehouseAccess(user, access) {
     };
   }
 
-  const canViewGeneral = can(access, 'ENGENHARIA', 'VISUALIZAR', null, 'LAKEHOUSE');
   const canViewHealth = can(access, 'ENGENHARIA', 'SAUDE_PI_MDM', null, 'LAKEHOUSE');
   const canManageCatalog = can(access, 'ENGENHARIA', 'GERENCIAR_CATALOGO', null, 'LAKEHOUSE');
   const canViewData = can(access, 'ENGENHARIA', 'LAKEHOUSE_DADOS', null, 'LAKEHOUSE');
   const canAdminData = can(access, 'ENGENHARIA', 'ADMINISTRAR_LAKEHOUSE', null, 'LAKEHOUSE');
 
-  if (!canViewGeneral && !canViewData && !canAdminData) {
-    return { authorized: false, role: null, permissions: [], allowedPlantIds: [] };
-  }
-
-  const permissions = [];
-  if (canViewGeneral) permissions.push('GERAL:VISUALIZAR');
+  const permissions = ['GERAL:VISUALIZAR'];
   if (canViewHealth) permissions.push('GERAL:SAUDE_PI_MDM');
   if (canManageCatalog) permissions.push('GERAL:GERENCIAR_CATALOGO');
   if (canViewData) permissions.push('LAKEHOUSE_DADOS:VISUALIZAR');

@@ -417,10 +417,16 @@ test('HTML subpages and updated sidebars comply with CSP and reference only exis
       );
     }
 
-    // Submenu links presentes em todas as páginas com sidebar principal
-    assert.equal(html.includes('/fid-compare.html'), true, `${page} deve linkar /fid-compare.html`);
-    assert.equal(html.includes('/fid-scenario-planning.html'), true, `${page} deve linkar /fid-scenario-planning.html`);
-    assert.equal(html.includes('/fid-plan-simulator.html'), true, `${page} deve linkar /fid-plan-simulator.html`);
+    assert.ok(html.includes('data-ctg-sidebar'), page + ' deve montar a sidebar compartilhada');
+    assert.ok(html.includes('/js/sidebar.mjs'), page + ' deve carregar a navegação compartilhada');
+  }
+
+  const sidebar = fs.readFileSync(path.resolve(__dirname, '../public/js/sidebar.mjs'), 'utf8');
+  for (const ref of ['/fid-compare.html', '/fid-scenario-planning.html', '/fid-plan-simulator.html', '/UG.html']) {
+    assert.ok(sidebar.includes(ref), 'Destino ausente na sidebar: ' + ref);
+  }
+  for (const match of sidebar.matchAll(/data-local-icon="([^"]+)"/g)) {
+    assert.ok(existingIcons.has(match[1]), 'Ícone inexistente na sidebar: ' + match[1]);
   }
 
   const planningHtml = fs.readFileSync(path.resolve(__dirname, '../public/planning.html'), 'utf8');
@@ -1314,11 +1320,12 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   assert.equal(scenarioJs.includes('duplicateMaintenanceInScenario('), true);
 
   // Cache-buster sync
-  const uiVersion = '20261207-3';
-  const ganttDragVersion = '20261208-1';
+  const uiVersion = '20261210-1';
+  const ganttDragVersion = '20261210-1';
   const planningControlsVersion = '20261208-5';
-  const scenarioPlanningVersion = '20261208-2';
-  const planningVersion = '20261208-9';
+  const planningScriptVersion = '20261210-sidebar';
+  const scenarioPlanningVersion = '20261210-sidebar';
+  const planningVersion = '20261210-sidebar';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${planningControlsVersion}`), true);
@@ -1327,7 +1334,7 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   assert.equal(scenarioJs.includes(`./gantt-controls.mjs?v=${planningControlsVersion}`), true);
   assert.equal(scenarioJs.includes(`./ui-feedback.mjs?v=${uiVersion}`), true);
   assert.equal(planningHtml.includes(`/css/planning.css?v=${planningVersion}`), true);
-  assert.equal(planningHtml.includes(`/js/planning.js?v=${planningControlsVersion}`), true);
+  assert.equal(planningHtml.includes(`/js/planning.js?v=${planningScriptVersion}`), true);
   assert.equal(scenarioHtml.includes(`/css/planning.css?v=${planningVersion}`), true);
   assert.equal(scenarioHtml.includes(`/js/fid-scenario-planning.js?v=${scenarioPlanningVersion}`), true);
 

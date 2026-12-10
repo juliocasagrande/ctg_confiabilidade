@@ -307,6 +307,8 @@ export function verifyToken(token: string): (AuthUser & { exp?: number }) | null
 }
 
 export async function ensureAuthSchemaAndSeed(): Promise<void> {
+  if (getAuthConfig().auth_mode === 'CTG_PROXY') return;
+
   await pgPool.query(`
     CREATE TABLE IF NOT EXISTS app_users (
       user_id SERIAL PRIMARY KEY,

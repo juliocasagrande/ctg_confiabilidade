@@ -10,6 +10,7 @@ const { EventEmitter } = require('node:events');
 
 const root = path.resolve(__dirname, '..');
 const publicDir = path.join(root, 'public');
+const lakehouseOwner = { id: '1806', admin: true };
 
 function loadAuthService(repository = {}) {
   const context = { module: { exports: {} }, require: () => repository };
@@ -68,30 +69,35 @@ test('authorizationService protege as 4 subpáginas Lakehouse por aplicação e 
     await assert.rejects(() => s.authorizePage({ id: 10, admin: false }, page), (e) => e.statusCode === 403);
   }
 
-  // Perfil padrão (Supervisão e Análise Estática): acessa /lakehouse.html e /lakehouse-analysis.html; bloqueado em /lakehouse-health.html e /lakehouse-data.html
+  // A conta autorizada continua sujeita às permissões do módulo quando não tem papel de administrador.
+  const ownerWithoutAdmin = { ...lakehouseOwner, admin: false };
   granted = [perm('ENGENHARIA', 1, 'VISUALIZAR', 'LAKEHOUSE')];
-  await s.authorizePage({ id: 10, admin: false }, '/lakehouse.html');
-  await s.authorizePage({ id: 10, admin: false }, '/lakehouse-analysis.html');
-  await assert.rejects(() => s.authorizePage({ id: 10, admin: false }, '/lakehouse-health.html'), (e) => e.statusCode === 403);
-  await assert.rejects(() => s.authorizePage({ id: 10, admin: false }, '/lakehouse-data.html'), (e) => e.statusCode === 403);
+  await s.authorizePage(ownerWithoutAdmin, '/lakehouse.html');
+  await s.authorizePage(ownerWithoutAdmin, '/lakehouse-analysis.html');
+  await assert.rejects(() => s.authorizePage(ownerWithoutAdmin, '/lakehouse-health.html'), (e) => e.statusCode === 403);
+  await assert.rejects(() => s.authorizePage(ownerWithoutAdmin, '/lakehouse-data.html'), (e) => e.statusCode === 403);
 
   // Delegação manual Saúde PI & MDM: libera /lakehouse-health.html
   granted.push(perm('ENGENHARIA', 1, 'SAUDE_PI_MDM', 'LAKEHOUSE'));
-  await s.authorizePage({ id: 10, admin: false }, '/lakehouse-health.html');
-  await assert.rejects(() => s.authorizePage({ id: 10, admin: false }, '/lakehouse-data.html'), (e) => e.statusCode === 403);
+  await s.authorizePage(ownerWithoutAdmin, '/lakehouse-health.html');
+  await assert.rejects(() => s.authorizePage(ownerWithoutAdmin, '/lakehouse-data.html'), (e) => e.statusCode === 403);
 
   // Delegação manual Lakehouse & Dados: libera /lakehouse-data.html
   granted.push(perm('ENGENHARIA', 1, 'LAKEHOUSE_DADOS', 'LAKEHOUSE'));
-  await s.authorizePage({ id: 10, admin: false }, '/lakehouse-data.html');
+  await s.authorizePage(ownerWithoutAdmin, '/lakehouse-data.html');
 
-  // ADMIN global acessa tudo sem consultar RBAC
-  await s.authorizePage({ id: 1, admin: true }, '/lakehouse-data.html');
+  for (const [page, rule] of Object.entries(s.PAGE_APPLICATIONS)) {
+    if (rule.module !== 'LAKEHOUSE') continue;
+    await s.authorizePage(lakehouseOwner, page);
+    await assert.rejects(() => s.authorizePage({ id: '1', admin: true }, page), (e) => e.statusCode === 403);
+    await assert.rejects(() => s.authorizePage({ id: '10', admin: false }, page), (e) => e.statusCode === 403);
+  }
 });
 
 test('lakehouseProxyService mapeia hierarquia de 3 níveis e assina contexto HMAC-SHA256', () => {
   const { resolveLakehouseAccess, signLakehouseContext } = loadProxyService();
 
-  const adminRes = resolveLakehouseAccess({ id: 1, admin: true }, { admin: true, permissions: [] });
+  const adminRes = resolveLakehouseAccess(lakehouseOwner, { admin: true, lakehouseOwner: true, permissions: [] });
   assert.equal(adminRes.authorized, true);
   assert.equal(adminRes.role, 'SUPERADMIN');
   assert.equal(adminRes.allowedPlantIds, null);
@@ -103,7 +109,7 @@ test('lakehouseProxyService mapeia hierarquia de 3 níveis e assina contexto HMA
 
   const viewerRes = resolveLakehouseAccess(
     { id: 3, admin: false },
-    { admin: false, permissions: [perm('ENGENHARIA', 7, 'VISUALIZAR', 'LAKEHOUSE')] }
+    { admin: false, lakehouseOwner: true, permissions: [perm('ENGENHARIA', 7, 'VISUALIZAR', 'LAKEHOUSE')] }
   );
   assert.equal(viewerRes.authorized, true);
   assert.equal(viewerRes.role, 'VIEWER');
@@ -114,6 +120,7 @@ test('lakehouseProxyService mapeia hierarquia de 3 níveis e assina contexto HMA
     { id: 4, admin: false },
     {
       admin: false,
+      lakehouseOwner: true,
       permissions: [
         perm('ENGENHARIA', 7, 'VISUALIZAR', 'LAKEHOUSE'),
         perm('ENGENHARIA', 7, 'SAUDE_PI_MDM', 'LAKEHOUSE'),
@@ -129,6 +136,7 @@ test('lakehouseProxyService mapeia hierarquia de 3 níveis e assina contexto HMA
     { id: 5, admin: false },
     {
       admin: false,
+      lakehouseOwner: true,
       permissions: [
         perm('ENGENHARIA', 7, 'VISUALIZAR', 'LAKEHOUSE'),
         perm('ENGENHARIA', 7, 'SAUDE_PI_MDM', 'LAKEHOUSE'),
@@ -237,14 +245,14 @@ test('proxyLakehouseRequest valida segredo, sessão, RBAC e encaminha JSON e SSE
   const r401 = await invokeProxy(unauthProxy.proxyLakehouseRequest, '/lakehouse-api/api/assets');
   assert.equal(r401.status, 401);
 
-  // Sem permissão LAKEHOUSE -> 403
-  const forbiddenProxy = loadProxyService({ user: { id: 9, admin: false }, permissions: [] });
+  // Outro administrador não recebe acesso ao proxy.
+  const forbiddenProxy = loadProxyService({ user: { id: 9, admin: true } });
   const r403 = await invokeProxy(forbiddenProxy.proxyLakehouseRequest, '/lakehouse-api/api/assets');
   assert.equal(r403.status, 403);
 
   // Autorizado JSON + SSE
   const okProxy = loadProxyService({
-    user: { id: 9, email: 'op@ctgbr.com.br', name: 'Operador', admin: false },
+    user: { ...lakehouseOwner, admin: false },
     permissions: [perm('ENGENHARIA', 3, 'VISUALIZAR', 'LAKEHOUSE')]
   });
   const r200 = await invokeProxy(okProxy.proxyLakehouseRequest, '/lakehouse-api/api/assets?tree=1');
@@ -339,7 +347,8 @@ test('server.js entrega SPA Lakehouse com CSP dedicado, proteção RBAC e cache 
   assert.equal((await invoke('/lakehouse.html')).status, 403);
   assert.equal((await invoke('/lakehouse')).status, 403);
 
-  // Logado com padrão (Supervisão e Análise Estática) -> 200 em /lakehouse.html, 403 em /lakehouse-health.html e /lakehouse-data.html
+  // Conta autorizada com permissão de visualização.
+  user = { ...lakehouseOwner, admin: false };
   granted = [perm('ENGENHARIA', 1, 'VISUALIZAR', 'LAKEHOUSE')];
   const spaRes = await invoke('/lakehouse.html');
   assert.equal(spaRes.status, 200);
@@ -353,6 +362,13 @@ test('server.js entrega SPA Lakehouse com CSP dedicado, proteção RBAC e cache 
   granted.push(perm('ENGENHARIA', 1, 'LAKEHOUSE_DADOS', 'LAKEHOUSE'));
   assert.equal((await invoke('/lakehouse-health.html')).status, 200);
   assert.equal((await invoke('/lakehouse-data.html')).status, 200);
+
+  user = { id: '10', admin: true };
+  const entryPoints = ['/lakehouse', '/lakehouse/', '/lakehouse/index.html', '/lakehouse-health.html',
+    '/lakehouse-analysis.html', '/lakehouse-data.html', '/lakehouse-api.html'];
+  for (const page of entryPoints) assert.equal((await invoke(page)).status, 403, page);
+  user = lakehouseOwner;
+  for (const page of entryPoints) assert.equal((await invoke(page)).status, 200, page);
 });
 
 test('bundle public/lakehouse, sidebars, Service Worker e migração 020 estão íntegros', () => {
@@ -364,22 +380,23 @@ test('bundle public/lakehouse, sidebars, Service Worker e migração 020 estão 
     assert.ok(fs.existsSync(path.join(publicDir, ref.replace(/^\//, ''))), `Asset ausente: ${ref}`);
   }
 
-  // Todas as telas com .side-nav contêm o grupo Lakehouse com as 4 rotas e proteção LAKEHOUSE_DADOS
-  const htmlFiles = fs.readdirSync(publicDir).filter((f) => f.endsWith('.html'));
-  let checked = 0;
-  for (const file of htmlFiles) {
-    const html = fs.readFileSync(path.join(publicDir, file), 'utf8');
-    if (!html.includes('class="side-nav"')) continue;
-    checked += 1;
-    assert.ok(html.includes('data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE"'), `${file} sem grupo ENGENHARIA/LAKEHOUSE`);
-    assert.ok(html.includes('href="/lakehouse.html"'), `${file} sem /lakehouse.html`);
-    assert.ok(html.includes('href="/lakehouse-health.html"'), `${file} sem /lakehouse-health.html`);
-    assert.ok(html.includes('href="/lakehouse-analysis.html"'), `${file} sem /lakehouse-analysis.html`);
-    assert.ok(html.includes('href="/lakehouse-data.html"'), `${file} sem /lakehouse-data.html`);
-    assert.ok(html.includes('data-access-permission="SAUDE_PI_MDM"'), `${file} sem proteção SAUDE_PI_MDM`);
-    assert.ok(html.includes('data-access-permission="LAKEHOUSE_DADOS"'), `${file} sem proteção LAKEHOUSE_DADOS`);
+  const sidebar = fs.readFileSync(path.join(publicDir, 'js/sidebar.mjs'), 'utf8');
+  for (const ref of [
+    'data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE"',
+    'href="/lakehouse.html"',
+    'href="/lakehouse-health.html"',
+    'href="/lakehouse-analysis.html"',
+    'href="/lakehouse-data.html"',
+    'href="/lakehouse-api.html"',
+    'data-access-permission="SAUDE_PI_MDM"',
+    'data-access-permission="LAKEHOUSE_DADOS"',
+  ]) {
+    assert.ok(sidebar.includes(ref), 'Sidebar compartilhada sem ' + ref);
   }
-  assert.equal(checked, 12);
+
+  const hostedSidebar = fs.readFileSync(path.join(root, 'lakehouse/frontend/src/components/HostedSidebar.tsx'), 'utf8');
+  assert.ok(hostedSidebar.includes('/js/sidebar.mjs'));
+  assert.ok(hostedSidebar.includes('/css/sidebar.css'));
 
   // Service Worker nunca intercepta /lakehouse-api/*
   const swSource = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8');

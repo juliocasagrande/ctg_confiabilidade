@@ -450,26 +450,37 @@ test('evaluatePlanPlant expõe flowSeries e projectedSeries para TEIFa/TEIP e En
   assert.ok(Number.isFinite(fev27.saldoAcumulado));
 
   const html = fs.readFileSync(path.resolve(__dirname, '../public/fid-plan-simulator.html'), 'utf8');
-  for (const mode of ['data-chart-mode="fid1"', 'data-chart-mode="taxas"', 'data-chart-mode="fluxo"', 'data-chart-mode="targets"']) {
-    assert.equal(html.includes(mode), true, `fid-plan-simulator.html deve conter ${mode}`);
-  }
-  assert.equal(html.includes('id="ps-matrix-card"'), true, 'fid-plan-simulator.html deve conter o card consolidado #ps-matrix-card');
-  for (const tab of ['data-matrix-tab="hdp"', 'data-matrix-tab="hdf"', 'data-matrix-tab="id"', 'data-matrix-tab="fid"', 'data-matrix-tab="targets"']) {
-    assert.equal(html.includes(tab), true, `fid-plan-simulator.html deve conter ${tab}`);
-  }
+  assert.equal(html.includes('id="ps-chart-fid1"'), false, 'fid-plan-simulator.html não deve mais conter o card de gráficos transferido para forecast.html');
+  assert.equal(html.includes('id="ps-matrix-card"'), false, 'fid-plan-simulator.html não deve mais conter o card de quadros mensais transferido para forecast.html');
   for (const grp of ['ps-grp-mpp0', 'ps-grp-mpp1', 'ps-grp-mpp2']) {
     assert.equal(html.includes(grp), true, `fid-plan-simulator.html deve conter grupo ${grp}`);
   }
   assert.equal(/<h2[^>]*>\s*[1-6]\./.test(html), false, 'Títulos <h2> não devem conter numeração 1..6');
 
   assert.equal(html.includes('id="btn-ps-horimetro-png"'), true, 'fid-plan-simulator.html deve conter #btn-ps-horimetro-png');
-  assert.equal(html.includes('id="btn-ps-matrix-png"'), true, 'fid-plan-simulator.html deve conter #btn-ps-matrix-png');
 
   const js = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-plan-simulator.js'), 'utf8');
   assert.match(js, /\.\/fid-plan-model\.mjs\?v=\d{8}-\d+/);
-  assert.equal(js.includes("./fid-flow-tooltip.mjs?v=20261204-5"), true);
-  assert.equal(js.includes('saveAsImage'), true);
-  assert.equal(js.includes('myResetY'), true);
+
+  const forecastHtml = fs.readFileSync(path.resolve(__dirname, '../public/forecast.html'), 'utf8');
+  for (const mode of ['data-chart-mode="id"', 'data-chart-mode="fid"', 'data-chart-mode="fid1"', 'data-chart-mode="taxas"', 'data-chart-mode="targets"']) {
+    assert.equal(forecastHtml.includes(mode), true, `forecast.html deve conter ${mode}`);
+  }
+  assert.match(forecastHtml, /class="sim-seg is-active" data-chart-mode="id"/);
+  assert.doesNotMatch(forecastHtml, /data-chart-mode="fluxo"/);
+  for (const tab of ['data-forecast-tab="fid"', 'data-forecast-tab="id"', 'data-forecast-tab="hdp"', 'data-forecast-tab="hdf"', 'data-forecast-tab="targets"']) {
+    assert.equal(forecastHtml.includes(tab), true, `forecast.html deve conter ${tab}`);
+  }
+  assert.equal(forecastHtml.includes('data-forecast-tab="ctg"'), false);
+  assert.equal(forecastHtml.includes('ps-hdf-memory'), false);
+  assert.equal(forecastHtml.includes('id="btn-ps-matrix-expand"'), true, 'forecast.html deve conter #btn-ps-matrix-expand');
+  assert.equal(forecastHtml.includes('id="btn-ps-matrix-collapse"'), true, 'forecast.html deve conter #btn-ps-matrix-collapse');
+  assert.equal(forecastHtml.includes('id="btn-ps-matrix-png"'), true, 'forecast.html deve conter #btn-ps-matrix-png');
+  const forecastJs = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
+  assert.match(forecastJs, /\.\/fid-plan-model\.mjs\?v=\d{8}-\d+/);
+  assert.doesNotMatch(forecastJs, /fid-flow-tooltip|renderChartFluxo/);
+  assert.equal(forecastJs.includes('saveAsImage'), true);
+  assert.equal(forecastJs.includes('myResetY'), true);
 });
 
 test('CTG_BY_CEG e resolveCtgOnsMeta exibem Salto Grande preservando alias SALTO GRANDE SP', () => {

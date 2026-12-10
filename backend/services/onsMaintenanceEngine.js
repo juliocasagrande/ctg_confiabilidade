@@ -7,6 +7,7 @@
  */
 
 const { resolveCtgOnsMeta, CTG_BY_CEG } = require('./onsCatalog');
+const { normalizePartialSchedule } = require('./partialSchedule');
 
 const CLASSIFICADORES_ONS = Object.freeze([
   {
@@ -307,6 +308,161 @@ function parseIsoDate(value) {
   return match ? match[1] : null;
 }
 
+/**
+ * Faz o parse de data/hora em UTC preservando precisão de hora/minuto/segundo
+ * quando presente no valor vindo do SQL Server ou de strings ISO.
+ */
+function parseIsoDateTime(value) {
+  if (!value) return null;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    if (Number.isNaN(ms)) return null;
+    const iso = value.toISOString();
+    const hasNonMidnight = (ms % 86400000) !== 0;
+    return { dateStr: iso.slice(0, 10), isoTs: iso, ms, hasNonMidnight };
+  }
+  const text = String(value).trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:Z)?)?/);
+  if (!match) return null;
+  const [, y, m, d, hh, mm, ss, msStr] = match;
+  const dateStr = `${y}-${m}-${d}`;
+  const hasTimePart = hh !== undefined && mm !== undefined;
+  const hour = hasTimePart ? Number(hh) : 0;
+  const min = hasTimePart ? Number(mm) : 0;
+  const sec = ss !== undefined ? Number(ss) : 0;
+  const msec = msStr !== undefined ? Number(msStr.padEnd(3, '0')) : 0;
+  const ms = Date.UTC(Number(y), Number(m) - 1, Number(d), hour, min, sec, msec);
+  if (Number.isNaN(ms)) return null;
+  const hasNonMidnight = hasTimePart && (hour !== 0 || min !== 0 || sec !== 0 || msec !== 0);
+  return { dateStr, isoTs: new Date(ms).toISOString(), ms, hasNonMidnight };
+}
+
+/**
+ * Gera fatias diárias [{ diaIso, startH, endH, hours }] respeitando os horários exatos
+ * [INICIO, TERMINO) quando presentes; caso contrário, mantém o rateio por dias inclusivos.
+ */
+function buildEventDaySlices(ev, brutoEv) {
+  const iniInfo = parseIsoDateTime(ev.data_inicio_ts || ev.data_inicio);
+  const fimInfo = parseIsoDateTime(ev.data_fim_ts || ev.data_fim);
+  if (!iniInfo || !fimInfo) return [];
+
+  const hasExactTime = (iniInfo.hasNonMidnight || fimInfo.hasNonMidnight) && fimInfo.ms > iniInfo.ms;
+  if (hasExactTime) {
+    const exactTotalHours = (fimInfo.ms - iniInfo.ms) / 3600000;
+    const ratio = exactTotalHours > 0 && Math.abs(brutoEv - exactTotalHours) > 1e-4
+      ? Math.min(1, brutoEv / exactTotalHours)
+      : 1;
+    const slices = [];
+    let dayStart = Date.UTC(
+      Number(iniInfo.dateStr.slice(0, 4)),
+      Number(iniInfo.dateStr.slice(5, 7)) - 1,
+      Number(iniInfo.dateStr.slice(8, 10))
+    );
+    while (dayStart < fimInfo.ms) {
+      const dayEnd = dayStart + 86400000;
+      const s = Math.max(iniInfo.ms, dayStart);
+      const e = Math.min(fimInfo.ms, dayEnd);
+      if (e > s) {
+        const rawHours = (e - s) / 3600000;
+        const hours = Math.min(24.0, rawHours * ratio);
+        const startH = (s - dayStart) / 3600000;
+        const endH = Math.min(24.0, startH + hours);
+        if (endH - startH > 1e-9) {
+          slices.push({
+            diaIso: new Date(dayStart).toISOString().slice(0, 10),
+            startH,
+            endH,
+            hours: endH - startH
+          });
+        }
+      }
+      dayStart = dayEnd;
+    }
+    return slices;
+  }
+
+  const dIni = Date.parse(`${iniInfo.dateStr}T00:00:00Z`);
+  const dFim = Date.parse(`${fimInfo.dateStr}T00:00:00Z`);
+  let dur = Math.round((dFim - dIni) / 86400000) + 1;
+  if (dur <= 0) return [];
+
+  // No SQL Server, duracoes fracionarias (ex.: 1,5 dia ou 41,875 dias) podem ter TERMINO
+  // truncado para floor(INICIO + DIAS - 1). Expande para ceil(brutoEv / 24) dias para nao
+  // perder horas pelo teto de 24 h/dia, preservando paridade com a planilha plurianual.
+  const minDiasNecessarios = Math.ceil(brutoEv / 24.0 - 1e-9);
+  if (minDiasNecessarios > dur) {
+    dur = minDiasNecessarios;
+  }
+
+  const taxaDia = Math.min(24.0, brutoEv / dur);
+  const slices = new Array(dur);
+  for (let i = 0; i < dur; i += 1) {
+    const dt = new Date(dIni + i * 86400000);
+    slices[i] = {
+      diaIso: dt.toISOString().slice(0, 10),
+      startH: 0,
+      endH: taxaDia,
+      hours: taxaDia
+    };
+  }
+  return slices;
+}
+
+/**
+ * Resolve intervalos [startH, endH, prio] em um dia [0, 24h] com precedência
+ * HDCE (3) > HRD (2) > HDP (1), preservando eventos adjacentes sem perda de horas.
+ */
+function resolveDayPriorityIntervals(intervals) {
+  if (!intervals || !intervals.length) {
+    return { hdceD: 0, hrdD: 0, hdpD: 0, expD: 0, bloqD: 0 };
+  }
+  if (intervals.length === 1) {
+    const [s, e, prio] = intervals[0];
+    const len = Math.max(0, Math.min(24.0, e) - Math.max(0, s));
+    const hdceD = prio === 3 ? len : 0;
+    const hrdD = prio === 2 ? len : 0;
+    const hdpD = prio === 1 ? len : 0;
+    return { hdceD, hrdD, hdpD, expD: hdceD + hrdD, bloqD: len };
+  }
+
+  const pts = [];
+  for (let i = 0; i < intervals.length; i += 1) {
+    const s = Math.max(0, Math.min(24.0, intervals[i][0]));
+    const e = Math.max(0, Math.min(24.0, intervals[i][1]));
+    if (e - s > 1e-9) {
+      pts.push(s, e);
+    }
+  }
+  if (pts.length < 2) {
+    return { hdceD: 0, hrdD: 0, hdpD: 0, expD: 0, bloqD: 0 };
+  }
+  pts.sort((a, b) => a - b);
+
+  let hdceD = 0;
+  let hrdD = 0;
+  let hdpD = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const len = b - a;
+    if (len <= 1e-9) continue;
+    const mid = (a + b) * 0.5;
+    let bestPrio = 0;
+    for (let j = 0; j < intervals.length; j += 1) {
+      const iv = intervals[j];
+      if (iv[0] <= mid && iv[1] >= mid && iv[2] > bestPrio) {
+        bestPrio = iv[2];
+        if (bestPrio === 3) break;
+      }
+    }
+    if (bestPrio === 3) hdceD += len;
+    else if (bestPrio === 2) hrdD += len;
+    else if (bestPrio === 1) hdpD += len;
+  }
+  const expD = hdceD + hrdD;
+  return { hdceD, hrdD, hdpD, expD, bloqD: expD + hdpD };
+}
+
 function isYes(value) {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
@@ -327,8 +483,13 @@ function normalizarEventoSql(row) {
     shortName: row.UHE,
     name: row.UHE
   });
-  const dataInicio = parseIsoDate(row.INICIO);
-  const dataFim = parseIsoDate(row.TERMINO);
+  const inicioInfo = parseIsoDateTime(row.INICIO);
+  const fimInfo = parseIsoDateTime(row.TERMINO);
+  const dataInicio = inicioInfo ? inicioInfo.dateStr : null;
+  const dataFim = fimInfo ? fimInfo.dateStr : null;
+  const hasExactTime = Boolean(inicioInfo && fimInfo && (inicioInfo.hasNonMidnight || fimInfo.hasNonMidnight) && fimInfo.ms > inicioInfo.ms);
+  const dataInicioTs = hasExactTime ? inicioInfo.isoTs : null;
+  const dataFimTs = hasExactTime ? fimInfo.isoTs : null;
   const statusRaw = String(row.STATUS || '').trim();
   const cancelado = /^cancelad/i.test(statusRaw);
   const entraPlano = row.PLANO === undefined ? true : isYes(row.PLANO);
@@ -345,7 +506,9 @@ function normalizarEventoSql(row) {
   const hasExplicitDuration = row.DURACAO_DIAS !== null && row.DURACAO_DIAS !== undefined && row.DURACAO_DIAS !== '';
   let duracaoDias = hasExplicitDuration ? Number(row.DURACAO_DIAS) : NaN;
   if (!Number.isFinite(duracaoDias) || duracaoDias < 0) {
-    if (dataInicio && dataFim) {
+    if (hasExactTime) {
+      duracaoDias = (fimInfo.ms - inicioInfo.ms) / 86400000;
+    } else if (dataInicio && dataFim) {
       const d1 = Date.parse(`${dataInicio}T00:00:00Z`);
       const d2 = Date.parse(`${dataFim}T00:00:00Z`);
       duracaoDias = d2 >= d1 ? Math.round((d2 - d1) / 86400000) + 1 : 0;
@@ -402,12 +565,15 @@ function normalizarEventoSql(row) {
     expurgo_horas: regra.expurgo_horas,
     expurgo_origem: regra.expurgo_origem,
     retorno_diario: retornoDiario,
+    partial_schedule: normalizePartialSchedule(row.JORNADA_PARCIAL_JSON),
     baseline: isYes(row.BASELINE),
     entra_plano: entraPlano,
     status: cancelado ? 'Cancelado' : 'Ativo',
     estagio: statusRaw || 'Planejado',
     data_inicio: dataInicio,
     data_fim: dataFim,
+    data_inicio_ts: dataInicioTs,
+    data_fim_ts: dataFimTs,
     ano_inicio: dataInicio ? Number(dataInicio.slice(0, 4)) : null,
     mes_inicio: dataInicio ? Number(dataInicio.slice(5, 7)) : null,
     duracao_dias: duracaoDias,
@@ -423,22 +589,13 @@ function normalizarEventoSql(row) {
  * e precedência em sobreposições (Item 5.2.7: HDCE > HRD > HDP, teto 24h/dia).
  */
 function agregarManutencoesMensal(eventos) {
-  const diasBloqueio = new Map();
-  const diasHrd = new Map();
-  const diasHdce = new Map();
+  const dayIntervals = new Map();
   const extraPorMes = new Map();
   const mesEventos = new Map();
 
   for (const ev of (eventos || [])) {
     const ativaPlano = ev.ativa_no_plano !== undefined ? Boolean(ev.ativa_no_plano) : Boolean(ev.ativa_para_calculo);
     if (!ativaPlano) continue;
-    const iniStr = parseIsoDate(ev.data_inicio);
-    const fimStr = parseIsoDate(ev.data_fim);
-    if (!iniStr || !fimStr) continue;
-    const dIni = Date.parse(`${iniStr}T00:00:00Z`);
-    const dFim = Date.parse(`${fimStr}T00:00:00Z`);
-    let dur = Math.round((dFim - dIni) / 86400000) + 1;
-    if (dur <= 0) continue;
 
     const indispEv = Math.max(0, Number(ev.indisponibilidade_horas) || 0);
     const expEv = Math.max(0, Number(ev.expurgo_horas) || 0);
@@ -448,45 +605,37 @@ function agregarManutencoesMensal(eventos) {
     const brutoEv = Math.max(0, brutoRaw);
     if (brutoEv <= 0) continue;
 
-    // No SQL Server, duracoes fracionarias (ex.: 1,5 dia ou 41,875 dias) podem ter TERMINO
-    // truncado para floor(INICIO + DIAS - 1). Expande para ceil(brutoEv / 24) dias para nao
-    // perder horas pelo teto de 24 h/dia, preservando paridade com a planilha plurianual.
-    const minDiasNecessarios = Math.ceil(brutoEv / 24.0 - 1e-9);
-    if (minDiasNecessarios > dur) {
-      dur = minDiasNecessarios;
-    }
+    const slices = buildEventDaySlices(ev, brutoEv);
+    if (!slices.length) continue;
 
-    const taxaDia = Math.min(24.0, brutoEv / dur);
     let expRestante = Math.min(brutoEv, expEv);
     const destExp = ev.destino_expurgo || destinoExpurgoPorClassificador(ev.classificador);
+    const expPrio = destExp === 'HDCE' ? 3 : 2;
     const tipoUp = String(ev.campo_impacto || ev.tipo_manut || '').trim().toUpperCase();
     const campoImpacto = ['HDF', 'HEDP', 'HEDF'].includes(tipoUp) ? tipoUp : 'HDP';
     const plantKey = ev.cod_ceg || `UHE:${ev.uhe_id || ev.usina}`;
     const mesesVistos = new Set();
 
-    for (let i = 0; i < dur; i += 1) {
-      const dt = new Date(dIni + i * 86400000);
-      const diaIso = dt.toISOString().slice(0, 10);
+    for (let i = 0; i < slices.length; i += 1) {
+      const { diaIso, startH, hours } = slices[i];
       const mesIso = `${diaIso.slice(0, 7)}-01`;
-      const expD = Math.min(taxaDia, expRestante);
-      const indD = Math.max(0, taxaDia - expD);
+      const expD = Math.min(hours, expRestante);
+      const indD = Math.max(0, hours - expD);
       expRestante = Math.max(0, expRestante - expD);
       const chaveMes = `${plantKey}|${ev.usina}|${ev.numero_ug}|${mesIso}`;
 
       if (campoImpacto === 'HDP') {
         const chaveDia = `${plantKey}|${ev.usina}|${ev.numero_ug}|${diaIso}`;
-        const bloqD = Math.min(24.0, expD + indD);
-        const prevBloq = diasBloqueio.get(chaveDia) || 0;
-        if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
-
-        if (expD > 0) {
-          if (destExp === 'HDCE') {
-            const prev = diasHdce.get(chaveDia) || 0;
-            if (expD > prev) diasHdce.set(chaveDia, Math.min(24.0, expD));
-          } else {
-            const prev = diasHrd.get(chaveDia) || 0;
-            if (expD > prev) diasHrd.set(chaveDia, Math.min(24.0, expD));
-          }
+        let list = dayIntervals.get(chaveDia);
+        if (!list) {
+          list = [];
+          dayIntervals.set(chaveDia, list);
+        }
+        if (expD > 1e-9) {
+          list.push([startH, startH + expD, expPrio]);
+        }
+        if (indD > 1e-9) {
+          list.push([startH + expD, startH + expD + indD, 1]);
         }
       } else {
         let exSlot = extraPorMes.get(chaveMes);
@@ -525,14 +674,10 @@ function agregarManutencoesMensal(eventos) {
   }
 
   const agregado = new Map();
-  for (const [chaveDia, bloqRaw] of diasBloqueio.entries()) {
+  for (const [chaveDia, intervals] of dayIntervals.entries()) {
     const [plantKey, usina, ugStr, diaIso] = chaveDia.split('|');
     const mesIso = `${diaIso.slice(0, 7)}-01`;
-    const hdceD = Math.min(24.0, diasHdce.get(chaveDia) || 0);
-    const hrdD = Math.min(Math.max(0, 24.0 - hdceD), diasHrd.get(chaveDia) || 0);
-    const expD = hdceD + hrdD;
-    const bloqD = Math.min(24.0, Math.max(bloqRaw, expD));
-    const hdpD = Math.max(0, bloqD - expD);
+    const { hdceD, hrdD, hdpD, expD, bloqD } = resolveDayPriorityIntervals(intervals);
 
     const chaveMes = `${plantKey}|${usina}|${ugStr}|${mesIso}`;
     if (!agregado.has(chaveMes)) {

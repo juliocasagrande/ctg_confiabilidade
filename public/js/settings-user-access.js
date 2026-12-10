@@ -140,7 +140,7 @@ export async function openUserAccess(employeeId) {
       currentApp?.code === "ENGENHARIA" && currentModule?.code === "SIMULADOR_FID"
         ? "Padrão ativo para todos os usuários em todas as UHEs: Simulador de Cenários. Demais opções (como Efetivação de Cenários no Planejamento) são delegadas manualmente abaixo."
         : currentApp?.code === "ENGENHARIA" && currentModule?.code === "LAKEHOUSE"
-          ? "Padrão ativo para todos os usuários em todas as UHEs: Supervisão e Análise Estática. Demais opções (Saúde PI & MDM, Catálogo ISA-95 e Lakehouse & Dados) são delegadas manualmente abaixo."
+          ? "O Lakehouse é restrito à conta de Júlio Lima Casagrande."
           : currentApp?.code === "ENGENHARIA" && currentModule?.code === "FATOR_UTILIZACAO_UGS"
             ? "Padrão ativo para todos os usuários em todas as UHEs: Supervisão (somente visualização). A opção Configuração (ajuste manual de horas) é delegada manualmente abaixo."
             : "";

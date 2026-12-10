@@ -42,6 +42,14 @@ function Find-PostgresBin([string]$Preferred) {
 }
 
 $cfg = Load-DotEnv $EnvFile
+if ($cfg["LAKEHOUSE_DATABASE_ENGINE"] -eq "sqlserver") {
+  $managed = Get-Service -Name "Lakehouse" -ErrorAction SilentlyContinue
+  if (-not $managed) {
+    throw "Registre o serviço Lakehouse com install-nssm-services.ps1 antes de iniciar no modo SQL Server."
+  }
+  Start-Service -InputObject $managed
+  return
+}
 $PgPort = if ($cfg["POSTGRES_PORT"]) { $cfg["POSTGRES_PORT"] } else { "5433" }
 $PgUser = if ($cfg["POSTGRES_USER"]) { $cfg["POSTGRES_USER"] } else { "lakehouse_admin" }
 $ApiPort = if ($cfg["PORT"]) { $cfg["PORT"] } else { "4000" }

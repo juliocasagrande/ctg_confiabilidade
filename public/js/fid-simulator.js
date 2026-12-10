@@ -7,7 +7,7 @@ import {
 } from './bulk-spreadsheet.mjs?v=20261204-1';
 import { getJson } from './api.js';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction } from './ui-feedback.mjs?v=20261207-3';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
@@ -17,12 +17,16 @@ import {
   mesDe,
   moverMes,
   horasMes,
+  idReferenciaPadraoPct,
+  projetarPlanoOficial,
   projetar,
   normalizarPeriodosReferencia,
   construirEdicoesPlano,
   resumirManutencaoSimulada,
-  ratearManutencaoSimulada
-} from './fid-engine.mjs?v=20261204-5';
+  ratearManutencaoSimulada,
+  buildEventDaySlices,
+  resolveDayPriorityIntervals
+} from './fid-engine.mjs?v=20261210-2';
 
 const CEG_JUPIA = 'UHE.PH.SP.001282-3.01';
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
@@ -842,6 +846,8 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
             campo_impacto: campoImpacto,
             data_inicio: evIni,
             data_fim: evFim,
+            data_inicio_ts: ev.data_inicio_ts || null,
+            data_fim_ts: ev.data_fim_ts || null,
             retorno_diario: Boolean(ev.retorno_diario),
             horas_brutas: optionalHours(ev.horas_brutas),
             expurgada: Boolean((Number(ev.expurgo_horas) || 0) > 0),
@@ -880,9 +886,7 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
 
   // Reagregação dia-a-dia com precedência HDCE > HRD > HDP e teto de 24 h/dia (paridade com onsMaintenanceEngine.js),
   // excluindo somente as MPPs substituídas na janela e apontando falhas sem interromper o carregamento.
-  const diasBloqueio = new Map();
-  const diasHrd = new Map();
-  const diasHdce = new Map();
+  const dayIntervals = new Map();
   const extraPorMes = new Map();
 
   for (const ev of plantOfficialEvents) {
@@ -929,29 +933,25 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
       }
 
       const maxBrutasOriginal = durOriginal * 24;
-      let dur = durOriginal;
+      const { slices, dur } = buildEventDaySlices(ev, horasBrutasRaw, { expandirDuracaoFracionaria: true });
       let inconsistenciaMsg = null;
       if (horasBrutasRaw > maxBrutasOriginal + 1e-6) {
-        dur = Math.max(durOriginal, Math.ceil(horasBrutasRaw / 24 - 1e-9));
         inconsistenciaMsg = `Horas brutas (${horasBrutasRaw.toFixed(1)} h) excedem o limite de 24 h/dia para ${durOriginal} dia(s) (máx. ${maxBrutasOriginal} h).`;
       }
 
-      const dFimEfetivaIso = dur === durOriginal
-        ? evFim
-        : new Date(dIni.getTime() + (dur - 1) * 86400000).toISOString().slice(0, 10);
-      const intersectsHorizon = dFimEfetivaIso >= `${mesMin}-01` && evIni <= `${mesMax}-31`;
+      const lastSliceDia = slices.length ? slices[slices.length - 1].diaIso : evFim;
+      const intersectsHorizon = lastSliceDia >= `${mesMin}-01` && evIni <= `${mesMax}-31`;
       let diasNoHorizonte = 0;
-      if (intersectsHorizon) {
-        const taxaDia = Math.min(24, horasBrutasRaw / dur);
+      if (intersectsHorizon && slices.length) {
         let expRestante = Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0));
         const destExp = (ev.destino_expurgo === 'HDCE' || ev.destino_ons === 'HDCE') ? 'HDCE' : 'HRD';
+        const expPrio = destExp === 'HDCE' ? 3 : 2;
 
-        for (let i = 0; i < dur; i += 1) {
-          const dt = new Date(dIni.getTime() + i * 86400000);
-          const diaIso = dt.toISOString().slice(0, 10);
+        for (let i = 0; i < slices.length; i += 1) {
+          const { diaIso, startH, hours } = slices[i];
           const mes = diaIso.slice(0, 7);
-          const expD = Math.min(taxaDia, expRestante);
-          const indD = Math.max(0, taxaDia - expD);
+          const expD = Math.min(hours, expRestante);
+          const indD = Math.max(0, hours - expD);
           expRestante = Math.max(0, expRestante - expD);
 
           if (mes < mesMin || mes > mesMax) continue;
@@ -959,18 +959,16 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
 
           if (campoImpacto === 'HDP') {
             const chaveDia = `${ugNum}|${diaIso}`;
-            const bloqD = Math.min(24, expD + indD);
-            const prevBloq = diasBloqueio.get(chaveDia) || 0;
-            if (bloqD > prevBloq) diasBloqueio.set(chaveDia, bloqD);
-
-            if (aplicarExpurgos && expD > 0) {
-              if (destExp === 'HDCE') {
-                const prev = diasHdce.get(chaveDia) || 0;
-                if (expD > prev) diasHdce.set(chaveDia, Math.min(24, expD));
-              } else {
-                const prev = diasHrd.get(chaveDia) || 0;
-                if (expD > prev) diasHrd.set(chaveDia, Math.min(24, expD));
-              }
+            let list = dayIntervals.get(chaveDia);
+            if (!list) {
+              list = [];
+              dayIntervals.set(chaveDia, list);
+            }
+            if (aplicarExpurgos) {
+              if (expD > 1e-9) list.push([startH, startH + expD, expPrio]);
+              if (indD > 1e-9) list.push([startH + expD, startH + expD + indD, 1]);
+            } else if (expD + indD > 1e-9) {
+              list.push([startH, startH + expD + indD, 1]);
             }
           } else if (expD + indD > 0) {
             const mesKey = `${mes}|${ugNum}`;
@@ -1016,7 +1014,7 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
   }
 
   const acumuladoMes = new Map();
-  for (const [chaveDia, bloqRaw] of diasBloqueio.entries()) {
+  for (const [chaveDia, intervals] of dayIntervals.entries()) {
     const [ugStr, diaIso] = chaveDia.split('|');
     const mes = diaIso.slice(0, 7);
     const key = `${mes}|${ugStr}`;
@@ -1025,17 +1023,13 @@ function buildFilteredPlanEditions(aplicarExpurgos, precomputedPlanEditions = nu
       slot = { HDP: 0, HDF: 0, HEDP: 0, HEDF: 0, HRD: 0, HDCE: 0 };
       acumuladoMes.set(key, slot);
     }
+    const { hdceD, hrdD, hdpD, bloqD } = resolveDayPriorityIntervals(intervals);
     if (aplicarExpurgos) {
-      const hdceD = Math.min(24, diasHdce.get(chaveDia) || 0);
-      const hrdD = Math.min(Math.max(0, 24 - hdceD), diasHrd.get(chaveDia) || 0);
-      const expD = hdceD + hrdD;
-      const bloqD = Math.min(24, Math.max(bloqRaw, expD));
-      const hdpD = Math.max(0, bloqD - expD);
       slot.HDCE += hdceD;
       slot.HRD += hrdD;
       slot.HDP += hdpD;
     } else {
-      slot.HDP += Math.min(24, bloqRaw);
+      slot.HDP += bloqD;
     }
   }
   for (const [key, extra] of extraPorMes.entries()) {
@@ -1141,11 +1135,15 @@ function getMemoizedStaticProjections(idRef, planEditions, planEditionsNoExp) {
   }
   const baselineProj = projetar(state.dados, state.ceg, state.horizonte, {}, idRef, undefined, state.periodosReferencia, STATIC_PROJ_OPTS);
   const planProj = state.incluirPlano
-    ? projetar(state.dados, state.ceg, state.horizonte, planEditions, idRef, undefined, state.periodosReferencia, STATIC_PROJ_OPTS)
+    ? projetarPlanoOficial(state.dados, state.ceg, state.horizonte, {
+        edicoes: planEditions, idRef, periodosReferencia: state.periodosReferencia
+      })
     : baselineProj;
   const planNoExpProj = state.incluirPlano
     ? (state.aplicarExpurgos
-        ? projetar(state.dados, state.ceg, state.horizonte, planEditionsNoExp, idRef, undefined, state.periodosReferencia, STATIC_PROJ_OPTS)
+        ? projetarPlanoOficial(state.dados, state.ceg, state.horizonte, {
+            edicoes: planEditionsNoExp, idRef, periodosReferencia: state.periodosReferencia
+          })
         : planProj)
     : baselineProj;
   const value = { baselineProj, planProj, planNoExpProj };
@@ -1164,6 +1162,10 @@ function buildMergedEditions() {
   const planEditionsForSim = filteredPlan.edicoes;
   const avisos = [...filteredPlan.avisos];
   const invalidSimUids = new Set();
+
+  if (planEditionsForSim === planEditions && !state.eventosSimulados.length && !Object.keys(state.edicoesManuais).length) {
+    return { planEditions, planEditionsNoExp, merged: planEditions, planHoursByMonth, simHoursByMonth: {}, avisos, invalidSimUids };
+  }
 
   const baseByKey = {};
   for (const [k, slot] of Object.entries(planEditionsForSim)) {
@@ -2538,9 +2540,9 @@ function renderProjectionTable({ force = false } = {}) {
       fmtHoursMin(simHoursByMonth[r.mes] || 0, 1),
       fmtPct(r.teifa, 3),
       fmtPct(r.teip, 3),
-      { strong: fmtPct(r.id_verificado, 3) },
+      { strong: fmtPct(r.id_verificado, 4) },
       fmtPct(r.id_referencia, 3),
-      { badge: fmtNum(r.fid_bruto, 5), cls: fidBadgeCls },
+      { badge: fmtNum(r.fid_bruto, 6), cls: fidBadgeCls },
       fmtNum(r.fid_mra, 5)
     ];
     cols.forEach((cell) => {
@@ -2945,7 +2947,7 @@ function onPlantChanged({ skipRecalculate = false } = {}) {
     state.editorRecalcTimer = null;
   }
   if (state.referenceCeg !== state.ceg) {
-    state.idRefPct = Number((usina.id_referencia * 100).toFixed(4));
+    state.idRefPct = idReferenciaPadraoPct(usina.id_referencia);
     state.periodosReferencia = [];
     state.referenceCeg = state.ceg;
   }
@@ -5398,36 +5400,8 @@ async function loadData(prefetched = null, { prefetchedScenarios = null, prefetc
 }
 
 function bindEvents() {
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
-
-  const navToggle = document.querySelector('#sim-nav-toggle');
-  const sidebarSubmenu = document.querySelector('#sim-nav-submenu');
-  const sidebarFilters = document.querySelector('#sim-sidebar-filters');
-  const isCompactRail = () => window.innerWidth > 720 && window.innerWidth <= 1080;
-  const setFiltersOpen = (open) => {
-    if (sidebarSubmenu) sidebarSubmenu.hidden = !open;
-    sidebarFilters.hidden = !open;
-    navToggle.setAttribute('aria-expanded', String(open));
-    if (open && isCompactRail()) {
-      const rect = navToggle.getBoundingClientRect();
-      const baseTop = Math.min(Math.round(rect.top), Math.max(12, window.innerHeight - 410));
-      if (sidebarSubmenu) sidebarSubmenu.style.setProperty('--sim-submenu-top', `${baseTop}px`);
-      sidebarFilters.style.setProperty('--sim-filters-top', `${sidebarSubmenu ? baseTop + 76 : baseTop}px`);
-    }
-  };
-  if (isCompactRail()) setFiltersOpen(false);
-  navToggle.addEventListener('click', (e) => {
-    e.preventDefault();
-    setFiltersOpen(sidebarFilters.hidden);
-  });
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.sim-split-menu')) {
-      closeAllHeaderMenus();
-    }
-    if (!isCompactRail() || sidebarFilters.hidden) return;
-    if (!sidebarFilters.contains(e.target) && !(sidebarSubmenu && sidebarSubmenu.contains(e.target)) && !navToggle.contains(e.target)) {
-      setFiltersOpen(false);
-    }
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.sim-split-menu')) closeAllHeaderMenus();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeAllHeaderMenus();
@@ -5545,7 +5519,7 @@ function bindEvents() {
   document.querySelector('#btn-reset-idref').addEventListener('click', () => {
     const usina = getSelectedUsina();
     if (!usina) return;
-    state.idRefPct = Number((usina.id_referencia * 100).toFixed(4));
+    state.idRefPct = idReferenciaPadraoPct(usina.id_referencia);
     document.querySelector('#sim-id-ref').value = state.idRefPct;
     updateIdRefPresetChips();
     recalculateAndRender();

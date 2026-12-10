@@ -101,9 +101,9 @@ node scripts/deploy-production.js --confirm-prod
 ### Fase 1 — Implantação do Pacote `dist` e Revisão do `.env`
 
 1. Copie **todo o conteúdo** da pasta `dist/` gerada no ambiente de preparação para o diretório de produção no servidor (ex.: `C:\Apps\reliability_dashboard`).
-   - O pacote já inclui: `server.js`, `backend/` (incluindo `migrations/` e `scripts/`), `public/` (incluindo PWA, ícones e bibliotecas locais), `data/ons/` (Parquets oficiais ONS + seed MME `REFERENCIAS_FID.parquet` + `ons_snapshot.json`), `docs/`, `scripts/`, `node_modules/`, `.env.example` e `.env.production.example`.
+   - O pacote já inclui: `server.js`, `backend/` (incluindo `migrations/` e `scripts/`), `public/` (incluindo PWA, ícones e bibliotecas locais), `data/ons/` (Parquets oficiais ONS + seed MME `REFERENCIAS_FID.parquet` + `ons_snapshot.json`), `docs/`, `scripts/`, `node_modules/` e `.env.example`.
    - Não copia `.env` de desenvolvimento, testes nem pastas temporárias de revisão.
-2. **Preservar ou criar o `.env` de produção** usando `.env.production.example` como referência e revisando obrigatoriamente:
+2. **Preservar ou criar o `.env` de produção** usando `.env.example` como referência e revisando obrigatoriamente:
    - `SQL_SERVER=JUPFPMDMHM`
    - `SQL_DATABASE=Engenharia`
    - `SQL_USER` e `SQL_PASSWORD` (credenciais de produção)

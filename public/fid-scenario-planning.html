@@ -15,91 +15,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261208-9" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-2" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-scenario-planning.css?v=20261207-1" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/fid-scenario-planning.js?v=20261208-2"></script>
+    <script type="module" src="/js/sidebar.mjs?v=1"></script>
+    <script type="module" src="/js/fid-scenario-planning.js?v=20261210-sidebar"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
-      <aside class="sidebar executive-sidebar" id="sidebar">
-        <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
-        <nav class="side-nav" aria-label="Navegação principal">
-          <div class="nav-section">
-            <span class="nav-section-title">Visão Geral</span>
-            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
-            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
-          </div>
-          <div class="nav-section">
-            <span class="nav-section-title">Disponibilidade &amp; FID</span>
-            <a class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
-            <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
-            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
-            <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-            <div class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent is-branch-active" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="true" aria-controls="sim-nav-submenu" title="Recolher ou expandir páginas do Simulador FID" aria-label="Recolher ou expandir páginas do Simulador FID"><i class="sim-nav-chevron" data-local-icon="chevron-down"></i></button>
-              </div>
-              <div class="sim-submenu" id="sim-nav-submenu">
-                <a class="sim-submenu-link" id="sp-nav-compare" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
-                <a class="sim-submenu-link active" aria-current="page" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
-                <a class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
-              </div>
-            </div>
-            <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
-          </div>
-          <div class="nav-section">
-            <span class="nav-section-title">Engenharia</span>
-            <a class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
-            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
-                  ><i data-local-icon="workflow"></i><span>Lakehouse</span></a
-                >
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="lakehouse-nav-submenu" title="Expandir subpáginas do Lakehouse" aria-label="Expandir subpáginas do Lakehouse">
-                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
-                </button>
-              </div>
-              <div class="sim-submenu" id="lakehouse-nav-submenu" hidden>
-                <a hidden class="sim-submenu-link" href="/lakehouse-health.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="SAUDE_PI_MDM"><i data-local-icon="circle-check-big"></i><span>Saúde PI &amp; MDM</span></a>
-                <a class="sim-submenu-link" href="/lakehouse-analysis.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estática</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-data.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="cpu"></i><span>Lakehouse &amp; Dados</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-api.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="file-text"></i><span>API de leitura</span></a>
-              </div>
-            </div>
-          </div>
-        </nav>
-        <div class="sidebar-theme-footer">
-          <div class="sidebar-meta-row" title="Base ONS">
-            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="sp-ons-base">—</strong></span>
-            <button class="sidebar-icon-btn" id="sp-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
-          </div>
-          <div class="sidebar-user-row">
-            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
-            <span id="username" class="sidebar-user-name">Usuário</span>
-          </div>
-          <div class="sidebar-utility-bar">
-            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
-              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-            </button>
-            <div class="sidebar-utility-actions">
-              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
-              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
-            </div>
-          </div>
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="sp-ons-base">—</strong></span>
+          <button class="sidebar-icon-btn" id="sp-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
         </div>
       </aside>
 
       <main class="planning-main">
         <header class="planning-header sp-header">
-          <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
             <span>SIMULADOR FID · AMBIENTE ISOLADO</span>
             <div class="sim-heading-row">
@@ -327,10 +266,47 @@
                 <option value="Auto (MPP)">Auto (MPP)</option>
               </select>
             </label>
-            <label class="span-2 sp-check-line">
+            <label class="span-2 planning-check-line sp-check-line" id="sp-partial-day-wrap">
               <input type="checkbox" name="retorno_diario" id="sp-ev-retorno" />
-              <span>Retorno diário (12 h/dia)</span>
+              <span>Atividade não indisponibiliza a UG por todo o dia (horário parcial)</span>
             </label>
+            <div class="span-2 partial-schedule-panel" id="sp-partial-schedule-panel" hidden>
+              <div class="partial-schedule-section">
+                <div class="partial-schedule-heading">
+                  <strong>Horário dos serviços · Dias úteis (Seg–Sex)</strong>
+                  <span class="partial-schedule-badge" data-partial-weekday-badge>10 h/dia</span>
+                </div>
+                <div class="partial-schedule-time-grid">
+                  <label><span>Início</span><input name="partialWeekdayStart" type="time" value="07:00" /></label>
+                  <label><span>Término</span><input name="partialWeekdayEnd" type="time" value="17:00" /></label>
+                </div>
+              </div>
+              <div class="partial-schedule-weekend-wrap">
+                <label class="planning-check-line">
+                  <input name="partialIncludeWeekends" type="checkbox" />
+                  <span>Haverá trabalho aos finais de semana (sábado e domingo)</span>
+                </label>
+                <label class="planning-check-line" data-partial-custom-weekend-wrap hidden>
+                  <input name="partialCustomWeekend" type="checkbox" />
+                  <span>Personalizar horários no final de semana</span>
+                </label>
+                <div class="partial-schedule-weekend-days" data-partial-weekend-days hidden>
+                  <div class="partial-schedule-day-row">
+                    <label class="partial-day-toggle"><input name="partialSaturdayEnabled" type="checkbox" checked /><span>Sábado</span></label>
+                    <label class="partial-day-field"><span>Início</span><input name="partialSaturdayStart" type="time" value="07:00" /></label>
+                    <label class="partial-day-field"><span>Término</span><input name="partialSaturdayEnd" type="time" value="17:00" /></label>
+                    <span class="partial-schedule-badge" data-partial-sat-badge>10 h</span>
+                  </div>
+                  <div class="partial-schedule-day-row">
+                    <label class="partial-day-toggle"><input name="partialSundayEnabled" type="checkbox" checked /><span>Domingo</span></label>
+                    <label class="partial-day-field"><span>Início</span><input name="partialSundayStart" type="time" value="07:00" /></label>
+                    <label class="partial-day-field"><span>Término</span><input name="partialSundayEnd" type="time" value="17:00" /></label>
+                    <span class="partial-schedule-badge" data-partial-sun-badge>10 h</span>
+                  </div>
+                </div>
+              </div>
+              <p class="partial-schedule-summary" data-partial-summary></p>
+            </div>
             <div class="span-2 hours-control-box" id="sp-hours-control" aria-live="polite">
               <div class="hours-control-grid">
                 <div class="hours-control-item">

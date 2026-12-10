@@ -1,4 +1,5 @@
 import { Request, Response, Router } from 'express';
+import { queryEngineeringSql, usesEngineeringSql } from '../db/engineeringSql';
 import { pgPool } from '../db/postgres';
 import { verifyCtgProxyContext } from '../services/auth.service';
 
@@ -10,6 +11,58 @@ let active = 0;
 const TAG_SOURCE = ' FROM tag_catalog t JOIN equipment e ON e.equipment_id = t.equipment_id'
   + ' JOIN generation_unit u ON u.unit_id = e.unit_id';
 const TAG_COLUMNS = 't.tag_id, u.plant_id, u.unit_id, t.tag_type, t.engineering_unit';
+const SQL_SERVER_TAGS = `
+  FROM dbo.ENG_LAKEHOUSE_TAGS t
+  JOIN dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e ON e.EQUIPMENT_ID = t.EQUIPMENT_ID
+  JOIN dbo.ENG_LAKEHOUSE_UNIDADES u ON u.UNIT_ID = e.UNIT_ID
+`;
+const SQL_SERVER_TAG_COLUMNS = `
+  t.TAG_ID AS tag_id, u.PLANT_ID AS plant_id, u.UNIT_ID AS unit_id,
+  t.TAG_TYPE AS tag_type, t.ENGINEERING_UNIT AS engineering_unit
+`;
+const SCOPED_PLANTS = `SELECT [value] COLLATE Latin1_General_100_BIN2 FROM OPENJSON(@plants)`;
+
+async function readFromSqlServer(
+  resource: string,
+  plantIds: string[],
+  after: string,
+  limit: number,
+  plantId: string | null,
+  tagId: string | null
+) {
+  const plants = JSON.stringify(plantIds);
+  if (resource === 'latest') {
+    return queryEngineeringSql(`
+      SELECT ${SQL_SERVER_TAG_COLUMNS}, l.EVENT_TIME_UTC AS event_time_utc,
+             CONVERT(nvarchar(32), l.VALUE) AS value, l.QUALITY_CODE AS quality_code
+      ${SQL_SERVER_TAGS}
+      JOIN dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l ON l.TAG_ID = t.TAG_ID
+      WHERE t.TAG_ID = @tagId AND u.PLANT_ID IN (${SCOPED_PLANTS}) AND t.ENABLED = 1
+    `, { plants, tagId }, 2000);
+  }
+  if (resource === 'plants') {
+    return queryEngineeringSql(`
+      SELECT TOP (@limit) PLANT_ID AS plant_id, NAME AS name
+      FROM dbo.ENG_LAKEHOUSE_USINAS
+      WHERE PLANT_ID IN (${SCOPED_PLANTS}) AND PLANT_ID > @after
+      ORDER BY PLANT_ID
+    `, { plants, after, limit }, 2000);
+  }
+  return queryEngineeringSql(`
+    SELECT TOP (@limit) ${SQL_SERVER_TAG_COLUMNS}, LEFT(t.DESCRIPTION, 256) AS description
+    ${SQL_SERVER_TAGS}
+    WHERE u.PLANT_ID IN (${SCOPED_PLANTS}) AND t.TAG_ID > @after AND t.ENABLED = 1
+      AND (@plantId IS NULL OR u.PLANT_ID = @plantId)
+    ORDER BY t.TAG_ID
+  `, { plants, after, limit, plantId }, 2000);
+}
+
+function sendRows(res: Response, resource: string, rows: Record<string, unknown>[], limit: number) {
+  if (resource === 'latest') return res.json({ data: rows[0] ?? null });
+  const key = resource === 'plants' ? 'plant_id' : 'tag_id';
+  const data = rows.slice(0, limit);
+  return res.json({ data, next_cursor: rows.length > limit ? data[data.length - 1][key] : null });
+}
 
 function hasAllowedPlantIds(request: Request) {
   const user = verifyCtgProxyContext(request.get('x-ctg-auth-context'), request.get('x-ctg-auth-signature'));
@@ -38,6 +91,10 @@ externalReadRouter.get('/:resource', async (req: Request, res: Response) => {
 
   active += 1;
   try {
+    if (usesEngineeringSql()) {
+      const rows = await readFromSqlServer(resource, plantIds, after, limit + 1, plantId, tagId);
+      return sendRows(res, resource, rows, limit);
+    }
     const client = await pgPool.connect();
     try {
       await client.query('BEGIN READ ONLY');
@@ -49,7 +106,7 @@ externalReadRouter.get('/:resource', async (req: Request, res: Response) => {
           + ' WHERE t.tag_id = $1 AND u.plant_id = ANY($2::text[]) AND t.enabled IS TRUE',
           [tagId, plantIds]
         );
-        return res.json({ data: result.rows[0] ?? null });
+        return sendRows(res, resource, result.rows, limit);
       }
 
       const result = resource === 'plants'
@@ -63,9 +120,7 @@ externalReadRouter.get('/:resource', async (req: Request, res: Response) => {
           + ' AND ($4::text IS NULL OR u.plant_id = $4) ORDER BY t.tag_id LIMIT $3',
           [plantIds, after, limit + 1, plantId]
         );
-      const key = resource === 'plants' ? 'plant_id' : 'tag_id';
-      const data = result.rows.slice(0, limit);
-      return res.json({ data, next_cursor: result.rows.length > limit ? data[data.length - 1][key] : null });
+      return sendRows(res, resource, result.rows, limit);
     } finally {
       try {
         await client.query('ROLLBACK');

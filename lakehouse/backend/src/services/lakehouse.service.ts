@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { escapeSqlLiteral, runDuckQuery } from '../db/duckdb';
 import { pgPool } from '../db/postgres';
+import { queryLakehouseRows, usesEngineeringSql, withEngineeringSqlTransaction } from '../db/engineeringSql';
 import {
   ensureStorageParentDir,
   isLocalStorage,
@@ -44,6 +45,8 @@ export const EndpointSchema = z.object({
 });
 
 export async function ensureLakehouseSchema(): Promise<void> {
+  if (usesEngineeringSql()) return;
+
   await pgPool.query(`
     CREATE TABLE IF NOT EXISTS acquisition_endpoints (
       endpoint_id VARCHAR(50) PRIMARY KEY,
@@ -183,18 +186,23 @@ export async function ensureLakehouseSchema(): Promise<void> {
 }
 
 export async function listEndpoints() {
-  const res = await pgPool.query(
-    'SELECT * FROM acquisition_endpoints ORDER BY created_at DESC, endpoint_id ASC'
+  return queryLakehouseRows(
+    'SELECT * FROM acquisition_endpoints ORDER BY created_at DESC, endpoint_id ASC',
+    'SELECT * FROM dbo.ENG_LAKEHOUSE_ENDPOINTS ORDER BY CREATED_AT DESC, ENDPOINT_ID ASC'
   );
-  return res.rows;
 }
 
 export async function createEndpoint(input: z.infer<typeof EndpointSchema>) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `INSERT INTO acquisition_endpoints (
       endpoint_id, name, protocol, host, port, unit_id, polling_default_ms, enabled, notes
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     RETURNING *`,
+    `INSERT dbo.ENG_LAKEHOUSE_ENDPOINTS (
+      ENDPOINT_ID, NAME, PROTOCOL, HOST, PORT, UNIT_ID, POLLING_DEFAULT_MS, ENABLED, NOTES
+    )
+    OUTPUT inserted.*
+    VALUES (@p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9)`,
     [
       input.endpoint_id.trim().toUpperCase(),
       input.name.trim(),
@@ -207,23 +215,25 @@ export async function createEndpoint(input: z.infer<typeof EndpointSchema>) {
       input.notes?.trim() || null,
     ]
   );
-  return res.rows[0];
+  return rows[0];
 }
 
 export async function toggleEndpoint(endpointId: string, enabled: boolean) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     'UPDATE acquisition_endpoints SET enabled = $1 WHERE endpoint_id = $2 RETURNING *',
+    'UPDATE dbo.ENG_LAKEHOUSE_ENDPOINTS SET ENABLED = @p1 OUTPUT inserted.* WHERE ENDPOINT_ID = @p2',
     [enabled, endpointId]
   );
-  return res.rows[0] || null;
+  return rows[0] || null;
 }
 
 export async function deleteEndpoint(endpointId: string) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     'DELETE FROM acquisition_endpoints WHERE endpoint_id = $1 RETURNING endpoint_id',
+    'DELETE dbo.ENG_LAKEHOUSE_ENDPOINTS OUTPUT deleted.ENDPOINT_ID WHERE ENDPOINT_ID = @p1',
     [endpointId]
   );
-  return res.rows.length > 0;
+  return rows.length > 0;
 }
 
 export async function toggleCatalogScope(
@@ -231,6 +241,35 @@ export async function toggleCatalogScope(
   id: string,
   enabled: boolean
 ) {
+  if (usesEngineeringSql()) {
+    const selection = {
+      TAG: 'TAG_ID = @p2',
+      EQUIPMENT: 'EQUIPMENT_ID IN (SELECT EQUIPMENT_ID FROM subtree)',
+      UNIT: 'EQUIPMENT_ID IN (SELECT EQUIPMENT_ID FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS WHERE UNIT_ID = @p2)',
+      PLANT: `EQUIPMENT_ID IN (
+        SELECT e.EQUIPMENT_ID FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e
+        JOIN dbo.ENG_LAKEHOUSE_UNIDADES u ON u.UNIT_ID = e.UNIT_ID WHERE u.PLANT_ID = @p2
+      )`
+    };
+    const subtree = scope === 'EQUIPMENT' ? `
+      WITH subtree AS (
+        SELECT EQUIPMENT_ID FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS WHERE EQUIPMENT_ID = @p2
+        UNION ALL
+        SELECT e.EQUIPMENT_ID FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e
+        JOIN subtree s ON e.PARENT_EQUIPMENT_ID = s.EQUIPMENT_ID
+      )
+    ` : '';
+    const [result] = await queryLakehouseRows('', `
+      ${subtree}
+      UPDATE dbo.ENG_LAKEHOUSE_TAGS
+      SET ENABLED = @p1, CONFIG_VERSION = CONFIG_VERSION + 1, UPDATED_AT = SYSUTCDATETIME()
+      WHERE ${selection[scope]};
+      SELECT @@ROWCOUNT AS updated_tags;
+    `, [enabled, id]);
+    invalidateCatalogCache();
+    invalidateMedallionSummaryCache();
+    return { scope, id, enabled, updated_tags: Number(result.updated_tags) };
+  }
   let sql = '';
   if (scope === 'TAG') {
     sql = `
@@ -285,33 +324,36 @@ export async function renameCatalogNode(
   name: string
 ) {
   const cleanName = name.trim();
-  let res;
+  let rows;
   if (scope === 'PLANT') {
-    res = await pgPool.query(
+    rows = await queryLakehouseRows(
       'UPDATE plant SET name = $1 WHERE plant_id = $2 RETURNING plant_id AS id, name',
+      'UPDATE dbo.ENG_LAKEHOUSE_USINAS SET NAME = @p1 OUTPUT inserted.PLANT_ID AS id, inserted.NAME WHERE PLANT_ID = @p2',
       [cleanName, id]
     );
   } else if (scope === 'UNIT') {
-    res = await pgPool.query(
+    rows = await queryLakehouseRows(
       'UPDATE generation_unit SET name = $1 WHERE unit_id = $2 RETURNING unit_id AS id, name',
+      'UPDATE dbo.ENG_LAKEHOUSE_UNIDADES SET NAME = @p1 OUTPUT inserted.UNIT_ID AS id, inserted.NAME WHERE UNIT_ID = @p2',
       [cleanName, id]
     );
   } else {
-    res = await pgPool.query(
+    rows = await queryLakehouseRows(
       'UPDATE equipment SET name = $1 WHERE equipment_id = $2 RETURNING equipment_id AS id, name',
+      'UPDATE dbo.ENG_LAKEHOUSE_EQUIPAMENTOS SET NAME = @p1 OUTPUT inserted.EQUIPMENT_ID AS id, inserted.NAME WHERE EQUIPMENT_ID = @p2',
       [cleanName, id]
     );
   }
-  if (res.rows.length === 0) return null;
+  if (rows.length === 0) return null;
   invalidateCatalogCache();
-  return { scope, id: res.rows[0].id, name: res.rows[0].name };
+  return { scope, id: rows[0].id, name: rows[0].name };
 }
 
 export async function updateCatalogTagInline(
   tagId: string,
   payload: { description?: string; tag_type?: 'ANALOG' | 'DIGITAL'; enabled?: boolean }
 ) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `UPDATE tag_catalog
      SET
        description = COALESCE($1, description),
@@ -321,6 +363,11 @@ export async function updateCatalogTagInline(
        updated_at = CURRENT_TIMESTAMP
      WHERE tag_id = $4
      RETURNING tag_id, description, tag_type, enabled, config_version`,
+    `UPDATE dbo.ENG_LAKEHOUSE_TAGS
+     SET DESCRIPTION = COALESCE(@p1, DESCRIPTION), TAG_TYPE = COALESCE(@p2, TAG_TYPE),
+         ENABLED = COALESCE(@p3, ENABLED), CONFIG_VERSION = CONFIG_VERSION + 1, UPDATED_AT = SYSUTCDATETIME()
+     OUTPUT inserted.TAG_ID, inserted.DESCRIPTION, inserted.TAG_TYPE, inserted.ENABLED, inserted.CONFIG_VERSION
+     WHERE TAG_ID = @p4`,
     [
       payload.description !== undefined ? payload.description.trim() : null,
       payload.tag_type ?? null,
@@ -328,14 +375,14 @@ export async function updateCatalogTagInline(
       tagId,
     ]
   );
-  if (res.rows.length === 0) return null;
+  if (rows.length === 0) return null;
   invalidateCatalogCache();
   invalidateMedallionSummaryCache();
-  return res.rows[0];
+  return rows[0];
 }
 
 export async function getAddressCatalog() {
-  const res = await pgPool.query(`
+  return queryLakehouseRows(`
     WITH RECURSIVE eq_paths AS (
       SELECT equipment_id, unit_id, name, parent_equipment_id, name::text AS equipment_path
       FROM equipment
@@ -380,8 +427,35 @@ export async function getAddressCatalog() {
     LEFT JOIN telemetry_latest l ON l.tag_id = t.tag_id
     LEFT JOIN dup_counts d ON d.source_node_id = t.source_node_id
     ORDER BY p.name, u.name, COALESCE(ep.equipment_path, eq.name), t.description, t.tag_id;
+  `, `
+    WITH eq_paths AS (
+      SELECT EQUIPMENT_ID, CONVERT(nvarchar(max), NAME) AS equipment_path
+      FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS WHERE PARENT_EQUIPMENT_ID IS NULL
+      UNION ALL
+      SELECT e.EQUIPMENT_ID, ep.equipment_path + N' › ' + e.NAME
+      FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e
+      JOIN eq_paths ep ON ep.EQUIPMENT_ID = e.PARENT_EQUIPMENT_ID
+    ), dup_counts AS (
+      SELECT SOURCE_NODE_ID COLLATE Latin1_General_100_BIN2 AS source_node_id, COUNT(*) AS addr_count
+      FROM dbo.ENG_LAKEHOUSE_TAGS
+      GROUP BY SOURCE_NODE_ID COLLATE Latin1_General_100_BIN2
+    )
+    SELECT t.TAG_ID, t.DESCRIPTION, t.SOURCE_SYSTEM, t.SOURCE_NODE_ID, t.TAG_TYPE, t.ENGINEERING_UNIT,
+           t.SAMPLING_INTERVAL_MS, t.ENABLED, t.CONFIG_VERSION, p.PLANT_ID, p.NAME AS plant_name,
+           u.UNIT_ID, u.NAME AS unit_name, eq.EQUIPMENT_ID, eq.NAME AS equipment_name,
+           COALESCE(ep.equipment_path, eq.NAME) AS equipment_path, eq.PARENT_EQUIPMENT_ID,
+           CONVERT(nvarchar(32), l.VALUE) AS latest_value, l.EVENT_TIME_UTC AS latest_timestamp, l.QUALITY_CODE,
+           CONVERT(bit, CASE WHEN d.addr_count > 1 THEN 1 ELSE 0 END) AS is_duplicate_address
+    FROM dbo.ENG_LAKEHOUSE_TAGS t
+    JOIN dbo.ENG_LAKEHOUSE_EQUIPAMENTOS eq ON eq.EQUIPMENT_ID = t.EQUIPMENT_ID
+    LEFT JOIN eq_paths ep ON ep.EQUIPMENT_ID = eq.EQUIPMENT_ID
+    JOIN dbo.ENG_LAKEHOUSE_UNIDADES u ON u.UNIT_ID = eq.UNIT_ID
+    JOIN dbo.ENG_LAKEHOUSE_USINAS p ON p.PLANT_ID = u.PLANT_ID
+    LEFT JOIN dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l ON l.TAG_ID = t.TAG_ID
+    LEFT JOIN dup_counts d ON d.source_node_id = t.SOURCE_NODE_ID COLLATE Latin1_General_100_BIN2
+    ORDER BY p.NAME, u.NAME, COALESCE(ep.equipment_path, eq.NAME),
+             CASE WHEN t.DESCRIPTION IS NULL THEN 1 ELSE 0 END, t.DESCRIPTION, t.TAG_ID;
   `);
-  return res.rows;
 }
 
 async function queryDuckSafe(sql: string): Promise<Record<string, unknown>[]> {
@@ -536,20 +610,28 @@ async function runNativeMedallionPartition(partitionDate: string) {
   const runStart = new Date();
   const steps: { step_key: string; status: string; start_time: string; end_time: string; duration_sec: number }[] = [];
 
-  await pgPool.query(
+  await queryLakehouseRows(
     `INSERT INTO lakehouse_pipeline_runs (run_id, status, pipeline_name, partition_date, start_time, steps)
      VALUES ($1, 'STARTED', 'native_medallion_pipeline', $2, $3, '[]'::jsonb)`,
+    `INSERT dbo.ENG_LAKEHOUSE_EXECUCOES_PIPELINE (RUN_ID, STATUS, PIPELINE_NAME, PARTITION_DATE, START_TIME, STEPS)
+     VALUES (@p1, 'STARTED', 'native_medallion_pipeline', @p2, CONVERT(datetimeoffset(6), @p3, 127), '[]')`,
     [runId, partitionDate, runStart.toISOString()]
   );
 
   try {
-    const [rulesRes, activeModelsRes] = await Promise.all([
-      pgPool.query('SELECT * FROM medallion_rules WHERE enabled = true ORDER BY rule_id ASC'),
-      pgPool.query('SELECT model_id, layer FROM medallion_models WHERE is_pipeline_active = true ORDER BY model_id ASC'),
+    const [rules, activeModels] = await Promise.all([
+      queryLakehouseRows(
+        'SELECT * FROM medallion_rules WHERE enabled = true ORDER BY rule_id ASC',
+        'SELECT * FROM dbo.ENG_LAKEHOUSE_REGRAS_MEDALLION WHERE ENABLED = 1 ORDER BY RULE_ID ASC'
+      ),
+      queryLakehouseRows(
+        'SELECT model_id, layer FROM medallion_models WHERE is_pipeline_active = true ORDER BY model_id ASC',
+        'SELECT MODEL_ID, LAYER FROM dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION WHERE IS_PIPELINE_ACTIVE = 1 ORDER BY MODEL_ID ASC'
+      ),
     ]);
 
-    const silverRule = rulesRes.rows.find((r) => r.layer === 'SILVER');
-    const goldRule = rulesRes.rows.find((r) => r.layer === 'GOLD');
+    const silverRule = rules.find((r) => r.layer === 'SILVER');
+    const goldRule = rules.find((r) => r.layer === 'GOLD');
 
     // Step 1: Bronze -> Silver (particionado por plant=<UHE>/unit=<UG>/year=<ANO>/month=<MES>/day=<DIA>)
     const silverStart = Date.now();
@@ -617,7 +699,7 @@ async function runNativeMedallionPartition(partitionDate: string) {
       materializedPartitions.push(part);
     }
 
-    for (const model of activeModelsRes.rows.filter((m) => m.layer === 'SILVER')) {
+    for (const model of activeModels.filter((m) => m.layer === 'SILVER')) {
       await materializeMedallionModel(Number(model.model_id));
     }
 
@@ -668,7 +750,7 @@ async function runNativeMedallionPartition(partitionDate: string) {
       await writeDuckParquetAtomically(goldSql, goldTarget);
     }
 
-    for (const model of activeModelsRes.rows.filter((m) => m.layer === 'GOLD')) {
+    for (const model of activeModels.filter((m) => m.layer === 'GOLD')) {
       await materializeMedallionModel(Number(model.model_id));
     }
 
@@ -681,10 +763,13 @@ async function runNativeMedallionPartition(partitionDate: string) {
       duration_sec: Math.max(0, Math.round((goldEnd - goldStart) / 100) / 10),
     });
 
-    await pgPool.query(
+    await queryLakehouseRows(
       `UPDATE lakehouse_pipeline_runs
        SET status = 'SUCCESS', end_time = $1, steps = $2::jsonb
        WHERE run_id = $3`,
+      `UPDATE dbo.ENG_LAKEHOUSE_EXECUCOES_PIPELINE
+       SET STATUS = 'SUCCESS', END_TIME = CONVERT(datetimeoffset(6), @p1, 127), STEPS = @p2
+       WHERE RUN_ID = @p3`,
       [new Date().toISOString(), JSON.stringify(steps), runId]
     );
     invalidateMedallionSummaryCache();
@@ -700,10 +785,13 @@ async function runNativeMedallionPartition(partitionDate: string) {
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await pgPool.query(
+    await queryLakehouseRows(
       `UPDATE lakehouse_pipeline_runs
        SET status = 'FAILURE', end_time = $1, error_summary = $2, steps = $3::jsonb
        WHERE run_id = $4`,
+      `UPDATE dbo.ENG_LAKEHOUSE_EXECUCOES_PIPELINE
+       SET STATUS = 'FAILURE', END_TIME = CONVERT(datetimeoffset(6), @p1, 127), ERROR_SUMMARY = @p2, STEPS = @p3
+       WHERE RUN_ID = @p4`,
       [new Date().toISOString(), message.slice(0, 500), JSON.stringify(steps), runId]
     ).catch(() => {});
     throw err;
@@ -851,19 +939,25 @@ export const MedallionRuleSchema = z.object({
 });
 
 export async function listMedallionRules() {
-  const res = await pgPool.query(
-    'SELECT * FROM medallion_rules ORDER BY layer DESC, rule_id ASC'
+  return queryLakehouseRows(
+    'SELECT * FROM medallion_rules ORDER BY layer DESC, rule_id ASC',
+    'SELECT * FROM dbo.ENG_LAKEHOUSE_REGRAS_MEDALLION ORDER BY LAYER DESC, RULE_ID ASC'
   );
-  return res.rows;
 }
 
 export async function createMedallionRule(input: z.infer<typeof MedallionRuleSchema>) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `INSERT INTO medallion_rules (
       layer, name, plant_id, deduplicate, only_good_quality, min_quality_pct,
       aggregation_bucket, compute_avg, compute_min_max, compute_stddev, enabled
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     RETURNING *`,
+    `INSERT dbo.ENG_LAKEHOUSE_REGRAS_MEDALLION (
+      LAYER, NAME, PLANT_ID, DEDUPLICATE, ONLY_GOOD_QUALITY, MIN_QUALITY_PCT, AGGREGATION_BUCKET,
+      COMPUTE_AVG, COMPUTE_MIN_MAX, COMPUTE_STDDEV, ENABLED
+    )
+    OUTPUT inserted.*
+    VALUES (@p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11)`,
     [
       input.layer,
       input.name.trim(),
@@ -878,14 +972,14 @@ export async function createMedallionRule(input: z.infer<typeof MedallionRuleSch
       input.enabled,
     ]
   );
-  return res.rows[0];
+  return rows[0];
 }
 
 export async function updateMedallionRule(
   ruleId: number,
   input: Partial<z.infer<typeof MedallionRuleSchema>>
 ) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `UPDATE medallion_rules SET
       name = COALESCE($1, name),
       plant_id = COALESCE($2, plant_id),
@@ -900,6 +994,20 @@ export async function updateMedallionRule(
       updated_at = CURRENT_TIMESTAMP
     WHERE rule_id = $11
     RETURNING *`,
+    `UPDATE dbo.ENG_LAKEHOUSE_REGRAS_MEDALLION SET
+      NAME = COALESCE(@p1, NAME),
+      PLANT_ID = COALESCE(@p2, PLANT_ID),
+      DEDUPLICATE = COALESCE(@p3, DEDUPLICATE),
+      ONLY_GOOD_QUALITY = COALESCE(@p4, ONLY_GOOD_QUALITY),
+      MIN_QUALITY_PCT = COALESCE(@p5, MIN_QUALITY_PCT),
+      AGGREGATION_BUCKET = COALESCE(@p6, AGGREGATION_BUCKET),
+      COMPUTE_AVG = COALESCE(@p7, COMPUTE_AVG),
+      COMPUTE_MIN_MAX = COALESCE(@p8, COMPUTE_MIN_MAX),
+      COMPUTE_STDDEV = COALESCE(@p9, COMPUTE_STDDEV),
+      ENABLED = COALESCE(@p10, ENABLED),
+      UPDATED_AT = SYSUTCDATETIME()
+    OUTPUT inserted.*
+    WHERE RULE_ID = @p11`,
     [
       input.name?.trim() ?? null,
       input.plant_id?.trim().toUpperCase() ?? null,
@@ -914,15 +1022,16 @@ export async function updateMedallionRule(
       ruleId,
     ]
   );
-  return res.rows[0] || null;
+  return rows[0] || null;
 }
 
 export async function deleteMedallionRule(ruleId: number) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     'DELETE FROM medallion_rules WHERE rule_id = $1 RETURNING rule_id',
+    'DELETE dbo.ENG_LAKEHOUSE_REGRAS_MEDALLION OUTPUT deleted.RULE_ID WHERE RULE_ID = @p1',
     [ruleId]
   );
-  return res.rows.length > 0;
+  return rows.length > 0;
 }
 
 // --- DuckDB SQL Studio & Modelos dbt-style (Views / Tabelas Silver & Gold) ---
@@ -969,10 +1078,11 @@ async function refreshDuckWorkspaceViews(): Promise<void> {
     }
   }
 
-  const modelsRes = await pgPool.query(
-    'SELECT model_name, materialization, sql_query, last_publish_uri FROM medallion_models ORDER BY model_id ASC'
+  const models = await queryLakehouseRows(
+    'SELECT model_name, materialization, sql_query, last_publish_uri FROM medallion_models ORDER BY model_id ASC',
+    'SELECT MODEL_NAME, MATERIALIZATION, SQL_QUERY, LAST_PUBLISH_URI FROM dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION ORDER BY MODEL_ID ASC'
   );
-  for (const m of modelsRes.rows) {
+  for (const m of models) {
     const safeName = String(m.model_name || '').trim();
     if (!isSafeModelName(safeName)) continue;
     try {
@@ -1046,15 +1156,15 @@ export const MedallionModelSchema = z.object({
 });
 
 export async function listMedallionModels() {
-  const res = await pgPool.query(
-    'SELECT * FROM medallion_models ORDER BY layer DESC, model_id DESC'
+  return queryLakehouseRows(
+    'SELECT * FROM medallion_models ORDER BY layer DESC, model_id DESC',
+    'SELECT * FROM dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION ORDER BY LAYER DESC, MODEL_ID DESC'
   );
-  return res.rows;
 }
 
 export async function createMedallionModel(input: z.infer<typeof MedallionModelSchema>) {
   const cleanSql = assertReadOnlySelect(input.sql_query);
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `INSERT INTO medallion_models (model_name, layer, materialization, description, sql_query)
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (model_name) DO UPDATE SET
@@ -1063,6 +1173,16 @@ export async function createMedallionModel(input: z.infer<typeof MedallionModelS
        description = EXCLUDED.description,
        sql_query = EXCLUDED.sql_query
      RETURNING *`,
+    `MERGE dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION WITH (HOLDLOCK) AS target
+    USING (VALUES (@p1, @p2, @p3, @p4, @p5))
+      AS source (MODEL_NAME, LAYER, MATERIALIZATION, DESCRIPTION, SQL_QUERY)
+    ON target.MODEL_NAME = source.MODEL_NAME COLLATE Latin1_General_100_BIN2
+    WHEN MATCHED THEN UPDATE SET
+      LAYER = source.LAYER, MATERIALIZATION = source.MATERIALIZATION,
+      DESCRIPTION = source.DESCRIPTION, SQL_QUERY = source.SQL_QUERY
+    WHEN NOT MATCHED THEN INSERT (MODEL_NAME, LAYER, MATERIALIZATION, DESCRIPTION, SQL_QUERY)
+      VALUES (source.MODEL_NAME, source.LAYER, source.MATERIALIZATION, source.DESCRIPTION, source.SQL_QUERY)
+    OUTPUT inserted.*;`,
     [
       input.model_name,
       input.layer,
@@ -1072,34 +1192,41 @@ export async function createMedallionModel(input: z.infer<typeof MedallionModelS
     ]
   );
   invalidateDuckWorkspaceViews();
-  return res.rows[0];
+  return rows[0];
 }
 
 export async function deleteMedallionModel(modelId: number) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     'DELETE FROM medallion_models WHERE model_id = $1 RETURNING model_id',
+    'DELETE dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION OUTPUT deleted.MODEL_ID WHERE MODEL_ID = @p1',
     [modelId]
   );
   invalidateDuckWorkspaceViews();
-  return res.rows.length > 0;
+  return rows.length > 0;
 }
 
 export async function toggleMedallionModelPipeline(modelId: number, active: boolean) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `UPDATE medallion_models
      SET is_pipeline_active = $1
      WHERE model_id = $2
      RETURNING *`,
+    `UPDATE dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION
+     SET IS_PIPELINE_ACTIVE = @p1
+     OUTPUT inserted.*
+     WHERE MODEL_ID = @p2`,
     [active, modelId]
   );
-  return res.rows[0] || null;
+  return rows[0] || null;
 }
 
 export async function materializeMedallionModel(modelId: number) {
-  const modelRes = await pgPool.query('SELECT * FROM medallion_models WHERE model_id = $1', [modelId]);
-  if (modelRes.rows.length === 0) return null;
-
-  const model = modelRes.rows[0];
+  const [model] = await queryLakehouseRows(
+    'SELECT * FROM medallion_models WHERE model_id = $1',
+    'SELECT * FROM dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION WHERE MODEL_ID = @p1',
+    [modelId]
+  );
+  if (!model) return null;
   const modelName = String(model.model_name || '');
   if (!isSafeModelName(modelName)) {
     throw new Error('Nome de modelo inválido para materialização.');
@@ -1114,15 +1241,19 @@ export async function materializeMedallionModel(modelId: number) {
   const countRes = await execDuckSql(`SELECT COUNT(*)::BIGINT AS cnt FROM read_parquet('${escapeSqlLiteral(targetUri)}');`);
   const rowCount = Number(countRes[0]?.cnt ?? 0);
 
-  const updated = await pgPool.query(
+  const updated = await queryLakehouseRows(
     `UPDATE medallion_models
      SET last_run_at = CURRENT_TIMESTAMP, last_run_rows = $1, last_publish_uri = $2
      WHERE model_id = $3
      RETURNING *`,
+    `UPDATE dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION
+     SET LAST_RUN_AT = SYSUTCDATETIME(), LAST_RUN_ROWS = @p1, LAST_PUBLISH_URI = @p2
+     OUTPUT inserted.*
+     WHERE MODEL_ID = @p3`,
     [rowCount, targetUri, modelId]
   );
   invalidateDuckWorkspaceViews();
-  return updated.rows[0];
+  return updated[0];
 }
 
 interface DagsterRunNode {
@@ -1203,25 +1334,38 @@ async function fetchDagsterRunFailureReason(dagsterUrl: string, runId: string): 
 }
 
 export async function getPipelineAnalysis() {
-  const [summary, rulesRes, modelsRes, endpointsRes] = await Promise.all([
+  const [summary, rules, models, endpoints] = await Promise.all([
     getMedallionSummary(),
-    pgPool.query(`
+    queryLakehouseRows(`
       SELECT layer, COUNT(*) FILTER (WHERE enabled)::INT AS active_count, COUNT(*)::INT AS total_count
       FROM medallion_rules
       GROUP BY layer
+    `, `
+      SELECT LAYER, COUNT(CASE WHEN ENABLED = 1 THEN 1 END) AS active_count, COUNT(*) AS total_count
+      FROM dbo.ENG_LAKEHOUSE_REGRAS_MEDALLION
+      GROUP BY LAYER
     `),
-    pgPool.query(`
+    queryLakehouseRows(`
       SELECT model_id, model_name, layer, materialization, last_run_at, last_run_rows, last_publish_uri
       FROM medallion_models
       WHERE is_pipeline_active = true
       ORDER BY layer ASC, model_name ASC
+    `, `
+      SELECT MODEL_ID, MODEL_NAME, LAYER, MATERIALIZATION, LAST_RUN_AT, LAST_RUN_ROWS, LAST_PUBLISH_URI
+      FROM dbo.ENG_LAKEHOUSE_MODELOS_MEDALLION
+      WHERE IS_PIPELINE_ACTIVE = 1
+      ORDER BY LAYER ASC, MODEL_NAME ASC
     `),
-    pgPool.query(`
+    queryLakehouseRows(`
       SELECT
         COUNT(*)::INT AS total,
         COUNT(*) FILTER (WHERE enabled)::INT AS enabled,
         COUNT(*) FILTER (WHERE NOT enabled)::INT AS disabled
       FROM acquisition_endpoints
+    `, `
+      SELECT COUNT(*) AS total, COUNT(CASE WHEN ENABLED = 1 THEN 1 END) AS enabled,
+             COUNT(CASE WHEN ENABLED = 0 THEN 1 END) AS disabled
+      FROM dbo.ENG_LAKEHOUSE_ENDPOINTS
     `),
   ]);
 
@@ -1239,20 +1383,25 @@ export async function getPipelineAnalysis() {
   }[] = [];
 
   if (nativePipeline) {
-    const nativeRes = await pgPool.query(
+    const nativeRuns = await queryLakehouseRows(
       `SELECT run_id, status, pipeline_name, partition_date, start_time, end_time, error_summary, steps
        FROM lakehouse_pipeline_runs
        ORDER BY start_time DESC
-       LIMIT 15`
-    ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+       LIMIT 15`,
+      `SELECT TOP (15) RUN_ID, STATUS, PIPELINE_NAME, PARTITION_DATE, START_TIME, END_TIME, ERROR_SUMMARY,
+              CASE WHEN ISJSON(STEPS) = 1 THEN STEPS ELSE '[]' END AS steps
+       FROM dbo.ENG_LAKEHOUSE_EXECUCOES_PIPELINE
+       ORDER BY START_TIME DESC`
+    ).catch(() => []);
 
-    formattedRuns = nativeRes.rows.map((r) => {
+    formattedRuns = nativeRuns.map((r) => {
       const startIso = toIsoOrNull(r.start_time);
       const endIso = toIsoOrNull(r.end_time);
       const durationSec =
         startIso && endIso
           ? Math.max(0, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 100) / 10)
           : null;
+      const steps = typeof r.steps === 'string' ? JSON.parse(r.steps) : r.steps;
       return {
         run_id: String(r.run_id),
         status: String(r.status),
@@ -1262,7 +1411,7 @@ export async function getPipelineAnalysis() {
         end_time: endIso,
         duration_sec: durationSec,
         error_summary: r.error_summary ? String(r.error_summary) : null,
-        steps: Array.isArray(r.steps) ? r.steps : [],
+        steps: Array.isArray(steps) ? steps : [],
       };
     });
   } else {
@@ -1352,7 +1501,7 @@ export async function getPipelineAnalysis() {
     SILVER: { active: 0, total: 0 },
     GOLD: { active: 0, total: 0 },
   };
-  for (const row of rulesRes.rows) {
+  for (const row of rules) {
     rulesByLayer[String(row.layer)] = {
       active: Number(row.active_count ?? 0),
       total: Number(row.total_count ?? 0),
@@ -1386,8 +1535,8 @@ export async function getPipelineAnalysis() {
     },
     dagster_runs: formattedRuns,
     rules_summary: rulesByLayer,
-    active_models: modelsRes.rows,
-    endpoints_health: endpointsRes.rows[0] || { total: 0, enabled: 0, disabled: 0 },
+    active_models: models,
+    endpoints_health: endpoints[0] || { total: 0, enabled: 0, disabled: 0 },
   };
 }
 
@@ -1409,7 +1558,7 @@ export const FinOpsTierSchema = z.object({
 });
 
 export async function listFinOpsTiers() {
-  const res = await pgPool.query(`
+  return queryLakehouseRows(`
     SELECT
       ft.*,
       COUNT(t.tag_id)::int AS tag_count
@@ -1417,12 +1566,59 @@ export async function listFinOpsTiers() {
     LEFT JOIN tag_catalog t ON t.finops_tier = ft.tier_code
     GROUP BY ft.tier_code
     ORDER BY ft.tier_code ASC;
+  `, `
+    SELECT ft.*, (
+      SELECT COUNT(*) FROM dbo.ENG_LAKEHOUSE_TAGS t
+      WHERE t.FINOPS_TIER COLLATE Latin1_General_100_BIN2 = ft.TIER_CODE
+    ) AS tag_count
+    FROM dbo.ENG_LAKEHOUSE_NIVEIS_FINOPS ft
+    ORDER BY ft.TIER_CODE;
   `);
-  return res.rows;
 }
 
 export async function upsertFinOpsTier(input: z.infer<typeof FinOpsTierSchema>) {
   const code = input.tier_code.trim().toUpperCase();
+  if (usesEngineeringSql()) {
+    const policy = input.default_ingestion_policy.trim().toUpperCase();
+    const tier = await withEngineeringSqlTransaction(async (query) => {
+      const rows = await query(`
+        MERGE dbo.ENG_LAKEHOUSE_NIVEIS_FINOPS WITH (HOLDLOCK) AS target
+        USING (VALUES (@code, @label, @description, @policy, @interval, @enabled))
+          AS source (TIER_CODE, LABEL, DESCRIPTION, DEFAULT_INGESTION_POLICY, DEFAULT_SAMPLING_MS, DEFAULT_ENABLED)
+        ON target.TIER_CODE = source.TIER_CODE COLLATE Latin1_General_100_BIN2
+        WHEN MATCHED THEN UPDATE SET LABEL = source.LABEL, DESCRIPTION = source.DESCRIPTION,
+          DEFAULT_INGESTION_POLICY = source.DEFAULT_INGESTION_POLICY,
+          DEFAULT_SAMPLING_MS = source.DEFAULT_SAMPLING_MS, DEFAULT_ENABLED = source.DEFAULT_ENABLED,
+          UPDATED_AT = SYSUTCDATETIME()
+        WHEN NOT MATCHED THEN INSERT (
+          TIER_CODE, LABEL, DESCRIPTION, DEFAULT_INGESTION_POLICY, DEFAULT_SAMPLING_MS, DEFAULT_ENABLED
+        ) VALUES (
+          source.TIER_CODE, source.LABEL, source.DESCRIPTION, source.DEFAULT_INGESTION_POLICY,
+          source.DEFAULT_SAMPLING_MS, source.DEFAULT_ENABLED
+        )
+        OUTPUT inserted.*;
+      `, {
+        code, label: input.label.trim(), description: input.description?.trim() || null,
+        policy, interval: input.default_sampling_ms, enabled: input.default_enabled
+      });
+      if (input.apply_to_existing_tags) {
+        await query(`
+          UPDATE dbo.ENG_LAKEHOUSE_TAGS
+          SET ENABLED = @enabled, INGESTION_POLICY = @policy,
+              SAMPLING_INTERVAL_MS = @interval, PUBLISHING_INTERVAL_MS = @interval,
+              ESTIMATED_MONTHLY_EVENTS = CASE WHEN @enabled = 0 THEN 0 ELSE CONVERT(bigint, ROUND(
+                (${SECONDS_PER_MONTH}.0 / CASE WHEN @interval < 1000 THEN 1000 ELSE @interval END * 1000.0) *
+                CASE WHEN COALESCE(PI_COMPRESSING, 1) = 1 AND DEADBAND_VALUE > 0 THEN 0.35
+                     WHEN DEADBAND_VALUE > 0 THEN 0.70 ELSE 1.0 END, 0)) END,
+              CONFIG_VERSION = CONFIG_VERSION + 1, UPDATED_AT = SYSUTCDATETIME()
+          WHERE FINOPS_TIER = @code;
+        `, { code, policy, interval: input.default_sampling_ms, enabled: input.default_enabled });
+      }
+      return rows[0];
+    });
+    invalidateCatalogCache();
+    return tier;
+  }
   const client = await pgPool.connect();
   try {
     await client.query('BEGIN');
@@ -1486,6 +1682,33 @@ export async function upsertFinOpsTier(input: z.infer<typeof FinOpsTierSchema>) 
 export async function deleteFinOpsTier(tierCode: string, reassignTo?: string) {
   const code = tierCode.trim().toUpperCase();
   const target = reassignTo?.trim().toUpperCase();
+  if (usesEngineeringSql()) {
+    const result = await withEngineeringSqlTransaction(async (query) => {
+      const [count] = await query(`
+        SELECT COUNT(*) AS cnt FROM dbo.ENG_LAKEHOUSE_TAGS WITH (UPDLOCK, HOLDLOCK)
+        WHERE FINOPS_TIER = @code
+      `, { code });
+      const linked = Number(count.cnt);
+      if (linked > 0) {
+        if (!target || target === code) {
+          throw new Error(
+            `Existem ${linked} tags vinculadas ao tier ${code}. Informe um tier de destino para reatribuí-las antes de excluir.`
+          );
+        }
+        await query(`
+          UPDATE dbo.ENG_LAKEHOUSE_TAGS SET FINOPS_TIER = @target, CONFIG_VERSION = CONFIG_VERSION + 1,
+              UPDATED_AT = SYSUTCDATETIME()
+          WHERE FINOPS_TIER = @code
+        `, { code, target });
+      }
+      const deleted = await query(`
+        DELETE dbo.ENG_LAKEHOUSE_NIVEIS_FINOPS OUTPUT deleted.TIER_CODE WHERE TIER_CODE = @code
+      `, { code });
+      return { deleted: deleted.length > 0, reassigned_tags: linked };
+    });
+    invalidateCatalogCache();
+    return result;
+  }
   const client = await pgPool.connect();
   try {
     await client.query('BEGIN');
@@ -1525,8 +1748,8 @@ export async function deleteFinOpsTier(tierCode: string, reassignTo?: string) {
 }
 
 export async function getFinOpsSummary() {
-  const [tierRes, plantRes] = await Promise.all([
-    pgPool.query(`
+  const [tiers, plants] = await Promise.all([
+    queryLakehouseRows(`
       WITH tag_agg AS (
         SELECT
           COALESCE(finops_tier, 'TIER_2_OPERATIONAL') AS finops_tier,
@@ -1553,8 +1776,30 @@ export async function getFinOpsSummary() {
       FROM finops_tiers ft
       FULL OUTER JOIN tag_agg ta ON ta.finops_tier = ft.tier_code
       ORDER BY finops_tier ASC;
+    `, `
+      WITH tag_agg AS (
+        SELECT COALESCE(FINOPS_TIER, 'TIER_2_OPERATIONAL') COLLATE Latin1_General_100_BIN2 AS finops_tier,
+               COUNT(CASE WHEN ENABLED = 1 THEN 1 END) AS enabled_tags,
+               COUNT(CASE WHEN ENABLED = 0 THEN 1 END) AS disabled_tags,
+               CONVERT(bigint, ROUND(AVG(CASE WHEN ENABLED = 1 THEN CONVERT(decimal(19,6), SAMPLING_INTERVAL_MS) END), 0)) AS avg_sampling_ms,
+               COALESCE(SUM(CASE WHEN ENABLED = 1 THEN ESTIMATED_MONTHLY_EVENTS ELSE 0 END), 0) AS estimated_monthly_events
+        FROM dbo.ENG_LAKEHOUSE_TAGS
+        GROUP BY COALESCE(FINOPS_TIER, 'TIER_2_OPERATIONAL')
+      )
+      SELECT COALESCE(ft.TIER_CODE, ta.finops_tier) AS finops_tier,
+             COALESCE(ft.LABEL, ta.finops_tier) AS label, ft.DESCRIPTION,
+             COALESCE(ft.DEFAULT_INGESTION_POLICY, 'POLL_OPERATIONAL') AS default_ingestion_policy,
+             COALESCE(ft.DEFAULT_SAMPLING_MS, 5000) AS default_sampling_ms,
+             COALESCE(ft.DEFAULT_ENABLED, CONVERT(bit, 1)) AS default_enabled,
+             COALESCE(ta.enabled_tags, 0) AS total_tags, COALESCE(ta.enabled_tags, 0) AS enabled_tags,
+             COALESCE(ta.disabled_tags, 0) AS disabled_tags,
+             COALESCE(ta.avg_sampling_ms, ft.DEFAULT_SAMPLING_MS, 0) AS avg_sampling_ms,
+             COALESCE(ta.estimated_monthly_events, 0) AS estimated_monthly_events
+      FROM dbo.ENG_LAKEHOUSE_NIVEIS_FINOPS ft
+      FULL OUTER JOIN tag_agg ta ON ta.finops_tier = ft.TIER_CODE
+      ORDER BY finops_tier ASC;
     `),
-    pgPool.query(`
+    queryLakehouseRows(`
       SELECT
         COALESCE(p.plant_id, 'UNASSIGNED') AS plant_id,
         COALESCE(p.name, 'Sem Usina') AS plant_name,
@@ -1568,11 +1813,22 @@ export async function getFinOpsSummary() {
       WHERE t.enabled = true
       GROUP BY p.plant_id, p.name
       ORDER BY total_tags DESC;
+    `, `
+      SELECT COALESCE(p.PLANT_ID, 'UNASSIGNED') AS plant_id, COALESCE(p.NAME, N'Sem Usina') AS plant_name,
+             COUNT(t.TAG_ID) AS total_tags, COUNT(t.TAG_ID) AS enabled_tags,
+             COALESCE(SUM(t.ESTIMATED_MONTHLY_EVENTS), 0) AS estimated_monthly_events
+      FROM dbo.ENG_LAKEHOUSE_TAGS t
+      LEFT JOIN dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e ON e.EQUIPMENT_ID = t.EQUIPMENT_ID
+      LEFT JOIN dbo.ENG_LAKEHOUSE_UNIDADES u ON u.UNIT_ID = e.UNIT_ID
+      LEFT JOIN dbo.ENG_LAKEHOUSE_USINAS p ON p.PLANT_ID = u.PLANT_ID
+      WHERE t.ENABLED = 1
+      GROUP BY p.PLANT_ID, p.NAME
+      ORDER BY total_tags DESC;
     `),
   ]);
 
   // Totais derivados dos agregados por tier (evita uma 3ª varredura completa do tag_catalog)
-  const totals = tierRes.rows.reduce(
+  const totals = tiers.reduce(
     (acc, r) => {
       acc.total_tags += Number(r.total_tags || 0);
       acc.enabled_tags += Number(r.enabled_tags || 0);
@@ -1601,8 +1857,10 @@ export async function getFinOpsSummary() {
 
   let lifecyclePolicies: unknown[] = [];
   try {
-    const lcRes = await pgPool.query('SELECT * FROM finops_lifecycle_policies ORDER BY retention_days ASC;');
-    lifecyclePolicies = lcRes.rows;
+    lifecyclePolicies = await queryLakehouseRows(
+      'SELECT * FROM finops_lifecycle_policies ORDER BY retention_days ASC;',
+      'SELECT * FROM dbo.ENG_LAKEHOUSE_POLITICAS_FINOPS ORDER BY RETENTION_DAYS ASC;'
+    );
   } catch {
     lifecyclePolicies = [];
   }
@@ -1625,12 +1883,12 @@ export async function getFinOpsSummary() {
       monthly_savings_usd: Math.round((naiveMonthlyUsd - estMonthlyUsd) * 100) / 100,
     },
     lifecycle_policies: lifecyclePolicies,
-    tiers: tierRes.rows.map((r) => ({
+    tiers: tiers.map((r) => ({
       ...r,
       estimated_monthly_events: Number(r.estimated_monthly_events || 0),
       avg_sampling_ms: Number(r.avg_sampling_ms || 0),
     })),
-    by_plant: plantRes.rows.map((r) => ({
+    by_plant: plants.map((r) => ({
       ...r,
       estimated_monthly_events: Number(r.estimated_monthly_events || 0),
     })),
@@ -1642,7 +1900,7 @@ export async function applyFinOpsTierPolicy(
   enabled: boolean,
   samplingIntervalMs?: number
 ) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `
     UPDATE tag_catalog
     SET
@@ -1663,6 +1921,17 @@ export async function applyFinOpsTierPolicy(
     WHERE finops_tier = $1
     RETURNING tag_id;
     `,
+    `UPDATE t SET ENABLED = @p2, SAMPLING_INTERVAL_MS = COALESCE(@p3, t.SAMPLING_INTERVAL_MS),
+          PUBLISHING_INTERVAL_MS = COALESCE(@p3, t.PUBLISHING_INTERVAL_MS),
+          ESTIMATED_MONTHLY_EVENTS = CASE WHEN @p2 = 0 THEN 0 ELSE CONVERT(bigint, ROUND(
+            (${SECONDS_PER_MONTH}.0 / CASE WHEN sample.interval_ms < 1000 THEN 1000 ELSE sample.interval_ms END * 1000.0) *
+            CASE WHEN COALESCE(t.PI_COMPRESSING, 1) = 1 AND t.DEADBAND_VALUE > 0 THEN 0.35
+                 WHEN t.DEADBAND_VALUE > 0 THEN 0.70 ELSE 1.0 END, 0)) END,
+          CONFIG_VERSION = t.CONFIG_VERSION + 1, UPDATED_AT = SYSUTCDATETIME()
+    OUTPUT inserted.TAG_ID
+    FROM dbo.ENG_LAKEHOUSE_TAGS t
+    CROSS APPLY (VALUES (COALESCE(@p3, t.SAMPLING_INTERVAL_MS))) AS sample (interval_ms)
+    WHERE t.FINOPS_TIER = @p1;`,
     [finopsTier, enabled, samplingIntervalMs ?? null]
   );
 
@@ -1670,7 +1939,7 @@ export async function applyFinOpsTierPolicy(
   return {
     finops_tier: finopsTier,
     enabled,
-    updated_tags: res.rowCount ?? 0,
+    updated_tags: rows.length,
   };
 }
 

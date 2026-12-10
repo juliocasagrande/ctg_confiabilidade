@@ -1,0 +1,20 @@
+{
+  "acquisition_endpoints": "ENG_LAKEHOUSE_ENDPOINTS",
+  "app_metadata": "ENG_LAKEHOUSE_METADADOS",
+  "enterprise": "ENG_LAKEHOUSE_EMPRESAS",
+  "equipment": "ENG_LAKEHOUSE_EQUIPAMENTOS",
+  "finops_lifecycle_policies": "ENG_LAKEHOUSE_POLITICAS_FINOPS",
+  "finops_tiers": "ENG_LAKEHOUSE_NIVEIS_FINOPS",
+  "generation_unit": "ENG_LAKEHOUSE_UNIDADES",
+  "lakehouse_pipeline_runs": "ENG_LAKEHOUSE_EXECUCOES_PIPELINE",
+  "medallion_models": "ENG_LAKEHOUSE_MODELOS_MEDALLION",
+  "medallion_rules": "ENG_LAKEHOUSE_REGRAS_MEDALLION",
+  "ml_feature_definitions": "ENG_LAKEHOUSE_ML_FEATURES",
+  "ml_inference_predictions": "ENG_LAKEHOUSE_ML_PREDICOES",
+  "ml_model_registry": "ENG_LAKEHOUSE_ML_MODELOS",
+  "ml_training_runs": "ENG_LAKEHOUSE_ML_TREINAMENTOS",
+  "plant": "ENG_LAKEHOUSE_USINAS",
+  "tag_catalog": "ENG_LAKEHOUSE_TAGS",
+  "tag_config_audit": "ENG_LAKEHOUSE_TAGS_AUDITORIA",
+  "telemetry_latest": "ENG_LAKEHOUSE_ULTIMA_LEITURA"
+}

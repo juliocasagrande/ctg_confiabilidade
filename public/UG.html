@@ -15,72 +15,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9">
-  <link rel="stylesheet" href="/css/UG.css?v=20261204-9">
+  <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar">
+  <link rel="stylesheet" href="/css/UG.css?v=20261210-sidebar">
   <link rel="stylesheet" href="/css/pwa.css?v=20261204-9">
+  <link rel="stylesheet" href="/css/sidebar.css?v=1" />
   <link rel="icon" type="image/png" href="/assets/Confiabilidade.png">
   <script src="/js/pwa.js" defer></script>
   <script src="/vendor/echarts/echarts.min.js" defer></script>
-  <script type="module" src="/js/UG.js?v=20261204-9"></script>
+  <script type="module" src="/js/sidebar.mjs?v=1"></script>
+  <script type="module" src="/js/UG.js?v=20261210-sidebar"></script>
 </head>
 <body class="ug-body">
   <div class="ug-shell">
-    <aside class="ug-sidebar" id="ug-sidebar">
-      <a class="ug-brand" href="/index.html" aria-label="CTG Brasil">
-        <img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil">
-      </a>
-
-      <nav class="ug-navigation" aria-label="Navegação de confiabilidade">
-        <a class="ug-overview-link active" href="/index.html"><i data-local-icon="house"></i><span>VISÃO CTG</span></a>
-
-        <section class="ug-nav-section">
-          <h2>RELIABILITY</h2>
-          <a href="#ug-overview"><i data-local-icon="circle-gauge"></i><span>Visão Geral</span></a>
-          <a href="#ug-availability"><i data-local-icon="calendar-clock"></i><span>Disponibilidade</span></a>
-          <a href="#ug-reliability"><i data-local-icon="triangle-alert"></i><span>MTBF / MTTR</span></a>
-          <a href="#ug-reliability"><i data-local-icon="trending-up"></i><span>Taxa de Falha</span></a>
-          <a href="#ug-reliability"><i data-local-icon="chart-no-axes-combined"></i><span>Tendências</span></a>
-          <a href="#ug-health"><i data-local-icon="columns-3"></i><span>Health Index</span></a>
-        </section>
-
-        <section class="ug-nav-section">
-          <h2>ANÁLISE DE FALHAS</h2>
-          <a href="#ug-failures"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
-          <a href="#ug-failures"><i data-local-icon="workflow"></i><span>Causas Raiz</span></a>
-          <a href="#ug-critical"><i data-local-icon="settings-2"></i><span>Sistemas Críticos</span></a>
-          <a href="#ug-events"><i data-local-icon="bell"></i><span>Eventos</span></a>
-        </section>
-
-        <section class="ug-nav-section">
-          <h2>MANUTENÇÃO</h2>
-          <a href="#ug-maintenance"><i data-local-icon="wrench"></i><span>Performance</span></a>
-          <a href="#ug-maintenance"><i data-local-icon="settings"></i><span>Backlog</span></a>
-          <a href="#ug-maintenance"><i data-local-icon="clipboard-list"></i><span>Execução</span></a>
-          <a href="#ug-maintenance"><i data-local-icon="badge-check"></i><span>Preditiva</span></a>
-        </section>
-
-        <section class="ug-nav-section">
-          <h2>ATIVOS</h2>
-          <a class="selected" href="#ug-health"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
-          <a hidden href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
-          <a href="#ug-critical"><i data-local-icon="cpu"></i><span>Equipamentos Críticos</span></a>
-          <a href="/uhe.html"><i data-local-icon="clock-arrow-up"></i><span>Modernizações</span></a>
-        </section>
-      </nav>
-
-      <div class="ug-sidebar-actions">
-        <button class="ug-export-button" id="ug-export-button" type="button"><i data-local-icon="upload"></i><span>EXPORTAR RELATÓRIO</span></button>
-        <button class="ug-export-button" data-auth-logout type="button"><i data-local-icon="logout"></i><span>SAIR</span></button>
-        <button class="theme-toggle ug-theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-          <span class="theme-toggle-icons" aria-hidden="true">
-            <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
-            <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
-          </span>
-          <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
-          <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-        </button>
-      </div>
-    </aside>
+    <aside class="sidebar" id="sidebar" data-ctg-sidebar></aside>
 
     <main class="ug-main" id="ug-overview">
       <header class="ug-header">
@@ -101,7 +48,17 @@
           <strong id="ug-last-update">—</strong>
         </div>
         <button class="ug-refresh-button" id="ug-refresh-button" type="button" aria-label="Atualizar dashboard"><i data-local-icon="refresh-cw"></i></button>
+        <button class="ug-export-button" id="ug-export-button" type="button" aria-label="Exportar relatório" title="Exportar relatório"><i data-local-icon="upload"></i><span>EXPORTAR RELATÓRIO</span></button>
       </header>
+      <nav class="page-section-links" aria-label="Seções de confiabilidade">
+        <a href="#ug-availability">Disponibilidade</a>
+        <a href="#ug-reliability">Confiabilidade</a>
+        <a href="#ug-health">Health Index</a>
+        <a href="#ug-failures">Falhas</a>
+        <a href="#ug-critical">Sistemas Críticos</a>
+        <a href="#ug-events">Eventos</a>
+        <a href="#ug-maintenance">Manutenção</a>
+      </nav>
 
       <section class="ug-page">
         <section class="ug-kpis" id="ug-kpis" aria-label="Indicadores de confiabilidade"></section>

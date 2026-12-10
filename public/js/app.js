@@ -2,7 +2,7 @@ import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
 
 let dashboardData = null;
@@ -217,12 +217,6 @@ function bindInteractions(reload) {
     }
   };
 
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
-  document.querySelectorAll('.nav-item').forEach((item) => item.addEventListener('click', () => {
-    document.querySelectorAll('.nav-item').forEach((link) => link.classList.remove('active'));
-    item.classList.add('active');
-    document.querySelector('#sidebar').classList.remove('open');
-  }));
   document.querySelector('#refresh-button').addEventListener('click', async () => {
     try { await reload(); }
     catch (error) { showToast(error.message || 'Não foi possível atualizar os dados.', 'error'); }

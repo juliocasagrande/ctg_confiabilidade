@@ -139,3 +139,46 @@ test('calcularProjecao2028 respeita fatores, Itaipu, Pimental, Belo Monte e over
   });
   assert.equal(overrideBeloMonte[4].ugs_sin, 20);
 });
+
+test('ratearManutencaoSimulada e buildEventDaySlices respeitam horarios exatos sem diluir por dias inclusivos', async () => {
+  const { ratearManutencaoSimulada, buildEventDaySlices, resolveDayPriorityIntervals } = await loadMotor();
+  const r1 = ratearManutencaoSimulada({
+    data_inicio: '2026-10-24',
+    data_fim: '2026-11-03',
+    data_inicio_ts: '2026-10-24T08:00:00.000Z',
+    data_fim_ts: '2026-11-03T08:00:00.000Z',
+    horas_brutas: 240,
+    expurgada: false
+  });
+  assert.equal(r1.meses.length, 2);
+  assert.equal(r1.meses[0].mes, '2026-10');
+  assert.equal(r1.meses[0].HDP, 184);
+  assert.equal(r1.meses[1].mes, '2026-11');
+  assert.equal(r1.meses[1].HDP, 56);
+
+  const r2 = ratearManutencaoSimulada({
+    data_inicio: '2026-11-03',
+    data_fim: '2026-12-09',
+    data_inicio_ts: '2026-11-03T08:00:00.000Z',
+    data_fim_ts: '2026-12-09T20:00:00.000Z',
+    horas_brutas: 876,
+    expurgada: true,
+    expurgo_horas: 876,
+    destino_expurgo: 'HRD'
+  });
+  assert.equal(r2.meses[0].mes, '2026-11');
+  assert.equal(r2.meses[0].HRD, 664);
+  assert.equal(r2.meses[1].mes, '2026-12');
+  assert.equal(r2.meses[1].HRD, 212);
+
+  // Dia 03/11 com eventos adjacentes [0, 8] HDP e [8, 24] HRD -> soma exata 24h
+  const s1 = buildEventDaySlices({ data_inicio_ts: '2026-10-24T08:00:00.000Z', data_fim_ts: '2026-11-03T08:00:00.000Z' }, 240).slices.find((s) => s.diaIso === '2026-11-03');
+  const s2 = buildEventDaySlices({ data_inicio_ts: '2026-11-03T08:00:00.000Z', data_fim_ts: '2026-12-09T20:00:00.000Z' }, 876).slices.find((s) => s.diaIso === '2026-11-03');
+  const day = resolveDayPriorityIntervals([
+    [s1.startH, s1.endH, 1],
+    [s2.startH, s2.endH, 2]
+  ]);
+  assert.equal(day.hdpD, 8);
+  assert.equal(day.hrdD, 16);
+  assert.equal(day.bloqD, 24);
+});

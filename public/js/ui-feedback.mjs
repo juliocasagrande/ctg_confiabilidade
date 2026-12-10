@@ -161,7 +161,7 @@ export function bindGlobalModalEnterConfirm(doc = typeof document !== 'undefined
   doc.addEventListener('keydown', (event) => {
     if (!event || event.defaultPrevented || event.isComposing) return;
     const openDialogs = [...(doc.querySelectorAll?.('dialog[open]') || [])];
-    const dialog = openDialogs[openDialogs.length - 1];
+    const dialog = openDialogs.filter((item) => !item.matches?.('[data-modal-confirm="off"]')).at(-1);
     if (!dialog) return;
 
     const keyLower = String(event.key || '').toLowerCase();

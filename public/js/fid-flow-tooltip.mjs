@@ -8,7 +8,8 @@ import {
   mesDe,
   moverMes,
   horasMes,
-  ratearManutencaoSimulada
+  ratearManutencaoSimulada,
+  buildEventDaySlices
 } from './fid-engine.mjs?v=20261204-5';
 import {
   getUgsForCeg,
@@ -111,36 +112,55 @@ function prorateOfficialEventAllMonths(ev, aplicarExpurgos = true) {
     return byMode[modeKey];
   }
 
-  const maxBrutasOriginal = durOriginal * 24;
-  const dur = horasBrutasRaw > maxBrutasOriginal + 1e-6
-    ? Math.max(durOriginal, Math.ceil(horasBrutasRaw / 24 - 1e-9))
-    : durOriginal;
-  const taxaDia = Math.min(24, horasBrutasRaw / dur);
+  const { slices, hasExactTime } = buildEventDaySlices(ev, horasBrutasRaw, { expandirDuracaoFracionaria: true });
   let expRestante = aplicarExpurgos
     ? Math.min(horasBrutasRaw, Math.max(0, Number(ev.expurgo_horas) || 0))
     : 0;
 
   const out = [];
-  let ano = iniY;
-  let mesNum = iniM;
-  let dia = iniD;
-  let restantes = dur;
-  while (restantes > 0) {
-    const dim = diasNoMes(ano, mesNum);
-    const diasMes = Math.min(restantes, dim - dia + 1);
-    const totalBloco = diasMes * taxaDia;
-    const expBloco = Math.min(totalBloco, expRestante);
-    const indBloco = Math.max(0, totalBloco - expBloco);
-    expRestante = Math.max(0, expRestante - expBloco);
-    if (indBloco > 0) {
-      out.push({ mes: `${ano}-${mesNum < 10 ? `0${mesNum}` : mesNum}`, horas: indBloco });
+  if (hasExactTime) {
+    const byMonth = new Map();
+    for (let i = 0; i < slices.length; i += 1) {
+      const { diaIso, hours } = slices[i];
+      const expD = Math.min(hours, expRestante);
+      const indD = Math.max(0, hours - expD);
+      expRestante = Math.max(0, expRestante - expD);
+      if (indD > 0) {
+        const m = diaIso.slice(0, 7);
+        byMonth.set(m, (byMonth.get(m) || 0) + indD);
+      }
     }
-    restantes -= diasMes;
-    dia = 1;
-    mesNum += 1;
-    if (mesNum > 12) {
-      mesNum = 1;
-      ano += 1;
+    for (const [mes, horas] of byMonth.entries()) {
+      out.push({ mes, horas });
+    }
+  } else {
+    const maxBrutasOriginal = durOriginal * 24;
+    const dur = horasBrutasRaw > maxBrutasOriginal + 1e-6
+      ? Math.max(durOriginal, Math.ceil(horasBrutasRaw / 24 - 1e-9))
+      : durOriginal;
+    const taxaDia = Math.min(24, horasBrutasRaw / dur);
+
+    let ano = iniY;
+    let mesNum = iniM;
+    let dia = iniD;
+    let restantes = dur;
+    while (restantes > 0) {
+      const dim = diasNoMes(ano, mesNum);
+      const diasMes = Math.min(restantes, dim - dia + 1);
+      const totalBloco = diasMes * taxaDia;
+      const expBloco = Math.min(totalBloco, expRestante);
+      const indBloco = Math.max(0, totalBloco - expBloco);
+      expRestante = Math.max(0, expRestante - expBloco);
+      if (indBloco > 0) {
+        out.push({ mes: `${ano}-${mesNum < 10 ? `0${mesNum}` : mesNum}`, horas: indBloco });
+      }
+      restantes -= diasMes;
+      dia = 1;
+      mesNum += 1;
+      if (mesNum > 12) {
+        mesNum = 1;
+        ano += 1;
+      }
     }
   }
 

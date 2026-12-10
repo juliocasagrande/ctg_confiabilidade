@@ -84,7 +84,7 @@ jobs:
           test ! -e dist/.env
           test ! -e dist/tests
           test -f dist/server.js
-          test -f dist/.env.production.example
+          test -f dist/.env.example
           test -f dist/backend/scripts/runProductionMigration.js
           test -f dist/docs/PLANO_MIGRACAO_PRODUCAO.md
           test -f dist/docs/RESUMO_ALTERACOES_PRODUCAO.html
@@ -95,8 +95,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: reliability-dashboard-release-docs
+          include-hidden-files: true
           path: |
             dist/docs/PLANO_MIGRACAO_PRODUCAO.md
             dist/docs/RESUMO_ALTERACOES_PRODUCAO.html
-            dist/.env.production.example
+            dist/.env.example
           retention-days: 30

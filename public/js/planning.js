@@ -1,11 +1,11 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
+import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js?v=20261210-sidebar';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261208-8';
-import { createToast } from './ui-feedback.mjs?v=20261207-3';
-import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261208-1';
+import { createToast } from './ui-feedback.mjs?v=20261210-1';
+import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261210-1';
 import {
-  bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, createYearRange, formatYearRange, ganttCalendar,
+  bindGanttScale, bindScrollableGanttTooltip, createMultiSelectFilter, formatYearRange, ganttCalendar,
   isHdfMaintenanceType, maintenanceBarColor, maintenanceSearch, poloNames, renderMaintenanceLegend
 } from './gantt-controls.mjs?v=20261208-5';
 import {
@@ -15,6 +15,16 @@ import {
   defaultClassificationForTypeCode,
   normalizeOnsClassificationCode
 } from './planning-ons.mjs?v=20261208-1';
+import {
+  DEFAULT_PARTIAL_SCHEDULE,
+  LEGACY_DAILY_RETURN_SCHEDULE,
+  calculatePartialScheduleHours,
+  formatPartialScheduleBadge,
+  normalizePartialSchedule,
+  timeRangeHours,
+  validatePartialSchedule
+} from './partial-schedule.mjs?v=20261209-1';
+import { createPlanningCascadeController } from './planning-cascade.mjs?v=20261210-9';
 
 const currentYear = new Date().getFullYear();
 
@@ -26,7 +36,7 @@ const state = {
 };
 
 const showToast = createToast('#planning-toast', 3200);
-let yearRange;
+let readYearRange;
 let poloFilter;
 let plantFilter;
 let unitFilter;
@@ -34,6 +44,9 @@ let typeFilter;
 let updateGanttScale;
 let ganttClipboard = null;
 let planningRequest = 0;
+let cascadeController = null;
+let cascadeRequest = 0;
+let cascadeDirty = true;
 
 const statusColors = {
   planejado: '#3eb4e4', programado: '#005bac', reprogramado: '#f59721',
@@ -97,7 +110,7 @@ function formatHours(value, fractionDigits = 2) {
 }
 
 function hasCustomManualDuration(item) {
-  if (!item || normalize(item.status) === 'executado' || item.hasRealTime) return false;
+  if (!item || normalize(item.status) === 'executado' || item.hasRealTime || item.partialSchedule) return false;
   const durationDays = Number(item.durationDays);
   if (!Number.isFinite(durationDays) || durationDays < 0) return false;
   return Math.abs(durationDays - diffIsoDays(item.start, item.end)) > 1e-6;
@@ -144,6 +157,111 @@ function parseInputDateTimeMs(value, executionMode) {
   return Date.parse(`${text}T00:00:00Z`);
 }
 
+/** Lê a configuração de horário parcial diretamente do formulário de planejamento. */
+function readPartialScheduleFromForm(form) {
+  const enabled = Boolean(form.elements.namedItem('partialDayEnabled')?.checked);
+  if (!enabled) return null;
+  const includeWeekends = Boolean(form.elements.namedItem('partialIncludeWeekends')?.checked);
+  const customWeekendHours = includeWeekends && Boolean(form.elements.namedItem('partialCustomWeekend')?.checked);
+  return {
+    enabled: true,
+    weekdayStart: form.elements.namedItem('partialWeekdayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.weekdayStart,
+    weekdayEnd: form.elements.namedItem('partialWeekdayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.weekdayEnd,
+    includeWeekends,
+    customWeekendHours,
+    saturdayEnabled: Boolean(form.elements.namedItem('partialSaturdayEnabled')?.checked),
+    saturdayStart: form.elements.namedItem('partialSaturdayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.saturdayStart,
+    saturdayEnd: form.elements.namedItem('partialSaturdayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.saturdayEnd,
+    sundayEnabled: Boolean(form.elements.namedItem('partialSundayEnabled')?.checked),
+    sundayStart: form.elements.namedItem('partialSundayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.sundayStart,
+    sundayEnd: form.elements.namedItem('partialSundayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.sundayEnd
+  };
+}
+
+/** Preenche os controles de horário parcial do formulário de planejamento. */
+function applyPartialScheduleToForm(form, rawSchedule = null) {
+  const schedule = normalizePartialSchedule(rawSchedule);
+  const cfg = schedule || DEFAULT_PARTIAL_SCHEDULE;
+  const enabledField = form.elements.namedItem('partialDayEnabled');
+  if (enabledField) enabledField.checked = Boolean(schedule);
+  setValue(form, 'partialWeekdayStart', cfg.weekdayStart);
+  setValue(form, 'partialWeekdayEnd', cfg.weekdayEnd);
+  const incField = form.elements.namedItem('partialIncludeWeekends');
+  if (incField) incField.checked = Boolean(cfg.includeWeekends);
+  const customField = form.elements.namedItem('partialCustomWeekend');
+  if (customField) customField.checked = Boolean(cfg.customWeekendHours);
+  const satEnField = form.elements.namedItem('partialSaturdayEnabled');
+  if (satEnField) satEnField.checked = cfg.saturdayEnabled !== false;
+  setValue(form, 'partialSaturdayStart', cfg.saturdayStart || cfg.weekdayStart);
+  setValue(form, 'partialSaturdayEnd', cfg.saturdayEnd || cfg.weekdayEnd);
+  const sunEnField = form.elements.namedItem('partialSundayEnabled');
+  if (sunEnField) sunEnField.checked = cfg.sundayEnabled !== false;
+  setValue(form, 'partialSundayStart', cfg.sundayStart || cfg.weekdayStart);
+  setValue(form, 'partialSundayEnd', cfg.sundayEnd || cfg.weekdayEnd);
+}
+
+/** Sincroniza visibilidade, badges e resumo do painel de horário parcial no modal. */
+function syncPartialSchedulePanelUI(form, startValue, endValue) {
+  const panel = document.querySelector('#planning-partial-schedule-panel');
+  if (!panel || form.id !== 'planning-form') return { enabled: false, calc: null, error: '' };
+  const executionMode = form.dataset.executionMode === '1';
+  const enabled = !executionMode && Boolean(form.elements.namedItem('partialDayEnabled')?.checked);
+  panel.hidden = !enabled;
+  if (!enabled) return { enabled: false, calc: null, error: '' };
+
+  const schedule = readPartialScheduleFromForm(form);
+  const customWrap = panel.querySelector('[data-partial-custom-weekend-wrap]');
+  const weekendDaysBox = panel.querySelector('[data-partial-weekend-days]');
+  if (customWrap) customWrap.hidden = !schedule.includeWeekends;
+  if (weekendDaysBox) weekendDaysBox.hidden = !(schedule.includeWeekends && schedule.customWeekendHours);
+
+  const satStartEl = form.elements.namedItem('partialSaturdayStart');
+  const satEndEl = form.elements.namedItem('partialSaturdayEnd');
+  const sunStartEl = form.elements.namedItem('partialSundayStart');
+  const sunEndEl = form.elements.namedItem('partialSundayEnd');
+  if (satStartEl) satStartEl.disabled = !schedule.saturdayEnabled;
+  if (satEndEl) satEndEl.disabled = !schedule.saturdayEnabled;
+  if (sunStartEl) sunStartEl.disabled = !schedule.sundayEnabled;
+  if (sunEndEl) sunEndEl.disabled = !schedule.sundayEnabled;
+
+  const wdHours = timeRangeHours(schedule.weekdayStart, schedule.weekdayEnd);
+  const satHours = schedule.saturdayEnabled ? timeRangeHours(schedule.saturdayStart, schedule.saturdayEnd) : 0;
+  const sunHours = schedule.sundayEnabled ? timeRangeHours(schedule.sundayStart, schedule.sundayEnd) : 0;
+
+  const wdBadge = panel.querySelector('[data-partial-weekday-badge]');
+  const satBadge = panel.querySelector('[data-partial-sat-badge]');
+  const sunBadge = panel.querySelector('[data-partial-sun-badge]');
+  const summaryEl = panel.querySelector('[data-partial-summary]');
+
+  if (wdBadge) wdBadge.textContent = Number.isFinite(wdHours) ? `${formatHours(wdHours, 2)}/dia` : 'Inválido';
+  if (satBadge) satBadge.textContent = !schedule.saturdayEnabled ? 'Folga' : (Number.isFinite(satHours) ? formatHours(satHours, 2) : 'Inválido');
+  if (sunBadge) sunBadge.textContent = !schedule.sundayEnabled ? 'Folga' : (Number.isFinite(sunHours) ? formatHours(sunHours, 2) : 'Inválido');
+
+  try {
+    validatePartialSchedule(schedule);
+    if (startValue && endValue && endValue >= startValue) {
+      const calc = calculatePartialScheduleHours(startValue, endValue, schedule);
+      if (summaryEl) {
+        summaryEl.classList.remove('is-error');
+        summaryEl.textContent = `${calc.summaryText} · Total: ${formatHours(calc.totalHours, 2)}`;
+      }
+      return { enabled: true, schedule, calc, error: '' };
+    }
+    if (summaryEl) {
+      summaryEl.classList.remove('is-error');
+      summaryEl.textContent = 'Informe um período válido para calcular o total de horas.';
+    }
+    return { enabled: true, schedule, calc: null, error: '' };
+  } catch (err) {
+    const message = err?.message || 'Configuração de horário parcial inválida.';
+    if (summaryEl) {
+      summaryEl.classList.add('is-error');
+      summaryEl.textContent = message;
+    }
+    return { enabled: true, schedule, calc: null, error: message };
+  }
+}
+
 /** Atualiza o painel de controle e sincroniza horas expurgadas e não expurgadas do modal. */
 function updateHoursControl(form, boxSelector, source = 'period') {
   const box = document.querySelector(boxSelector);
@@ -154,11 +272,39 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const expurgoField = form.elements.namedItem('expurgoHoras');
   const naoExpurgoField = form.elements.namedItem('naoExpurgoHoras');
   const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
+  const partialCheckbox = form.elements.namedItem('partialDayEnabled');
+
+  if (source === 'partialToggle') {
+    if (partialCheckbox?.checked && manualCheckbox?.checked) {
+      manualCheckbox.checked = false;
+    }
+    delete form.dataset.plannedHdfDurationDays;
+    delete form.dataset.plannedHdfTypeId;
+    delete form.dataset.expurgoAutoComputed;
+  }
+
+  if (source === 'manualToggle') {
+    delete form.dataset.expurgoAutoByClassification;
+    if (manualCheckbox?.checked) {
+      if (partialCheckbox?.checked) partialCheckbox.checked = false;
+      if (form.dataset.expurgoAutoComputed === '1' && expurgoField) {
+        expurgoField.value = '0';
+      }
+      delete form.dataset.expurgoAutoComputed;
+    } else {
+      delete form.dataset.plannedHdfDurationDays;
+      delete form.dataset.plannedHdfTypeId;
+      delete form.dataset.expurgoAutoComputed;
+    }
+  }
+
   const manualMode = !executionMode && Boolean(manualCheckbox?.checked);
-  const dailyReturn = form.dataset.dailyReturn === '1';
+  const partialState = syncPartialSchedulePanelUI(form, startValue, endValue);
+  const partialMode = !executionMode && !manualMode && partialState.enabled;
+  const dailyReturn = !partialMode && form.dataset.dailyReturn === '1';
   const hoursPerDay = dailyReturn ? 12 : 24;
   const typeField = form.elements.namedItem('typeId');
-  const usePlannedHdfDuration = !executionMode && !manualMode && form.dataset.plannedHdfDurationDays !== undefined
+  const usePlannedHdfDuration = !executionMode && !manualMode && !partialMode && form.dataset.plannedHdfDurationDays !== undefined
     && (!typeField || typeField.value === form.dataset.plannedHdfTypeId);
   const fractionDigits = (usePlannedHdfDuration || manualMode) ? HDF_HOUR_PRECISION : 2;
 
@@ -173,20 +319,6 @@ function updateHoursControl(form, boxSelector, source = 'period') {
   const purgedEl = box.querySelector('[data-hours-purged]');
   const nonPurgedEl = box.querySelector('[data-hours-non-purged]');
   const warningEl = box.querySelector('[data-hours-warning]');
-
-  if (source === 'manualToggle') {
-    delete form.dataset.expurgoAutoByClassification;
-    if (manualMode) {
-      if (form.dataset.expurgoAutoComputed === '1' && expurgoField) {
-        expurgoField.value = '0';
-      }
-      delete form.dataset.expurgoAutoComputed;
-    } else {
-      delete form.dataset.plannedHdfDurationDays;
-      delete form.dataset.plannedHdfTypeId;
-      delete form.dataset.expurgoAutoComputed;
-    }
-  }
 
   if (manualMode) {
     const expurgoRaw = String(expurgoField?.value ?? '').trim().replace(',', '.');
@@ -236,6 +368,9 @@ function updateHoursControl(form, boxSelector, source = 'period') {
       elapsedHours = (endMs - startMs) / 3600000;
       days = elapsedHours / 24;
       totalHours = dailyReturn ? elapsedHours / 2 : elapsedHours;
+    } else if (partialMode) {
+      days = Math.floor((endMs - startMs) / 86400000) + 1;
+      totalHours = partialState.calc ? partialState.calc.totalHours : null;
     } else if (usePlannedHdfDuration) {
       totalHours = Number(form.dataset.plannedHdfDurationDays) * hoursPerDay;
     } else {
@@ -244,8 +379,8 @@ function updateHoursControl(form, boxSelector, source = 'period') {
     }
   }
 
-  let warningMessage = '';
-  if (source === 'period' && form.id === 'planning-form' && form.dataset.expurgoAutoByClassification === '1' && expurgoField && totalHours !== null) {
+  let warningMessage = partialMode && partialState.error ? partialState.error : '';
+  if ((source === 'period' || source === 'partialToggle') && form.id === 'planning-form' && form.dataset.expurgoAutoByClassification === '1' && expurgoField && totalHours !== null) {
     const classCode = form.elements.namedItem('classification')?.value || 'GUM';
     const defaultExpurgo = computeDefaultExpurgoHours(classCode, totalHours, state.classifications);
     expurgoField.value = String(roundHours(defaultExpurgo, fractionDigits));
@@ -288,6 +423,8 @@ function updateHoursControl(form, boxSelector, source = 'period') {
       metaEl.textContent = executionMode ? 'Término real deve ser após o início' : 'Período inválido';
     } else if (executionMode) {
       metaEl.textContent = `${formatHoursMinutes(elapsedHours)} · ${formatDuration(days)} dia${Math.abs(days - 1) < 1e-6 ? '' : 's'}${dailyReturn ? ' · 12h/dia' : ''}`;
+    } else if (partialMode) {
+      metaEl.textContent = partialState.calc ? partialState.calc.summaryText : 'Horário parcial inválido';
     } else if (usePlannedHdfDuration) {
       metaEl.textContent = 'HDF planejada';
     } else {
@@ -329,6 +466,14 @@ function setExecutionMode(form, boxSelector, hintSelector, isExecution, item = n
   const manualWrap = document.querySelector('#planning-manual-hours-wrap');
   if (manualWrap && form.id === 'planning-form') {
     manualWrap.hidden = isExecution;
+  }
+  const partialWrap = document.querySelector('#planning-partial-day-wrap');
+  const partialPanel = document.querySelector('#planning-partial-schedule-panel');
+  if (partialWrap && form.id === 'planning-form') {
+    partialWrap.hidden = isExecution;
+  }
+  if (partialPanel && form.id === 'planning-form' && isExecution) {
+    partialPanel.hidden = true;
   }
 
   if (startField && endField) {
@@ -451,9 +596,12 @@ function ganttTooltipContent(item) {
   const totalHours = Number(item.durationDays) * (item.dailyReturn ? 12 : 24);
   const hdfHoursLabel = formatPlannedHdfHours(item);
   const fractionDigits = hdfHoursLabel === null ? 2 : HDF_HOUR_PRECISION;
-  const showHoursBreakdown = normalize(item.status) === 'executado' || Number(item.expurgoHoras) > 0 || item.hasRealTime || hasCustomManualDuration(item);
+  const showHoursBreakdown = normalize(item.status) === 'executado' || Number(item.expurgoHoras) > 0 || item.hasRealTime || hasCustomManualDuration(item) || Boolean(item.partialSchedule);
   const canDrag = canAccess('PLANEJAMENTO', 'EDITAR', item.plantId);
-  const durationLabel = hdfHoursLabel ?? `${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}${item.dailyReturn ? ' · 12h/dia' : ''}`;
+  const partialBadge = item.partialSchedule ? formatPartialScheduleBadge(item.partialSchedule) : '';
+  const durationLabel = item.partialSchedule
+    ? `${formatHours(totalHours, 2)} · ${partialBadge}`
+    : (hdfHoursLabel ?? `${formatDuration(item.durationDays)} dia${Number(item.durationDays) === 1 ? '' : 's'}${item.dailyReturn ? ' · 12h/dia' : ''}`);
   const fullDescription = String(item.fullDescription || '').trim();
   return `
     <div class="gantt-tip-head">
@@ -803,7 +951,7 @@ function exportPlanningToExcel() {
 /** Consulta os filtros atuais, atualiza catálogos e redesenha toda a página. */
 async function loadPlanning() {
   const requestId = ++planningRequest;
-  const [year, endYear] = yearRange.values();
+  const [year, endYear] = readYearRange();
   const filters = new URLSearchParams({ year, endYear });
   const explicitPlants = plantFilter.values();
   const polos = poloFilter.values();
@@ -833,6 +981,10 @@ async function loadPlanning() {
   renderUnitOptions();
   renderTypeOptions();
   renderAll();
+  cascadeDirty = true;
+  if (state.activeView === 'cascade') {
+    void loadCascade();
+  }
   document.querySelector('#planning-update').textContent = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date());
   const canEditAny = selectedPlants().some((plant) => canAccess('PLANEJAMENTO', 'EDITAR', plant.id));
   document.querySelector('#new-planning-button').hidden = !canEditAny;
@@ -910,6 +1062,14 @@ function computePlanningFormTotalHours(form) {
   const validPeriod = Number.isFinite(startMs) && Number.isFinite(endMs)
     && (executionMode ? endMs > startMs : endMs >= startMs);
   if (!validPeriod) return null;
+  const partialSchedule = !executionMode ? readPartialScheduleFromForm(form) : null;
+  if (partialSchedule) {
+    try {
+      return calculatePartialScheduleHours(startValue, endValue, partialSchedule).totalHours;
+    } catch {
+      return null;
+    }
+  }
   const dailyReturn = form.dataset.dailyReturn === '1';
   const hoursPerDay = dailyReturn ? 12 : 24;
   const typeField = form.elements.namedItem('typeId');
@@ -987,6 +1147,7 @@ function openNewDialog() {
   delete form.dataset.expurgoAutoComputed;
   delete form.dataset.expurgoAutoByClassification;
   form.dataset.dailyReturn = '0';
+  applyPartialScheduleToForm(form, null);
   const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
   if (manualCheckbox) manualCheckbox.checked = false;
   setExecutionMode(form, '#planning-hours-control', '#planning-execution-hint', false);
@@ -1031,7 +1192,11 @@ function openEditDialog(id) {
     : state.states.find((entry) => normalize(entry.name) === 'reprogramado');
   setValue(form, 'stateId', preferredState?.id || '');
   const isExecution = isExecutedStateId(form.elements.namedItem('stateId')?.value);
-  const isManual = !isExecution && hasCustomManualDuration(item);
+  const initialPartial = item.partialSchedule
+    ? item.partialSchedule
+    : (item.dailyReturn && !isExecution ? LEGACY_DAILY_RETURN_SCHEDULE : null);
+  applyPartialScheduleToForm(form, initialPartial);
+  const isManual = !isExecution && !initialPartial && hasCustomManualDuration(item);
   const manualCheckbox = form.elements.namedItem('manualHoursEnabled');
   if (manualCheckbox) manualCheckbox.checked = isManual;
   if (isManual) {
@@ -1053,6 +1218,12 @@ function formPayload(form) {
   const payload = Object.fromEntries(new FormData(form).entries());
   delete payload.naoExpurgoHoras;
   delete payload.manualHoursEnabled;
+  [
+    'partialDayEnabled', 'partialWeekdayStart', 'partialWeekdayEnd',
+    'partialIncludeWeekends', 'partialCustomWeekend',
+    'partialSaturdayEnabled', 'partialSaturdayStart', 'partialSaturdayEnd',
+    'partialSundayEnabled', 'partialSundayStart', 'partialSundayEnd'
+  ].forEach((key) => { delete payload[key]; });
   return payload;
 }
 
@@ -1071,6 +1242,7 @@ function snapshotPlanningItem(item) {
     legend: item.legend || '',
     expurgoHoras: item.expurgoHoras ?? 0,
     dailyReturn: Boolean(item.dailyReturn),
+    partialSchedule: item.partialSchedule ? structuredClone(item.partialSchedule) : null,
     start: item.start,
     end: item.end,
     durationDays: Number(item.durationDays),
@@ -1133,6 +1305,8 @@ async function undoLastPlanningAction() {
           classification: prev.classification || 'GUM',
           legend: prev.legend || '',
           expurgoHoras: prev.expurgoHoras ?? 0,
+          dailyReturn: Boolean(prev.dailyReturn),
+          partialSchedule: prev.partialSchedule ?? null,
           ...(prevManualHours !== null ? { manualHours: prevManualHours } : (!useRealTime ? { clearManualHours: true } : {})),
           start: useRealTime ? prev.startDateTime : prev.start,
           end: useRealTime ? prev.endDateTime : prev.end,
@@ -1163,6 +1337,7 @@ async function savePlanning(event) {
   const payload = formPayload(form);
   const executionMode = form.dataset.executionMode === '1';
   const manualEnabled = !executionMode && Boolean(form.elements.namedItem('manualHoursEnabled')?.checked);
+  const partialSchedule = !executionMode && !manualEnabled ? readPartialScheduleFromForm(form) : null;
 
   status.textContent = '';
   if (manualEnabled) {
@@ -1189,8 +1364,32 @@ async function savePlanning(event) {
     }
     payload.expurgoHoras = expVal;
     payload.manualHours = manualTotal;
-  } else if (!executionMode && state.editingId) {
-    payload.clearManualHours = true;
+    payload.partialSchedule = null;
+  } else if (partialSchedule) {
+    let calc;
+    try {
+      validatePartialSchedule(partialSchedule);
+      calc = calculatePartialScheduleHours(payload.start, payload.end, partialSchedule);
+    } catch (err) {
+      status.textContent = err?.message || 'Configuração de horário parcial inválida.';
+      return;
+    }
+    const expRaw = String(form.elements.namedItem('expurgoHoras')?.value ?? '').trim().replace(',', '.');
+    const expVal = expRaw === '' ? 0 : Number(expRaw);
+    if (!Number.isFinite(expVal) || expVal < 0) {
+      status.textContent = 'Informe um valor válido maior ou igual a zero para horas expurgadas.';
+      return;
+    }
+    if (expVal > calc.totalHours + 1e-7) {
+      status.textContent = `As horas expurgadas excedem o total calculado do horário parcial (${formatHours(calc.totalHours, 2)}).`;
+      return;
+    }
+    payload.expurgoHoras = expVal;
+    payload.partialSchedule = partialSchedule;
+    if (state.editingId) payload.clearManualHours = true;
+  } else if (!executionMode) {
+    payload.partialSchedule = null;
+    if (state.editingId) payload.clearManualHours = true;
   }
 
   button.disabled = true;
@@ -1566,6 +1765,7 @@ async function saveGanttDuplicate(event) {
         legend: source.legend || '',
         expurgoHoras,
         dailyReturn: Boolean(source.dailyReturn),
+        ...(source.partialSchedule ? { partialSchedule: source.partialSchedule } : {}),
         ...(manualHours !== null ? { manualHours } : {}),
         start,
         end,
@@ -1631,15 +1831,79 @@ function bindItemActions(root) {
   root.querySelectorAll('[data-state]').forEach((button) => button.addEventListener('click', () => openStateDialog(button.dataset.id, button.dataset.state)));
 }
 
-/** Alterna Gantt e Tabela mantendo ARIA e o estado interno sincronizados. */
+/** Carrega e renderiza o gráfico de cascata aplicando os seletores de ano e usina. */
+async function loadCascade() {
+  if (!cascadeController) return;
+  const requestId = ++cascadeRequest;
+  const [year, endYear] = readYearRange();
+  const params = new URLSearchParams({ year, endYear });
+  const explicitPlants = plantFilter.values();
+  const polos = poloFilter.values();
+  const ids = explicitPlants.length ? explicitPlants : polos.length ? plantsInPolos(polos).map((plant) => plant.id) : [];
+  ids.forEach((id) => params.append('plant', id));
+  cascadeController.setLoading('Carregando gráfico de cascata...');
+  try {
+    const data = await getJson(`/api/planning/cascade?${params}`);
+    if (requestId !== cascadeRequest) return;
+    cascadeDirty = false;
+    cascadeController.render(data);
+  } catch (error) {
+    if (requestId !== cascadeRequest) return;
+    cascadeController.setError(error.message || 'Não foi possível carregar o gráfico de cascata.');
+  }
+}
+
+/** Alterna Gantt, Tabela e Cascata mantendo ARIA e o estado interno sincronizados. */
 function setView(view) {
   state.activeView = view;
   document.querySelector('#gantt-view').hidden = view !== 'gantt';
   document.querySelector('#table-view').hidden = view !== 'table';
+  const cascadeView = document.querySelector('#cascade-view');
+  if (cascadeView) cascadeView.hidden = view !== 'cascade';
   document.querySelectorAll('[data-view]').forEach((button) => {
     const active = button.dataset.view === view;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
+  });
+  if (view === 'cascade') {
+    if (cascadeDirty) {
+      void loadCascade();
+    } else {
+      requestAnimationFrame(() => cascadeController?.resize());
+    }
+  }
+}
+
+function bindGanttExpansion() {
+  const panel = document.querySelector('#gantt-view');
+  const container = document.querySelector('#gantt-container');
+  const dialog = document.querySelector('#gantt-expanded-dialog');
+  const expandButton = document.querySelector('#planning-gantt-expand');
+  const collapseButton = document.querySelector('#planning-gantt-collapse');
+  const tooltip = document.querySelector('#gantt-tooltip');
+  const toast = document.querySelector('#planning-toast');
+  const nextPanel = panel.nextElementSibling;
+
+  expandButton.addEventListener('click', () => {
+    const { scrollLeft, scrollTop } = container;
+    tooltip.classList.remove('visible');
+    dialog.append(panel, toast);
+    dialog.showModal();
+    container.scrollTo(scrollLeft, scrollTop);
+  });
+  const close = () => {
+    const { scrollLeft, scrollTop } = container;
+    dialog.close();
+    tooltip.classList.remove('visible');
+    nextPanel.before(panel);
+    dialog.after(toast);
+    container.scrollTo(scrollLeft, scrollTop);
+    expandButton.focus({ preventScroll: true });
+  };
+  collapseButton.addEventListener('click', close);
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    close();
   });
 }
 
@@ -1647,13 +1911,27 @@ function setView(view) {
 function bindInteractions() {
   const reloadFilters = () => void loadPlanning().catch((error) => showToast(error.message, 'error'));
   updateGanttScale = bindGanttScale(document.querySelector('#planning-gantt-scale'), document.querySelector('#gantt-container'));
+  bindGanttExpansion();
   document.querySelector('#planning-filters').addEventListener('submit', (event) => event.preventDefault());
   document.querySelector('#planning-search').addEventListener('input', (event) => {
     state.searchText = event.target.value;
     renderAll();
   });
-  yearRange = createYearRange(document.querySelector('#planning-year-filter'), {
-    currentYear, minYear: currentYear - 5, maxYear: currentYear + 30, onChange: reloadFilters
+  const startYear = document.querySelector('#planning-start-year');
+  const endYear = document.querySelector('#planning-end-year');
+  for (let year = currentYear - 5; year <= currentYear + 30; year += 1) {
+    startYear.add(new Option(year, year));
+    endYear.add(new Option(year, year));
+  }
+  startYear.value = endYear.value = String(currentYear);
+  readYearRange = () => [Number(startYear.value), Number(endYear.value)];
+  startYear.addEventListener('change', () => {
+    if (Number(startYear.value) > Number(endYear.value)) endYear.value = startYear.value;
+    reloadFilters();
+  });
+  endYear.addEventListener('change', () => {
+    if (Number(endYear.value) < Number(startYear.value)) startYear.value = endYear.value;
+    reloadFilters();
   });
   poloFilter = createMultiSelectFilter(document.querySelector('#planning-polo-filter'), 'polo', () => {
     renderPlantOptions();
@@ -1669,7 +1947,23 @@ function bindInteractions() {
     selectAll: true,
     defaultUnchecked: (item) => isHdfMaintenanceType(item.code ?? item.id)
   });
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
+  cascadeController = createPlanningCascadeController({
+    chartEl: document.querySelector('#cascade-chart'),
+    titleEl: document.querySelector('#cascade-title'),
+    subtitleEl: document.querySelector('#cascade-subtitle'),
+    badgesEl: document.querySelector('#cascade-ref-badges'),
+    goalsLegendEl: document.querySelector('#cascade-legend-goals-label'),
+    statusEl: document.querySelector('#cascade-status'),
+    downloadBtnEl: document.querySelector('#cascade-download-button')
+  });
+  document.querySelector('#cascade-download-button')?.addEventListener('click', async () => {
+    try {
+      await cascadeController?.downloadImage();
+      showToast('Imagem do gráfico de cascata baixada.', 'success');
+    } catch (error) {
+      showToast(error.message || 'Não foi possível baixar a imagem.', 'error');
+    }
+  });
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   document.querySelector('#new-planning-button').addEventListener('click', openNewDialog);
   document.querySelector('#recalc-mpp-button')?.addEventListener('click', () => {
@@ -1678,7 +1972,7 @@ function bindInteractions() {
     const plants = selectedPlants();
     const plantId = plants.find((plant) => plant.units.some((unit) => unit.id === unitId))?.id
       ?? (plants.length === 1 ? plants[0].id : null);
-    const [year] = yearRange.values();
+    const [year] = readYearRange();
     void openMppSchedulerModal({
       context: 'planning',
       activePlantId: plantId,
@@ -1726,6 +2020,28 @@ function bindInteractions() {
     updatePlanningFieldBadges(planningForm);
   });
   planningForm.elements.namedItem('manualHoursEnabled')?.addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control', 'manualToggle'));
+  planningForm.elements.namedItem('partialDayEnabled')?.addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control', 'partialToggle'));
+  planningForm.elements.namedItem('partialCustomWeekend')?.addEventListener('change', (event) => {
+    if (event.currentTarget.checked) {
+      const wdStart = planningForm.elements.namedItem('partialWeekdayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.weekdayStart;
+      const wdEnd = planningForm.elements.namedItem('partialWeekdayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.weekdayEnd;
+      if (!planningForm.elements.namedItem('partialSaturdayStart')?.value) setValue(planningForm, 'partialSaturdayStart', wdStart);
+      if (!planningForm.elements.namedItem('partialSaturdayEnd')?.value) setValue(planningForm, 'partialSaturdayEnd', wdEnd);
+      if (!planningForm.elements.namedItem('partialSundayStart')?.value) setValue(planningForm, 'partialSundayStart', wdStart);
+      if (!planningForm.elements.namedItem('partialSundayEnd')?.value) setValue(planningForm, 'partialSundayEnd', wdEnd);
+    }
+    updateHoursControl(planningForm, '#planning-hours-control', 'partialToggle');
+  });
+  [
+    'partialWeekdayStart', 'partialWeekdayEnd', 'partialIncludeWeekends',
+    'partialSaturdayEnabled', 'partialSaturdayStart', 'partialSaturdayEnd',
+    'partialSundayEnabled', 'partialSundayStart', 'partialSundayEnd'
+  ].forEach((fieldName) => {
+    const field = planningForm.elements.namedItem(fieldName);
+    if (!field) return;
+    field.addEventListener('input', () => updateHoursControl(planningForm, '#planning-hours-control', 'partialToggle'));
+    field.addEventListener('change', () => updateHoursControl(planningForm, '#planning-hours-control', 'partialToggle'));
+  });
   planningForm.elements.namedItem('stateId')?.addEventListener('change', (event) => {
     const currentItem = state.items.find((entry) => entry.id === Number(state.editingId)) || null;
     setExecutionMode(
@@ -1789,6 +2105,7 @@ function bindInteractions() {
 
   ganttClipboard = attachGanttClipboard({
     container: document.querySelector('#gantt-container'),
+    hasOpenDialog: () => Boolean(document.querySelector('dialog[open]:not(#gantt-expanded-dialog)')),
     isActive: () => state.activeView === 'gantt',
     canUndo: () => state.activeView === 'gantt',
     canSave: () => true,

@@ -1,4 +1,4 @@
-import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js';
+import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import {
   STATUS,
@@ -559,37 +559,6 @@ async function load() {
 
 async function init() {
   replaceLocalIcons();
-  $('#menu-button')?.addEventListener('click', () => $('#sidebar').classList.toggle('open'));
-
-  const navToggle = $('#ug-nav-toggle');
-  const sidebarFilters = $('#ug-sidebar-filters');
-  const isCompactRail = () => window.innerWidth > 720 && window.innerWidth <= 1080;
-  const setFiltersOpen = (open) => {
-    if (!navToggle || !sidebarFilters) return;
-    sidebarFilters.hidden = !open;
-    navToggle.setAttribute('aria-expanded', String(open));
-    if (open && isCompactRail()) {
-      const rect = navToggle.getBoundingClientRect();
-      const baseTop = Math.max(12, Math.min(Math.round(rect.top), window.innerHeight - 340));
-      sidebarFilters.style.setProperty('--ug-filters-top', `${baseTop}px`);
-    }
-  };
-  if (isCompactRail()) setFiltersOpen(false);
-  navToggle?.addEventListener('click', (event) => {
-    event.preventDefault();
-    setFiltersOpen(sidebarFilters.hidden);
-  });
-  document.addEventListener('click', (event) => {
-    if (!isCompactRail() || !sidebarFilters || sidebarFilters.hidden) return;
-    if (!sidebarFilters.contains(event.target) && !navToggle?.contains(event.target)) {
-      setFiltersOpen(false);
-    }
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && isCompactRail() && sidebarFilters && !sidebarFilters.hidden) {
-      setFiltersOpen(false);
-    }
-  });
   $('#ug-complex').addEventListener('change', () => {
     $('#ug-plant').value = '';
     selectedPlantId = null;

@@ -18,6 +18,34 @@ const {
   agregarManutencoesMensal,
   CLASSIFICADORES_ONS
 } = require('../services/onsMaintenanceEngine');
+const {
+  normalizePartialSchedule,
+  serializePartialSchedule
+} = require('../services/partialSchedule');
+
+const partialColsCache = new WeakMap();
+
+async function getPartialScheduleColumns(pool) {
+  if (!pool || typeof pool.request !== 'function') {
+    return { plan: false, scenarioEvent: false };
+  }
+  if (partialColsCache.has(pool)) return partialColsCache.get(pool);
+  try {
+    const res = await pool.request().query(`
+      SELECT
+        CASE WHEN COL_LENGTH(N'dbo.PLAN_MANUTENCAO', N'JORNADA_PARCIAL_JSON') IS NOT NULL THEN 1 ELSE 0 END AS hasPlan,
+        CASE WHEN COL_LENGTH(N'dbo.PERF_SIMULACAO_CENARIO_EVENTO', N'JORNADA_PARCIAL_JSON') IS NOT NULL THEN 1 ELSE 0 END AS hasScenarioEvent;
+    `);
+    const flags = {
+      plan: Boolean(res.recordset?.[0]?.hasPlan),
+      scenarioEvent: Boolean(res.recordset?.[0]?.hasScenarioEvent)
+    };
+    partialColsCache.set(pool, flags);
+    return flags;
+  } catch {
+    return { plan: false, scenarioEvent: false };
+  }
+}
 
 const SLIM_HORAS_CACHE = new WeakMap();
 
@@ -287,6 +315,7 @@ async function loadSqlHistoricalSagerEvents(allowedPlantIds = null, { plantId = 
 /** Carrega catálogo de UHEs/UGs, tipos de manutenção e (opcionalmente) eventos do SQL Server. */
 async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = true } = {}) {
   const pool = await getPool();
+  const partialCols = await getPartialScheduleColumns(pool);
   const allowedJson = allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds);
   const minDate = getHistoricalLowerBoundDate();
   const eventsQuery = includeEvents
@@ -294,11 +323,13 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
       SELECT P.PLAN_ID, P.POLO, P.UHE_ID, P.UHE, P.UG_ID, P.UG,
         P.[UG PRINCIPAL] AS ugPrincipal,
         P.POTENCIA, P.CLASSIFICACAO, P.RETORNO_DIARIO, P.TIPO_ID, P.TIPO,
+        ${partialCols.plan ? 'PM.JORNADA_PARCIAL_JSON' : 'CAST(NULL AS nvarchar(500))'} AS JORNADA_PARCIAL_JSON,
         P.DESCRICAO, LEFT(ISNULL(P.DESCRICAO_COMPLETA, N''), 400) AS DESCRICAO_COMPLETA,
         P.STATUS, N'' AS OBSERVACAO,
         P.MES, P.ANO, P.INICIO, P.TERMINO, P.DURACAO_DIAS,
         P.EXPURGO_HORAS, P.INDISP_HORAS, P.PLANO, P.BASELINE
       FROM dbo.vPLAN_MANUTENCAO_UGS AS P
+      ${partialCols.plan ? 'LEFT JOIN dbo.PLAN_MANUTENCAO AS PM ON PM.PLAN_ID = P.PLAN_ID' : ''}
       WHERE P.PLANO = 'Sim'
         AND P.TERMINO >= @minDate
         AND UPPER(LTRIM(RTRIM(ISNULL(P.STATUS, '')))) NOT LIKE 'CANCELAD%'
@@ -484,8 +515,9 @@ async function getUnfilteredFidBase() {
 }
 
 /** Monta o payload completo para o Simulador FID respeitando o escopo RBAC de UHEs. */
-async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true } = {}) {
-  const scopeKey = plantScopeCacheKey(includeSager ? 'fid-data' : 'fid-data-lazy', allowedPlantIds);
+async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true, includeSin = false } = {}) {
+  const variant = includeSager ? 'fid-data' : 'fid-data-lazy';
+  const scopeKey = plantScopeCacheKey(includeSin ? `${variant}:sin` : variant, allowedPlantIds);
   return fidDataCache.get(scopeKey, async () => {
     const base = await getUnfilteredFidBase();
     const { dataset, sqlCtx, sqlError, allOnsEvents, allManutMensal, slimHoras } = base;
@@ -537,6 +569,13 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
       horas,
       mensal,
       projecao_faixas: dataset.projecao_faixas || [],
+      ...(includeSin ? {
+        acumulado: (dataset.acumulado || []).filter((m) => visibleCegs.has(m.cod_ceg)),
+        sin_usinas: dataset.sin_usinas,
+        sin_meses: dataset.sin_meses,
+        sin_taxas_hist: dataset.sin_taxas_hist,
+        validacao_2022: dataset.validacao_2022
+      } : {}),
       manutencoes_mensal: manutencoesMensal,
       manutencoes_eventos: visibleEvents,
       sager_eventos: sagerEventos,
@@ -653,6 +692,7 @@ function parseScenarioPayload(payload = {}) {
       throw Object.assign(new Error(`Lista de UGs excede o limite no evento #${index + 1}.`), { statusCode: 400 });
     }
     const expHoras = Math.max(0, Number(ev.expurgo_horas) || 0);
+    const partialScheduleJson = serializePartialSchedule(ev.partial_schedule ?? ev.partialSchedule ?? null);
     return {
       ugsJson,
       tipoId: asOptionalInt(ev.tipo_id ?? ev.typeId, 'Tipo de manutenção'),
@@ -662,7 +702,8 @@ function parseScenarioPayload(payload = {}) {
       campoImpacto,
       dataInicio: dIni,
       dataFim: dFim,
-      retornoDiario: Boolean(ev.retorno_diario),
+      retornoDiario: Boolean(ev.retorno_diario || partialScheduleJson),
+      partialScheduleJson,
       horasBrutas,
       expurgada: Boolean(ev.expurgada || expHoras > 0),
       expurgoHoras: expHoras,
@@ -725,6 +766,7 @@ function mapScenarioEventRow(ev) {
     inicio: ev.data_inicio ? new Date(ev.data_inicio).toISOString().slice(0, 10) : null,
     termino: ev.data_fim ? new Date(ev.data_fim).toISOString().slice(0, 10) : null,
     retorno_diario: Boolean(ev.retorno_diario),
+    partial_schedule: normalizePartialSchedule(ev.jornada_parcial_json),
     horas: Number(ev.horas_brutas) || 0,
     horas_brutas: Number(ev.horas_brutas) || 0,
     expurgada: Boolean(ev.expurgada),
@@ -788,6 +830,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
   if (!actorId) return { items: [], total: 0 };
   try {
     const pool = await getPool();
+    const partialCols = await getPartialScheduleColumns(pool);
     const eventsSql = includeEvents
       ? `
         SELECT E.EVENTO_ID AS id, E.CENARIO_ID AS cenario_id, E.UGS_JSON AS ugs_json,
@@ -795,6 +838,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
           E.CLASSIFICADOR_ONS AS classificador_ons, E.ESTAGIO AS estagio,
           E.CAMPO_IMPACTO AS campo_impacto, E.DATA_INICIO AS data_inicio,
           E.DATA_FIM AS data_fim, E.RETORNO_DIARIO AS retorno_diario,
+          ${partialCols.scenarioEvent ? 'E.JORNADA_PARCIAL_JSON' : 'CAST(NULL AS nvarchar(500))'} AS jornada_parcial_json,
           E.HORAS_BRUTAS AS horas_brutas, E.EXPURGADA AS expurgada,
           E.EXPURGO_HORAS AS expurgo_horas, E.DESTINO_EXPURGO AS destino_expurgo,
           E.DESCRICAO AS descricao, E.EFETIVADO AS efetivado
@@ -929,6 +973,7 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
   }
   try {
     const pool = await getPool();
+    const partialCols = await getPartialScheduleColumns(pool);
     const result = await pool.request()
       .input('id', sql.BigInt, scenarioId)
       .input('actorId', sql.BigInt, actorId)
@@ -965,6 +1010,7 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
           E.CLASSIFICADOR_ONS AS classificador_ons, E.ESTAGIO AS estagio,
           E.CAMPO_IMPACTO AS campo_impacto, E.DATA_INICIO AS data_inicio,
           E.DATA_FIM AS data_fim, E.RETORNO_DIARIO AS retorno_diario,
+          ${partialCols.scenarioEvent ? 'E.JORNADA_PARCIAL_JSON' : 'CAST(NULL AS nvarchar(500))'} AS jornada_parcial_json,
           E.HORAS_BRUTAS AS horas_brutas, E.EXPURGADA AS expurgada,
           E.EXPURGO_HORAS AS expurgo_horas, E.DESTINO_EXPURGO AS destino_expurgo,
           E.DESCRICAO AS descricao, E.EFETIVADO AS efetivado
@@ -1068,7 +1114,7 @@ async function getScenarioAccess(scenarioIdValue, { authUser = null, allowedPlan
   }
 }
 
-async function insertScenarioEvents(transaction, scenarioId, eventos) {
+async function insertScenarioEvents(transaction, scenarioId, eventos, { supportsPartial = false } = {}) {
   if (!eventos.length) return;
   const rows = eventos.map((ev) => ({
     ugsJson: ev.ugsJson,
@@ -1080,6 +1126,7 @@ async function insertScenarioEvents(transaction, scenarioId, eventos) {
     dataInicio: ev.dataInicio instanceof Date ? ev.dataInicio.toISOString().slice(0, 10) : String(ev.dataInicio).slice(0, 10),
     dataFim: ev.dataFim instanceof Date ? ev.dataFim.toISOString().slice(0, 10) : String(ev.dataFim).slice(0, 10),
     retornoDiario: ev.retornoDiario ? 1 : 0,
+    partialScheduleJson: ev.partialScheduleJson ?? null,
     horasBrutas: ev.horasBrutas,
     expurgada: ev.expurgada ? 1 : 0,
     expurgoHoras: ev.expurgoHoras,
@@ -1092,11 +1139,11 @@ async function insertScenarioEvents(transaction, scenarioId, eventos) {
     .query(`
       INSERT INTO dbo.PERF_SIMULACAO_CENARIO_EVENTO
         (CENARIO_ID, UGS_JSON, TIPO_ID, TIPO_CODIGO, CLASSIFICADOR_ONS, ESTAGIO,
-         CAMPO_IMPACTO, DATA_INICIO, DATA_FIM, RETORNO_DIARIO, HORAS_BRUTAS,
+         CAMPO_IMPACTO, DATA_INICIO, DATA_FIM, RETORNO_DIARIO${supportsPartial ? ', JORNADA_PARCIAL_JSON' : ''}, HORAS_BRUTAS,
          EXPURGADA, EXPURGO_HORAS, DESTINO_EXPURGO, DESCRICAO)
       SELECT
         @scenarioId, E.ugsJson, E.tipoId, E.tipoCodigo, E.classificadorOns, E.estagio,
-        E.campoImpacto, E.dataInicio, E.dataFim, E.retornoDiario, E.horasBrutas,
+        E.campoImpacto, E.dataInicio, E.dataFim, E.retornoDiario${supportsPartial ? ', E.partialScheduleJson' : ''}, E.horasBrutas,
         E.expurgada, E.expurgoHoras, E.destinoExpurgo, E.descricao
       FROM OPENJSON(@eventsJson) WITH (
         ugsJson nvarchar(500) '$.ugsJson',
@@ -1108,6 +1155,7 @@ async function insertScenarioEvents(transaction, scenarioId, eventos) {
         dataInicio date '$.dataInicio',
         dataFim date '$.dataFim',
         retornoDiario bit '$.retornoDiario',
+        ${supportsPartial ? "partialScheduleJson nvarchar(500) '$.partialScheduleJson'," : ''}
         horasBrutas decimal(14, 6) '$.horasBrutas',
         expurgada bit '$.expurgada',
         expurgoHoras decimal(14, 6) '$.expurgoHoras',
@@ -1138,6 +1186,7 @@ async function createScenario(payload, authUser, allowedPlantIds = null) {
   }
   try {
     const pool = await getPool();
+    const partialCols = await getPartialScheduleColumns(pool);
     const transaction = new sql.Transaction(pool);
     await transaction.begin(sql.ISOLATION_LEVEL.READ_COMMITTED ?? sql.ISOLATION_LEVEL.SERIALIZABLE);
     try {
@@ -1165,7 +1214,7 @@ async function createScenario(payload, authUser, allowedPlantIds = null) {
       if (!Number.isSafeInteger(id) || id <= 0) {
         throw new Error('Não foi possível confirmar a gravação do cenário no banco de dados.');
       }
-      await insertScenarioEvents(transaction, id, data.eventos);
+      await insertScenarioEvents(transaction, id, data.eventos, { supportsPartial: partialCols.scenarioEvent });
       await transaction.commit();
       return {
         id,
@@ -1278,7 +1327,8 @@ async function updateScenario(scenarioIdValue, payload, authUser, allowedPlantId
       if (Number(updatedRow?.id) !== scenarioId) {
         throw Object.assign(new Error('Cenário não encontrado para atualização.'), { statusCode: 404 });
       }
-      await insertScenarioEvents(transaction, scenarioId, data.eventos);
+      const partialCols = await getPartialScheduleColumns(pool);
+      await insertScenarioEvents(transaction, scenarioId, data.eventos, { supportsPartial: partialCols.scenarioEvent });
       await transaction.commit();
       return {
         id: scenarioId,
@@ -1835,7 +1885,8 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       throw Object.assign(new Error(`Evento #${idx + 1}: data final anterior à data inicial.`), { statusCode: 400 });
     }
     const calendarDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
-    const retornoDiario = Boolean(ev.retornoDiario ?? ev.retorno_diario);
+    const partialScheduleJson = serializePartialSchedule(ev.partial_schedule ?? ev.partialSchedule ?? null);
+    const retornoDiario = partialScheduleJson ? false : Boolean(ev.retornoDiario ?? ev.retorno_diario);
     const rawHoras = ev.horasBrutas ?? ev.horas_brutas;
     let dias = calendarDays;
     if (rawHoras !== undefined && rawHoras !== null && rawHoras !== '') {
@@ -1866,6 +1917,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       legend: asText(ev.legend || ev.legenda || 'SIM-FID', 'Legenda', 150, false),
       expurgoHoras: expurgoHorasRaw,
       retornoDiario,
+      partialScheduleJson,
       dias,
       start,
       end,
@@ -1934,6 +1986,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       throw Object.assign(new Error('UG ou tipo de manutenção inexistente no cadastro oficial.'), { statusCode: 400 });
     }
 
+    const partialCols = await getPartialScheduleColumns(pool);
     const batchRows = normalized.map((item, idx) => ({
       seq: idx + 1,
       unitId: item.unitId,
@@ -1943,6 +1996,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
       classification: item.classification,
       expurgoHoras: item.expurgoHoras,
       retornoDiario: item.retornoDiario ? 1 : 0,
+      partialScheduleJson: item.partialScheduleJson ?? null,
       dias: item.dias,
       legend: item.legend,
       startIso: item.start instanceof Date ? item.start.toISOString().slice(0, 19) : `${String(item.start).slice(0, 10)}T00:00:00`,
@@ -1969,6 +2023,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
           classification nvarchar(50) NOT NULL,
           expurgoHoras float NOT NULL,
           retornoDiario bit NOT NULL,
+          ${partialCols.plan ? 'partialScheduleJson nvarchar(500) NULL,' : ''}
           dias float NOT NULL,
           legend nvarchar(150) NULL,
           startDate datetime NOT NULL,
@@ -1982,7 +2037,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
         SELECT
           @basePlanId + E.seq,
           E.unitId, E.typeId, E.description, E.fullDescription, E.classification,
-          E.expurgoHoras, E.retornoDiario, E.dias, E.legend,
+          E.expurgoHoras, E.retornoDiario${partialCols.plan ? ', E.partialScheduleJson' : ''}, E.dias, E.legend,
           CONVERT(datetime, E.startIso, 126),
           CONVERT(datetime, E.endIso, 126),
           E.observation, E.autoGenerated, E.autoFactor
@@ -1995,6 +2050,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
           classification nvarchar(50) '$.classification',
           expurgoHoras float '$.expurgoHoras',
           retornoDiario bit '$.retornoDiario',
+          ${partialCols.plan ? "partialScheduleJson nvarchar(500) '$.partialScheduleJson'," : ''}
           dias float '$.dias',
           legend nvarchar(150) '$.legend',
           startIso varchar(30) '$.startIso',
@@ -2006,11 +2062,11 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
 
         INSERT INTO dbo.PLAN_MANUTENCAO
           (PLAN_ID, ATIVO_UHE_ID, DESCRICAO, CLASSIFICACAO, PRINCIPAL, TIPO_ID,
-           EXPURGO_HORAS, RETORNO_DIARIO, BASELINE, GANTT, PLANO, LEGENDA_GRAFICO,
+           EXPURGO_HORAS, RETORNO_DIARIO${partialCols.plan ? ', JORNADA_PARCIAL_JSON' : ''}, BASELINE, GANTT, PLANO, LEGENDA_GRAFICO,
            DESCRICAO_COMPLETA, ATIVO)
         SELECT
           planId, unitId, description, classification, 1, typeId,
-          expurgoHoras, retornoDiario, 0, 1, 1, legend, fullDescription, 1
+          expurgoHoras, retornoDiario${partialCols.plan ? ', partialScheduleJson' : ''}, 0, 1, 1, legend, fullDescription, 1
         FROM @Batch;
 
         INSERT INTO dbo.PLAN_MANUTENCAO_PERIODO

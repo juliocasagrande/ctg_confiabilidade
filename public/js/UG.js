@@ -1,7 +1,7 @@
 import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchUgDashboard } from './api.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
 import { tooltipChrome, buildAxisTooltipFormatter, buildItemTooltipFormatter } from './chart-tooltip.mjs?v=20261203-1';
 
@@ -398,8 +398,6 @@ function exportReport() {
 
 /** Registra filtros, navegação responsiva, tema, atualização e exportação. */
 function bindInteractions() {
-  document.querySelector('#ug-menu-button').addEventListener('click', () => document.querySelector('#ug-sidebar').classList.toggle('open'));
-  document.querySelectorAll('.ug-navigation a').forEach((link) => link.addEventListener('click', () => document.querySelector('#ug-sidebar').classList.remove('open')));
   document.querySelector('#ug-plant-filter').addEventListener('change', async (event) => {
     renderUnitFilter(event.currentTarget.value);
     try {

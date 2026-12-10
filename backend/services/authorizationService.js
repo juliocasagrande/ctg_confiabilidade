@@ -1,4 +1,5 @@
 const { listUserPermissions, getRecordPlant } = require('../repositories/authorizationRepository');
+const LAKEHOUSE_OWNER_ID = '1806'; // Júlio Lima Casagrande, identificado pelo cadastro do SSO.
 const PAGE_APPLICATIONS = Object.freeze({
   '/ug-status.html': { application: 'ENGENHARIA', module: 'FATOR_UTILIZACAO_UGS' },
   '/planning.html': 'PLANEJAMENTO',
@@ -12,6 +13,7 @@ const PAGE_APPLICATIONS = Object.freeze({
   '/id-ref-projection.html': 'KPIS',
   '/risks.html': 'CONTROLE_RISCOS',
   '/lakehouse.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
+  '/lakehouse/index.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
   '/lakehouse-analysis.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
   '/lakehouse-health.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'SAUDE_PI_MDM' },
   '/lakehouse-api.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'LAKEHOUSE_DADOS' },
@@ -21,9 +23,17 @@ function forbidden() { return Object.assign(new Error('Você não possui permiss
 /** Carrega do banco a cada requisição protegida; ADMIN não depende de concessões RBAC. */
 async function loadAuthorization(user) {
   if (!user) throw Object.assign(new Error('Sessão ausente ou expirada.'), { statusCode: 401 });
-  return { admin: Boolean(user.admin), permissions: user.admin ? [] : await listUserPermissions(user.id) };
+  return {
+    admin: Boolean(user.admin),
+    lakehouseOwner: String(user.id) === LAKEHOUSE_OWNER_ID,
+    permissions: user.admin ? [] : await listUserPermissions(user.id)
+  };
+}
+function isLakehouseModule(application, module) {
+  return application === 'ENGENHARIA' && module === 'LAKEHOUSE';
 }
 function can(access, application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
+  if (isLakehouseModule(application, module) && !access?.lakehouseOwner) return false;
   if (access?.admin) return true;
   if (permission !== 'VISUALIZAR') {
     // Qualquer ação operacional exige VISUALIZAR no mesmo módulo e UHE.
@@ -32,12 +42,14 @@ function can(access, application, permission = 'VISUALIZAR', plantId = null, mod
       can(access, application, 'VISUALIZAR', row.plantId, row.module)) || false;
   }
   return Boolean(access?.permissions?.some(row => row.application === application && row.permission === 'VISUALIZAR' &&
-    (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId))));
+    (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId)) &&
+    (!isLakehouseModule(row.application, row.module) || access.lakehouseOwner)));
 }
 function assertPermission(access, application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
   if (!can(access, application, permission, plantId, module)) throw forbidden();
 }
 function allowedPlants(access, application, permission = 'VISUALIZAR', module = 'GERAL') {
+  if (isLakehouseModule(application, module) && !access.lakehouseOwner) return [];
   if (access.admin) return null;
   return [...new Set(access.permissions.filter(row => row.application === application && (module == null || row.module === module) && can(access, application, permission, row.plantId, row.module)).map(row => Number(row.plantId)))];
 }
@@ -48,9 +60,9 @@ async function assertRecord(access, application, permission, kind, id, module = 
 }
 async function authorizePage(user, pathname) {
   const path = pathname.toLowerCase();
-  if (user.admin) return;
-  if (path === '/settings.html') throw forbidden();
   const rule = PAGE_APPLICATIONS[path];
+  if (user.admin && !isLakehouseModule(rule?.application, rule?.module)) return;
+  if (path === '/settings.html') throw forbidden();
   if (!rule) return;
   const access = await loadAuthorization(user);
   if (typeof rule === 'string') {

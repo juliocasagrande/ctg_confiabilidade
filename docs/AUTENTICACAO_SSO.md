@@ -48,7 +48,7 @@ AZURE_TENANT_ID=<tenant da organização>
 AZURE_CLIENT_ID=<client ID da aplicação SPA>
 AZURE_REDIRECT_URI=https://dashboard-hml.seudominio/blank.html
 SESSION_SECRET=<segredo aleatório exclusivo desta aplicação>
-SESSION_COOKIE_SECURE=true
+ENG_SESSION_COOKIE_SECURE=true
 SESSION_DURATION_HOURS=8
 ```
 

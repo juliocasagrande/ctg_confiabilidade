@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
-  Database,
   Download,
   FileBarChart2,
   FileSpreadsheet,
@@ -18,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AssetTree } from './components/AssetTree';
 import { CtgSidebar } from './components/CtgSidebar';
+import { HostedSidebar } from './components/HostedSidebar';
 import type { EditableMacroNode } from './components/EditNodeModal';
 import { LoginPage } from './components/LoginPage';
 import { MetricCard } from './components/MetricCard';
@@ -67,7 +67,6 @@ import {
   deleteTagById,
   fetchAssetTree,
   fetchCtgHostSession,
-  fetchCtgUserPhoto,
   fetchMe,
   fetchTags,
   fetchTelemetryHistory,
@@ -98,7 +97,6 @@ export function App() {
   const [splashDone, setSplashDone] = useState(() => IS_CTG_HOSTED_BUILD);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hostSession, setHostSession] = useState<CtgHostSession | null>(null);
-  const [userPhotoUrl, setUserPhotoUrl] = useState<string | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [activeTab, setActiveTab] = useState<SupervisoryTab>(() =>
     resolveInitialTab(IS_CTG_HOSTED_BUILD)
@@ -129,11 +127,6 @@ export function App() {
         if (ctgHost) {
           setHostSession(ctgHost);
           setSplashDone(true);
-          if (ctgHost.photoUrl) {
-            fetchCtgUserPhoto(ctgHost.photoUrl).then((url) => {
-              if (active && url) setUserPhotoUrl(url);
-            });
-          }
         }
         if (meResult.status === 'fulfilled') {
           setUser(meResult.value);
@@ -782,22 +775,29 @@ export function App() {
       onContextMenu={(e) => e.preventDefault()}
       className="ctg-app-shell ctg-lakehouse-workspace"
     >
-      <CtgSidebar
-        user={user}
-        hostSession={hostSession}
-        activeTab={activeTab}
-        onChangeTab={navigateToTab}
-        onLogout={handleLogout}
-        sseConnected={sseConnected}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-        canAccessPointHealth={canAccessPointHealth}
-        canAccessDataPlatform={canAccessDataPlatform}
-        canManageLocalUsers={canManageLocalUsers}
-        userPhotoUrl={userPhotoUrl}
-      />
+      {isHostedInCtg ? (
+        <HostedSidebar
+          session={hostSession}
+          tab={activeTab}
+          onChangeTab={navigateToTab}
+          onToggleTheme={toggleTheme}
+        />
+      ) : (
+        <CtgSidebar
+          user={user}
+          activeTab={activeTab}
+          onChangeTab={navigateToTab}
+          onLogout={handleLogout}
+          sseConnected={sseConnected}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          canAccessPointHealth={canAccessPointHealth}
+          canAccessDataPlatform={canAccessDataPlatform}
+          canManageLocalUsers={canManageLocalUsers}
+        />
+      )}
 
       <div className="ctg-main-shell">
         <header className="ctg-page-header print:hidden">
@@ -805,7 +805,8 @@ export function App() {
             <button
               type="button"
               className="ctg-mobile-menu-btn"
-              onClick={() => setMobileSidebarOpen((open) => !open)}
+              id={isHostedInCtg ? "menu-button" : undefined}
+              onClick={isHostedInCtg ? undefined : () => setMobileSidebarOpen((open) => !open)}
               aria-label="Abrir menu"
             >
               <Menu className="w-4 h-4" />
@@ -822,71 +823,6 @@ export function App() {
           </div>
 
           <div className="ctg-page-header-actions">
-            <nav className="hidden xl:flex items-center gap-1.5" aria-label="Subpáginas do Lakehouse">
-              <a
-                href={getSubpagePath('SUPERVISION', isHostedInCtg)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateToTab('SUPERVISION');
-                }}
-                className={`ctg-header-btn ${activeTab === 'SUPERVISION' ? 'is-active' : ''}`}
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>Supervisão</span>
-              </a>
-              {canAccessPointHealth && (
-                <a
-                  href={getSubpagePath('POINT_HEALTH', isHostedInCtg)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateToTab('POINT_HEALTH');
-                  }}
-                  className={`ctg-header-btn ${activeTab === 'POINT_HEALTH' ? 'is-active' : ''}`}
-                >
-                  <HeartPulse className="w-3.5 h-3.5" />
-                  <span>Saúde PI</span>
-                </a>
-              )}
-              <a
-                href={getSubpagePath('STATIC_ANALYSIS', isHostedInCtg)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateToTab('STATIC_ANALYSIS');
-                }}
-                className={`ctg-header-btn ${activeTab === 'STATIC_ANALYSIS' ? 'is-active' : ''}`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span>Análise Estática</span>
-              </a>
-              {canAccessDataPlatform && (
-                <a
-                  href={getSubpagePath('LAKEHOUSE', isHostedInCtg)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateToTab('LAKEHOUSE');
-                  }}
-                  className={`ctg-header-btn ${activeTab === 'LAKEHOUSE' ? 'is-active' : ''}`}
-                >
-                  <Database className="w-3.5 h-3.5" />
-                  <span>Dados &amp; MLOps</span>
-                </a>
-              )}
-              {canAccessReadApi && (
-                <a
-                  href={getSubpagePath('API_READ', isHostedInCtg)}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    navigateToTab('API_READ');
-                  }}
-                  aria-current={activeTab === 'API_READ' ? 'page' : undefined}
-                  className={`ctg-header-btn ${activeTab === 'API_READ' ? 'is-active' : ''}`}
-                >
-                  <Database className="w-3.5 h-3.5" />
-                  <span>API de leitura</span>
-                </a>
-              )}
-            </nav>
-
             <span
               className={`ctg-header-pill ${sseConnected ? 'is-live' : 'is-warn'}`}
               title="Conexão de telemetria em tempo real (SSE)"

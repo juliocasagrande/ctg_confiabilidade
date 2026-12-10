@@ -18,149 +18,28 @@
       href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/index.js?v=20261204-9"></script>
+    <script type="module" src="/js/sidebar.mjs?v=1"></script>
+    <script type="module" src="/js/index.js?v=20261210-sidebar"></script>
   </head>
   <body class="executive-body">
     <div class="app-shell">
-      <aside class="sidebar executive-sidebar" id="sidebar">
-        <a class="brand" href="/index.html" aria-label="CTG Brasil">
-          <img class="logo" src="assets/ctg-dark.png" alt="CTG Brasil" />
-        </a>
-
-        <nav class="side-nav" aria-label="Navegação principal">
-          <div class="nav-section">
-            <span class="nav-section-title">Visão Geral</span>
-            <a class="nav-item active" href="#overview"
-              ><i data-local-icon="panels-top-left"></i
-              ><span>Visão CTG</span></a
-            >
-            <div class="plants-nav-group">
-              <button class="nav-item plants-menu-toggle" id="plants-menu-toggle" type="button" aria-expanded="false" aria-controls="plants-submenu">
-                <i data-local-icon="power"></i><span>Visão por Usina</span><i class="plants-menu-chevron" data-local-icon="chevron-down"></i>
-              </button>
-              <div class="plants-submenu" id="plants-submenu" hidden>
-                <span class="plants-submenu-status">Carregando usinas...</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="nav-section">
-            <span class="nav-section-title">Disponibilidade &amp; FID</span>
-            <a hidden id="planning-link" class="nav-item" href="/planning.html" title="Cronograma de manutenção"
-              ><i data-local-icon="calendar-clock"></i
-              ><span>Planejamento</span></a
-            >
-            <a hidden class="nav-item" href="/availability.html" title="Paradas programadas"
-              ><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a
-            >
-            <a hidden class="nav-item" href="/forced-outages.html" title="Paradas forçadas"
-              ><i data-local-icon="clock-alert"></i
-              ><span>Paradas Forçadas</span></a
-            >
-            <a hidden class="nav-item" href="/forecast.html" title="Índices de disponibilidade"
-              ><i data-local-icon="orbit"></i
-              ><span>Desempenho - Forecast</span></a
-            >
-            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de FID em 60 meses"
-                  ><i data-local-icon="trending-up"></i
-                  ><span>Simulador FID</span></a
-                >
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador FID" aria-label="Expandir páginas do Simulador FID">
-                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
-                </button>
-              </div>
-              <div class="sim-submenu" id="sim-nav-submenu" hidden>
-                <a class="sim-submenu-link" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
-                <a class="sim-submenu-link" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
-                <a class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
-              </div>
-            </div>
-            <a hidden class="nav-item" href="/id-ref-projection.html" title="Projeção ID Referência 2028"
-              ><i data-local-icon="chart-no-axes-combined"></i
-              ><span>Projeção ID Ref</span></a
-            >
-          </div>
-
-          <div class="nav-section">
-            <span class="nav-section-title">Engenharia</span>
-            <a hidden class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
-            <a hidden class="nav-item" href="https://engenharia.ctgbr.com.br:9293/" target="_blank" rel="noopener noreferrer" title="Rotas MDM"
-              ><i data-local-icon="clock-arrow-up"></i
-              ><span>Rotas Off-line</span></a
-            >
-            <a hidden class="nav-item" href="/risks.html" title="Controle de Riscos"
-              ><i data-local-icon="server-crash"></i
-              ><span>Controle de Riscos</span></a
-            >
-            <a hidden class="nav-item" href="" title="Atividades da Preditiva"
-              ><i data-local-icon="cpu-ai"></i
-              ><span>Preditiva</span></a
-            >
-            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
-                  ><i data-local-icon="workflow"></i><span>Lakehouse</span></a
-                >
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="lakehouse-nav-submenu" title="Expandir subpáginas do Lakehouse" aria-label="Expandir subpáginas do Lakehouse">
-                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
-                </button>
-              </div>
-              <div class="sim-submenu" id="lakehouse-nav-submenu" hidden>
-                <a hidden class="sim-submenu-link" href="/lakehouse-health.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="SAUDE_PI_MDM"><i data-local-icon="circle-check-big"></i><span>Saúde PI &amp; MDM</span></a>
-                <a class="sim-submenu-link" href="/lakehouse-analysis.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estática</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-data.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="cpu"></i><span>Lakehouse &amp; Dados</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-api.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="file-text"></i><span>API de leitura</span></a>
-              </div>
-            </div>
-          </div>
-
-          <div class="nav-section">
-            <span class="nav-section-title">Gestão</span>
-            <a class="nav-item" href="#"
-              ><i data-local-icon="clipboard-list"></i><span>Relatórios</span></a
-            >
-            <a class="nav-item" href="#"
-              ><i data-local-icon="bell"></i><span>Alertas</span></a
-            >
-          </div>
-        </nav>
-
-        <div class="sidebar-theme-footer">
-          <div class="sidebar-meta-row" title="Última atualização">
-            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="executive-update">—</strong></span>
-            <button class="sidebar-icon-btn" id="executive-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
-          </div>
-          <div class="sidebar-user-row">
-            <img id="userimg" class="avatar" src="assets/avatar-default.svg" alt="" />
-            <span id="username" class="sidebar-user-name">Usuário</span>
-          </div>
-          <div class="sidebar-utility-bar">
-            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-              <span class="theme-toggle-icons" aria-hidden="true">
-                <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
-                <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
-              </span>
-              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-            </button>
-            <div class="sidebar-utility-actions">
-              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
-              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
-            </div>
-          </div>
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Última atualização">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="executive-update">—</strong></span>
+          <button class="sidebar-icon-btn" id="executive-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
         </div>
       </aside>
 
       <main class="executive-main" id="overview">
         <header class="executive-header">
-          <button class="menu-button hidden" id="menu-button" aria-label="Abrir menu">
+          <button class="menu-button" id="menu-button" aria-label="Abrir menu">
             <i data-local-icon="menu"></i>
           </button>
           <div class="executive-title">
@@ -181,8 +60,37 @@
           <div class="executive-kpis" id="executive-kpis"></div>
 
           <div class="executive-charts-grid">
+            <article class="panel ranking-panel">
+              <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) - DEZ</h2>
+              <div class="ranking-list" id="ranking-list"></div>
+            </article>
+
             <article class="panel executive-chart-panel outage-chart-panel" id="outages">
-              <h2>PARADAS FORÇADAS - HISTÓRICO</h2>
+              <h2 class="panel-header-with-action">
+                <span id="outages-panel-title">PARADAS FORÇADAS - HISTÓRICO</span>
+                <div class="panel-header-controls">
+                  <select
+                    id="outage-complex-select"
+                    class="exec-header-select"
+                    aria-label="Filtrar paradas forçadas por polo"
+                    title="Polos"
+                  >
+                    <option value="">Todas (CTG)</option>
+                  </select>
+                  <select
+                    id="teifa-teip-plant-select"
+                    class="exec-header-select"
+                    aria-label="Selecionar usina para TEIFa e TEIP"
+                    hidden
+                  >
+                    <option value="">Todas (CTG)</option>
+                  </select>
+                  <div class="exec-segmented" id="outages-chart-toggle" role="group" aria-label="Selecionar gráfico de paradas ou taxas">
+                    <button type="button" class="exec-seg is-active" data-outages-mode="forced" aria-pressed="true">PARADAS FORÇADAS</button>
+                    <button type="button" class="exec-seg" data-outages-mode="rates" aria-pressed="false">TEIFa/TEIP</button>
+                  </div>
+                </div>
+              </h2>
               <div
                 class="chart"
                 id="outage-history-chart"
@@ -191,29 +99,34 @@
               ></div>
             </article>
 
-            <article class="panel ranking-panel">
-              <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ</h2>
-              <div class="ranking-list" id="ranking-list"></div>
-            </article>
-
             <article class="panel executive-chart-panel" id="availability">
-              <h2 id="global-availability-title">EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)</h2>
+              <h2 class="panel-header-with-action">
+                <span id="global-evolution-title">EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)</span>
+                <div class="panel-header-controls">
+                  <select
+                    id="evolution-plant-select"
+                    class="exec-header-select"
+                    aria-label="Selecionar usina para a evolução de ID e FID"
+                  >
+                    <option value="">Todas (CTG)</option>
+                  </select>
+                  <div class="exec-segmented" id="evolution-chart-toggle" role="group" aria-label="Selecionar indicador de evolução">
+                    <button type="button" class="exec-seg is-active" data-evolution-mode="id" aria-pressed="true">ID</button>
+                    <button type="button" class="exec-seg" data-evolution-mode="fid" aria-pressed="false">FID</button>
+                  </div>
+                </div>
+              </h2>
               <div
                 class="chart"
-                id="global-availability-chart"
+                id="global-evolution-chart"
                 role="img"
                 aria-label="Evolução da disponibilidade global"
               ></div>
             </article>
 
-            <article class="panel executive-chart-panel" id="fid">
-              <h2 id="global-fid-title">EVOLUÇÃO DO FID GLOBAL</h2>
-              <div
-                class="chart"
-                id="global-fid-chart"
-                role="img"
-                aria-label="Evolução do FID global"
-              ></div>
+            <article class="panel id-gauges-panel" id="id-gauges">
+              <h2 id="id-gauges-title">SITUAÇÃO DO ID (%) — CTG BRASIL E USINAS</h2>
+              <div class="id-gauges-body" id="id-gauges-body"></div>
             </article>
           </div>
 

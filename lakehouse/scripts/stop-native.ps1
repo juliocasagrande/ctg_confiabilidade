@@ -11,6 +11,13 @@ $ErrorActionPreference = "Continue"
 $LakehouseRoot = Split-Path -Parent $PSScriptRoot
 $PgDataDir = Join-Path $LakehouseRoot "data\pgdata"
 $LogsDir = Join-Path $LakehouseRoot "logs"
+$envPath = Join-Path $LakehouseRoot ".env"
+if ((Test-Path -LiteralPath $envPath) -and
+    (Select-String -LiteralPath $envPath -Pattern '^\s*LAKEHOUSE_DATABASE_ENGINE\s*=\s*["'']?sqlserver["'']?\s*$' -Quiet)) {
+  $managed = Get-Service -Name "Lakehouse" -ErrorAction SilentlyContinue
+  if ($managed) { Stop-Service -InputObject $managed }
+  return
+}
 
 foreach ($name in @("ingestion", "backend")) {
   $pidFile = Join-Path $LogsDir "$name.pid"

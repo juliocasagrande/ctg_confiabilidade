@@ -15,25 +15,32 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/settings.css?v=20261207-4" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/settings.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/settings.js?v=20261207-4"></script>
+    <script type="module" src="/js/sidebar.mjs?v=1"></script>
+    <script type="module" src="/js/settings.js?v=20261210-sidebar"></script>
   </head>
   <body>
     <div class="settings-shell">
-      <aside class="settings-sidebar">
-        <a class="settings-brand" href="/index.html" aria-label="Voltar ao painel executivo">
-          <img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" />
-        </a>
-        <a class="back-link" href="/index.html">
-          <i class="rotate-icon" data-local-icon="chevron-right"></i>
-          <i data-local-icon="house"></i>
-          <span>Voltar</span>
-        </a>
-        <aside class="configuration-nav" aria-label="Formulários de configuração">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar></aside>
+
+      <main class="settings-main">
+        <header class="settings-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div>
+            <span class="eyebrow">ADMINISTRAÇÃO</span>
+            <h1>Configurações do Sistema</h1>
+            <p>Gerencie os cadastros utilizados pelo painel executivo.</p>
+          </div>
+          <!-- <i class="header-settings-icon" data-local-icon="settings"></i> -->
+        </header>
+
+        <section class="settings-layout">
+          <nav class="configuration-nav" aria-label="Formulários de configuração">
             <h2>Formulários</h2>
             <button class="configuration-nav-button active" type="button" data-configuration="uhes" aria-current="page">
               <i data-local-icon="landmark"></i>
@@ -80,33 +87,8 @@
               <span><strong>Parâmetros MPP</strong><small>Fator de utilização e intervalos</small></span>
               <i data-local-icon="chevron-right"></i>
             </button>
-          </aside>
-        <div class="settings-sidebar-footer">
-          <button class="nav-item" data-auth-logout title = "Fazer Logout">
-            <i data-local-icon="logout"></i><span>Sair</span>
-          </button>
-          <button class="theme-toggle" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-            <span class="theme-toggle-icons" aria-hidden="true">
-              <i class="theme-icon theme-icon-sun" data-local-icon="sun"></i>
-              <i class="theme-icon theme-icon-moon" data-local-icon="moon"></i>
-            </span>
-            <span class="theme-toggle-copy"><strong>Tema</strong><small data-theme-label>Escuro</small></span>
-            <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-          </button>
-        </div>
-      </aside>
 
-      <main class="settings-main">
-        <header class="settings-header">
-          <div>
-            <span class="eyebrow">ADMINISTRAÇÃO</span>
-            <h1>Configurações do Sistema</h1>
-            <p>Gerencie os cadastros utilizados pelo painel executivo.</p>
-          </div>
-          <!-- <i class="header-settings-icon" data-local-icon="settings"></i> -->
-        </header>
-
-        <section class="settings-layout">
+          </nav>
           <article class="configuration-panel">
             <section class="settings-view" data-settings-view="perfis" hidden>
               <div id="rbac-settings" aria-live="polite"></div>

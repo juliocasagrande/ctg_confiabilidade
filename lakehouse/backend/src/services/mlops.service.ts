@@ -1,6 +1,9 @@
 import { pgPool } from '../db/postgres';
+import { queryEngineeringSql, queryLakehouseRows, usesEngineeringSql, withEngineeringSqlTransaction } from '../db/engineeringSql';
 
 export async function ensureMLOpsSchemaAndSeed(): Promise<void> {
+  if (usesEngineeringSql()) return;
+
   await pgPool.query(`
     CREATE TABLE IF NOT EXISTS finops_lifecycle_policies (
       layer VARCHAR(20) PRIMARY KEY CHECK (layer IN ('BRONZE', 'SILVER', 'GOLD', 'ML_FEATURES', 'ML_ARTIFACTS')),
@@ -180,12 +183,14 @@ export async function ensureMLOpsSchemaAndSeed(): Promise<void> {
 }
 
 export async function listLifecyclePolicies() {
-  const res = await pgPool.query('SELECT * FROM finops_lifecycle_policies ORDER BY retention_days ASC;');
-  return res.rows;
+  return queryLakehouseRows(
+    'SELECT * FROM finops_lifecycle_policies ORDER BY retention_days ASC;',
+    'SELECT * FROM dbo.ENG_LAKEHOUSE_POLITICAS_FINOPS ORDER BY RETENTION_DAYS ASC;'
+  );
 }
 
 export async function updateLifecyclePolicy(layer: string, retentionDays: number, compactionEnabled: boolean) {
-  const res = await pgPool.query(
+  const rows = await queryLakehouseRows(
     `
     UPDATE finops_lifecycle_policies
     SET retention_days = $2,
@@ -194,30 +199,56 @@ export async function updateLifecyclePolicy(layer: string, retentionDays: number
     WHERE layer = $1
     RETURNING *;
     `,
+    `UPDATE dbo.ENG_LAKEHOUSE_POLITICAS_FINOPS
+     SET RETENTION_DAYS = @p2, COMPACTION_ENABLED = @p3, UPDATED_AT = SYSUTCDATETIME()
+     OUTPUT inserted.* WHERE LAYER = @p1;`,
     [layer.trim().toUpperCase(), retentionDays, compactionEnabled]
   );
-  return res.rows[0] || null;
+  return rows[0] || null;
+}
+
+function decodeJson(value: unknown): unknown {
+  return typeof value === 'string' ? JSON.parse(value) : value;
 }
 
 export async function getMLOpsOverview() {
-  const [featuresRes, modelsRes, runsRes, predictionsRes] = await Promise.all([
-    pgPool.query('SELECT * FROM ml_feature_definitions ORDER BY feature_group ASC;'),
-    pgPool.query('SELECT * FROM ml_model_registry ORDER BY created_at DESC, model_id DESC;'),
-    pgPool.query('SELECT * FROM ml_training_runs ORDER BY started_at DESC LIMIT 20;'),
-    pgPool.query(
-      'SELECT * FROM ml_inference_predictions ORDER BY event_time_utc DESC, anomaly_score DESC LIMIT 50;'
-    ),
+  const [features, models, runs, predictions] = await Promise.all([
+    queryLakehouseRows('SELECT * FROM ml_feature_definitions ORDER BY feature_group ASC;',
+      'SELECT * FROM dbo.ENG_LAKEHOUSE_ML_FEATURES ORDER BY FEATURE_GROUP ASC;'),
+    queryLakehouseRows('SELECT * FROM ml_model_registry ORDER BY created_at DESC, model_id DESC;',
+      'SELECT * FROM dbo.ENG_LAKEHOUSE_ML_MODELOS ORDER BY CREATED_AT DESC, MODEL_ID DESC;'),
+    queryLakehouseRows('SELECT * FROM ml_training_runs ORDER BY started_at DESC LIMIT 20;',
+      'SELECT TOP (20) * FROM dbo.ENG_LAKEHOUSE_ML_TREINAMENTOS ORDER BY STARTED_AT DESC;'),
+    queryLakehouseRows('SELECT * FROM ml_inference_predictions ORDER BY event_time_utc DESC, anomaly_score DESC LIMIT 50;',
+      'SELECT TOP (50) * FROM dbo.ENG_LAKEHOUSE_ML_PREDICOES ORDER BY EVENT_TIME_UTC DESC, ANOMALY_SCORE DESC;'),
   ]);
 
   return {
-    feature_groups: featuresRes.rows,
-    models: modelsRes.rows,
-    training_runs: runsRes.rows,
-    recent_anomalies: predictionsRes.rows,
+    feature_groups: features.map(row => ({ ...row, features_spec: decodeJson(row.features_spec) })),
+    models: models.map(row => ({ ...row, metrics: decodeJson(row.metrics), hyperparams: decodeJson(row.hyperparams) })),
+    training_runs: runs.map(row => ({ ...row, metrics: decodeJson(row.metrics) })),
+    recent_anomalies: predictions,
   };
 }
 
 export async function updateModelStage(modelId: number, stage: 'STAGING' | 'PRODUCTION' | 'ARCHIVED') {
+  if (usesEngineeringSql()) {
+    return withEngineeringSqlTransaction(async (query) => {
+      const [updated] = await query(`
+        UPDATE dbo.ENG_LAKEHOUSE_ML_MODELOS
+        SET STAGE = @stage, PROMOTED_AT = CASE WHEN @stage = 'PRODUCTION' THEN SYSUTCDATETIME() ELSE PROMOTED_AT END
+        OUTPUT inserted.* WHERE MODEL_ID = @modelId
+      `, { modelId, stage });
+      if (!updated) return null;
+      if (stage === 'PRODUCTION') {
+        await query(`
+          UPDATE dbo.ENG_LAKEHOUSE_ML_MODELOS SET STAGE = 'ARCHIVED'
+          WHERE MODEL_NAME = @name AND MODEL_ID <> @modelId AND STAGE = 'PRODUCTION'
+        `, { name: String(updated.model_name), modelId });
+      }
+      return { ...updated, metrics: decodeJson(updated.metrics), hyperparams: decodeJson(updated.hyperparams) };
+    });
+  }
   const client = await pgPool.connect();
   try {
     await client.query('BEGIN');
@@ -262,16 +293,20 @@ const MAX_ANOMALIES_PER_RUN = 25;
 /** MLOps: a inferência usa a versão promovida a PRODUCTION no Model Registry (e seus hiperparâmetros). */
 async function resolveProductionAnomalyModel() {
   try {
-    const res = await pgPool.query(
+    const rows = await queryLakehouseRows(
       `SELECT model_name, model_version, hyperparams
        FROM ml_model_registry
        WHERE use_case = 'ANOMALY_DETECTION' AND stage = 'PRODUCTION'
        ORDER BY promoted_at DESC NULLS LAST, model_id DESC
-       LIMIT 1`
+       LIMIT 1`,
+      `SELECT TOP (1) MODEL_NAME, MODEL_VERSION, HYPERPARAMS
+       FROM dbo.ENG_LAKEHOUSE_ML_MODELOS
+       WHERE USE_CASE = 'ANOMALY_DETECTION' AND STAGE = 'PRODUCTION'
+       ORDER BY PROMOTED_AT DESC, MODEL_ID DESC`
     );
-    const row = res.rows[0];
+    const row = rows[0];
     if (!row) return DEFAULT_ANOMALY_MODEL;
-    const zThr = Number(row.hyperparams?.z_threshold);
+    const zThr = Number((decodeJson(row.hyperparams) as { z_threshold?: unknown } | null)?.z_threshold);
     return {
       model_name: String(row.model_name),
       model_version: String(row.model_version),
@@ -290,7 +325,7 @@ export async function runBaselineEvaluationSnapshot() {
 
   // Avalia anomalias em tempo quase real sobre telemetry_latest vs limites operacionais do catálogo
   // + fallback estatístico Z-Score por grupo de unidade de engenharia (para tags do PI sem alarm_low/alarm_high)
-  const evalRes = await pgPool.query(`
+  const rows = await queryLakehouseRows(`
     SELECT
       t.tag_id,
       l.value::float8 AS current_val,
@@ -305,11 +340,24 @@ export async function runBaselineEvaluationSnapshot() {
     FROM telemetry_latest l
     JOIN tag_catalog t ON t.tag_id = l.tag_id
     WHERE t.enabled = true AND t.tag_type = 'ANALOG';
+  `, `
+    WITH latest AS (
+      SELECT t.TAG_ID, CONVERT(float, l.VALUE) AS current_val, l.EVENT_TIME_UTC, l.QUALITY_CODE,
+             t.ALARM_LOW, t.ALARM_HIGH, t.LOWER_LIMIT, t.UPPER_LIMIT,
+             COALESCE(NULLIF(t.ENGINEERING_UNIT, ''), 'RAW') COLLATE Latin1_General_100_BIN2 AS peer_group
+      FROM dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l
+      JOIN dbo.ENG_LAKEHOUSE_TAGS t ON t.TAG_ID = l.TAG_ID
+      WHERE t.ENABLED = 1 AND t.TAG_TYPE = 'ANALOG'
+    ), peers AS (
+      SELECT peer_group, AVG(current_val) AS peer_mean, STDEV(current_val) AS peer_std
+      FROM latest GROUP BY peer_group
+    )
+    SELECT latest.*, peers.peer_mean, peers.peer_std
+    FROM latest JOIN peers ON peers.peer_group = latest.peer_group;
   `);
 
   let anomalies = 0;
   let badQuality = 0;
-  const rows = evalRes.rows;
   const detected: { tag_id: string; event_time_utc: unknown; expected: number; actual: number; score: number }[] = [];
 
   for (const r of rows) {
@@ -352,7 +400,27 @@ export async function runBaselineEvaluationSnapshot() {
   const psiProxy = rows.length > 0 ? Number((badQuality / rows.length).toFixed(4)) : 0;
 
   // Gravação em lote (1 roundtrip) com drift final calculado sobre TODO o snapshot
-  if (detected.length > 0) {
+  if (detected.length > 0 && usesEngineeringSql()) {
+    await queryEngineeringSql(`
+      MERGE dbo.ENG_LAKEHOUSE_ML_PREDICOES WITH (HOLDLOCK) AS target
+      USING OPENJSON(@detected) WITH (
+        TAG_ID nvarchar(140) '$.tag_id', EVENT_TIME_UTC datetimeoffset(6) '$.event_time_utc',
+        PREDICTED_VALUE float '$.expected', ACTUAL_VALUE float '$.actual', ANOMALY_SCORE float '$.score'
+      ) AS source
+      ON target.MODEL_NAME = @modelName AND target.MODEL_VERSION = @modelVersion
+        AND target.ENTITY_ID = source.TAG_ID COLLATE Latin1_General_100_BIN2
+        AND target.EVENT_TIME_UTC = source.EVENT_TIME_UTC
+      WHEN MATCHED THEN UPDATE SET PREDICTED_VALUE = source.PREDICTED_VALUE,
+        ACTUAL_VALUE = source.ACTUAL_VALUE, ANOMALY_SCORE = source.ANOMALY_SCORE, DRIFT_SCORE = @drift
+      WHEN NOT MATCHED THEN INSERT (MODEL_NAME, MODEL_VERSION, ENTITY_ID, EVENT_TIME_UTC,
+        PREDICTED_VALUE, ACTUAL_VALUE, ANOMALY_SCORE, IS_ANOMALY, DRIFT_SCORE)
+      VALUES (@modelName, @modelVersion, source.TAG_ID, source.EVENT_TIME_UTC,
+        source.PREDICTED_VALUE, source.ACTUAL_VALUE, source.ANOMALY_SCORE, 1, @drift);
+    `, {
+      detected: JSON.stringify(detected), modelName: model.model_name,
+      modelVersion: model.model_version, drift: psiProxy
+    });
+  } else if (detected.length > 0) {
     await pgPool.query(
       `
       INSERT INTO ml_inference_predictions (
@@ -381,19 +449,22 @@ export async function runBaselineEvaluationSnapshot() {
     );
   }
 
-  // FinOps: retenção das predições online, runs e auditoria antiga no PostgreSQL
+  // FinOps: retenção das predições online, runs e auditoria antiga
   try {
     await Promise.all([
-      pgPool.query(
+      queryLakehouseRows(
         `DELETE FROM ml_inference_predictions WHERE created_at < CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 day')`,
+        'DELETE dbo.ENG_LAKEHOUSE_ML_PREDICOES WHERE CREATED_AT < DATEADD(day, -@p1, SYSUTCDATETIME())',
         [ML_PREDICTIONS_RETENTION_DAYS]
       ),
-      pgPool.query(
+      queryLakehouseRows(
         `DELETE FROM ml_training_runs WHERE started_at < CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 day')`,
+        'DELETE dbo.ENG_LAKEHOUSE_ML_TREINAMENTOS WHERE STARTED_AT < DATEADD(day, -@p1, SYSUTCDATETIME())',
         [AUDIT_RETENTION_DAYS]
       ),
-      pgPool.query(
+      queryLakehouseRows(
         `DELETE FROM tag_config_audit WHERE changed_at < CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 day')`,
+        'DELETE dbo.ENG_LAKEHOUSE_TAGS_AUDITORIA WHERE CHANGED_AT < DATEADD(day, -@p1, SYSUTCDATETIME())',
         [AUDIT_RETENTION_DAYS]
       ),
     ]);
@@ -403,13 +474,17 @@ export async function runBaselineEvaluationSnapshot() {
 
   const durationSec = Number(((Date.now() - startedAt) / 1000).toFixed(2));
 
-  await pgPool.query(
+  await queryLakehouseRows(
     `
     INSERT INTO ml_training_runs (
       run_id, model_name, model_version, status, rows_trained,
       duration_sec, estimated_compute_cost_usd, data_drift_psi, metrics, finished_at
     ) VALUES ($1, $2, $3, 'SUCCEEDED', $4, $5, 0.0001, $6, $7::jsonb, CURRENT_TIMESTAMP);
     `,
+    `INSERT dbo.ENG_LAKEHOUSE_ML_TREINAMENTOS (
+      RUN_ID, MODEL_NAME, MODEL_VERSION, STATUS, ROWS_TRAINED,
+      DURATION_SEC, ESTIMATED_COMPUTE_COST_USD, DATA_DRIFT_PSI, METRICS, FINISHED_AT
+    ) VALUES (@p1, @p2, @p3, 'SUCCEEDED', @p4, @p5, 0.0001, @p6, @p7, SYSUTCDATETIME());`,
     [
       runId,
       model.model_name,

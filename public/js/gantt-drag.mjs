@@ -667,6 +667,7 @@ function cloneClipboardItem(item) {
  */
 export function attachGanttClipboard({
   container,
+  hasOpenDialog = () => Boolean(document.querySelector('dialog[open]')),
   isActive = () => true,
   canUndo = isActive,
   canSave = () => true,
@@ -743,8 +744,7 @@ export function attachGanttClipboard({
       if (typeof onDelete !== 'function') return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (!isActive()) return;
-      const dialogOpen = Boolean(typeof document !== 'undefined' && document.querySelector?.('dialog[open]'));
-      if (dialogOpen) return;
+      if (hasOpenDialog()) return;
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
       if (isEditableElement(event.target) || isEditableElement(activeEl)) return;
 
@@ -777,7 +777,7 @@ export function attachGanttClipboard({
 
     const key = String(event.key || '').toLowerCase();
     if (key === 'c' || key === 'x') {
-      if (shouldIgnoreClipboardShortcut(event, { isActive, isCopy: true })) return;
+      if (shouldIgnoreClipboardShortcut(event, { isActive, isCopy: true, hasOpenDialog })) return;
       const bar = (isNodeConnected(hoveredBar) ? hoveredBar : null)
         || (isNodeConnected(focusedBar) ? focusedBar : null);
       if (!bar) return;
@@ -806,7 +806,7 @@ export function attachGanttClipboard({
 
     if (key === 'v') {
       if (!copied) return;
-      if (shouldIgnoreClipboardShortcut(event, { isActive, isCopy: false })) return;
+      if (shouldIgnoreClipboardShortcut(event, { isActive, isCopy: false, hasOpenDialog })) return;
       event.preventDefault();
 
       const row = (isNodeConnected(hoveredRow) ? hoveredRow : null)
@@ -827,7 +827,7 @@ export function attachGanttClipboard({
 
     if (key === 'z') {
       if (typeof onUndo !== 'function') return;
-      if (shouldIgnoreClipboardShortcut(event, { isActive: canUndo, isCopy: false })) return;
+      if (shouldIgnoreClipboardShortcut(event, { isActive: canUndo, isCopy: false, hasOpenDialog })) return;
       event.preventDefault();
       onUndo();
       return;
@@ -837,8 +837,7 @@ export function attachGanttClipboard({
       if (typeof onSave !== 'function') return;
       if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
       if (typeof canSave === 'function' && !canSave()) return;
-      const dialogOpen = Boolean(typeof document !== 'undefined' && document.querySelector?.('dialog[open]'));
-      if (dialogOpen) return;
+      if (hasOpenDialog()) return;
       event.preventDefault();
       onSave();
     }

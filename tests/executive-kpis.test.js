@@ -78,13 +78,30 @@ test('FID ignora pesos e valores ausentes sem converter meses vazios em zero', a
 function chartContext() {
   const options = [];
   const elements = {};
+  const makeEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    dataset: {},
+    setAttribute() {},
+    classList: { toggle() {} },
+    querySelectorAll: () => []
+  });
   const context = {
     createToast: () => () => {},
     document: {
       documentElement: { dataset: {} },
-      querySelector: selector => elements[selector] ||= {}
+      querySelector: selector => (elements[selector] ||= makeEl()),
+      getElementById: id => (elements[`#${id}`] ||= makeEl()),
+      querySelectorAll: () => []
     },
-    window: { echarts: { init: () => ({ setOption: option => options.push(option) }) } }
+    window: {
+      echarts: {
+        init: () => ({
+          setOption: option => options.push(option),
+          dispose() {}
+        })
+      }
+    }
   };
   const source = fs.readFileSync(path.join(__dirname, '../public/js/index.js'), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/init\(\);\s*$/, '');
@@ -122,4 +139,187 @@ test('gráficos sem dados mantêm escala finita e disponibilidade mantém percen
   context.renderAnnualKpiChart(data.history, { id: 'availability', title: 'Disponibilidade' });
   assert.equal(options[1].series[0].label.formatter({ value: 95 }), '95,0%');
   assert.equal(options[1].yAxis.interval, 1);
+});
+
+test('título da projeção usa hífen em DEZ/ANO e gauges classificam faixas 80%, 100% e 120%', async () => {
+  const data = await repository([ctg, ...plants]).listCurrentYearAvailabilityProjection();
+  const { context, elements } = chartContext();
+  context.renderAvailabilityProjection({ year: 2026, items: data.items, activeComplex: null });
+  assert.equal(elements['#availability-projection-title'].textContent, 'PROJEÇÃO DA DISPONIBILIDADE (%) - DEZ/2026');
+
+  const below = context.evaluateIdGoalStatus({ value: 93.0, goals: { goal80: 94, goal100: 95, goal120: 96 } });
+  const at80 = context.evaluateIdGoalStatus({ value: 94.5, goals: { goal80: 94, goal100: 95, goal120: 96 } });
+  const at100 = context.evaluateIdGoalStatus({ value: 95.5, goals: { goal80: 94, goal100: 95, goal120: 96 } });
+  const at120 = context.evaluateIdGoalStatus({ value: 96.5, goals: { goal80: 94, goal100: 95, goal120: 96 } });
+  assert.equal(below.tone, 'below');
+  assert.ok(below.t < 0.25);
+  assert.equal(at80.tone, 'goal80');
+  assert.ok(at80.t >= 0.25 && at80.t < 0.5);
+  assert.equal(at100.tone, 'goal100');
+  assert.ok(at100.t >= 0.5 && at100.t < 0.75);
+  assert.equal(at120.tone, 'goal120');
+  assert.ok(at120.t >= 0.75);
+
+  context.renderIdGauges({ year: 2026, items: data.items, activeComplex: null });
+  assert.equal(elements['#id-gauges-title'].textContent, 'SITUAÇÃO DO ID (%) — CTG BRASIL E USINAS (DEZ/2026)');
+  const html = elements['#id-gauges-body'].innerHTML;
+  assert.match(html, /CTG BRASIL/);
+  assert.match(html, /80%/);
+  assert.match(html, /100%/);
+  assert.match(html, /120%/);
+  assert.match(html, /Média das Usinas:/);
+  assert.match(html, /2 Usinas Monitoradas/);
+});
+
+test('toggle de evolução alterna entre ID e FID no mesmo card', async () => {
+  const data = await repository([ctg, ...plants]).listCurrentYearAvailabilityProjection();
+  const { context, options, elements } = chartContext();
+  const payload = { availabilityHistory: data.history, fidHistory: data.fidHistory };
+
+  context.renderEvolutionChart(payload);
+  assert.match(elements['#global-evolution-title'].textContent, /EVOLUÇÃO DA DISPONIBILIDADE GLOBAL \(%\) — CTG\/2026/);
+  assert.equal(options[0].yAxis.interval, 1);
+
+  vm.runInNewContext('activeEvolutionMode = "fid";', context);
+  context.renderEvolutionChart(payload);
+  assert.match(elements['#global-evolution-title'].textContent, /EVOLUÇÃO DO FID GLOBAL — CTG\/2026/);
+  assert.equal(options[1].yAxis.axisLabel.formatter(1.02), '1,0200');
+});
+
+test('evolução de ID e FID mostra apenas a usina e suas metas ao selecionar uma usina', async () => {
+  const rows = [ctg, ...plants.map(plant => ({
+    ...plant, name: `Usina ${plant.acronym}`, januaryIndex: 0.97, goal100: 96
+  }))];
+  const repo = repository(rows);
+  const { context, options, elements } = chartContext();
+  const render = ({ history, fidHistory }) => context.renderEvolutionChart({
+    availabilityHistory: history, fidHistory
+  });
+  const annual = await repo.listCurrentYearAvailabilityProjection();
+
+  render(annual);
+  const select = elements['#evolution-plant-select'];
+  assert.equal(select.value, '');
+  assert.match(select.innerHTML, /Todas \(CTG\)/);
+  assert.match(select.innerHTML, /B — Usina B/);
+  assert.doesNotMatch(select.innerHTML, /value="0"/);
+  assert.equal(options.at(-1).series[0].data[0], 95);
+
+  vm.runInNewContext('selectedEvolutionPlantId = "2";', context);
+  render(annual);
+  assert.equal(options.at(-1).series[0].name, 'B');
+  assert.equal(options.at(-1).series[0].data[0], 97);
+  assert.equal(options.at(-1).series[0].data[11], null);
+  assert.equal(options.at(-1).series.some(series => series.name === 'CTG'), false);
+  assert.equal(options.at(-1).legend.data.includes('CTG'), false);
+  assert.match(elements['#global-evolution-title'].textContent, / — B\/2026$/);
+  assert.equal(options.at(-1).series.find(series => series.name === 'Goal 100').data[0], 96);
+
+  vm.runInNewContext('activeEvolutionMode = "fid";', context);
+  render(annual);
+  assert.equal(select.value, '2');
+  assert.equal(options.at(-1).series[0].data[0], 1.03);
+  assert.equal(options.at(-1).series.some(series => series.name === 'CTG'), false);
+  assert.equal(options.at(-1).legend.data.includes('CTG'), false);
+  assert.match(elements['#global-evolution-title'].textContent, / — B\/2026$/);
+  assert.equal(options.at(-1).series.find(series => series.name === 'Goal 100').data[0], 1.03);
+
+  render(await repo.listCurrentYearAvailabilityProjection('Outro'));
+  assert.equal(select.value, '');
+  assert.match(select.innerHTML, /Todas \(Outro\)/);
+  assert.doesNotMatch(select.innerHTML, /Usina B/);
+  assert.equal(options.at(-1).series[0].name, 'Outro');
+  assert.equal(options.at(-1).series[1].name, 'CTG');
+});
+
+test('histórico de paradas começa com todas as usinas e filtra por polo mantendo CTG', () => {
+  const { context, options, elements } = chartContext();
+  const metrics = { foAnterior: 3, meta120: 1, meta100: 2, meta80: 3, foAtual: 1, referenciaAnterior: 2 };
+  const outageHistory = [
+    { ...metrics, uhe: 'ILS', complexName: 'Polo A' },
+    { ...metrics, uhe: 'JUP', complexName: 'Polo A' },
+    { ...metrics, uhe: 'CHV', complexName: 'Polo B' },
+    { ...metrics, uhe: 'CTG Brasil', foAtual: 8 }
+  ];
+  const payload = { outageHistory };
+  const categories = () => Array.from(options.at(-1).xAxis).flatMap(axis => Array.from(axis.data));
+
+  context.renderOutagesPanel(payload);
+  const select = elements['#outage-complex-select'];
+  assert.equal(select.hidden, false);
+  assert.equal(select.value, '');
+  assert.match(select.innerHTML, /Todas \(CTG\)/);
+  assert.equal(select.innerHTML.match(/value="Polo A"/g).length, 1);
+  assert.deepEqual(categories(), ['ILS', 'JUP', 'CHV', 'CTG Brasil']);
+
+  vm.runInNewContext('selectedOutageComplex = "Polo B";', context);
+  context.renderOutagesPanel(payload);
+  assert.equal(select.value, 'Polo B');
+  assert.deepEqual(categories(), ['CHV', 'CTG Brasil']);
+
+  vm.runInNewContext('selectedOutageComplex = "";', context);
+  context.renderOutagesPanel(payload);
+  assert.deepEqual(categories(), ['ILS', 'JUP', 'CHV', 'CTG Brasil']);
+
+  vm.runInNewContext('selectedOutageComplex = "Polo B";', context);
+  context.renderOutagesPanel({
+    activeComplex: 'Polo A',
+    outageHistory: outageHistory.filter(item => item.complexName !== 'Polo B')
+  });
+  assert.equal(select.value, '');
+  assert.match(select.innerHTML, /Todas \(Polo A\)/);
+  assert.deepEqual(categories(), ['ILS', 'JUP', 'CTG Brasil']);
+});
+
+test('TEIFa e TEIP consolidam média ponderada por potência e alternam no card de paradas', async () => {
+  const rateRows = [
+    { year: 2026, month: 1, plantId: 1, acronym: 'ILS', name: 'Ilha Solteira', sortOrder: 1, teifa: 0.01, teip: 0.03, complexName: 'Complexo A', weight: 100 },
+    { year: 2026, month: 1, plantId: 2, acronym: 'JUP', name: 'Jupiá', sortOrder: 2, teifa: 0.03, teip: 0.05, complexName: 'Complexo B', weight: 300 },
+    { year: 2026, month: 2, plantId: 1, acronym: 'ILS', name: 'Ilha Solteira', sortOrder: 1, teifa: 0.02, teip: 0.04, complexName: 'Complexo A', weight: 100 }
+  ];
+  const ctgRates = await repository(rateRows).listCurrentYearTeifaTeipHistory();
+  assert.equal(ctgRates.year, 2026);
+  assert.equal(ctgRates.label, 'CTG');
+  assert.equal(ctgRates.teifa[0], 2.5);
+  assert.equal(ctgRates.teip[0], 4.5);
+  assert.equal(ctgRates.teifa[1], 2);
+  assert.equal(ctgRates.teifa[2], null);
+  assert.equal(ctgRates.plants.length, 2);
+  assert.equal(ctgRates.plants[0].acronym, 'ILS');
+  assert.equal(ctgRates.plants[0].teifa[0], 1);
+
+  const complexRates = await repository(rateRows).listCurrentYearTeifaTeipHistory('Complexo A');
+  assert.equal(complexRates.label, 'Complexo A');
+  assert.equal(complexRates.teifa[0], 1);
+  assert.equal(complexRates.ctgTeifa[0], 2.5);
+  assert.equal(complexRates.plants.length, 1);
+
+  const { context, options, elements } = chartContext();
+  const dashboardPayload = {
+    outageHistory: [{ uhe: 'CTG', foAnterior: 10, meta120: 5, meta100: 8, meta80: 12, foAtual: 4, referenciaAnterior: 9 }],
+    activeComplex: null,
+    teifaTeipHistory: ctgRates
+  };
+  context.renderOutagesPanel(dashboardPayload);
+  assert.equal(elements['#outages-panel-title'].textContent, 'PARADAS FORÇADAS - HISTÓRICO');
+  assert.equal(elements['#teifa-teip-plant-select'].hidden, true);
+
+  vm.runInNewContext('activeOutagesMode = "rates";', context);
+  context.renderOutagesPanel(dashboardPayload);
+  assert.equal(elements['#outages-panel-title'].textContent, 'TEIFa / TEIP — CTG BRASIL/2026');
+  assert.equal(elements['#teifa-teip-plant-select'].hidden, false);
+  assert.equal(elements['#outage-complex-select'].hidden, true);
+  const ratesOpt = options[options.length - 1];
+  assert.equal(ratesOpt.series[0].name, 'TEIFa (%)');
+  assert.equal(ratesOpt.series[1].name, 'TEIP (%)');
+  assert.equal(ratesOpt.series[0].data[0], 2.5);
+  assert.equal(ratesOpt.series[1].data[0], 4.5);
+
+  vm.runInNewContext('selectedTeifaPlantId = "1";', context);
+  context.renderOutagesPanel(dashboardPayload);
+  assert.equal(elements['#outages-panel-title'].textContent, 'TEIFa / TEIP — ILHA SOLTEIRA/2026');
+  const plantRatesOpt = options[options.length - 1];
+  assert.equal(plantRatesOpt.series[0].name, 'TEIFa (ILS)');
+  assert.equal(plantRatesOpt.series[0].data[0], 1);
+  assert.equal(plantRatesOpt.series[2].name, 'TEIFa (CTG)');
 });

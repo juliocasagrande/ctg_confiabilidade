@@ -11,6 +11,7 @@ import {
   moverMes,
   horasMes,
   indicadores,
+  referenciaNoMes,
   projetar,
   construirEdicoesPlano,
   calcularMargemJanela
@@ -447,6 +448,86 @@ export function buildPlantFlowSeries(dados, codCeg, proj, {
   });
 }
 
+/** Calcula ID e FID em janela móvel de 60 meses por UG para os 12 meses do ano selecionado. */
+export function computeUnitMonthlyMetrics(dados, codCeg, year, projPlano = [], idRef = null, periodosReferencia = []) {
+  const base = mesDe(dados?.mes_base);
+  const ugs = getUgsForCeg(dados, codCeg);
+  const byUnitMonth = new Map();
+
+  const recordCell = (ug, mes, src) => {
+    const p = Number(src.potencia_ug_mw) || 1;
+    const hp = Number(src.HP) > 0 ? Number(src.HP) : horasMes(mes);
+    const hdp = Number(src.HDP) || 0;
+    const hdf = Number(src.HDF) || 0;
+    const hedp = Number(src.HEDP) || 0;
+    const hedf = Number(src.HEDF) || 0;
+    const hrd = Number(src.HRD) || 0;
+    const hdce = Number(src.HDCE) || 0;
+    const hs = src.HS !== undefined && src.HS !== null && Number.isFinite(Number(src.HS))
+      ? Number(src.HS)
+      : Math.max(0, hp - (hdp + hdf + hedp + hedf + hrd + hdce));
+    let uMap = byUnitMonth.get(ug);
+    if (!uMap) {
+      uMap = new Map();
+      byUnitMonth.set(ug, uMap);
+    }
+    uMap.set(mes, {
+      nf: p * (hdf + hedf),
+      df: p * (hdf + hedf + hs + hdce + hrd),
+      np: p * (hdp + hedp),
+      dp: p * hp
+    });
+  };
+
+  for (const h of (dados?.horas || [])) {
+    if (!h || h.cod_ceg !== codCeg) continue;
+    const mes = mesDe(h.data);
+    if (!mes || (base && mes > base)) continue;
+    recordCell(Number(h.ug), mes, h);
+  }
+  for (const cell of (projPlano || [])) {
+    if (!cell || !cell.mes || (base && cell.mes <= base)) continue;
+    recordCell(Number(cell.ug), cell.mes, cell);
+  }
+
+  return ugs.map((ugObj) => {
+    const ugNum = Number(ugObj.ug);
+    const unitName = ugObj.unitName || `UG${String(ugNum).padStart(2, '0')}`;
+    const uMap = byUnitMonth.get(ugNum);
+    const idMonths = Array(12).fill(null);
+    const fidMonths = Array(12).fill(null);
+
+    if (uMap) {
+      for (let mIdx = 0; mIdx < 12; mIdx += 1) {
+        const ym = `${year}-${String(mIdx + 1).padStart(2, '0')}`;
+        const start = moverMes(ym, -59);
+        let nf = 0;
+        let df = 0;
+        let np = 0;
+        let dp = 0;
+        let count = 0;
+        for (const [m, vals] of uMap.entries()) {
+          if (m >= start && m <= ym) {
+            nf += vals.nf;
+            df += vals.df;
+            np += vals.np;
+            dp += vals.dp;
+            count += 1;
+          }
+        }
+        if (count > 0 && df > 0 && dp > 0) {
+          const refMes = referenciaNoMes(ym, idRef, periodosReferencia);
+          const ind = indicadores(nf, df, np, dp, refMes, true);
+          idMonths[mIdx] = ind.id_verificado;
+          fidMonths[mIdx] = ind.fid_bruto;
+        }
+      }
+    }
+
+    return { ug: ugNum, unitName, idMonths, fidMonths };
+  });
+}
+
 /**
  * Avalia uma única UHE para a subpágina Simulador Plano, combinando:
  * - Fonte oficial ou cenário simulado escolhido
@@ -669,6 +750,15 @@ export function evaluatePlanPlant(dados, {
     tempo_fid1_meses: f.saldoAcumulado !== null ? f.saldoAcumulado / HORAS_POR_MES_MEDIO : null
   }));
 
+  const unitMetrics = computeUnitMonthlyMetrics(
+    dados,
+    codCeg,
+    selectedYear,
+    proj.plano,
+    Number(activeScenario.idRefPct) / 100,
+    activeScenario.periodosReferencia || []
+  );
+
   return {
     cod_ceg: codCeg,
     usina: usina.usina,
@@ -705,6 +795,7 @@ export function evaluatePlanPlant(dados, {
       usedReserve: usedHdfReserve
     },
     monthlyMetrics,
+    unitMetrics,
     decemberSeries,
     projectedSeries,
     flowSeries
@@ -733,8 +824,8 @@ export function evaluateAvailabilityTargets(dados, {
   const firstYear = Math.min(2024, year, Number(base.slice(0, 4)) - 1);
   const decembers = Array.from({ length: endYear - firstYear + 1 }, (_, index) => `${firstYear + index}-12`);
   const requestedMonths = [...new Set([...months, ...decembers])];
-  const historicalId = new Map(requestedMonths.filter((month) => month <= base).map((month) => [
-    month, computeHistoricalWindowMetrics(dados, codCeg, month, idRef).id_verificado
+  const historicalMetrics = new Map(requestedMonths.filter((month) => month <= base).map((month) => [
+    month, computeHistoricalWindowMetrics(dados, codCeg, month, idRef)
   ]));
   const targets = AVAILABILITY_TARGETS.map(({ level, hdpFactor }) => {
     const adjusted = hdpFactor === 1 ? editions : Object.fromEntries(Object.entries(editions).map(([key, slot]) => {
@@ -748,17 +839,19 @@ export function evaluateAvailabilityTargets(dados, {
       includeMargemPorMes: false,
       includeMargemFinal: false
     });
-    const projected = new Map(resultados.map((row) => [row.mes, row.id_verificado]));
-    const valueAt = (month) => (month <= base ? historicalId : projected).get(month) ?? null;
+    const projected = new Map(resultados.map((row) => [row.mes, row]));
+    const metricAt = (month, field) => (month <= base ? historicalMetrics : projected).get(month)?.[field] ?? null;
     return {
       level,
-      monthly: months.map(valueAt),
-      annual: decembers.map(valueAt)
+      monthly: months.map((m) => metricAt(m, 'id_verificado')),
+      annual: decembers.map((m) => metricAt(m, 'id_verificado')),
+      fidMonthly: months.map((m) => metricAt(m, 'fid_bruto')),
+      fidAnnual: decembers.map((m) => metricAt(m, 'fid_bruto'))
     };
   });
 
   const { potMedia, numUgs } = getPotMediaForCeg(dados, codCeg);
-  return { codCeg, name: usina.usina, weight: potMedia * numUgs, months, decembers, targets };
+  return { codCeg, name: usina.usina, sigla: usina.sigla, weight: potMedia * numUgs, months, decembers, targets };
 }
 
 export function consolidateAvailabilityTargets(plants) {
@@ -777,12 +870,15 @@ export function consolidateAvailabilityTargets(plants) {
   return {
     codCeg: '',
     name: 'Consolidado da seleção',
+    sigla: 'CTG Brasil',
     months,
     decembers,
     targets: AVAILABILITY_TARGETS.map(({ level }, index) => ({
       level,
       monthly: months.map((_, monthIndex) => average(index, 'monthly', monthIndex)),
-      annual: decembers.map((_, yearIndex) => average(index, 'annual', yearIndex))
+      annual: decembers.map((_, yearIndex) => average(index, 'annual', yearIndex)),
+      fidMonthly: months.map((_, monthIndex) => average(index, 'fidMonthly', monthIndex)),
+      fidAnnual: decembers.map((_, yearIndex) => average(index, 'fidAnnual', yearIndex))
     }))
   };
 }

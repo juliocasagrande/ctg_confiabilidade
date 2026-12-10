@@ -11,6 +11,7 @@ from psycopg2.extras import RealDictCursor, execute_values
 from connector_base import BaseTelemetryConnector, TagDefinition
 from pi_afsdk_connector import PIAFSDKConfig, PIAFSDKConnector
 from pi_web_api_connector import PIWebAPIConfig, PIWebAPIConnector
+import sql_server_ingestion
 from writer import ParquetSpoolWriter
 
 
@@ -40,6 +41,7 @@ logger = logging.getLogger("lakehouse-ingestion")
 
 _LAKEHOUSE_DATA_ROOT = Path(__file__).resolve().parents[2] / "data"
 DATABASE_URL = os.getenv("DATABASE_URL")
+USE_SQL_SERVER = os.getenv("LAKEHOUSE_DATABASE_ENGINE", "postgres").lower() == "sqlserver"
 STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local")
 LAKEHOUSE_DATA_DIR = os.getenv("LAKEHOUSE_DATA_DIR", str(_LAKEHOUSE_DATA_ROOT / "storage"))
 MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "127.0.0.1:9000")
@@ -55,6 +57,8 @@ BATCH_SIZE_EVENTS = int(os.getenv("BATCH_SIZE_EVENTS", "250"))
 
 
 def get_db_connection():
+    if USE_SQL_SERVER:
+        return sql_server_ingestion.connect()
     if not DATABASE_URL:
         raise RuntimeError("Configure DATABASE_URL para iniciar a coleta.")
     return psycopg2.connect(
@@ -68,6 +72,8 @@ def get_db_connection():
 
 
 def is_acquisition_enabled(cur) -> bool:
+    if USE_SQL_SERVER:
+        return sql_server_ingestion.acquisition_enabled(cur)
     """Verifica na tabela acquisition_endpoints se o endpoint PI ativo (PI_ILSVPPI01) está habilitado."""
     try:
         cur.execute(
@@ -87,8 +93,11 @@ def is_acquisition_enabled(cur) -> bool:
 
 
 def load_enabled_tags(cur) -> List[TagDefinition]:
-    cur.execute(
-        """
+    if USE_SQL_SERVER:
+        rows = sql_server_ingestion.enabled_tags(cur)
+    else:
+        cur.execute(
+            """
         SELECT t.tag_id, t.equipment_id, t.source_system, t.source_node_id,
                t.tag_type, t.engineering_unit, t.sampling_interval_ms, t.deadband_value,
                t.lower_limit, t.upper_limit, t.alarm_low, t.alarm_high, t.config_version,
@@ -99,9 +108,9 @@ def load_enabled_tags(cur) -> List[TagDefinition]:
         LEFT JOIN generation_unit u ON u.unit_id = e.unit_id
         WHERE t.enabled = true
         ORDER BY t.tag_id;
-        """
-    )
-    rows = cur.fetchall()
+            """
+        )
+        rows = cur.fetchall()
     return [
         TagDefinition(
             tag_id=r["tag_id"],
@@ -152,11 +161,15 @@ def build_connector() -> BaseTelemetryConnector:
 
 
 def load_initial_latest_values(cur) -> Dict[str, float]:
+    if USE_SQL_SERVER:
+        return sql_server_ingestion.initial_values(cur)
     cur.execute("SELECT tag_id, value::float8 AS value FROM telemetry_latest;")
     return {r["tag_id"]: float(r["value"]) for r in cur.fetchall() if r["value"] is not None}
 
 
 def get_catalog_signature(cur) -> Tuple[int, str]:
+    if USE_SQL_SERVER:
+        return sql_server_ingestion.catalog_signature(cur)
     cur.execute(
         """
         SELECT COUNT(*)::int AS cnt, COALESCE(MAX(updated_at)::text, '') AS max_ts
@@ -193,7 +206,7 @@ def run_acquisition_loop() -> None:
         while True:
             try:
                 now_mono = time.monotonic()
-                if conn is None or conn.closed:
+                if conn is None or getattr(conn, "closed", False):
                     conn = get_db_connection()
                 cur = conn.cursor()
 
@@ -228,7 +241,9 @@ def run_acquisition_loop() -> None:
 
                 events = connector.read_batch(cached_tags)
 
-                if events:
+                if events and USE_SQL_SERVER:
+                    sql_server_ingestion.store_latest(cur, events)
+                elif events:
                     execute_values(
                         cur,
                         """
@@ -274,7 +289,7 @@ def run_acquisition_loop() -> None:
                     conn = None
                 time.sleep(2.0)
     finally:
-        if conn is not None and not conn.closed:
+        if conn is not None and not getattr(conn, "closed", False):
             conn.close()
         try:
             writer.flush_to_minio(force=True)

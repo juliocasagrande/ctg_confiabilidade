@@ -1,5 +1,6 @@
 import express, { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import { isDuplicateLakehouseKey } from '../db/engineeringSql';
 import {
   AuthenticatedRequest,
   requireAuth,
@@ -92,7 +93,7 @@ lakehouseRouter.post('/endpoints', async (req: Request, res: Response) => {
     const created = await createEndpoint(parsed.data);
     return res.status(201).json(created);
   } catch (err: unknown) {
-    if ((err as { code?: string })?.code === '23505') {
+    if (isDuplicateLakehouseKey(err)) {
       return res.status(409).json({ error: 'Endpoint já cadastrado com este ID.' });
     }
     return sendInternalError(res, 'POST /api/lakehouse/endpoints', err);

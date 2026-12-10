@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 
 const complex = document.querySelector('#outages-complex');
@@ -248,7 +248,6 @@ async function init() {
   }
   dialog.addEventListener('close', () => { openingId += 1; editingEventId = null; });
   replaceLocalIcons();
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelector('#outages-filters').addEventListener('submit', (event) => event.preventDefault());
   complex.addEventListener('change', () => { plant.value = ''; unit.value = ''; void loadOutages(); });
   plant.addEventListener('change', () => { unit.value = ''; void loadOutages(); });

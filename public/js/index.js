@@ -1,9 +1,17 @@
 import { fetchExecutiveDashboard, fetchActiveUhes } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
-import { initializeAuthenticatedPage } from "./auth-session.js";
+import { renderSidebarPlants } from "./sidebar.mjs?v=1";
+import { initializeAuthenticatedPage } from "./auth-session.js?v=20261210-sidebar";
 import { createToast } from "./ui-feedback.mjs?v=20261207-3";
 
 const charts = [];
+let evolutionChart = null;
+let activeEvolutionMode = "id";
+let selectedEvolutionPlantId = "";
+let outagesChart = null;
+let activeOutagesMode = "forced";
+let selectedOutageComplex = "";
+let selectedTeifaPlantId = "";
 let executiveData = null;
 let uheData = { items: [], complexes: [] };
 const showToast = createToast("#toast", 2500);
@@ -41,6 +49,8 @@ function renderHeader(meta) {
 /** Destrói gráficos anteriores antes de uma atualização completa da tela. */
 function disposeCharts() {
   charts.splice(0).forEach((chart) => chart.dispose());
+  evolutionChart = null;
+  outagesChart = null;
 }
 
 function execTooltipOptions(theme, extra = {}) {
@@ -206,17 +216,6 @@ function renderComplexFilter(complexes) {
   select.value = complexes.includes(previousValue) ? previousValue : "";
 }
 
-/** Monta o segundo nível do menu Usinas somente com os cadastros ativos. */
-function renderPlantsMenu(plants) {
-  const submenu = document.querySelector("#plants-submenu");
-  submenu.innerHTML = plants.length
-    ? plants.map((plant) => `
-      <a class="plants-submenu-link" href="/uhe.html?plant=${encodeURIComponent(plant.id)}" title="Abrir ${escapeHtml(plant.shortName || plant.name)}">
-        ${escapeHtml(plant.shortName || plant.name || plant.acronym)}
-      </a>`).join("")
-    : '<span class="plants-submenu-status">Nenhuma usina ativa.</span>';
-}
-
 /** Reconsulta todos os dados compatíveis e aplica o complexo selecionado. */
 async function applyComplexFilter() {
   const select = document.querySelector("#complex-filter");
@@ -237,15 +236,9 @@ async function applyComplexFilter() {
 
 /** Consulta a lista atual no banco e atualiza o menu de usinas e as opções de complexo. */
 async function loadUhes() {
-  try {
-    uheData = await fetchActiveUhes();
-    renderPlantsMenu(uheData.items);
-    renderComplexFilter(uheData.complexes);
-  } catch (error) {
-    document.querySelector("#plants-submenu").innerHTML =
-      '<span class="plants-submenu-status">Não foi possível carregar as usinas.</span>';
-    throw error;
-  }
+  uheData = await fetchActiveUhes();
+  renderSidebarPlants(uheData.items);
+  renderComplexFilter(uheData.complexes);
 }
 
 /** Formata índices percentuais com duas casas decimais. */
@@ -260,7 +253,7 @@ function renderAvailabilityProjection(projection) {
   const items = projection?.items || [];
   const title = document.querySelector("#availability-projection-title");
   const container = document.querySelector("#ranking-list");
-  title.textContent = `PROJEÇÃO DA DISPONIBILIDADE (%) EM DEZ/${projection?.year || new Date().getFullYear()}${projection?.activeComplex ? ` — ${projection.activeComplex} + CTG` : ""}`;
+  title.textContent = `PROJEÇÃO DA DISPONIBILIDADE (%) - DEZ/${projection?.year || new Date().getFullYear()}${projection?.activeComplex ? ` — ${projection.activeComplex} + CTG` : ""}`;
 
   if (!items.length) {
     container.innerHTML =
@@ -451,12 +444,24 @@ function renderFleet(plants) {
 }
 
 /** Cria as evoluções anuais com a mesma apresentação e referência CTG. */
-function renderAnnualKpiChart(data, { id, title, isFid = false }) {
+function renderAnnualKpiChart(
+  data,
+  { id, title, isFid = false, isPlantSelected = false, containerSelector = null, titleSelector = null },
+) {
   const theme = getChartTheme();
-  const container = document.querySelector(`#global-${id}-chart`);
-  const hasComplexFilter = data.label && data.label !== "CTG";
-  document.querySelector(`#global-${id}-title`).textContent =
-    `${title} — ${hasComplexFilter ? `${data.label} + CTG` : "CTG"}/${data.year}`;
+  const container = document.querySelector(
+    containerSelector || `#global-${id}-chart`,
+  );
+  const titleEl = document.querySelector(
+    titleSelector || `#global-${id}-title`,
+  );
+  const label = data.label || "CTG";
+  const isCtg = label === "CTG";
+  const showCtgReference = !isCtg && !isPlantSelected;
+  if (titleEl) {
+    titleEl.textContent = `${title} — ${showCtgReference ? `${label} + CTG` : label}/${data.year}`;
+    titleEl.title = titleEl.textContent;
+  }
   const formatValue = (value) => Number.isFinite(value)
     ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: isFid ? 4 : 1, maximumFractionDigits: isFid ? 4 : 1 })}${isFid ? "" : "%"}`
     : "—";
@@ -471,7 +476,7 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
   ];
   const plottedValues = [
     ...data.values,
-    ...(hasComplexFilter ? data.ctgValues || [] : []),
+    ...(showCtgReference ? data.ctgValues || [] : []),
     ...goalValues,
   ].filter(Number.isFinite);
   const minimum = plottedValues.length ? Math.min(...plottedValues) : (isFid ? 1 : 0);
@@ -522,8 +527,8 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
         fontSize: 12,
       },
       data: [
-        ...(hasComplexFilter ? [data.label] : []),
-        "CTG",
+        label,
+        ...(showCtgReference ? ["CTG"] : []),
         "Goal 80",
         "Goal 100",
         "Goal 120",
@@ -561,15 +566,15 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
     },
     series: [
       {
-        name: hasComplexFilter ? data.label : "CTG",
+        name: label,
         type: "line",
         data: data.values,
         smooth: 0.18,
         symbol: "circle",
         symbolSize: 8,
-        lineStyle: { width: 2.8, color: hasComplexFilter ? theme.green : theme.blue },
-        itemStyle: { color: hasComplexFilter ? theme.green : theme.blue },
-        areaStyle: { color: hasComplexFilter ? theme.greenArea : theme.blueArea },
+        lineStyle: { width: 2.8, color: isCtg ? theme.blue : theme.green },
+        itemStyle: { color: isCtg ? theme.blue : theme.green },
+        areaStyle: { color: isCtg ? theme.blueArea : theme.greenArea },
         label: {
           show: true,
           position: "top",
@@ -586,7 +591,7 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
         }),
         z: 4,
       },
-      ...(hasComplexFilter
+      ...(showCtgReference
         ? [{
           name: "CTG",
           type: "line",
@@ -606,6 +611,346 @@ function renderAnnualKpiChart(data, { id, title, isFid = false }) {
     ],
   });
   charts.push(chart);
+  return chart;
+}
+
+/** Renderiza o gráfico de evolução (ID ou FID) conforme a opção selecionada no toggle. */
+function renderEvolutionChart(data) {
+  if (!data) return;
+  if (evolutionChart) {
+    const idx = charts.indexOf(evolutionChart);
+    if (idx !== -1) charts.splice(idx, 1);
+    evolutionChart.dispose();
+    evolutionChart = null;
+  }
+  const isFid = activeEvolutionMode === "fid";
+  const history = isFid ? data.fidHistory : data.availabilityHistory;
+  const selectedPlant = syncHistoryPlantSelect(
+    document.querySelector("#evolution-plant-select"),
+    history,
+    selectedEvolutionPlantId,
+  );
+  selectedEvolutionPlantId = selectedPlant ? String(selectedPlant.id) : "";
+  const chartContainer = document.querySelector("#global-evolution-chart");
+  if (chartContainer) {
+    chartContainer.setAttribute(
+      "aria-label",
+      isFid ? "Evolução do FID global" : "Evolução da disponibilidade global",
+    );
+  }
+  document.querySelectorAll("#evolution-chart-toggle [data-evolution-mode]").forEach((btn) => {
+    const active = btn.dataset.evolutionMode === activeEvolutionMode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  evolutionChart = renderAnnualKpiChart(
+    selectedPlant
+      ? {
+          ...history,
+          label: selectedPlant.acronym || selectedPlant.name,
+          values: selectedPlant.values,
+          goals: selectedPlant.goals,
+        }
+      : history,
+    {
+      id: isFid ? "fid" : "availability",
+      title: isFid
+        ? "EVOLUÇÃO DO FID GLOBAL"
+        : "EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)",
+      isFid,
+      isPlantSelected: Boolean(selectedPlant),
+      containerSelector: "#global-evolution-chart",
+      titleSelector: "#global-evolution-title",
+    },
+  );
+}
+
+/** Avalia a posição do ponteiro e a faixa de meta (abaixo, 80%, 100%, 120%) de um item. */
+function evaluateIdGoalStatus(item) {
+  const value = Number(item?.value);
+  const g80 = Number(item?.goals?.goal80);
+  const g100 = Number(item?.goals?.goal100);
+  const g120 = Number(item?.goals?.goal120);
+  const hasGoals =
+    Number.isFinite(g80) && Number.isFinite(g100) && Number.isFinite(g120);
+
+  if (!Number.isFinite(value)) {
+    return { t: 0.03, tone: "below", label: "SEM DADOS" };
+  }
+  if (!hasGoals) {
+    const t = Math.max(0.03, Math.min(0.97, (value - 85) / 15));
+    return {
+      t,
+      tone: value >= 95 ? "goal100" : "goal80",
+      label: value >= 95 ? "META ATINGIDA" : "ATENÇÃO",
+    };
+  }
+  const d1 = Math.max(g100 - g80, 0.05);
+  const d2 = Math.max(g120 - g100, 0.05);
+  const step = Math.max((g120 - g80) / 2, 0.2);
+
+  if (value < g80) {
+    const t = Math.max(
+      0.03,
+      Math.min(0.23, 0.25 * Math.max(0, 1 - (g80 - value) / (step * 2.5))),
+    );
+    return { t, tone: "below", label: "ABAIXO DA META" };
+  }
+  if (value < g100) {
+    const t = 0.25 + 0.25 * ((value - g80) / d1);
+    return { t, tone: "goal80", label: "META 80%" };
+  }
+  if (value < g120) {
+    const t = 0.5 + 0.25 * ((value - g100) / d2);
+    return { t, tone: "goal100", label: "META ATINGIDA" };
+  }
+  const t = Math.max(
+    0.77,
+    Math.min(0.97, 0.75 + 0.25 * Math.min(1, (value - g120) / (step * 2.5))),
+  );
+  return { t, tone: "goal120", label: "META 120%" };
+}
+
+/** Constrói o SVG de gauge semicircular com faixas bem definidas (<80%, 80%, 100%, 120%). */
+function buildIdGaugeSvg(item, { hero = false } = {}) {
+  const isLight = document.documentElement.dataset.theme === "light";
+  const status = evaluateIdGoalStatus(item);
+  const valueText = Number.isFinite(item?.value)
+    ? `${Number(item.value).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+    : "—";
+
+  const colors = {
+    below: isLight ? "#d9483b" : "#ef6c60",
+    goal80: isLight ? "#e09124" : "#f2b350",
+    goal100: isLight ? "#1b75bc" : "#3b9ae8",
+    goal120: isLight ? "#3f9e42" : "#5cc964",
+    rim: isLight ? "#1c3b57" : "#6c8ba3",
+    tick: isLight ? "#b4c5d4" : "#3e576b",
+    divider: isLight ? "#ffffff" : "#0b0f12",
+    needle: status.tone === "below"
+      ? (isLight ? "#b42318" : "#ff8a80")
+      : (isLight ? "#15395b" : "#e8f1f8"),
+    value: status.tone === "below"
+      ? (isLight ? "#b42318" : "#ff8a80")
+      : (isLight ? "#132c44" : "#f0f4f8"),
+    sub: isLight ? "#4b6276" : "#9cb2c5",
+  };
+
+  const w = hero ? 240 : 128;
+  const h = hero ? 136 : 72;
+  const cx = w / 2;
+  const cy = hero ? 118 : 64;
+  const r = hero ? 88 : 52;
+  const sw = hero ? 17 : 11.5;
+  const gap = hero ? 0.014 : 0.018;
+
+  const polar = (radius, t) => {
+    const angle = Math.PI * (1 - t);
+    return {
+      x: cx + radius * Math.cos(angle),
+      y: cy - radius * Math.sin(angle),
+    };
+  };
+  const arc = (radius, t1, t2) => {
+    const p1 = polar(radius, t1);
+    const p2 = polar(radius, t2);
+    const large = t2 - t1 > 0.5 ? 1 : 0;
+    return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${radius} ${radius} 0 ${large} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  };
+
+  const segments = [
+    { t1: 0, t2: 0.25 - gap / 2, color: colors.below },
+    { t1: 0.25 + gap / 2, t2: 0.5 - gap / 2, color: colors.goal80 },
+    { t1: 0.5 + gap / 2, t2: 0.75 - gap / 2, color: colors.goal100 },
+    { t1: 0.75 + gap / 2, t2: 1, color: colors.goal120 },
+  ];
+
+  const outerR = r + sw / 2 + (hero ? 3.5 : 2.2);
+  const innerTickOuter = r - sw / 2 - (hero ? 4 : 2.5);
+  const innerTickInner = innerTickOuter - (hero ? 6 : 3.5);
+  const tickCount = hero ? 24 : 12;
+
+  const ticksSvg = Array.from({ length: tickCount + 1 }, (_, i) => {
+    const t = i / tickCount;
+    const isMajor = i % (tickCount / 4) === 0;
+    const p1 = polar(innerTickOuter, t);
+    const p2 = polar(isMajor ? innerTickInner - (hero ? 2.2 : 1.2) : innerTickInner, t);
+    return `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${isMajor ? colors.rim : colors.tick}" stroke-width="${isMajor ? (hero ? 1.6 : 1.15) : (hero ? 1 : 0.8)}" />`;
+  }).join("");
+
+  // Marcadores de divisão e rótulos 80%, 100%, 120% nas fronteiras
+  const thresholdMarks = [
+    { t: 0.25, label: "80%" },
+    { t: 0.5, label: "100%" },
+    { t: 0.75, label: "120%" },
+  ];
+  const thresholdsSvg = thresholdMarks
+    .map(({ t, label }) => {
+      const pOut = polar(outerR + (hero ? 2 : 1.2), t);
+      const pIn = polar(r - sw / 2 - 1, t);
+      const pTxt = polar(outerR + (hero ? 11.5 : 0), t);
+      return `<line x1="${pIn.x.toFixed(1)}" y1="${pIn.y.toFixed(1)}" x2="${pOut.x.toFixed(1)}" y2="${pOut.y.toFixed(1)}" stroke="${colors.divider}" stroke-width="${hero ? 2.6 : 1.8}" />${
+        hero
+          ? `<text x="${pTxt.x.toFixed(1)}" y="${(pTxt.y + 3).toFixed(1)}" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="700" fill="${colors.sub}">${label}</text>`
+          : ""
+      }`;
+    })
+    .join("");
+
+  // Ponteiro destacado atravessando toda a faixa de cor com marcador de ponta no arco
+  const needleTip = polar(r + sw / 2 + (hero ? 2.5 : 2), status.t);
+  const needleBaseR = hero ? r - sw / 2 - 22 : r - sw / 2 - 13.5;
+  const needleAngle = Math.PI * (1 - status.t);
+  const perpX = Math.sin(needleAngle);
+  const perpY = Math.cos(needleAngle);
+  const halfBase = hero ? 4.8 : 3.5;
+  const baseCenter = polar(needleBaseR, status.t);
+  const b1x = baseCenter.x + perpX * halfBase;
+  const b1y = baseCenter.y + perpY * halfBase;
+  const b2x = baseCenter.x - perpX * halfBase;
+  const b2y = baseCenter.y - perpY * halfBase;
+  const markerCenter = polar(r, status.t);
+  const needleSvg = `<g>
+    <polygon points="${needleTip.x.toFixed(1)},${needleTip.y.toFixed(1)} ${b1x.toFixed(1)},${b1y.toFixed(1)} ${b2x.toFixed(1)},${b2y.toFixed(1)}" fill="${colors.needle}" stroke="${colors.divider}" stroke-width="${hero ? 1.6 : 1.2}" stroke-linejoin="round" />
+    <circle cx="${markerCenter.x.toFixed(1)}" cy="${markerCenter.y.toFixed(1)}" r="${hero ? 3.2 : 2.3}" fill="${colors.divider}" stroke="${colors.needle}" stroke-width="${hero ? 2 : 1.5}" />
+  </g>`;
+
+  return `<svg class="${hero ? "id-gauge-hero-svg" : "id-gauge-mini-svg"}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(item?.acronym || item?.name || "ID")}: ${escapeHtml(valueText)}">
+    <path d="${arc(outerR, 0, 1)}" fill="none" stroke="${colors.rim}" stroke-width="${hero ? 2 : 1.4}" stroke-linecap="round" />
+    ${segments.map((seg) => `<path d="${arc(r, seg.t1, seg.t2)}" fill="none" stroke="${seg.color}" stroke-width="${sw}" stroke-linecap="butt" />`).join("")}
+    ${ticksSvg}
+    ${thresholdsSvg}
+    ${needleSvg}
+    <text x="${cx}" y="${hero ? 102 : 60}" text-anchor="middle" font-family="Inter, sans-serif" font-size="${hero ? 29 : 15}" font-weight="700" fill="${colors.value}">${escapeHtml(valueText)}</text>
+    ${hero ? `<text x="${cx}" y="119" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" font-weight="600" letter-spacing="0.06em" fill="${colors.sub}">ID GLOBAL</text>` : ""}
+  </svg>`;
+}
+
+/** Gerencia tooltip flutuante para os gauges de situação do ID. */
+function getGaugeTooltipEl() {
+  let el = document.querySelector("#id-gauge-tooltip");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "id-gauge-tooltip";
+    el.className = "id-gauge-tooltip";
+    el.hidden = true;
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+/** Monta o card de gauges mostrando a situação do ID da CTG Brasil e de cada usina. */
+function renderIdGauges(projection) {
+  const titleEl = document.querySelector("#id-gauges-title");
+  const container = document.querySelector("#id-gauges-body");
+  if (!container) return;
+
+  const year = projection?.year || new Date().getFullYear();
+  if (titleEl) {
+    titleEl.textContent = projection?.activeComplex
+      ? `SITUAÇÃO DO ID (%) — ${projection.activeComplex.toUpperCase()} E CTG (DEZ/${year})`
+      : `SITUAÇÃO DO ID (%) — CTG BRASIL E USINAS (DEZ/${year})`;
+  }
+
+  const items = Array.isArray(projection?.items) ? projection.items : [];
+  if (!items.length) {
+    container.innerHTML =
+      '<p class="projection-empty">Nenhum dado de disponibilidade disponível para o ano atual.</p>';
+    return;
+  }
+
+  const heroItem = items.find((item) => item.isCtg) || items[0];
+  const plantItems = items.filter((item) => item !== heroItem);
+  const finitePlantValues = plantItems
+    .map((item) => Number(item.value))
+    .filter(Number.isFinite);
+  const avgPlants = finitePlantValues.length
+    ? finitePlantValues.reduce((sum, val) => sum + val, 0) / finitePlantValues.length
+    : null;
+  const heroStatus = evaluateIdGoalStatus(heroItem);
+  const isLight = document.documentElement.dataset.theme === "light";
+  const legendColors = {
+    g80: isLight ? "#e09124" : "#f2b350",
+    g100: isLight ? "#1b75bc" : "#3b9ae8",
+    g120: isLight ? "#3f9e42" : "#5cc964",
+  };
+
+  const gridColsClass =
+    plantItems.length <= 4
+      ? "id-gauge-grid--cols-2"
+      : plantItems.length <= 6
+        ? "id-gauge-grid--cols-3"
+        : "";
+
+  container.innerHTML = `
+    <div class="id-gauge-hero" data-gauge-index="-1">
+      <div class="id-gauge-hero-title">${escapeHtml(heroItem.isCtg ? "CTG BRASIL" : heroItem.acronym || heroItem.name)}</div>
+      <div class="id-gauge-hero-visual">
+        ${buildIdGaugeSvg(heroItem, { hero: true })}
+        <span class="id-gauge-status tone-${escapeHtml(heroStatus.tone)}">${escapeHtml(heroStatus.label)}</span>
+      </div>
+      <div class="id-gauge-summary">
+        <div class="id-gauge-summary-avg">Média das Usinas: <strong>${avgPlants !== null ? `${avgPlants.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : "—"}</strong></div>
+        <div class="id-gauge-summary-count">${plantItems.length} ${plantItems.length === 1 ? "Usina Monitorada" : "Usinas Monitoradas"}</div>
+        <div class="id-gauge-legend" aria-label="Legenda de metas">
+          <span class="id-gauge-legend-item"><i style="background:${legendColors.g80}"></i>Goal 80</span>
+          <span class="id-gauge-legend-item"><i style="background:${legendColors.g100}"></i>Goal 100</span>
+          <span class="id-gauge-legend-item"><i style="background:${legendColors.g120}"></i>Goal 120</span>
+        </div>
+      </div>
+    </div>
+    <div class="id-gauge-grid ${gridColsClass}">
+      ${plantItems
+        .map((item, idx) => {
+          const code = String(item.acronym || item.name || "—").trim().toUpperCase();
+          return `<div class="id-gauge-card" data-gauge-index="${idx}">
+            ${buildIdGaugeSvg(item, { hero: false })}
+            <span class="id-gauge-card-name">${escapeHtml(code)}</span>
+          </div>`;
+        })
+        .join("")}
+    </div>
+  `;
+
+  if (typeof document.createElement !== "function") return;
+  const tooltip = getGaugeTooltipEl();
+  const theme = getChartTheme();
+  const showGaugeTooltip = (event, item) => {
+    const st = evaluateIdGoalStatus(item);
+    tooltip.innerHTML = renderExecTooltipCard(theme, {
+      title: item.isCtg ? "CTG Brasil" : item.name || item.acronym,
+      subtitle: `Situação: ${st.label}`,
+      rows: [
+        { label: "ID_DEZ", value: formatPercentage(item.value), color: theme.blue },
+        { label: "Goal 80", value: formatPercentage(item.goals?.goal80), color: legendColors.g80 },
+        { label: "Goal 100", value: formatPercentage(item.goals?.goal100), color: legendColors.g100 },
+        { label: "Goal 120", value: formatPercentage(item.goals?.goal120), color: legendColors.g120 },
+      ],
+    });
+    tooltip.hidden = false;
+    const pad = 12;
+    const rect = tooltip.getBoundingClientRect();
+    let left = event.clientX + 14;
+    let top = event.clientY - rect.height / 2;
+    if (left + rect.width + pad > window.innerWidth) {
+      left = event.clientX - rect.width - 14;
+    }
+    top = Math.max(pad, Math.min(window.innerHeight - rect.height - pad, top));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  };
+  const hideGaugeTooltip = () => {
+    tooltip.hidden = true;
+  };
+
+  container.querySelectorAll("[data-gauge-index]").forEach((node) => {
+    const idx = Number(node.dataset.gaugeIndex);
+    const item = idx === -1 ? heroItem : plantItems[idx];
+    if (!item) return;
+    node.addEventListener("mouseenter", (event) => showGaugeTooltip(event, item));
+    node.addEventListener("mousemove", (event) => showGaugeTooltip(event, item));
+    node.addEventListener("mouseleave", hideGaugeTooltip);
+  });
 }
 
 /** Compara as paradas por usina e mantém o consolidado CTG após o filtro. */
@@ -613,7 +958,9 @@ function renderOutageChart(outageHistory, activeComplex = null) {
   const theme = getChartTheme();
   const isCtg = (item) => ["CTG", "CTG BRASIL"].includes(item.uhe.toUpperCase());
   const ctg = outageHistory.filter(isCtg);
-  const plantRows = outageHistory.filter((item) => !isCtg(item));
+  const plantRows = outageHistory.filter(
+    (item) => !isCtg(item) && (!activeComplex || item.complexName === activeComplex),
+  );
   const grupos = activeComplex
     ? [plantRows]
     : [
@@ -741,6 +1088,7 @@ function renderOutageChart(outageHistory, activeComplex = null) {
   grafico.setOption(option);
 
   charts.push(grafico);
+  return grafico;
   function criarSeries(indiceGrid, grupo) {
     const stackMetas = `metas-${indiceGrid}`;
 
@@ -943,6 +1291,268 @@ function renderOutageChart(outageHistory, activeComplex = null) {
   }
 }
 
+/** Renderiza o gráfico anual de TEIFa e TEIP (%) da CTG Brasil, complexo ou usina selecionada. */
+function renderTeifaTeipChart(data, selectedPlant = null) {
+  const container = document.querySelector("#outage-history-chart");
+  if (!container) return null;
+  const theme = getChartTheme();
+  const isLight = document.documentElement.dataset.theme === "light";
+  const hasComplexFilter = Boolean(data?.label && data.label !== "CTG");
+  const months = Array.isArray(data?.months) ? data.months : [];
+  const ctgTeifa = Array.isArray(data?.ctgTeifa) ? data.ctgTeifa : [];
+  const ctgTeip = Array.isArray(data?.ctgTeip) ? data.ctgTeip : [];
+  const teifa = selectedPlant
+    ? (Array.isArray(selectedPlant.teifa) ? selectedPlant.teifa : [])
+    : (Array.isArray(data?.teifa) ? data.teifa : []);
+  const teip = selectedPlant
+    ? (Array.isArray(selectedPlant.teip) ? selectedPlant.teip : [])
+    : (Array.isArray(data?.teip) ? data.teip : []);
+  const showCtgReference = Boolean(selectedPlant || hasComplexFilter);
+  const scopeTag = selectedPlant
+    ? (selectedPlant.acronym || selectedPlant.name)
+    : (hasComplexFilter ? data.label : null);
+
+  const formatRate = (value) =>
+    Number.isFinite(value)
+      ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+      : "—";
+
+  const plotted = [
+    ...teifa,
+    ...teip,
+    ...(showCtgReference ? [...ctgTeifa, ...ctgTeip] : []),
+  ].filter(Number.isFinite);
+  const maxVal = plotted.length ? Math.max(...plotted) : 5;
+  const scaleMax = Math.max(1, Math.ceil((maxVal * 1.18) * 2) / 2);
+
+  const dangerArea = isLight ? "rgba(180,35,24,.10)" : "rgba(255,138,128,.12)";
+  const attentionArea = isLight ? "rgba(148,96,11,.10)" : "rgba(255,185,94,.12)";
+  const teifaSeriesName = scopeTag ? `TEIFa (${scopeTag})` : "TEIFa (%)";
+  const teipSeriesName = scopeTag ? `TEIP (${scopeTag})` : "TEIP (%)";
+
+  const chart = window.echarts.init(container, null, {
+    renderer: "canvas",
+    devicePixelRatio: window.devicePixelRatio || 1,
+  });
+
+  chart.setOption({
+    animationDuration: 500,
+    color: [theme.danger, theme.attention],
+    tooltip: execTooltipOptions(theme, {
+      valueFormatter: formatRate,
+      formatter: (params) => {
+        const list = Array.isArray(params) ? params : [params];
+        if (!list.length) return "";
+        return renderExecTooltipCard(theme, {
+          title: String(list[0].axisValue || ""),
+          subtitle: `Taxas equivalentes de indisponibilidade — ${data?.year || new Date().getFullYear()}`,
+          rows: list.map((pt) => ({
+            label: pt.seriesName,
+            value: formatRate(pt.value),
+            color: typeof pt.color === "string" ? pt.color : "",
+          })),
+        });
+      },
+    }),
+    legend: {
+      top: 8,
+      left: "center",
+      itemWidth: 20,
+      itemHeight: 8,
+      itemGap: 14,
+      textStyle: {
+        color: theme.text,
+        fontFamily: "Inter, sans-serif",
+        fontSize: 12,
+      },
+      data: [
+        teifaSeriesName,
+        teipSeriesName,
+        ...(showCtgReference ? ["TEIFa (CTG)", "TEIP (CTG)"] : []),
+      ],
+    },
+    grid: { top: 58, left: 54, right: 32, bottom: 42 },
+    xAxis: {
+      type: "category",
+      boundaryGap: false,
+      data: months,
+      axisTick: { show: false },
+      axisLine: { lineStyle: { color: theme.axis } },
+      axisLabel: {
+        color: theme.muted,
+        fontSize: 12,
+        interval: 0,
+        hideOverlap: true,
+        margin: 12,
+      },
+    },
+    yAxis: {
+      type: "value",
+      min: 0,
+      max: scaleMax,
+      splitNumber: 5,
+      axisLabel: {
+        color: theme.text,
+        fontSize: 12,
+        margin: 10,
+        formatter: (value) =>
+          `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`,
+      },
+      splitLine: { lineStyle: { color: theme.grid } },
+    },
+    series: [
+      {
+        name: teifaSeriesName,
+        type: "line",
+        data: teifa,
+        smooth: 0.2,
+        symbol: "circle",
+        symbolSize: 7,
+        lineStyle: { width: 2.6, color: theme.danger },
+        itemStyle: { color: theme.danger },
+        areaStyle: { color: dangerArea },
+        label: {
+          show: true,
+          position: "top",
+          distance: 7,
+          color: theme.danger,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 11,
+          fontWeight: 600,
+          formatter: ({ value }) => (Number.isFinite(value) ? formatRate(value) : ""),
+        },
+        z: 4,
+      },
+      {
+        name: teipSeriesName,
+        type: "line",
+        data: teip,
+        smooth: 0.2,
+        symbol: "circle",
+        symbolSize: 7,
+        lineStyle: { width: 2.6, color: theme.attention },
+        itemStyle: { color: theme.attention },
+        areaStyle: { color: attentionArea },
+        label: {
+          show: true,
+          position: "top",
+          distance: 7,
+          color: theme.attention,
+          fontFamily: "Inter, sans-serif",
+          fontSize: 11,
+          fontWeight: 600,
+          formatter: ({ value }) => (Number.isFinite(value) ? formatRate(value) : ""),
+        },
+        z: 3,
+      },
+      ...(showCtgReference
+        ? [
+          {
+            name: "TEIFa (CTG)",
+            type: "line",
+            data: ctgTeifa,
+            smooth: 0.2,
+            symbol: "none",
+            lineStyle: { width: 1.7, type: "dashed", color: theme.danger },
+            itemStyle: { color: theme.danger },
+            z: 2,
+          },
+          {
+            name: "TEIP (CTG)",
+            type: "line",
+            data: ctgTeip,
+            smooth: 0.2,
+            symbol: "none",
+            lineStyle: { width: 1.7, type: "dashed", color: theme.attention },
+            itemStyle: { color: theme.attention },
+            z: 2,
+          },
+        ]
+        : []),
+    ],
+  });
+  charts.push(chart);
+  return chart;
+}
+
+/** Preenche o seletor de usinas preservando a seleção válida. */
+function syncHistoryPlantSelect(select, history, selectedId) {
+  const plants = Array.isArray(history?.plants) ? history.plants : [];
+  const selectedPlant = plants.find((plant) => String(plant.id) === selectedId);
+  if (select) {
+    const allLabel = `Todas (${history?.label || "CTG"})`;
+    select.innerHTML = `<option value="">${escapeHtml(allLabel)}</option>${plants
+      .map(
+        (plant) =>
+          `<option value="${escapeHtml(plant.id)}">${escapeHtml(plant.acronym ? `${plant.acronym} — ${plant.name}` : plant.name)}</option>`,
+      )
+      .join("")}`;
+    select.value = selectedPlant ? String(selectedPlant.id) : "";
+  }
+  return selectedPlant;
+}
+
+/** Renderiza o card superior direito alternando entre Paradas Forçadas e TEIFa/TEIP. */
+function renderOutagesPanel(data) {
+  if (!data) return;
+  if (outagesChart) {
+    const idx = charts.indexOf(outagesChart);
+    if (idx !== -1) charts.splice(idx, 1);
+    outagesChart.dispose();
+    outagesChart = null;
+  }
+  const isRates = activeOutagesMode === "rates";
+  const titleEl = document.querySelector("#outages-panel-title");
+  const container = document.querySelector("#outage-history-chart");
+  const ratesData = data.teifaTeipHistory || {};
+  const year = ratesData.year || data.availabilityProjection?.year || new Date().getFullYear();
+  const hasComplexFilter = Boolean(ratesData.label && ratesData.label !== "CTG");
+  const select = document.querySelector("#teifa-teip-plant-select");
+  const selectedPlant = syncHistoryPlantSelect(select, ratesData, selectedTeifaPlantId);
+  selectedTeifaPlantId = selectedPlant ? String(selectedPlant.id) : "";
+  if (select) select.hidden = !isRates;
+
+  const complexSelect = document.querySelector("#outage-complex-select");
+  if (complexSelect) complexSelect.hidden = isRates;
+  const outageHistory = data.outageHistory || [];
+  if (!isRates) {
+    const complexes = [...new Set(outageHistory.map((item) => item.complexName).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+    if (!complexes.includes(selectedOutageComplex)) selectedOutageComplex = "";
+    if (complexSelect) {
+      complexSelect.innerHTML = `<option value="">Todas (${escapeHtml(data.activeComplex || "CTG")})</option>${complexes
+        .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+        .join("")}`;
+      complexSelect.value = selectedOutageComplex;
+    }
+  }
+
+  if (titleEl) {
+    titleEl.textContent = isRates
+      ? selectedPlant
+        ? `TEIFa / TEIP — ${selectedPlant.name.toUpperCase()}/${year}`
+        : `TEIFa / TEIP — ${hasComplexFilter ? `${ratesData.label} + CTG` : "CTG BRASIL"}/${year}`
+      : "PARADAS FORÇADAS - HISTÓRICO";
+  }
+  if (container) {
+    container.setAttribute(
+      "aria-label",
+      isRates
+        ? "Evolução anual de TEIFa e TEIP"
+        : "Histórico de paradas forçadas",
+    );
+  }
+  document.querySelectorAll("#outages-chart-toggle [data-outages-mode]").forEach((btn) => {
+    const active = btn.dataset.outagesMode === activeOutagesMode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+
+  outagesChart = isRates
+    ? renderTeifaTeipChart(ratesData, selectedPlant)
+    : renderOutageChart(outageHistory, selectedOutageComplex || data.activeComplex);
+}
+
 /** Renderiza todos os componentes que dependem do payload executivo. */
 function renderDashboard(data) {
   disposeCharts();
@@ -951,35 +1561,14 @@ function renderDashboard(data) {
   renderAvailabilityProjection(data.availabilityProjection);
   renderSummary(data.summary);
   renderFleet(data.plants);
-  renderAnnualKpiChart(data.availabilityHistory, { id: "availability", title: "EVOLUÇÃO DA DISPONIBILIDADE GLOBAL (%)" });
-  renderAnnualKpiChart(data.fidHistory, { id: "fid", title: "EVOLUÇÃO DO FID GLOBAL", isFid: true });
-  renderOutageChart(data.outageHistory, data.activeComplex);
+  renderEvolutionChart(data);
+  renderIdGauges(data.availabilityProjection);
+  renderOutagesPanel(data);
   replaceLocalIcons();
 }
 
 /** Registra navegação responsiva, atualização e controles de filtro. */
 function bindInteractions() {
-  const plantsMenuToggle = document.querySelector("#plants-menu-toggle");
-  const plantsSubmenu = document.querySelector("#plants-submenu");
-  plantsMenuToggle.addEventListener("click", () => {
-    const expanded = plantsMenuToggle.getAttribute("aria-expanded") === "true";
-    plantsSubmenu.style.setProperty("--plants-menu-top", `${plantsMenuToggle.getBoundingClientRect().top}px`);
-    plantsMenuToggle.setAttribute("aria-expanded", String(!expanded));
-    plantsSubmenu.hidden = expanded;
-  });
-  document
-    .querySelector("#menu-button")
-    .addEventListener("click", () =>
-      document.querySelector("#sidebar").classList.toggle("open"),
-    );
-  document
-    .querySelectorAll(".nav-item")
-    .forEach((link) =>
-      link.addEventListener("click", () => {
-        if (link === plantsMenuToggle) return;
-        document.querySelector("#sidebar").classList.remove("open");
-      }),
-    );
   document
     .querySelector("#executive-refresh")
     .addEventListener("click", async () => {
@@ -1011,6 +1600,55 @@ function bindInteractions() {
   document
     .querySelector("#complex-filter")
     .addEventListener("change", () => void applyComplexFilter());
+
+  document
+    .querySelector("#evolution-chart-toggle")
+    ?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-evolution-mode]");
+      if (!button) return;
+      const nextMode = button.dataset.evolutionMode;
+      if (nextMode !== "id" && nextMode !== "fid") return;
+      if (nextMode === activeEvolutionMode) return;
+      activeEvolutionMode = nextMode;
+      if (executiveData) renderEvolutionChart(executiveData);
+    });
+
+  document
+    .querySelector("#evolution-plant-select")
+    ?.addEventListener("change", (event) => {
+      selectedEvolutionPlantId = event.target.value;
+      if (executiveData) renderEvolutionChart(executiveData);
+    });
+
+  document
+    .querySelector("#outages-chart-toggle")
+    ?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-outages-mode]");
+      if (!button) return;
+      const nextMode = button.dataset.outagesMode;
+      if (nextMode !== "forced" && nextMode !== "rates") return;
+      if (nextMode === activeOutagesMode) return;
+      activeOutagesMode = nextMode;
+      if (executiveData) renderOutagesPanel(executiveData);
+    });
+
+  document
+    .querySelector("#outage-complex-select")
+    ?.addEventListener("change", (event) => {
+      selectedOutageComplex = event.target.value;
+      if (executiveData && activeOutagesMode === "forced") {
+        renderOutagesPanel(executiveData);
+      }
+    });
+
+  document
+    .querySelector("#teifa-teip-plant-select")
+    ?.addEventListener("change", (event) => {
+      selectedTeifaPlantId = String(event.target.value || "");
+      if (executiveData && activeOutagesMode === "rates") {
+        renderOutagesPanel(executiveData);
+      }
+    });
 
   const tableModal = document.querySelector("#table-expand-modal");
   const tableModalTitle = document.querySelector("#table-modal-title");

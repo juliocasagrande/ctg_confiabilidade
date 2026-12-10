@@ -1,68 +1,1367 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
+import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
+import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
+import { getPlantColor } from './plant-colors.mjs';
+import {
+  MONTH_LABELS,
+  getPolosCatalog,
+  evaluatePlanPlant,
+  evaluateAvailabilityTargets,
+  consolidateAvailabilityTargets
+} from './fid-plan-model.mjs?v=20261210-2';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const goals = ['80%', '100%', '120%'];
+const GOAL_CLASS = { '80%': 'forecast-goal-80', '100%': 'forecast-goal-100', '120%': 'forecast-goal-120' };
 const yearSelect = document.querySelector('#forecast-year');
-const formatter = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-let requestId = 0;
+const formatter = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 6, maximumFractionDigits: 6 });
 
-/** Formata o valor original da view, preservando zero e distinguindo valores ausentes. */
+const TABLE_TABS = {
+  fid: {
+    eyebrow: 'FATOR DO ÍNDICE DE DISPONIBILIDADE (ID / ID REF)',
+    title: (year) => `FID — ${year}`
+  },
+  id: {
+    eyebrow: 'JANELA MÓVEL 60 MESES',
+    title: (year) => `ID — ${year}`
+  },
+  hdp: {
+    eyebrow: 'INDISPONIBILIDADE PROGRAMADA POR MÊS',
+    title: (year) => `Horas de Desligamento Programado (HDP) — ${year}`
+  },
+  hdf: {
+    eyebrow: 'INDISPONIBILIDADE FORÇADA DO PLANO DE MANUTENÇÃO',
+    title: (year) => `Horas de Desligamento Forçado (HDF) — ${year}`
+  },
+  targets: {
+    eyebrow: 'PROJEÇÃO ANUAL DE METAS · 120% (PLANO), 100% (+10% HDP) E 80% (+20% HDP)',
+    title: (year) => `Projeção Meta — ${year}`
+  }
+};
+
+const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
+const TARGET_RULE_LABELS = { 120: 'Plano oficial', 100: 'HDP +10%', 80: 'HDP +20%' };
+const chartEndYearSelect = document.querySelector('#ps-chart-end-year');
+const projectionEndYear = chartEndYearSelect
+  ? Math.max(...Array.from(chartEndYearSelect.options, (option) => Number(option.value)))
+  : 2036;
+
+const chartState = {
+  dados: null,
+  selectedYear: null,
+  plantOrderIds: [],
+  chartEndYear: chartEndYearSelect ? Number(chartEndYearSelect.value) : 2032,
+  hdfMode: 'scenario_only',
+  idRefModeOfficial: 'mme2022',
+  aplicarExpurgosOfficial: true,
+  chartMode: 'id',
+  chartPlantCegs: undefined,
+  chartGranularity: 'monthly',
+  chartLabels: true,
+  targetsChartLabels: false,
+  chartFid1: null,
+  fidExpandedPlants: new Set(),
+  idExpandedPlants: new Set(),
+  hdpExpandedCegs: new Set(),
+  hdfExpandedCegs: new Set(),
+  evaluations: [],
+  availabilityTargets: null
+};
+
+const DEFAULT_TABLE_TAB = 'id';
+let activeTableTab = DEFAULT_TABLE_TAB;
+let lastForecastData = null;
+let requestId = 0;
+let chartRequestId = 0;
+
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+));
+
+const fmtNum = (v, d = 2) => (Number.isFinite(Number(v))
+  ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+  : '—');
+
+const fmtPct = (v, d = 2) => (Number.isFinite(Number(v)) ? `${fmtNum(Number(v) * 100, d)}%` : '—');
+
+const METRIC_CHARTS = {
+  id: {
+    title: 'ID',
+    eyebrow: 'ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES',
+    field: 'id_verificado',
+    axisName: 'ID (%)',
+    format: (value) => fmtPct(value, 4)
+  },
+  fid: {
+    title: 'FID',
+    eyebrow: 'FATOR DO ÍNDICE DE DISPONIBILIDADE (ID / ID REF)',
+    field: 'fid_bruto',
+    axisName: 'FID',
+    format: (value) => fmtNum(value, 6)
+  }
+};
+
+/** Formata o valor na escala original, preservando zero e distinguindo valores ausentes. */
 function formatValue(value) {
   if (value === null || value === undefined || value === '') return '—';
   const number = Number(value);
   return Number.isFinite(number) ? formatter.format(number) : '—';
 }
 
-/** Exibe apenas sigla/KPI, meses e metas; ORDEM e IDs nunca são colunas visíveis. */
-function renderCard(key, items, year) {
+function formatAvailabilityValue(key, value) {
+  if (key === 'id' && value != null && value !== '' && Number.isFinite(Number(value))) {
+    const numeric = Number(value);
+    return fmtPct(Math.abs(numeric) > 1.5 ? numeric / 100 : numeric, 4);
+  }
+  return formatValue(value);
+}
+
+function syncTableCardView() {
+  const year = chartState.selectedYear || yearSelect?.value || '—';
+  const tab = Object.hasOwn(TABLE_TABS, activeTableTab) ? activeTableTab : DEFAULT_TABLE_TAB;
+  activeTableTab = tab;
+  const meta = TABLE_TABS[tab];
+  const eyebrow = document.querySelector('#forecast-table-eyebrow');
+  const title = document.querySelector('#forecast-table-title');
+  if (eyebrow) eyebrow.textContent = meta.eyebrow;
+  if (title) title.textContent = meta.title(year);
+
+  document.querySelectorAll('#forecast-table-tab .sim-seg').forEach((btn) => {
+    const active = btn.dataset.forecastTab === tab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  Object.keys(TABLE_TABS).forEach((key) => {
+    const pane = document.querySelector(`#forecast-panel-${key}`);
+    if (pane) pane.hidden = key !== tab;
+  });
+
+  const treeActions = document.querySelector('#ps-matrix-tree-actions');
+  if (treeActions) treeActions.hidden = tab === 'targets';
+  if (tab === 'targets') renderTargetsProjectionTable();
+}
+
+function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
+  const tbody = document.querySelector(tbodySelector);
+  if (!tbody) return;
+
+  const evals = chartState.evaluations;
+  if (!evals.length) {
+    tbody.innerHTML = '<tr><td colspan="14">Carregando dados...</td></tr>';
+    return;
+  }
+
+  const grandMonths = Array(12).fill(0);
+  let grandTotal = 0;
+  for (const ev of evals) {
+    const tbl = ev[keyField];
+    for (let i = 0; i < 12; i += 1) grandMonths[i] += tbl.months[i] || 0;
+    grandTotal += tbl.total || 0;
+  }
+
+  const renderCells = (arr, total) => arr.map((v) => {
+    const val = Number(v) || 0;
+    return `<td class="${val === 0 ? 'ps-cell-zero' : 'ps-cell-nonzero'}">${fmtNum(val, 1)}</td>`;
+  }).join('') + `<td class="ps-col-total"><strong>${fmtNum(total, 1)}</strong></td>`;
+
+  const rowsHtml = [];
+  for (const ev of evals) {
+    const tbl = ev[keyField];
+    const expanded = expandedSet.has(ev.cod_ceg);
+    rowsHtml.push(`
+      <tr class="ps-row-plant">
+        <th scope="row">
+          <button type="button" class="ps-tree-toggle" data-toggle-tree="${escapeHtml(keyField)}" data-ceg="${escapeHtml(ev.cod_ceg)}" aria-expanded="${expanded}">
+            <span class="ps-tree-caret" aria-hidden="true">${expanded ? '−' : '+'}</span>
+            <span>${escapeHtml(ev.usina)}</span>
+          </button>
+        </th>
+        ${renderCells(tbl.months, tbl.total)}
+      </tr>
+    `);
+
+    if (expanded) {
+      for (const ug of tbl.units) {
+        rowsHtml.push(`
+          <tr class="ps-row-unit">
+            <th scope="row">${escapeHtml(ug.unitName)}</th>
+            ${renderCells(ug.months, ug.total)}
+          </tr>
+        `);
+      }
+    }
+  }
+
+  rowsHtml.push(`
+    <tr class="ps-row-year forecast-row-ctg">
+      <th scope="row">CTG Brasil</th>
+      ${renderCells(grandMonths, grandTotal)}
+    </tr>
+  `);
+
+  tbody.innerHTML = rowsHtml.join('');
+}
+
+function renderTargetsProjectionTable() {
+  const tbody = document.querySelector('#ps-targets-tbody');
+  if (!tbody) return;
+  const rows = getAvailabilityTargets();
+  if (!rows.length) {
+    const message = chartState.dados?.sql_aviso ? 'Plano oficial indisponível.' : 'Carregando dados...';
+    tbody.innerHTML = `<tr><td colspan="7">${message}</td></tr>`;
+    return;
+  }
+
+  const consolidated = rows.find((entry) => !entry.codCeg) || null;
+  const plants = rows.filter((entry) => entry.codCeg);
+  const ordered = consolidated ? [...plants, consolidated] : plants;
+
+  const valueByLevel = (targets, level, field) => {
+    const target = (targets || []).find((entry) => entry.level === level);
+    return target?.[field]?.[11] ?? null;
+  };
+
+  tbody.innerHTML = ordered.map((entry) => {
+    const isCtg = !entry.codCeg;
+    const label = isCtg ? 'CTG Brasil' : (entry.name || entry.sigla);
+    const rowCls = isCtg ? 'ps-row-year forecast-row-ctg' : 'ps-row-plant';
+    const id80 = formatAvailabilityValue('id', valueByLevel(entry.targets, 80, 'monthly'));
+    const id100 = formatAvailabilityValue('id', valueByLevel(entry.targets, 100, 'monthly'));
+    const id120 = formatAvailabilityValue('id', valueByLevel(entry.targets, 120, 'monthly'));
+    const fid80 = formatValue(valueByLevel(entry.targets, 80, 'fidMonthly'));
+    const fid100 = formatValue(valueByLevel(entry.targets, 100, 'fidMonthly'));
+    const fid120 = formatValue(valueByLevel(entry.targets, 120, 'fidMonthly'));
+    return `
+      <tr class="${rowCls}">
+        <th scope="row">${escapeHtml(label)}</th>
+        <td class="forecast-goal forecast-goal-80 forecast-first-goal">${id80}</td>
+        <td class="forecast-goal forecast-goal-100">${id100}</td>
+        <td class="forecast-goal forecast-goal-120">${id120}</td>
+        <td class="forecast-goal forecast-goal-80 forecast-first-goal">${fid80}</td>
+        <td class="forecast-goal forecast-goal-100">${fid100}</td>
+        <td class="forecast-goal forecast-goal-120">${fid120}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderMatrixTables() {
+  renderHoursMatrix({
+    tbodySelector: '#ps-hdp-tbody',
+    keyField: 'hdpTable',
+    expandedSet: chartState.hdpExpandedCegs
+  });
+  renderHoursMatrix({
+    tbodySelector: '#ps-hdf-tbody',
+    keyField: 'hdfTable',
+    expandedSet: chartState.hdfExpandedCegs
+  });
+  if (activeTableTab === 'targets') renderTargetsProjectionTable();
+  if (lastForecastData) {
+    renderCard('fid', lastForecastData.fid, lastForecastData.year, lastForecastData.ctg);
+    renderCard('id', lastForecastData.id, lastForecastData.year, lastForecastData.ctg);
+  }
+}
+
+function getGoalClassName(column) {
+  if (!goals.includes(column)) return '';
+  return `forecast-goal ${GOAL_CLASS[column]}${column === '80%' ? ' forecast-first-goal' : ''}`;
+}
+
+function findEvaluationForForecastItem(item) {
+  const plantId = Number(item?.UHE_ID);
+  const sigla = String(item?.UHE_SIGLA || '').trim().toUpperCase();
+  return chartState.evaluations.find((ev) => (
+    (Number.isFinite(plantId) && Number(ev.plantId) === plantId)
+    || (sigla && String(ev.sigla || '').trim().toUpperCase() === sigla)
+  )) || null;
+}
+
+/** Exibe usinas, meses e metas com expansão por UG e linha consolidada CTG Brasil. */
+function renderCard(key, items, year, ctgRows = []) {
   const table = document.querySelector(`#forecast-${key}-table`);
-  const columns = [key === 'ctg' ? 'KPI' : 'UHE_SIGLA', ...months, ...goals];
+  if (!table) return;
+  const expandedSet = key === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
+  const columns = ['UHE', ...months, ...goals];
   const head = document.createElement('tr');
   columns.forEach((column, index) => {
     const cell = document.createElement('th');
     cell.scope = 'col';
-    cell.textContent = index === 0 ? (key === 'ctg' ? 'KPI' : 'UHE') : (goals.includes(column) ? `Meta ${column}` : column);
-    if (goals.includes(column)) cell.className = `forecast-goal${column === '80%' ? ' forecast-first-goal' : ''}`;
+    cell.textContent = index === 0 ? 'UHE / UG' : (goals.includes(column) ? `Meta ${column}` : column);
+    const goalCls = getGoalClassName(column);
+    if (goalCls) cell.className = goalCls;
     head.append(cell);
   });
   table.tHead.replaceChildren(head);
-  table.tBodies[0].replaceChildren(...items.map((item) => {
+
+  const rows = [];
+  for (const item of (items || [])) {
+    const ev = findEvaluationForForecastItem(item);
+    const units = ev?.unitMetrics || [];
+    const plantName = ev?.usina || item.UHE?.trim() || item.UHE_SIGLA || '—';
+    const plantKey = String(item.UHE_ID ?? item.UHE_SIGLA ?? '');
+    const expanded = units.length > 0 && expandedSet.has(plantKey);
+
     const row = document.createElement('tr');
+    row.className = 'ps-row-plant';
+    columns.forEach((column, index) => {
+      const cell = document.createElement(index === 0 ? 'th' : 'td');
+      if (index === 0) {
+        cell.scope = 'row';
+        if (units.length) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ps-tree-toggle';
+          btn.dataset.toggleForecastTree = key;
+          btn.dataset.plantKey = plantKey;
+          btn.setAttribute('aria-expanded', String(expanded));
+          const caret = document.createElement('span');
+          caret.className = 'ps-tree-caret';
+          caret.setAttribute('aria-hidden', 'true');
+          caret.textContent = expanded ? '−' : '+';
+          const label = document.createElement('span');
+          label.textContent = plantName;
+          btn.append(caret, label);
+          cell.append(btn);
+        } else {
+          cell.textContent = plantName;
+        }
+      } else {
+        cell.textContent = formatAvailabilityValue(key, item[column]);
+      }
+      const goalCls = getGoalClassName(column);
+      if (goalCls) cell.className = goalCls;
+      row.append(cell);
+    });
+    rows.push(row);
+
+    if (expanded) {
+      for (const ug of units) {
+        const ugRow = document.createElement('tr');
+        ugRow.className = 'ps-row-unit';
+        const metricMonths = key === 'id' ? ug.idMonths : ug.fidMonths;
+        columns.forEach((column, index) => {
+          const cell = document.createElement(index === 0 ? 'th' : 'td');
+          if (index === 0) {
+            cell.scope = 'row';
+            cell.textContent = ug.unitName;
+          } else if (index <= 12) {
+            cell.textContent = formatAvailabilityValue(key, metricMonths[index - 1]);
+          } else {
+            cell.textContent = '—';
+          }
+          const goalCls = getGoalClassName(column);
+          if (goalCls) cell.className = goalCls;
+          ugRow.append(cell);
+        });
+        rows.push(ugRow);
+      }
+    }
+  }
+
+  const ctgRow = (ctgRows || []).find((entry) => String(entry.KPI || '').toUpperCase() === key.toUpperCase());
+  if (ctgRow) {
+    const row = document.createElement('tr');
+    row.className = 'ps-row-year forecast-row-ctg';
     columns.forEach((column, index) => {
       const cell = document.createElement(index === 0 ? 'th' : 'td');
       if (index === 0) cell.scope = 'row';
-      cell.textContent = index === 0 ? (item[column] ?? '—') : formatValue(item[column]);
-      if (goals.includes(column)) cell.className = `forecast-goal${column === '80%' ? ' forecast-first-goal' : ''}`;
+      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, ctgRow[column]);
+      const goalCls = getGoalClassName(column);
+      if (goalCls) cell.className = goalCls;
       row.append(cell);
     });
-    return row;
-  }));
-  table.caption.textContent = `Ano ${year} · ${items.length} registro(s)`;
-  document.querySelector(`#forecast-${key}-status`).textContent = items.length ? '' : 'Nenhum registro encontrado para este ano.';
+    rows.push(row);
+  }
+
+  table.tBodies[0].replaceChildren(...rows);
+  document.querySelector(`#forecast-${key}-status`).textContent = rows.length ? '' : 'Nenhum registro encontrado para este ano.';
 }
 
-/** Atualiza os três cards juntos; respostas antigas não sobrescrevem o ano selecionado. */
+function getPalette() {
+  const style = getComputedStyle(document.documentElement);
+  const c = (name) => style.getPropertyValue(`--color-${name}`).trim();
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  return {
+    dark,
+    text: dark ? (c('on-surface-variant') || '#b6c6d6') : '#5a7184',
+    legendText: dark ? (c('on-surface') || '#dce7f2') : '#3c566b',
+    labelDark: dark ? '#f1f5f9' : '#1e293b',
+    grid: dark ? 'rgba(148, 173, 198, 0.16)' : '#e2e9f0',
+    axisLine: dark ? 'rgba(148, 173, 198, 0.35)' : '#8da0b2',
+    bg: dark ? (c('surface-container-low') || '#181c20') : '#ffffff',
+    exportBg: dark ? '#11161c' : '#ffffff',
+    tooltipBorder: dark ? (c('outline-variant') || '#42474e') : '#dde6ee',
+    tooltipText: dark ? (c('on-surface') || '#e0e3e6') : '#162e42',
+    zoomFiller: dark ? 'rgba(138, 184, 230, 0.20)' : 'rgba(107, 154, 196, 0.25)',
+    zoomBorder: dark ? 'rgba(148, 173, 198, 0.35)' : '#cbd8e6',
+    zoomBg: dark ? 'rgba(255, 255, 255, 0.04)' : '#f4f7fb',
+    red: dark ? '#ef9a9a' : '#df8689',
+    green: dark ? '#8fd3b0' : '#7bb698',
+    blue: dark ? '#8ab8e6' : '#6b9ac4',
+    amber: dark ? '#f2be86' : '#e3a869'
+  };
+}
+
+function arredondarEscalaY(valor, span) {
+  const casas = span >= 100 ? 0 : span >= 10 ? 1 : span >= 1 ? 2 : 3;
+  return Number(valor.toFixed(casas));
+}
+
+function anexarAjusteEixoY(instance, dom, origSetOption) {
+  const estado = {
+    habilitado: false,
+    baseYAxis: null,
+    isArrayY: false,
+    arrastando: null,
+    badgeTimer: null
+  };
+  instance.__yScale = estado;
+
+  function obterGeometriaY() {
+    try {
+      const model = instance.getModel();
+      const gridComp = model?.getComponent('grid', 0);
+      const yComp = model?.getComponent('yAxis', 0);
+      const rect = gridComp?.coordinateSystem?.getRect();
+      const extent = yComp?.axis?.scale?.getExtent();
+      if (!rect || !extent || extent.length < 2) return null;
+      if (!Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
+      return { rect, min: extent[0], max: extent[1] };
+    } catch {
+      return null;
+    }
+  }
+
+  function mostrarPillY(texto, fixo = false) {
+    let pill = dom.querySelector('.chart-yscale-pill');
+    if (!pill) {
+      pill = document.createElement('div');
+      pill.className = 'chart-yscale-pill';
+      dom.appendChild(pill);
+    }
+    pill.textContent = texto;
+    pill.classList.add('visivel');
+    clearTimeout(estado.badgeTimer);
+    if (!fixo) {
+      estado.badgeTimer = setTimeout(() => pill.classList.remove('visivel'), 1500);
+    }
+  }
+
+  function aplicarEscalaY(minVal, maxVal, fixo = true) {
+    if (!Number.isFinite(minVal) || !Number.isFinite(maxVal) || maxVal <= minVal) return;
+    const span = maxVal - minVal;
+    const rMin = arredondarEscalaY(minVal, span);
+    const rMax = arredondarEscalaY(maxVal, span);
+    if (rMax <= rMin) return;
+    origSetOption({ yAxis: estado.isArrayY ? [{ min: rMin, max: rMax }] : { min: rMin, max: rMax } });
+    const casas = span >= 100 ? 0 : span >= 10 ? 1 : span >= 1 ? 2 : 3;
+    mostrarPillY(`Eixo Y: ${fmtNum(rMin, casas)} a ${fmtNum(rMax, casas)} · 2× clique p/ resetar`, fixo);
+  }
+
+  function resetarEscala() {
+    if (!estado.habilitado || !estado.baseYAxis) return;
+    const b = estado.baseYAxis;
+    const resetCfg = {
+      min: b.min !== undefined ? b.min : null,
+      max: b.max !== undefined ? b.max : null,
+      scale: b.scale !== undefined ? b.scale : false
+    };
+    origSetOption({ yAxis: estado.isArrayY ? [resetCfg] : resetCfg });
+    try {
+      instance.dispatchAction({ type: 'dataZoom', start: 0, end: 100 });
+    } catch {
+      // ignora quando dataZoom não estiver presente
+    }
+    mostrarPillY('Escala restaurada para automático', false);
+  }
+  estado.resetar = resetarEscala;
+
+  function estaNaFaixaY(ev) {
+    if (!estado.habilitado) return null;
+    const geo = obterGeometriaY();
+    if (!geo) return null;
+    const alvoBox = dom.querySelector('canvas') || dom;
+    const box = alvoBox.getBoundingClientRect();
+    const relX = ev.clientX - box.left;
+    const relY = ev.clientY - box.top;
+    const { rect } = geo;
+    if (relX >= -6 && relX <= rect.x + 12 && relY >= rect.y - 12 && relY <= rect.y + rect.height + 12) {
+      const ratio = Math.max(0, Math.min(1, (relY - rect.y) / Math.max(1, rect.height)));
+      return { geo, ratio };
+    }
+    return null;
+  }
+
+  dom.addEventListener('pointermove', (ev) => {
+    if (estado.arrastando) {
+      ev.preventDefault();
+      const { startY, min0, max0, span0, height, mode } = estado.arrastando;
+      const dy = ev.clientY - startY;
+      const minSpan = Math.max(1e-4, span0 * 0.02);
+      let novoMin = min0;
+      let novoMax = max0;
+      if (mode === 'pan' || ev.shiftKey) {
+        const delta = (dy / Math.max(40, height)) * span0;
+        novoMin = min0 + delta;
+        novoMax = max0 + delta;
+      } else if (mode === 'max') {
+        const fator = Math.exp((dy / Math.max(40, height)) * 2.2);
+        novoMax = min0 + Math.max(minSpan, span0 * fator);
+      } else if (mode === 'min') {
+        const fator = Math.exp((-dy / Math.max(40, height)) * 2.2);
+        novoMin = max0 - Math.max(minSpan, span0 * fator);
+      } else {
+        const fator = Math.exp((dy / Math.max(40, height)) * 2.4);
+        const meio = (min0 + max0) / 2;
+        const meiaLarg = Math.max(minSpan / 2, (span0 / 2) * fator);
+        novoMin = meio - meiaLarg;
+        novoMax = meio + meiaLarg;
+      }
+      aplicarEscalaY(novoMin, novoMax, true);
+      return;
+    }
+    dom.classList.toggle('chart-yscale-hover', Boolean(estaNaFaixaY(ev)));
+  });
+
+  dom.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    const hit = estaNaFaixaY(ev);
+    if (!hit) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const { geo, ratio } = hit;
+    const span0 = Math.max(1e-6, geo.max - geo.min);
+    const mode = ev.shiftKey ? 'pan' : ratio < 0.28 ? 'max' : ratio > 0.72 ? 'min' : 'scale';
+    estado.arrastando = {
+      pointerId: ev.pointerId,
+      startY: ev.clientY,
+      min0: geo.min,
+      max0: geo.max,
+      span0,
+      height: geo.rect.height,
+      mode
+    };
+    dom.classList.add('chart-yscale-dragging');
+    try { dom.setPointerCapture(ev.pointerId); } catch {}
+  });
+
+  const encerrarArraste = () => {
+    if (!estado.arrastando) return;
+    const pid = estado.arrastando.pointerId;
+    estado.arrastando = null;
+    dom.classList.remove('chart-yscale-dragging');
+    try { dom.releasePointerCapture(pid); } catch {}
+    const pill = dom.querySelector('.chart-yscale-pill');
+    if (pill) {
+      clearTimeout(estado.badgeTimer);
+      estado.badgeTimer = setTimeout(() => pill.classList.remove('visivel'), 1500);
+    }
+  };
+  dom.addEventListener('pointerup', encerrarArraste);
+  dom.addEventListener('pointercancel', encerrarArraste);
+
+  dom.addEventListener('dblclick', (ev) => {
+    if (!estaNaFaixaY(ev)) return;
+    ev.preventDefault();
+    resetarEscala();
+  });
+
+  dom.addEventListener('wheel', (ev) => {
+    const hit = estaNaFaixaY(ev);
+    if (!hit) return;
+    ev.preventDefault();
+    const { geo } = hit;
+    const span0 = Math.max(1e-6, geo.max - geo.min);
+    const meio = (geo.min + geo.max) / 2;
+    const fator = ev.deltaY > 0 ? 1.15 : 1 / 1.15;
+    const meiaLarg = Math.max(1e-4, (span0 / 2) * fator);
+    aplicarEscalaY(meio - meiaLarg, meio + meiaLarg, false);
+  }, { passive: false });
+}
+
+function initEnhancedPlanChart(dom) {
+  const instance = window.echarts.init(dom, null, { renderer: 'canvas' });
+  const origSetOption = instance.setOption.bind(instance);
+  anexarAjusteEixoY(instance, dom, origSetOption);
+  instance.setOption = (option, ...rest) => {
+    if (option && typeof option === 'object') {
+      const yCfg = Array.isArray(option.yAxis) ? option.yAxis[0] : option.yAxis;
+      const temEixoYNumerico = Boolean(yCfg && (!yCfg.type || yCfg.type === 'value'));
+      if (instance.__yScale) {
+        instance.__yScale.habilitado = temEixoYNumerico;
+        instance.__yScale.isArrayY = Array.isArray(option.yAxis);
+        instance.__yScale.baseYAxis = temEixoYNumerico
+          ? { min: yCfg.min, max: yCfg.max, scale: yCfg.scale }
+          : null;
+      }
+      if (option.toolbox && typeof option.toolbox === 'object') {
+        const feat = { ...(option.toolbox.feature || {}) };
+        if (temEixoYNumerico && !feat.myResetY) {
+          feat.myResetY = {
+            show: true,
+            title: 'Restaurar escala',
+            icon: RESET_Y_ICON_PATH,
+            onclick: () => instance.__yScale?.resetar?.()
+          };
+        }
+        option = { ...option, toolbox: { ...option.toolbox, feature: feat } };
+      }
+    }
+    return origSetOption(option, ...rest);
+  };
+  return instance;
+}
+
+function buildPlanToolbox(p, mob) {
+  return {
+    show: !mob,
+    right: 12,
+    iconStyle: { borderColor: p.text },
+    emphasis: { iconStyle: { borderColor: p.blue } },
+    feature: {
+      saveAsImage: {
+        title: 'Salvar PNG',
+        backgroundColor: p.exportBg,
+        pixelRatio: 2
+      }
+    }
+  };
+}
+
+function buildPlanDataZoom(p) {
+  return [
+    { type: 'inside' },
+    {
+      type: 'slider',
+      height: 18,
+      bottom: 8,
+      backgroundColor: p.zoomBg,
+      borderColor: p.zoomBorder,
+      fillerColor: p.zoomFiller,
+      textStyle: { color: p.text, fontSize: 10 }
+    }
+  ];
+}
+
+function getColorForCeg(codCeg, idx = 0) {
+  return getPlantColor(chartState.dados?.usinas || [], codCeg, idx);
+}
+
+function fmtMesLabel(ym) {
+  const [y, m] = String(ym || '').split('-');
+  if (!y || !m) return ym || '';
+  const name = MONTH_LABELS[Number(m) - 1];
+  return name ? `${name.slice(0, 3)}/${y.slice(-2)}` : ym;
+}
+
+function isWithinChartHorizon({ mes }) {
+  return mes <= `${chartState.chartEndYear}-12`;
+}
+
+function getAvailabilityTargets() {
+  if (chartState.dados?.sql_aviso) return [];
+  if (!chartState.availabilityTargets) {
+    const plants = chartState.evaluations.map((ev) => evaluateAvailabilityTargets(chartState.dados, {
+      codCeg: ev.cod_ceg,
+      year: chartState.selectedYear,
+      chartEndYear: projectionEndYear,
+      hdfMode: chartState.hdfMode,
+      aplicarExpurgosOfficial: chartState.aplicarExpurgosOfficial
+    }));
+    chartState.availabilityTargets = plants.length > 1 ? [consolidateAvailabilityTargets(plants), ...plants] : plants;
+  }
+  return chartState.availabilityTargets;
+}
+
+function getOrderedPlantCegs() {
+  const usinas = chartState.dados?.usinas || [];
+  if (!chartState.plantOrderIds.length) {
+    return usinas.map((u) => u.cod_ceg);
+  }
+  const orderMap = new Map(chartState.plantOrderIds.map((id, idx) => [Number(id), idx]));
+  return [...usinas]
+    .sort((a, b) => {
+      const ia = orderMap.has(Number(a.plantId)) ? orderMap.get(Number(a.plantId)) : Number.MAX_SAFE_INTEGER;
+      const ib = orderMap.has(Number(b.plantId)) ? orderMap.get(Number(b.plantId)) : Number.MAX_SAFE_INTEGER;
+      return ia - ib;
+    })
+    .map((u) => u.cod_ceg);
+}
+
+function renderChartPlantFilter() {
+  const plants = chartState.dados.usinas || [];
+  const allCegs = plants.map((plant) => plant.cod_ceg);
+  const { chartPlantCegs } = chartState;
+  const defaultPlant = chartPlantCegs === undefined
+    ? plants.find((plant) => plant.sigla?.trim().toUpperCase() === 'ILS')
+    : null;
+  const selected = new Set(defaultPlant
+    ? [defaultPlant.cod_ceg]
+    : allCegs.filter((ceg) => !chartPlantCegs || chartPlantCegs.has(ceg)));
+  const options = [];
+  const button = document.querySelector('#forecast-chart-filter-button');
+  const summary = document.querySelector('#forecast-chart-filter-summary');
+  const count = document.querySelector('#forecast-chart-filter-count');
+
+  const syncSelection = () => {
+    if (allCegs.length) chartState.chartPlantCegs = selected.size === allCegs.length ? null : selected;
+    button.disabled = !allCegs.length;
+    const selectedNames = plants
+      .filter((plant) => selected.has(plant.cod_ceg))
+      .map((plant) => plant.usina || plant.sigla || plant.cod_ceg);
+    const allSelected = selected.size > 1 && selected.size === allCegs.length;
+    let selectionLabel = 'Nenhuma usina selecionada';
+    if (!allCegs.length) selectionLabel = 'Nenhuma usina disponível';
+    else if (allSelected) selectionLabel = 'Todas as usinas';
+    else if (selectedNames.length) selectionLabel = selectedNames.join(', ');
+
+    const extraCount = selectedNames.length - 2;
+    summary.textContent = !allSelected && extraCount > 0
+      ? selectedNames.slice(0, 2).join(', ')
+      : selectionLabel;
+    count.textContent = !allSelected && extraCount > 0 ? `+${extraCount}` : '';
+    button.title = selectionLabel;
+    button.setAttribute('aria-label', `Polos e usinas dos gráficos. ${selectionLabel}`);
+    for (const { input, cegs } of options) {
+      const checkedCount = cegs.filter((ceg) => selected.has(ceg)).length;
+      input.checked = checkedCount === cegs.length;
+      input.indeterminate = checkedCount > 0 && !input.checked;
+    }
+  };
+
+  const createOption = (text, cegs) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    label.append(input, text);
+    options.push({ input, cegs });
+    input.addEventListener('change', () => {
+      for (const ceg of cegs) {
+        if (input.checked) selected.add(ceg);
+        else selected.delete(ceg);
+      }
+      syncSelection();
+      renderChartSection();
+    });
+    return label;
+  };
+
+  document.querySelector('#forecast-chart-filter-all').replaceChildren(createOption('Todas as usinas', allCegs));
+  const polos = getPolosCatalog(chartState.dados);
+  const poloOptions = document.querySelector('#forecast-chart-filter-polos');
+  poloOptions.closest('fieldset').hidden = !polos.length;
+  poloOptions.replaceChildren(...polos.map(({ label, cegs }) => createOption(label, cegs)));
+  document.querySelector('#forecast-chart-filter-plants').replaceChildren(
+    ...plants.map((plant) => createOption(plant.usina || plant.sigla || plant.cod_ceg, [plant.cod_ceg]))
+  );
+  syncSelection();
+}
+
+function evaluateCharts() {
+  if (!chartState.dados) return;
+  const year = chartState.selectedYear
+    || Number(yearSelect.value)
+    || Number(String(chartState.dados.mes_base || '').slice(0, 4))
+    || new Date().getFullYear();
+  chartState.selectedYear = year;
+
+  const results = [];
+  for (const ceg of getOrderedPlantCegs()) {
+    try {
+      const ev = evaluatePlanPlant(chartState.dados, {
+        codCeg: ceg,
+        scenario: null,
+        year,
+        chartEndYear: Math.max(projectionEndYear, year),
+        hdfMode: chartState.hdfMode,
+        aplicarExpurgosOfficial: chartState.aplicarExpurgosOfficial,
+        idRefModeOfficial: chartState.idRefModeOfficial
+      });
+      results.push(ev);
+    } catch {
+      // ignora usina sem série histórica suficiente
+    }
+  }
+  chartState.evaluations = results;
+  chartState.availabilityTargets = null;
+}
+
+function syncChartControlsState() {
+  const { chartMode } = chartState;
+  document.querySelectorAll('#ps-chart-mode .sim-seg').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.chartMode === chartMode);
+  });
+
+  const granBtns = document.querySelectorAll('#ps-chart-granularity .sim-seg');
+  if (granBtns.length >= 2) {
+    if (chartMode !== 'taxas') {
+      granBtns[0].textContent = 'Dezembro (anual)';
+      granBtns[1].textContent = 'Mensal (ano)';
+    } else {
+      granBtns[0].textContent = 'Horizonte completo';
+      granBtns[1].textContent = `Ano ${chartState.selectedYear}`;
+    }
+    granBtns.forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.granularity === chartState.chartGranularity);
+    });
+  }
+
+  const labelsWrap = document.querySelector('#ps-chart-labels-wrap');
+  const isTargets = chartMode === 'targets';
+  labelsWrap.querySelector('input').checked = isTargets ? chartState.targetsChartLabels : chartState.chartLabels;
+  const units = { fid: 'FID', fid1: 'ID% / meses', taxas: '%' };
+  labelsWrap.querySelector('span').textContent = `Rótulos (${units[chartMode] || 'ID%'})`;
+  document.querySelector('#ps-chart-horizon-wrap').hidden = chartState.chartGranularity === 'monthly';
+}
+
+function renderChartMetric(evals, metric, p, mob) {
+  const annual = chartState.chartGranularity === 'annual';
+  const getPoints = (ev) => annual ? ev.decemberSeries.filter(isWithinChartHorizon) : ev.monthlyMetrics;
+  const periods = getPoints(evals[0]);
+  const categories = annual ? periods.map((pt) => pt.label) : MONTH_LABELS.map((month) => month.slice(0, 3));
+  const period = annual ? `${categories[0]} a ${categories.at(-1)}` : `Jan a Dez/${chartState.selectedYear}`;
+  document.querySelector('#ps-chart-eyebrow').textContent = metric.eyebrow;
+  document.querySelector('#ps-chart-title').textContent = `${metric.title} (${period})`;
+
+  const series = evals.map((ev, index) => {
+    const color = getColorForCeg(ev.cod_ceg, index);
+    return {
+      name: ev.sigla || ev.usina,
+      type: 'line',
+      symbol: 'circle',
+      symbolSize: 7,
+      lineStyle: { width: 2.5, color },
+      itemStyle: { color },
+      label: {
+        show: chartState.chartLabels,
+        position: 'top',
+        distance: 8,
+        fontSize: 12,
+        fontWeight: 600,
+        color: p.labelDark,
+        textBorderColor: p.bg,
+        textBorderWidth: 2.5,
+        formatter: ({ value }) => Number.isFinite(value) ? metric.format(value) : ''
+      },
+      labelLayout: { hideOverlap: true },
+      data: getPoints(ev).map((point) => point[metric.field] ?? null)
+    };
+  });
+
+  chartState.chartFid1.setOption({
+    tooltip: {
+      ...tooltipChrome({ trigger: 'axis', appendToBody: !mob, confine: mob, isDark: p.dark }),
+      formatter: (items) => items.length ? renderTooltipCard({
+        title: items[0].axisValueLabel,
+        subtitle: metric.title,
+        rows: items.map(({ seriesIndex, value, color }) => ({
+          label: evals[seriesIndex].usina,
+          value: Number.isFinite(value) ? metric.format(value) : '—',
+          color
+        })),
+        isDark: p.dark
+      }) : ''
+    },
+    legend: { type: 'scroll', top: 4, textStyle: { color: p.legendText, fontSize: 12 } },
+    toolbox: buildPlanToolbox(p, mob),
+    grid: { top: 52, left: 64, right: 36, bottom: 40 },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisLabel: { color: p.text, fontSize: 11 },
+      axisLine: { lineStyle: { color: p.axisLine } }
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      name: metric.axisName,
+      nameTextStyle: { color: p.text, fontSize: 11 },
+      axisLabel: { color: p.text, fontSize: 11, formatter: (value) => metric.format(value) },
+      splitLine: { lineStyle: { color: p.grid } }
+    },
+    series
+  }, true);
+}
+
+function renderChartFid1(evals, p, mob) {
+  const eyebrowEl = document.querySelector('#ps-chart-eyebrow');
+  const titleEl = document.querySelector('#ps-chart-title');
+  if (eyebrowEl) eyebrowEl.textContent = 'MARGEM DE SEGURANÇA EM MESES (ID% E MESES ATÉ FID = 1)';
+  if (chartState.chartGranularity === 'annual') {
+    const firstYear = evals[0]?.decemberSeries[0]?.year || 2024;
+    titleEl.textContent = `Tempo para FID = 1 (Dez/${String(firstYear).slice(-2)} a Dez/${String(chartState.chartEndYear).slice(-2)})`;
+  } else {
+    titleEl.textContent = `Tempo para FID = 1 (Jan a Dez/${chartState.selectedYear})`;
+  }
+
+  const categories = chartState.chartGranularity === 'annual'
+    ? evals[0].decemberSeries.filter(isWithinChartHorizon).map((pt) => pt.label)
+    : MONTH_LABELS.map((m) => m.slice(0, 3));
+
+  const series = evals.map((ev, idx) => {
+    const color = getColorForCeg(ev.cod_ceg, idx);
+    const points = chartState.chartGranularity === 'annual'
+      ? ev.decemberSeries.filter(isWithinChartHorizon)
+      : ev.monthlyMetrics;
+
+    const data = points.map((pt) => ({
+      value: pt.tempo_fid1_meses !== null ? Number(pt.tempo_fid1_meses.toFixed(2)) : null,
+      idPct: pt.id_verificado !== null ? pt.id_verificado * 100 : null,
+      fidBruto: pt.fid_bruto,
+      isHistorical: pt.isHistorical
+    }));
+
+    return {
+      name: ev.sigla || ev.usina,
+      fullName: `${ev.usina} (${ev.sourceLabel})`,
+      type: 'line',
+      smooth: 0.2,
+      smoothMonotone: 'x',
+      symbol: 'circle',
+      symbolSize: 7,
+      lineStyle: { width: 2.5, color },
+      itemStyle: { color },
+      label: {
+        show: chartState.chartLabels,
+        position: 'top',
+        distance: 8,
+        fontSize: 12,
+        fontWeight: 600,
+        lineHeight: 16,
+        color: p.labelDark,
+        textBorderColor: p.bg,
+        textBorderWidth: 2.5,
+        formatter: (params) => {
+          const d = params.data;
+          if (!d || d.value === null || d.value === undefined) return '';
+          const idStr = d.idPct !== null ? `${fmtNum(d.idPct, 2)}%` : '—';
+          return `${idStr}\n${fmtNum(d.value, 2)}`;
+        }
+      },
+      labelLayout: { hideOverlap: true },
+      data
+    };
+  });
+
+  if (series.length) {
+    series[0].markLine = {
+      silent: true,
+      symbol: 'none',
+      lineStyle: { color: p.red, type: 'dashed', width: 1.5 },
+      label: { formatter: 'FID = 1,000 (0 meses)', color: p.red, position: 'insideEndTop' },
+      data: [{ yAxis: 0 }]
+    };
+  }
+
+  chartState.chartFid1.setOption({
+    backgroundColor: 'transparent',
+    color: evals.map((ev, idx) => getColorForCeg(ev.cod_ceg, idx)),
+    tooltip: {
+      ...tooltipChrome({
+        trigger: 'axis',
+        appendToBody: !mob,
+        confine: mob,
+        maxWidth: mob ? 275 : 410,
+        isDark: p.dark
+      }),
+      formatter: (params) => {
+        const list = Array.isArray(params) ? params : [params];
+        if (!list.length) return '';
+        const rows = list.map((item) => {
+          const d = item.data || {};
+          const mesesStr = d.value !== null && d.value !== undefined ? `${fmtNum(d.value, 2)} meses` : '—';
+          const idStr = d.idPct !== null ? `ID ${fmtNum(d.idPct, 2)}%` : 'ID —';
+          const fidStr = d.fidBruto !== null && d.fidBruto !== undefined ? `FID ${fmtNum(d.fidBruto, 4)}` : '';
+          return {
+            label: item.seriesName,
+            value: `${mesesStr} · ${idStr}${fidStr ? ` · ${fidStr}` : ''}`,
+            color: item.color
+          };
+        });
+        return renderTooltipCard({
+          title: list[0].axisValueLabel,
+          subtitle: 'Tempo para atingir FID = 1 (em meses de 1 UG média)',
+          rows,
+          isDark: p.dark
+        });
+      }
+    },
+    legend: {
+      type: 'scroll',
+      top: 4,
+      textStyle: { color: p.legendText, fontSize: 12 }
+    },
+    toolbox: buildPlanToolbox(p, mob),
+    grid: {
+      top: 52,
+      left: 58,
+      right: 28,
+      bottom: 40
+    },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisLabel: { color: p.text, fontSize: 11 },
+      axisLine: { lineStyle: { color: p.axisLine } }
+    },
+    yAxis: {
+      type: 'value',
+      name: 'Meses',
+      nameTextStyle: { color: p.text, fontSize: 11 },
+      axisLabel: { color: p.text, fontSize: 11, formatter: (v) => fmtNum(v, 1) },
+      splitLine: { lineStyle: { color: p.grid } }
+    },
+    series
+  }, true);
+}
+
+function renderChartTaxas(activeEvals, p, mob) {
+  const eyebrowEl = document.querySelector('#ps-chart-eyebrow');
+  const titleEl = document.querySelector('#ps-chart-title');
+  const isSingle = activeEvals.length === 1;
+  const onlySelectedYear = chartState.chartGranularity === 'monthly';
+
+  if (eyebrowEl) eyebrowEl.textContent = 'TRAJETÓRIA REGULATÓRIA · JANELA MÓVEL 60 MESES · TEIFa & TEIP';
+  titleEl.textContent = isSingle
+    ? `TEIFa & TEIP — ${activeEvals[0].usina} (${onlySelectedYear ? chartState.selectedYear : 'Horizonte completo'})`
+    : `TEIFa & TEIP (${activeEvals.length} UHEs · ${onlySelectedYear ? chartState.selectedYear : 'Horizonte completo'})`;
+
+  const getPoints = (ev) => (onlySelectedYear
+    ? ev.monthlyMetrics
+    : ev.projectedSeries.filter(isWithinChartHorizon));
+
+  const basePoints = getPoints(activeEvals[0]);
+  const categories = basePoints.map((pt) => fmtMesLabel(pt.mes));
+  const series = [];
+
+  if (isSingle) {
+    const ev = activeEvals[0];
+    const pts = getPoints(ev);
+    series.push(
+      {
+        name: 'TEIFa (%)',
+        type: 'line',
+        smooth: 0.2,
+        symbolSize: 5,
+        lineStyle: { color: p.red, width: 2.5 },
+        itemStyle: { color: p.red },
+        data: pts.map((pt) => (pt.teifa !== null ? Number((pt.teifa * 100).toFixed(4)) : null))
+      },
+      {
+        name: 'TEIP (%)',
+        type: 'line',
+        smooth: 0.2,
+        symbolSize: 5,
+        lineStyle: { color: p.amber, width: 2.5 },
+        itemStyle: { color: p.amber },
+        data: pts.map((pt) => (pt.teip !== null ? Number((pt.teip * 100).toFixed(4)) : null))
+      }
+    );
+  } else {
+    activeEvals.forEach((ev, idx) => {
+      const color = getColorForCeg(ev.cod_ceg, idx);
+      const pts = getPoints(ev);
+      const tag = ev.sigla || ev.usina;
+      series.push(
+        {
+          name: `${tag} · TEIFa (%)`,
+          type: 'line',
+          smooth: 0.2,
+          symbol: 'circle',
+          symbolSize: 4,
+          lineStyle: { color, width: 2.2 },
+          itemStyle: { color },
+          data: pts.map((pt) => (pt.teifa !== null ? Number((pt.teifa * 100).toFixed(4)) : null))
+        },
+        {
+          name: `${tag} · TEIP (%)`,
+          type: 'line',
+          smooth: 0.2,
+          symbol: chartState.chartLabels ? 'circle' : 'none',
+          symbolSize: 4,
+          lineStyle: { color, type: 'dashed', width: 2 },
+          itemStyle: { color },
+          data: pts.map((pt) => (pt.teip !== null ? Number((pt.teip * 100).toFixed(4)) : null))
+        }
+      );
+    });
+  }
+
+  chartState.chartFid1.setOption({
+    backgroundColor: 'transparent',
+    tooltip: {
+      ...tooltipChrome({
+        trigger: 'axis',
+        appendToBody: !mob,
+        confine: mob,
+        maxWidth: mob ? 275 : 410,
+        isDark: p.dark
+      }),
+      formatter: (params) => {
+        const items = Array.isArray(params) ? params : [params];
+        if (!items.length) return '';
+        const rows = items.map((item) => {
+          const valid = item.value !== null && item.value !== undefined && Number.isFinite(Number(item.value));
+          return {
+            label: item.seriesName,
+            value: valid ? `${fmtNum(item.value, 3)}%` : '—',
+            color: typeof item.color === 'string' ? item.color : ''
+          };
+        });
+        return renderTooltipCard({
+          title: items[0].axisValueLabel,
+          badge: 'Taxas 60m',
+          subtitle: isSingle ? `${activeEvals[0].usina} (${activeEvals[0].sourceLabel})` : 'Comparativo multi-UHE',
+          rows,
+          isDark: p.dark
+        });
+      }
+    },
+    legend: {
+      type: 'scroll',
+      top: 4,
+      textStyle: { color: p.legendText, fontSize: 12 }
+    },
+    toolbox: buildPlanToolbox(p, mob),
+    grid: {
+      top: 48,
+      left: 60,
+      right: 26,
+      bottom: 54
+    },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisLabel: { color: p.text, fontSize: 11 },
+      axisLine: { lineStyle: { color: p.axisLine } }
+    },
+    yAxis: {
+      type: 'value',
+      scale: false,
+      axisLabel: { color: p.text, fontSize: 11, formatter: (v) => `${fmtNum(v, 2)}%` },
+      splitLine: { lineStyle: { color: p.grid } }
+    },
+    dataZoom: buildPlanDataZoom(p),
+    series: series.map((entry, index) => ({
+      ...entry,
+      label: {
+        show: chartState.chartLabels,
+        position: index % 2 === 0 ? 'top' : 'bottom',
+        distance: 6,
+        fontSize: 11,
+        fontWeight: 600,
+        color: p.labelDark,
+        textBorderColor: p.bg,
+        textBorderWidth: 2.5,
+        formatter: ({ value }) => Number.isFinite(value) ? `${fmtNum(value, 3)}%` : ''
+      },
+      labelLayout: { hideOverlap: true }
+    }))
+  }, true);
+}
+
+function renderChartAvailabilityTargets(evals, p, mob) {
+  const rows = getAvailabilityTargets();
+  const cegs = new Set(evals.map((ev) => ev.cod_ceg));
+  const selected = rows.filter((entry) => cegs.has(entry.codCeg));
+  const row = selected.length > 1
+    ? (chartState.chartPlantCegs ? consolidateAvailabilityTargets(selected) : rows[0])
+    : selected[0];
+  const annual = chartState.chartGranularity === 'annual';
+  document.querySelector('#ps-chart-eyebrow').textContent = 'ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES';
+  const scope = row?.codCeg ? row.name : `${selected.length} usinas`;
+  const title = row ? `Metas de disponibilidade — ${scope}` : 'Metas de disponibilidade';
+  document.querySelector('#ps-chart-title').textContent = row && !annual ? `${title} (${chartState.selectedYear})` : title;
+
+  if (!row) {
+    chartState.chartFid1.setOption({
+      title: { text: 'Plano oficial indisponível.', left: 'center', top: 'middle', textStyle: { color: p.text, fontSize: 13 } }
+    }, true);
+    return;
+  }
+
+  const colors = [p.green, p.blue, p.amber];
+  const targetMonths = annual ? row.decembers.filter((mes) => isWithinChartHorizon({ mes })) : row.months;
+  const categories = targetMonths.map(fmtMesLabel);
+  const series = row.targets.map(({ level, annual: decemberValues, monthly }, index) => ({
+    name: `Meta ${level}%`,
+    type: 'line',
+    smooth: 0.2,
+    smoothMonotone: 'x',
+    symbol: ['circle', 'diamond', 'triangle'][index],
+    symbolSize: [8, 7, 6][index],
+    lineStyle: { width: 2.5, type: ['dotted', 'dashed', 'dotted'][index] },
+    label: {
+      show: chartState.targetsChartLabels,
+      position: ['top', 'left', 'bottom'][index],
+      distance: 6,
+      fontSize: 11,
+      fontWeight: 600,
+      color: p.labelDark,
+      textBorderColor: p.bg,
+      textBorderWidth: 2.5,
+      formatter: ({ value }) => Number.isFinite(value) ? fmtPct(value) : ''
+    },
+    labelLayout: { hideOverlap: true },
+    data: annual ? decemberValues.slice(0, targetMonths.length) : monthly
+  }));
+
+  chartState.chartFid1.setOption({
+    color: colors,
+    tooltip: {
+      ...tooltipChrome({ trigger: 'axis', appendToBody: !mob, confine: mob, isDark: p.dark }),
+      formatter: (items) => {
+        if (!items?.length) return '';
+        return renderTooltipCard({
+          title: items[0].axisValueLabel,
+          subtitle: row.name,
+          rows: items.map((item) => ({
+            label: `${item.seriesName} · ${TARGET_RULE_LABELS[row.targets[item.seriesIndex].level]}`,
+            value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
+            color: item.color
+          })),
+          isDark: p.dark
+        });
+      }
+    },
+    legend: { top: 4, textStyle: { color: p.legendText, fontSize: 12 } },
+    toolbox: buildPlanToolbox(p, mob),
+    grid: { top: 52, left: 64, right: 28, bottom: 40 },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      axisLabel: { color: p.text, fontSize: 11 },
+      axisLine: { lineStyle: { color: p.axisLine } }
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      name: 'ID (%)',
+      nameTextStyle: { color: p.text, fontSize: 11 },
+      axisLabel: { color: p.text, fontSize: 11, formatter: (value) => fmtPct(value) },
+      splitLine: { lineStyle: { color: p.grid } }
+    },
+    series
+  }, true);
+}
+
+function renderChartSection() {
+  const container = document.querySelector('#ps-chart-fid1');
+  if (!container || typeof window.echarts === 'undefined') return;
+
+  if (!chartState.evaluations.length) {
+    if (chartState.chartFid1) {
+      chartState.chartFid1.clear();
+    }
+    return;
+  }
+
+  syncChartControlsState();
+  if (!chartState.chartFid1) {
+    chartState.chartFid1 = initEnhancedPlanChart(container);
+  }
+
+  const p = getPalette();
+  const mob = window.innerWidth <= 860;
+  const selection = chartState.chartPlantCegs;
+  const evals = selection ? chartState.evaluations.filter((ev) => selection.has(ev.cod_ceg)) : chartState.evaluations;
+
+  if (!evals.length) {
+    document.querySelector('#ps-chart-eyebrow').textContent = '';
+    document.querySelector('#ps-chart-title').textContent = 'Gráficos do Forecast';
+    chartState.chartFid1.setOption({
+      title: {
+        text: selection.size ? 'Sem dados para as usinas selecionadas.' : 'Selecione um polo ou uma usina.',
+        left: 'center',
+        top: 'middle',
+        textStyle: { color: p.text, fontSize: 13 }
+      }
+    }, true);
+    return;
+  }
+
+  const metric = METRIC_CHARTS[chartState.chartMode];
+  if (metric) {
+    renderChartMetric(evals, metric, p, mob);
+  } else if (chartState.chartMode === 'taxas') {
+    renderChartTaxas(evals, p, mob);
+  } else if (chartState.chartMode === 'targets') {
+    renderChartAvailabilityTargets(evals, p, mob);
+  } else {
+    renderChartFid1(evals, p, mob);
+  }
+}
+
+async function loadChartData() {
+  const current = ++chartRequestId;
+  try {
+    const dados = await getJson('/api/forecast/chart-data');
+    if (current !== chartRequestId) return;
+    if (!dados.sql_conectado) throw new Error('Plano de manutenção indisponível para calcular os gráficos.');
+    chartState.dados = dados;
+    renderChartPlantFilter();
+    evaluateCharts();
+    renderMatrixTables();
+    syncTableCardView();
+    renderChartSection();
+  } catch (error) {
+    if (current !== chartRequestId) return;
+    const container = document.querySelector('#ps-chart-fid1');
+    if (!container || typeof window.echarts === 'undefined') return;
+    if (!chartState.chartFid1) {
+      chartState.chartFid1 = initEnhancedPlanChart(container);
+    }
+    const p = getPalette();
+    chartState.chartFid1.setOption({
+      title: {
+        text: error?.message || 'Não foi possível carregar os gráficos.',
+        left: 'center',
+        top: 'middle',
+        textStyle: { color: p.text, fontSize: 13 }
+      }
+    }, true);
+  }
+}
+
+/** Atualiza as tabelas de FID e ID; respostas antigas não sobrescrevem o ano selecionado. */
 async function loadForecast() {
   const current = ++requestId;
-  const cards = ['fid', 'id', 'ctg'];
+  const cards = ['fid', 'id'];
   cards.forEach((key) => {
     document.querySelector(`#forecast-${key}-status`).textContent = 'Carregando dados...';
     const table = document.querySelector(`#forecast-${key}-table`);
     table.tBodies[0].replaceChildren();
-    table.caption.textContent = '';
     table.setAttribute('aria-busy', 'true');
   });
   try {
     const query = yearSelect.value ? `?${new URLSearchParams({ year: yearSelect.value })}` : '';
     const data = await getJson(`/api/forecast${query}`);
     if (current !== requestId) return;
+    lastForecastData = data;
     const years = [...new Set([data.currentYear, data.year, ...data.years].map(Number))].sort((a, b) => b - a);
     yearSelect.replaceChildren(...years.map((year) => new Option(year, year)));
     yearSelect.value = String(data.year);
-    cards.forEach((key) => renderCard(key, data[key], data.year));
+    cards.forEach((key) => renderCard(key, data[key], data.year, data.ctg));
     document.querySelector('#forecast-update').textContent = new Date().toLocaleString('pt-BR');
+
+    const nextYear = Number(data.year);
+    const nextOrder = (data.fid || []).map((row) => Number(row.UHE_ID)).filter(Number.isFinite);
+    const orderChanged = nextOrder.length !== chartState.plantOrderIds.length
+      || nextOrder.some((id, idx) => id !== chartState.plantOrderIds[idx]);
+    chartState.plantOrderIds = nextOrder;
+    if (chartState.selectedYear !== nextYear || orderChanged) {
+      chartState.selectedYear = nextYear;
+      syncTableCardView();
+      if (chartState.dados) {
+        evaluateCharts();
+        renderMatrixTables();
+        renderChartSection();
+      }
+    }
   } catch (error) {
     if (current === requestId) cards.forEach((key) => {
       document.querySelector(`#forecast-${key}-status`).textContent = error.message || 'Não foi possível carregar os dados.';
@@ -72,17 +1371,159 @@ async function loadForecast() {
   }
 }
 
-/** Inicializa sessão, ícones, menu móvel, filtro anual e atualização manual. */
+function bindChartEvents() {
+  const filterButton = document.querySelector('#forecast-chart-filter-button');
+  const filter = document.querySelector('#forecast-chart-filter');
+  const positionFilter = () => {
+    const rect = filterButton.getBoundingClientRect();
+    const gap = 6;
+    const below = window.innerHeight - rect.bottom;
+    const maxHeight = 340;
+    const opensBelow = below >= maxHeight || below >= rect.top;
+    filter.style.setProperty('--forecast-filter-left', `${rect.left}px`);
+    filter.style.top = opensBelow ? `${rect.bottom + gap}px` : 'auto';
+    filter.style.bottom = opensBelow ? 'auto' : `${window.innerHeight - rect.top + gap}px`;
+    const space = opensBelow ? below : rect.top;
+    filter.style.maxHeight = `${Math.max(0, Math.min(maxHeight, space - 2 * gap))}px`;
+  };
+  filter.addEventListener('beforetoggle', (event) => {
+    if (event.newState === 'open') positionFilter();
+  });
+  const onViewportChange = () => {
+    if (filter.matches(':popover-open')) positionFilter();
+  };
+  window.addEventListener('resize', onViewportChange);
+  document.addEventListener('scroll', onViewportChange, { capture: true, passive: true });
+  const filterButtonObserver = new ResizeObserver(onViewportChange);
+  filterButtonObserver.observe(filterButton);
+
+  chartEndYearSelect?.addEventListener('change', () => {
+    chartState.chartEndYear = Number(chartEndYearSelect.value);
+    renderChartSection();
+  });
+  document.querySelector('#ps-chart-mode')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-chart-mode]');
+    if (!btn) return;
+    chartState.chartMode = btn.dataset.chartMode;
+    renderChartSection();
+  });
+  document.querySelector('#ps-chart-granularity')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-granularity]');
+    if (!btn) return;
+    chartState.chartGranularity = btn.dataset.granularity;
+    renderChartSection();
+  });
+  document.querySelector('#ps-chart-labels')?.addEventListener('change', (e) => {
+    if (chartState.chartMode === 'targets') chartState.targetsChartLabels = e.target.checked;
+    else chartState.chartLabels = e.target.checked;
+    renderChartSection();
+  });
+
+  const chartContainer = document.querySelector('#ps-chart-fid1');
+  if (chartContainer) {
+    const chartObserver = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) chartState.chartFid1?.resize();
+    });
+    chartObserver.observe(chartContainer);
+  }
+
+  const themeObserver = new MutationObserver(() => {
+    if (chartState.evaluations.length) renderChartSection();
+  });
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+}
+
+/** Inicializa sessão, ícones, menu móvel, filtro anual, seletores e atualização manual. */
 async function init() {
   replaceLocalIcons();
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
+  syncTableCardView();
   document.querySelector('#forecast-filters').addEventListener('submit', (event) => event.preventDefault());
-  yearSelect.addEventListener('change', loadForecast);
-  document.querySelector('#forecast-refresh').addEventListener('click', loadForecast);
+  document.querySelector('#forecast-table-tab')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-forecast-tab]');
+    if (!btn) return;
+    activeTableTab = btn.dataset.forecastTab;
+    syncTableCardView();
+  });
+
+  const bindForecastTreeClicks = (tableSelector, key, expandedSet) => {
+    document.querySelector(tableSelector)?.addEventListener('click', (e) => {
+      const btn = e.target.closest(`[data-toggle-forecast-tree="${key}"]`);
+      if (!btn) return;
+      const plantKey = btn.dataset.plantKey;
+      if (expandedSet.has(plantKey)) expandedSet.delete(plantKey);
+      else expandedSet.add(plantKey);
+      if (lastForecastData) renderCard(key, lastForecastData[key], lastForecastData.year, lastForecastData.ctg);
+    });
+  };
+  bindForecastTreeClicks('#forecast-fid-table', 'fid', chartState.fidExpandedPlants);
+  bindForecastTreeClicks('#forecast-id-table', 'id', chartState.idExpandedPlants);
+
+  const bindTreeClicks = (tbodySelector, expandedSet, keyField) => {
+    document.querySelector(tbodySelector)?.addEventListener('click', (e) => {
+      const btn = e.target.closest(`[data-toggle-tree="${keyField}"]`);
+      if (!btn) return;
+      const ceg = btn.dataset.ceg;
+      if (expandedSet.has(ceg)) expandedSet.delete(ceg);
+      else expandedSet.add(ceg);
+      renderMatrixTables();
+    });
+  };
+  bindTreeClicks('#ps-hdp-tbody', chartState.hdpExpandedCegs, 'hdpTable');
+  bindTreeClicks('#ps-hdf-tbody', chartState.hdfExpandedCegs, 'hdfTable');
+
+  document.querySelector('#btn-ps-matrix-expand')?.addEventListener('click', () => {
+    if (activeTableTab === 'fid' || activeTableTab === 'id') {
+      const expandedSet = activeTableTab === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
+      (lastForecastData?.[activeTableTab] || []).forEach((item) => {
+        expandedSet.add(String(item.UHE_ID ?? item.UHE_SIGLA ?? ''));
+      });
+      if (lastForecastData) renderCard(activeTableTab, lastForecastData[activeTableTab], lastForecastData.year, lastForecastData.ctg);
+      return;
+    }
+    const expandedSet = activeTableTab === 'hdf' ? chartState.hdfExpandedCegs : chartState.hdpExpandedCegs;
+    chartState.evaluations.forEach((ev) => expandedSet.add(ev.cod_ceg));
+    renderMatrixTables();
+  });
+  document.querySelector('#btn-ps-matrix-collapse')?.addEventListener('click', () => {
+    if (activeTableTab === 'fid' || activeTableTab === 'id') {
+      const expandedSet = activeTableTab === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
+      expandedSet.clear();
+      if (lastForecastData) renderCard(activeTableTab, lastForecastData[activeTableTab], lastForecastData.year, lastForecastData.ctg);
+      return;
+    }
+    const expandedSet = activeTableTab === 'hdf' ? chartState.hdfExpandedCegs : chartState.hdpExpandedCegs;
+    expandedSet.clear();
+    renderMatrixTables();
+  });
+  document.querySelector('#btn-ps-matrix-png')?.addEventListener('click', async () => {
+    const btn = document.querySelector('#btn-ps-matrix-png');
+    const tab = activeTableTab || DEFAULT_TABLE_TAB;
+    const tableEl = document.querySelector(`#forecast-panel-${tab} .ps-matrix-table`);
+    if (!tableEl) return;
+    if (btn) btn.disabled = true;
+    try {
+      await exportTableToPng({
+        tableEl,
+        subtitle: document.querySelector('#forecast-table-eyebrow')?.textContent?.trim() || '',
+        title: document.querySelector('#forecast-table-title')?.textContent?.trim() || 'Desempenho - Forecast',
+        badge: `Ano ${chartState.selectedYear || yearSelect?.value || '—'}${chartState.dados?.mes_base ? ` · Base ONS ${chartState.dados.mes_base}` : ''}`,
+        filename: `forecast-${tab}-${chartState.selectedYear || yearSelect?.value || 'atual'}.png`
+      });
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+  const refreshForecast = () => {
+    void Promise.all([loadForecast(), loadChartData()]);
+  };
+  yearSelect.addEventListener('change', refreshForecast);
+  document.querySelector('#forecast-refresh').addEventListener('click', refreshForecast);
+  bindChartEvents();
   try {
-    await Promise.all([initializeAuthenticatedPage(), loadForecast()]);
+    await Promise.all([initializeAuthenticatedPage(), loadForecast(), loadChartData()]);
   } catch (error) {
-    ['fid', 'id', 'ctg'].forEach((key) => { document.querySelector(`#forecast-${key}-status`).textContent = error.message; });
+    ['fid', 'id'].forEach((key) => { document.querySelector(`#forecast-${key}-status`).textContent = error.message; });
   }
 }
 

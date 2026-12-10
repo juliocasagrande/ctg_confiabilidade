@@ -729,10 +729,10 @@
             <span class="badge badge-ok">Infraestrutura</span>
           </div>
           <ul>
-            <li><code>build-dist.js</code> atualizado para gerar pasta <code>dist/</code> autocontida com app, <code>node_modules</code>, Parquets ONS, migrações SQL, docs e <code>.env.production.example</code>.</li>
-            <li>Template <code>.env.production.example</code> com todas as variáveis obrigatórias e padrões seguros de produção.</li>
+            <li><code>build-dist.js</code> atualizado para gerar pasta <code>dist/</code> autocontida com app, <code>node_modules</code>, Parquets ONS, migrações SQL, docs e <code>.env.example</code>.</li>
+            <li>Modelo <code>.env.example</code> com as variáveis obrigatórias e os ajustes de produção.</li>
           </ul>
-          <div class="files-list">scripts/build-dist.js · .env.example · .env.production.example · docs/DEPLOY.md · docs/PLANO_MIGRACAO_PRODUCAO.md</div>
+          <div class="files-list">scripts/build-dist.js · .env.example · docs/DEPLOY.md · docs/PLANO_MIGRACAO_PRODUCAO.md</div>
         </article>
 
         <article class="change-card" data-category="seguranca">
@@ -973,7 +973,7 @@
           <div class="phase-tag"><span>Fase 1</span>Pacote</div>
           <div>
             <h3>Implantar pasta <code>dist/</code> e revisar <code>.env</code> de produção</h3>
-            <p style="margin:4px 0 0;">Copiar o conteúdo integral de <code>dist/</code> para o servidor. Revisar <code>.env</code> com base em <code>.env.production.example</code>: <code>SQL_DATABASE=Engenharia</code>, <code>SQL_ENCRYPT</code>/<code>SQL_TRUST_SERVER_CERTIFICATE</code> conforme certificado SQL, <code>NODE_ENV=production</code>, <code>AZURE_REDIRECT_URI=https://.../blank.html</code>, <code>ENG_SESSION_COOKIE_SECURE=true</code>, <code>ENG_SESSION_SECRET</code> forte e permissão de escrita em <code>data/ons/</code>.</p>
+            <p style="margin:4px 0 0;">Copiar o conteúdo integral de <code>dist/</code> para o servidor. Revisar <code>.env</code> com base em <code>.env.example</code>: <code>SQL_DATABASE=Engenharia</code>, <code>SQL_ENCRYPT</code>/<code>SQL_TRUST_SERVER_CERTIFICATE</code> conforme certificado SQL, <code>NODE_ENV=production</code>, <code>AZURE_REDIRECT_URI=https://.../blank.html</code>, <code>ENG_SESSION_COOKIE_SECURE=true</code>, <code>ENG_SESSION_SECRET</code> forte e permissão de escrita em <code>data/ons/</code>.</p>
           </div>
         </div>
 

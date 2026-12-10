@@ -1,9 +1,10 @@
 import { fetchWithRetry } from './http.js';
-import { bindGlobalModalEnterConfirm } from './ui-feedback.mjs?v=20261207-3';
+import { bindGlobalModalEnterConfirm } from './ui-feedback.mjs?v=20261210-1';
 
 let currentUser = null;
 /** Consulta a fotografia da sessão; o servidor revalida permissões a cada operação. */
 export function canAccess(application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
+  if (application === 'ENGENHARIA' && module === 'LAKEHOUSE' && !currentUser?.access?.lakehouseOwner) return false;
   if (currentUser?.admin) return true;
   const rows = currentUser?.access?.permissions || [];
   if (permission !== 'VISUALIZAR') {
@@ -12,7 +13,8 @@ export function canAccess(application, permission = 'VISUALIZAR', plantId = null
       canAccess(application, 'VISUALIZAR', row.plantId, row.module));
   }
   return rows.some(row => row.application === application && row.permission === 'VISUALIZAR' &&
-    (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId)));
+    (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId)) &&
+    (row.application !== 'ENGENHARIA' || row.module !== 'LAKEHOUSE' || currentUser.access.lakehouseOwner));
 }
 const NAV_APPLICATIONS = [
   ['a[href^="/planning.html"],a[href^="/availability.html"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
@@ -30,7 +32,7 @@ const NAV_APPLICATIONS = [
 function syncNavSectionsVisibility() {
   document.querySelectorAll('.nav-section').forEach((section) => {
     const items = section.querySelectorAll('.nav-item');
-    if (items.length) section.hidden = Array.from(items).every((el) => el.hidden);
+    section.hidden = [...items].every((item) => item.hidden || item.closest('.sim-nav-group[hidden]'));
   });
 }
 
@@ -96,57 +98,37 @@ async function updateUserPhoto(user) {
   }
 }
 
-/** Vincula os botões de expansão dos submenus (Simulador FID e Lakehouse) na barra lateral. */
-function bindSimNavSubmenus() {
-  document.querySelectorAll('[data-sim-submenu-toggle]').forEach((toggle) => {
-    if (toggle.dataset.simBound === '1') return;
-    toggle.dataset.simBound = '1';
-    const targetId = toggle.getAttribute('aria-controls');
-    const submenu = targetId ? document.getElementById(targetId) : null;
-    if (!submenu) return;
-    toggle.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const willOpen = submenu.hidden;
-      submenu.hidden = !willOpen;
-      toggle.setAttribute('aria-expanded', String(willOpen));
-      if (willOpen && window.innerWidth > 720 && window.innerWidth <= 1080) {
-        const rect = toggle.getBoundingClientRect();
-        submenu.style.setProperty('--sim-submenu-top', `${Math.min(Math.round(rect.top), Math.max(12, window.innerHeight - 140))}px`);
-      }
-    });
-  });
-}
-
 /** Consulta a sessão HttpOnly e atualiza os elementos de usuário presentes na tela. */
-export async function initializeAuthenticatedPage() {
+export async function initializeAuthenticatedPage(user = null) {
   NAV_APPLICATIONS.forEach(([selector]) => document.querySelectorAll(selector).forEach(element => { element.hidden = true; }));
   document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element => { element.hidden = true; });
   syncNavSectionsVisibility();
-  bindSimNavSubmenus();
   bindGlobalModalEnterConfirm();
-  const response = await fetchWithRetry('/api/auth/session', {
-    headers: { Accept: 'application/json' },
-    credentials: 'same-origin'
-  });
-  const session = await response.json().catch(() => ({ authenticated: false }));
-  if (!response.ok || !session.authenticated || !session.user) {
-    redirectToLogin();
-    throw new Error('Sessão ausente ou expirada.');
+  if (!user) {
+    const response = await fetchWithRetry('/api/auth/session', {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin'
+    });
+    const session = await response.json().catch(() => ({ authenticated: false }));
+    if (!response.ok || !session.authenticated || !session.user) {
+      redirectToLogin();
+      throw new Error('Sessão ausente ou expirada.');
+    }
+    user = session.user;
   }
-  currentUser = session.user;
-  void updateUserPhoto(session.user);
+  currentUser = user;
+  void updateUserPhoto(user);
   applyAccessVisibility();
 
-  const displayName = session.user.name || session.user.email || 'Usuário';
+  const displayName = user.name || user.email || 'Usuário';
   document.querySelectorAll('#username, [data-auth-user-name]').forEach((element) => {
     element.textContent = displayName;
     element.title = displayName;
   });
   document.querySelectorAll('[data-auth-user-email]').forEach((element) => {
-    element.textContent = session.user.email || '';
+    element.textContent = user.email || '';
   });
-  document.documentElement.dataset.userAdmin = String(Boolean(session.user.admin));
+  document.documentElement.dataset.userAdmin = String(Boolean(user.admin));
 
   document.querySelectorAll('#logout-button, [data-auth-logout]').forEach((button) => {
     button.addEventListener('click', async (event) => {
@@ -166,5 +148,5 @@ export async function initializeAuthenticatedPage() {
     });
   });
 
-  return session.user;
+  return user;
 }

@@ -1,77 +1,231 @@
 .forecast-cards {
   display: grid;
-  gap: 26px;
+  gap: 20px;
 }
 .forecast-card {
+  height: auto;
   overflow: hidden;
-  border-top: 3px solid var(--color-primary);
 }
 .forecast-card .planning-panel-header {
-  padding: 18px;
+  padding: 16px 18px;
 }
 .forecast-card h2 {
-  margin: 6px 0 0;
-  font-size: 22px;
+  margin: 4px 0 0;
+  font-size: 20px;
 }
-.forecast-note,
+.forecast-year-form {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+}
+.forecast-year-field select {
+  min-width: 76px;
+}
 .forecast-status {
-  margin: 0 18px 14px;
+  margin: 12px 18px;
   color: var(--color-on-surface-variant);
   font:
     12px/1.6 Inter,
     sans-serif;
 }
-.forecast-table-wrap {
-  overflow-x: auto;
+.forecast-status:empty {
+  display: none;
 }
-.forecast-table {
-  width: 100%;
-  min-width: 1100px;
-  border-collapse: collapse;
-  font:
-    12px/1.5 Inter,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
+.forecast-table-pane[hidden] {
+  display: none;
 }
-.forecast-table th,
-.forecast-table td {
-  padding: 11px 10px;
-  text-align: right;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--color-outline-variant);
+.forecast-matrix-table {
+  --forecast-goal-header-opacity: 0.22;
+  --forecast-goal-row-opacity: 0.10;
 }
-.forecast-table th:first-child,
-.forecast-table td:first-child {
-  padding-left: 18px;
+[data-theme="dark"] .forecast-matrix-table {
+  --forecast-goal-header-opacity: 0.18;
+  --forecast-goal-row-opacity: 0.08;
 }
-.forecast-table th:last-child,
-.forecast-table td:last-child {
-  padding-right: 18px;
-}
-.forecast-table thead th {
-  color: var(--color-on-surface-variant);
-  background: var(--color-surface-container);
-  font-size: 10px;
-}
-.forecast-table th:first-child {
-  text-align: left;
-  position: sticky;
-  left: 0;
-  background: var(--color-surface-container-lowest);
-  z-index: 1;
-}
-.forecast-table .forecast-goal {
-  background: var(--color-surface-container);
-  color: var(--color-primary);
-}
-.forecast-table .forecast-first-goal {
+.forecast-matrix-table .forecast-first-goal {
   border-left: 2px solid var(--color-outline-variant);
 }
-.forecast-table tbody tr:hover td {
-  background: var(--color-surface-container);
+.forecast-matrix-table .forecast-goal {
+  font-weight: 600;
+  color: var(--forecast-goal-text);
 }
-.forecast-table caption {
-  text-align: left;
-  padding: 0 18px 12px;
+.forecast-matrix-table thead .forecast-goal {
+  background: rgb(var(--forecast-goal-rgb) / var(--forecast-goal-header-opacity));
+}
+.forecast-matrix-table tbody td.forecast-goal {
+  background: rgb(var(--forecast-goal-rgb) / var(--forecast-goal-row-opacity));
+}
+.forecast-matrix-table .forecast-goal-80 {
+  --forecast-goal-rgb: 227 168 105;
+  --forecast-goal-text: color-mix(in srgb, #9a5a1a 78%, var(--color-on-surface));
+}
+.forecast-matrix-table .forecast-goal-100 {
+  --forecast-goal-rgb: 107 154 196;
+  --forecast-goal-text: color-mix(in srgb, #245785 78%, var(--color-on-surface));
+}
+.forecast-matrix-table .forecast-goal-120 {
+  --forecast-goal-rgb: 123 182 152;
+  --forecast-goal-text: color-mix(in srgb, #1f6b47 78%, var(--color-on-surface));
+}
+[data-theme="dark"] .forecast-matrix-table .forecast-goal-80 {
+  --forecast-goal-rgb: 242 190 134;
+  --forecast-goal-text: #f4c694;
+}
+[data-theme="dark"] .forecast-matrix-table .forecast-goal-100 {
+  --forecast-goal-rgb: 138 184 230;
+  --forecast-goal-text: #a6ccf0;
+}
+[data-theme="dark"] .forecast-matrix-table .forecast-goal-120 {
+  --forecast-goal-rgb: 143 211 176;
+  --forecast-goal-text: #9eddbb;
+}
+.forecast-matrix-table .ps-col-total {
+  border-left: 1px solid var(--color-outline-variant);
+}
+.forecast-matrix-table tbody th {
+  position: static;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  border-bottom-color: color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+}
+.forecast-matrix-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+.forecast-matrix-table .ps-row-plant th {
+  background: color-mix(in srgb, var(--color-surface-container-low) 90%, transparent);
+}
+.forecast-matrix-table .ps-row-unit th:first-child {
+  padding-left: 42px;
+  font-weight: 500;
   color: var(--color-on-surface-variant);
+}
+.forecast-matrix-table .ps-row-unit td:not(.forecast-goal) {
+  color: var(--color-on-surface-variant);
+}
+.forecast-matrix-table tbody .forecast-row-ctg > * {
+  border-top: 2px solid var(--color-outline-variant);
+  font-weight: 700;
+}
+.forecast-matrix-table .forecast-row-ctg > :not(.forecast-goal) {
+  background: color-mix(in srgb, var(--color-surface-container) 92%, transparent);
+}
+.forecast-cards .ps-chart-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  height: 80vh;
+  height: 80dvh;
+  overflow: hidden;
+}
+.forecast-cards .ps-chart-panel .planning-panel-header {
+  padding: 16px 18px;
+}
+.forecast-chart-filter-button {
+  box-sizing: border-box;
+  max-width: min(300px, 100%);
+  min-width: 0;
+  cursor: pointer;
+}
+.forecast-chart-filter-button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.forecast-chart-filter-label {
+  flex: none;
+  color: var(--color-primary);
+}
+.forecast-chart-filter-value {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font: 600 11.5px/1.2 Inter, sans-serif;
+}
+.forecast-chart-filter-value::after {
+  content: "";
+  flex: none;
+  border: 4px solid transparent;
+  border-bottom: 0;
+  border-top-color: currentColor;
+}
+.forecast-chart-filter-value .forecast-chart-filter-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #000;
+  font-size: 13px;
+  letter-spacing: normal;
+}
+[data-theme="dark"] .forecast-chart-filter-value .forecast-chart-filter-summary {
+  color: var(--color-on-surface);
+}
+.forecast-chart-filter-count {
+  flex: none;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+.forecast-chart-filter-count:empty {
+  display: none;
+}
+.forecast-chart-filter {
+  --forecast-filter-width: min(248px, calc(100vw - 16px));
+  position: fixed;
+  inset: auto;
+  left: clamp(8px, var(--forecast-filter-left, 8px), calc(100% - var(--forecast-filter-width) - 8px));
+  box-sizing: border-box;
+  width: var(--forecast-filter-width);
+  margin: 0;
+  padding: 6px 10px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  box-shadow: 0 8px 22px var(--color-shadow);
+  color: var(--color-on-surface);
+  font: 500 12px/1.3 Inter, sans-serif;
+}
+.forecast-chart-filter fieldset {
+  min-width: 0;
+  margin: 6px 0 0;
+  padding: 2px 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-outline-variant);
+}
+.forecast-chart-filter legend {
+  padding: 0 5px 0 0;
+  color: var(--color-on-surface-variant);
+  font-weight: 600;
+}
+.forecast-chart-filter label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.forecast-chart-filter label:hover,
+.forecast-chart-filter label:focus-within {
+  background: var(--color-surface-container-low);
+}
+.forecast-chart-filter label:has(input:checked) {
+  background: var(--color-surface-container);
+  font-weight: 700;
+}
+.forecast-chart-filter input {
+  margin: 0;
+  accent-color: var(--color-primary);
 }

@@ -15,92 +15,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261207-1" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261208-10" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-plan-simulator.js?v=20261208-10"></script>
+    <script type="module" src="/js/sidebar.mjs?v=1"></script>
+    <script type="module" src="/js/fid-plan-simulator.js?v=20261210-sidebar"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
-      <aside class="sidebar executive-sidebar" id="sidebar">
-        <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
-        <nav class="side-nav" aria-label="Navegação principal">
-          <div class="nav-section">
-            <span class="nav-section-title">Visão Geral</span>
-            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
-            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
-          </div>
-          <div class="nav-section">
-            <span class="nav-section-title">Disponibilidade &amp; FID</span>
-            <a class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
-            <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
-            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
-            <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-            <div class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent is-branch-active" href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="true" aria-controls="sim-nav-submenu" title="Recolher ou expandir páginas do Simulador FID" aria-label="Recolher ou expandir páginas do Simulador FID"><i class="sim-nav-chevron" data-local-icon="chevron-down"></i></button>
-              </div>
-              <div class="sim-submenu" id="sim-nav-submenu">
-                <a class="sim-submenu-link" href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
-                <a class="sim-submenu-link" href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
-                <a class="sim-submenu-link active" aria-current="page" href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
-              </div>
-            </div>
-            <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
-          </div>
-          <div class="nav-section">
-            <span class="nav-section-title">Engenharia</span>
-            <a class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
-            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
-                  ><i data-local-icon="workflow"></i><span>Lakehouse</span></a
-                >
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="lakehouse-nav-submenu" title="Expandir subpáginas do Lakehouse" aria-label="Expandir subpáginas do Lakehouse">
-                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
-                </button>
-              </div>
-              <div class="sim-submenu" id="lakehouse-nav-submenu" hidden>
-                <a hidden class="sim-submenu-link" href="/lakehouse-health.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="SAUDE_PI_MDM"><i data-local-icon="circle-check-big"></i><span>Saúde PI &amp; MDM</span></a>
-                <a class="sim-submenu-link" href="/lakehouse-analysis.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estática</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-data.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="cpu"></i><span>Lakehouse &amp; Dados</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-api.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="file-text"></i><span>API de leitura</span></a>
-              </div>
-            </div>
-          </div>
-        </nav>
-        <div class="sidebar-theme-footer">
-          <div class="sidebar-meta-row" title="Base ONS">
-            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="ps-ons-base">—</strong></span>
-            <button class="sidebar-icon-btn" id="ps-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
-          </div>
-          <div class="sidebar-user-row">
-            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
-            <span id="username" class="sidebar-user-name">Usuário</span>
-          </div>
-          <div class="sidebar-utility-bar">
-            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
-              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-            </button>
-            <div class="sidebar-utility-actions">
-              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
-              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
-            </div>
-          </div>
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="ps-ons-base">—</strong></span>
+          <button class="sidebar-icon-btn" id="ps-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
         </div>
       </aside>
 
       <main class="planning-main">
         <header class="planning-header ps-header">
-          <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
             <span>SIMULADOR FID · VISÃO INTEGRADA DE PLANO E POLOS</span>
             <div class="sim-heading-row">
@@ -273,170 +211,6 @@
                   <tbody id="ps-horimetro-tbody"></tbody>
                 </table>
               </div>
-            </section>
-
-            <section class="planning-panel ps-section-panel" id="ps-matrix-card" aria-label="Quadros mensais do ano selecionado">
-              <div class="planning-panel-header ps-panel-header-wrap ps-chart-header">
-                <div>
-                  <span id="ps-matrix-eyebrow">INDISPONIBILIDADE PROGRAMADA POR MÊS</span>
-                  <h2 id="ps-matrix-title">Horas de Desligamento Programado (HDP)</h2>
-                </div>
-                <div class="ps-chart-toolbar">
-                  <div class="sim-segmented" id="ps-matrix-tab" role="tablist" aria-label="Selecionar quadro mensal">
-                    <button type="button" class="sim-seg is-active" data-matrix-tab="hdp" role="tab" aria-selected="true">HDP</button>
-                    <button type="button" class="sim-seg" data-matrix-tab="hdf" role="tab" aria-selected="false">HDF</button>
-                    <button type="button" class="sim-seg" data-matrix-tab="id" role="tab" aria-selected="false">Projeção ID</button>
-                    <button type="button" class="sim-seg" data-matrix-tab="fid" role="tab" aria-selected="false">Projeção FID</button>
-                    <button type="button" class="sim-seg" id="ps-tab-targets" data-matrix-tab="targets" role="tab" aria-selected="false" aria-controls="ps-panel-targets">Metas CTG</button>
-                  </div>
-                  <div class="sim-panel-actions ps-matrix-tree-actions" id="ps-matrix-tree-actions">
-                    <button type="button" class="sim-btn-mini" id="btn-ps-matrix-expand">Expandir UGs</button>
-                    <button type="button" class="sim-btn-mini" id="btn-ps-matrix-collapse">Recolher UGs</button>
-                  </div>
-                  <span class="sim-pill" id="ps-id-badge" hidden>—</span>
-                  <span class="sim-pill" id="ps-fid-badge" hidden>Risco MRA quando FID &lt; 1,0000</span>
-                  <button type="button" class="sim-btn-mini ps-btn-png" id="btn-ps-matrix-png" title="Baixar quadro mensal exibido como imagem PNG">
-                    <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 12.5v1h11v-1"/></svg>
-                    <span>Baixar PNG</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="ps-matrix-pane" id="ps-panel-hdp" role="tabpanel">
-                <div class="sim-table-wrap ps-matrix-wrap">
-                  <table class="sim-table ps-table ps-matrix-table ps-table-hdp">
-                    <thead>
-                      <tr>
-                        <th>Ano / UHE / UG</th>
-                        <th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
-                        <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th>
-                        <th>Total ano</th>
-                      </tr>
-                    </thead>
-                    <tbody id="ps-hdp-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div class="ps-matrix-pane" id="ps-panel-hdf" role="tabpanel" hidden>
-                <div class="sim-table-wrap ps-matrix-wrap">
-                  <table class="sim-table ps-table ps-matrix-table ps-table-hdf">
-                    <thead>
-                      <tr>
-                        <th>Ano / UHE / UG</th>
-                        <th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
-                        <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th>
-                        <th>Total ano</th>
-                      </tr>
-                    </thead>
-                    <tbody id="ps-hdf-tbody"></tbody>
-                  </table>
-                </div>
-                <details class="ps-hdf-memory" open>
-                  <summary>Memória de cálculo regulatória: HDF = TEIFa × HP (piso mínimo de 48 horas/ano por UHE)</summary>
-                  <div class="sim-table-wrap">
-                    <table class="sim-table ps-table ps-memory-table">
-                      <thead>
-                        <tr>
-                          <th>Usina</th>
-                          <th>Nº UGs</th>
-                          <th>HP anual (dias × 24 × UGs)</th>
-                          <th>TEIFa consolidada (base ONS)</th>
-                          <th>HDF calculado (h)</th>
-                          <th>HDF ajustado (h)</th>
-                          <th>Origem aplicada</th>
-                        </tr>
-                      </thead>
-                      <tbody id="ps-hdf-memory-tbody"></tbody>
-                    </table>
-                  </div>
-                </details>
-              </div>
-
-              <div class="ps-matrix-pane" id="ps-panel-id" role="tabpanel" hidden>
-                <div class="sim-table-wrap ps-matrix-wrap">
-                  <table class="sim-table ps-table ps-matrix-table ps-table-id">
-                    <thead>
-                      <tr>
-                        <th>Usina</th>
-                        <th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
-                        <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th>
-                      </tr>
-                    </thead>
-                    <tbody id="ps-id-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div class="ps-matrix-pane" id="ps-panel-fid" role="tabpanel" hidden>
-                <div class="sim-table-wrap ps-matrix-wrap">
-                  <table class="sim-table ps-table ps-matrix-table ps-table-fid">
-                    <thead>
-                      <tr>
-                        <th>Usina</th>
-                        <th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
-                        <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th>
-                      </tr>
-                    </thead>
-                    <tbody id="ps-fid-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div class="ps-matrix-pane" id="ps-panel-targets" role="tabpanel" aria-labelledby="ps-tab-targets" hidden>
-                <div class="sim-table-wrap ps-matrix-wrap">
-                  <table class="sim-table ps-table ps-matrix-table ps-table-targets">
-                    <thead>
-                      <tr>
-                        <th scope="col">UHE / Meta</th>
-                        <th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
-                        <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th>
-                      </tr>
-                    </thead>
-                    <tbody id="ps-targets-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-
-            <section class="planning-panel ps-section-panel ps-chart-panel" aria-label="Gráficos de disponibilidade e margem">
-              <div class="planning-panel-header ps-panel-header-wrap">
-                <div>
-                  <span id="ps-chart-eyebrow">MARGEM DE SEGURANÇA EM MESES (ID% E MESES ATÉ FID = 1)</span>
-                  <h2 id="ps-chart-title">Tempo para FID = 1</h2>
-                </div>
-                <div class="sim-panel-actions ps-chart-controls">
-                  <div class="sim-segmented" id="ps-chart-mode" role="group" aria-label="Visualização do gráfico">
-                    <button type="button" class="sim-seg is-active" data-chart-mode="fid1">Tempo para FID = 1</button>
-                    <button type="button" class="sim-seg" data-chart-mode="taxas">TEIFa &amp; TEIP</button>
-                    <button type="button" class="sim-seg" data-chart-mode="fluxo">Entrada / Saída (60m)</button>
-                    <button type="button" class="sim-seg" data-chart-mode="targets">Metas CTG</button>
-                  </div>
-                  <label class="ps-chart-field" id="ps-chart-plant-wrap" hidden>
-                    <span>UHE</span>
-                    <select id="ps-chart-plant-select" aria-label="Usina exibida no gráfico"></select>
-                  </label>
-                  <div class="sim-segmented" id="ps-chart-granularity" role="group" aria-label="Periodicidade do gráfico">
-                    <button type="button" class="sim-seg is-active" data-granularity="annual">Dezembro (anual)</button>
-                    <button type="button" class="sim-seg" data-granularity="monthly">Mensal (ano)</button>
-                  </div>
-                  <label class="ps-chart-field" id="ps-chart-horizon-wrap">
-                    <span>Horizonte</span>
-                    <select id="ps-chart-end-year">
-                      <option value="2030">Até Dez/2030</option>
-                      <option value="2031">Até Dez/2031</option>
-                      <option value="2032" selected>Até Dez/2032</option>
-                      <option value="2034">Até Dez/2034</option>
-                      <option value="2036">Até Dez/2036</option>
-                    </select>
-                  </label>
-                  <label class="ps-inline-check" id="ps-chart-labels-wrap">
-                    <input type="checkbox" id="ps-chart-labels" checked />
-                    <span>Rótulos (ID% / meses)</span>
-                  </label>
-                </div>
-              </div>
-              <div id="ps-chart-fid1" class="sim-chart sim-chart-tall" role="img" aria-labelledby="ps-chart-title"></div>
             </section>
           </div>
         </section>

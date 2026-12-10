@@ -47,6 +47,7 @@ const {
   updatePlanning,
   changePlanningState
 } = require('../repositories/planningRepository');
+const { getPlanningCascade } = require('../repositories/planningCascadeRepository');
 const {
   listAssetCatalogs,
   listAssetTreeLevel,
@@ -661,7 +662,7 @@ async function getExecutiveDashboard(complexName = '') {
     listPeriodSummary(selectedComplex),
     listExecutiveLastUpdate(selectedComplex)
   ]);
-  const { annualAvailability, kpis, ctgKpis } = kpiData;
+  const { annualAvailability, kpis, ctgKpis, teifaTeipHistory } = kpiData;
   const contextualKpis = kpis.map((kpi, index) => ({
     ...kpi,
     ...(ctgKpis?.[index] ? {
@@ -688,6 +689,7 @@ async function getExecutiveDashboard(complexName = '') {
     },
     availabilityHistory: annualAvailability.history,
     fidHistory: annualAvailability.fidHistory,
+    teifaTeipHistory,
     outageHistory,
     summary
   };
@@ -711,7 +713,7 @@ async function handleApiRequest(request, response, url, sendJson) {
       : /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
         : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
           : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
-            : (url.pathname === '/api/forecast' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
+            : (url.pathname === '/api/forecast' || url.pathname === '/api/forecast/chart-data' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
   const moduleCode = isFidRoute ? FID_MODULE : isFatorUgRoute ? FATOR_UG_MODULE : 'GERAL';
   let access = null;
   if (application) {
@@ -764,6 +766,21 @@ async function handleApiRequest(request, response, url, sendJson) {
   }
   if (url.pathname.startsWith('/api/settings/')) {
     return handleSettingsRequest(request, response, url, sendJson);
+  }
+
+  if (url.pathname === '/api/planning/cascade') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'O gráfico de cascata aceita apenas GET.' });
+      return true;
+    }
+    const data = await getPlanningCascade({
+      allowedPlantIds: allowedPlants(access, application),
+      plantIds: url.searchParams.getAll('plant'),
+      year: url.searchParams.get('year'),
+      endYear: url.searchParams.get('endYear')
+    });
+    sendJson(response, 200, data);
+    return true;
   }
 
   const planningStateMatch = url.pathname.match(/^\/api\/planning\/(\d+)\/state$/);
@@ -842,6 +859,16 @@ async function handleApiRequest(request, response, url, sendJson) {
     const payload = await readJsonBody(request);
     const result = await applyMppScheduleToPlanning(payload, request.auth, allowedPlants(access, application, 'EDITAR'));
     sendJson(response, 201, result);
+    return true;
+  }
+
+  if (url.pathname === '/api/forecast/chart-data') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta dos gráficos do Forecast aceita apenas GET.' });
+      return true;
+    }
+    const data = await getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application), includeSager: false });
+    sendJson(response, 200, data, { cacheable: true });
     return true;
   }
 

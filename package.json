@@ -32,6 +32,7 @@
     "db:migrate:access-groups": "node backend/scripts/runAccessGroupMigration.js",
     "db:rollback:access-groups": "node backend/scripts/runAccessGroupMigration.js --rollback",
     "db:migrate:planning-permissions": "node backend/scripts/runPlanningPermissionsMigration.js",
+    "db:migrate:partial-schedule": "node backend/scripts/runPartialScheduleMigration.js",
     "db:migrate:lakehouse": "node backend/scripts/runLakehouseAccessMigration.js",
     "db:migrate:engenharia": "node backend/scripts/runEngenhariaAccessMigration.js",
     "lakehouse:setup": "powershell -ExecutionPolicy Bypass -File lakehouse/scripts/setup-native-windows.ps1",

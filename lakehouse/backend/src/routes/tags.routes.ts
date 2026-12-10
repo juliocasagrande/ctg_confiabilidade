@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { isDuplicateLakehouseKey } from '../db/engineeringSql';
 import {
   AuthenticatedRequest,
   requireAuth,
@@ -53,7 +54,7 @@ tagsRouter.post('/', requireAuth, requireCatalogManage, async (req: Authenticate
     const created = await createTag(parsed.data, req.user?.username || 'WEB_USER');
     return res.status(201).json(created);
   } catch (err: unknown) {
-    if ((err as { code?: string })?.code === '23505') {
+    if (isDuplicateLakehouseKey(err)) {
       return res.status(409).json({ error: 'Tag já cadastrada com este ID.' });
     }
     return sendInternalError(res, 'POST /api/tags', err);

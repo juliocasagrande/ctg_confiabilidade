@@ -198,3 +198,72 @@ test('normalizarEventoSql e agregarManutencoesMensal preservam horas fracionaria
   assert.equal(mensal[0].hdp_programado, 0);
   assert.equal(mensal[0].horas_brutas, 6.607955);
 });
+
+test('agregarManutencoesMensal respeita horarios exatos em eventos encadeados (Jurumirim Nov/Dez 2026 sem HS residual)', () => {
+  const ev1 = normalizarEventoSql({
+    PLAN_ID: 383, UHE_ID: 12, UHE: 'JUR', UG_ID: 121, UG: 'UG-01', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GIM', TIPO: 'MPP2', STATUS: 'Programado', PLANO: 'Sim',
+    INICIO: new Date('2026-10-24T08:00:00.000Z'),
+    TERMINO: new Date('2026-11-03T08:00:00.000Z'),
+    DURACAO_DIAS: 10, EXPURGO_HORAS: 0, RETORNO_DIARIO: ''
+  });
+  const ev2 = normalizarEventoSql({
+    PLAN_ID: 11361, UHE_ID: 12, UHE: 'JUR', UG_ID: 121, UG: 'UG-01', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GIM', TIPO: 'MPP2', STATUS: 'Programado', PLANO: 'Sim',
+    INICIO: new Date('2026-11-03T08:00:00.000Z'),
+    TERMINO: new Date('2026-12-09T20:00:00.000Z'),
+    DURACAO_DIAS: 36.5, EXPURGO_HORAS: 876, RETORNO_DIARIO: ''
+  });
+  const ev3 = normalizarEventoSql({
+    PLAN_ID: 11360, UHE_ID: 12, UHE: 'JUR', UG_ID: 121, UG: 'UG-01', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GIM', TIPO: 'MPP2', STATUS: 'Programado', PLANO: 'Sim',
+    INICIO: new Date('2026-12-09T20:00:00.000Z'),
+    TERMINO: new Date('2026-12-17T16:30:00.000Z'),
+    DURACAO_DIAS: 188.5 / 24, EXPURGO_HORAS: 0, RETORNO_DIARIO: ''
+  });
+
+  assert.equal(ev1.data_inicio, '2026-10-24');
+  assert.equal(ev1.data_inicio_ts, '2026-10-24T08:00:00.000Z');
+  assert.equal(ev1.data_fim_ts, '2026-11-03T08:00:00.000Z');
+
+  const mensal = agregarManutencoesMensal([ev1, ev2, ev3]);
+  const out = mensal.find((m) => m.mes === '2026-10-01');
+  const nov = mensal.find((m) => m.mes === '2026-11-01');
+  const dez = mensal.find((m) => m.mes === '2026-12-01');
+
+  assert.equal(out.hdp_programado, 184);
+  assert.equal(out.hrd_expurgado, 0);
+
+  // Novembro: 01..02 (48h) + 03 00:00-08:00 (8h) = 56h HDP; 03 08:00-24:00 (16h) + 04..30 (648h) = 664h HRD; total = 720h (HS = 0)
+  assert.equal(nov.hdp_programado, 56);
+  assert.equal(nov.hrd_expurgado, 664);
+  assert.equal(nov.horas_brutas, 720);
+
+  // Dezembro: 01..08 (192h) + 09 00:00-20:00 (20h) = 212h HRD; 09 20:00-24:00 (4h) + 10..16 (168h) + 17 00:00-16:30 (16.5h) = 188.5h HDP
+  assert.equal(dez.hrd_expurgado, 212);
+  assert.equal(dez.hdp_programado, 188.5);
+  assert.equal(dez.horas_brutas, 400.5);
+});
+
+test('agregarManutencoesMensal aplica precedencia HDCE > HRD > HDP apenas na intersecao de horarios do mesmo dia', () => {
+  const evHdp = normalizarEventoSql({
+    PLAN_ID: 2001, UHE_ID: 12, UHE: 'JUR', UG_ID: 121, UG: 'UG-01', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GUM', TIPO: 'MPP2', STATUS: 'Programado', PLANO: 'Sim',
+    INICIO: '2026-11-03T00:00:00.000Z',
+    TERMINO: '2026-11-03T12:00:00.000Z',
+    EXPURGO_HORAS: 0, RETORNO_DIARIO: ''
+  });
+  const evHrd = normalizarEventoSql({
+    PLAN_ID: 2002, UHE_ID: 12, UHE: 'JUR', UG_ID: 121, UG: 'UG-01', 'UG PRINCIPAL': 'Sim',
+    CLASSIFICACAO: 'GIS', TIPO: 'MPP2', STATUS: 'Programado', PLANO: 'Sim',
+    INICIO: '2026-11-03T08:00:00.000Z',
+    TERMINO: '2026-11-03T20:00:00.000Z',
+    EXPURGO_HORAS: 0, RETORNO_DIARIO: ''
+  });
+  const mensal = agregarManutencoesMensal([evHdp, evHrd]);
+  assert.equal(mensal.length, 1);
+  // [00:00, 08:00) = 8h HDP; [08:00, 20:00) = 12h HRD (sobrescreve 08:00-12:00); total = 20h
+  assert.equal(mensal[0].hdp_programado, 8);
+  assert.equal(mensal[0].hrd_expurgado, 12);
+  assert.equal(mensal[0].horas_brutas, 20);
+});

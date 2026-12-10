@@ -8,7 +8,6 @@ const entries = [
   'package.json',
   'package-lock.json',
   '.env.example',
-  '.env.production.example',
   'backend',
   'public',
   'docs',

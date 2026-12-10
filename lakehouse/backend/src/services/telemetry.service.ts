@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { DuckBusyError, escapeSqlLiteral, runDuckQuery } from '../db/duckdb';
+import { queryEngineeringSql, usesEngineeringSql } from '../db/engineeringSql';
 import { storageUri } from '../db/storage';
 import { pgPool } from '../db/postgres';
 import { resolveExportFiles } from './telemetry-parquet';
@@ -203,6 +204,21 @@ async function loadTagFallbackRows(tagIds: string[]): Promise<Map<string, TagFal
   const out = new Map<string, TagFallbackRow>();
   if (tagIds.length === 0) return out;
   try {
+    if (usesEngineeringSql()) {
+      const rows = await queryEngineeringSql<TagFallbackRow>(`
+        SELECT t.TAG_ID AS tag_id, t.TAG_TYPE AS tag_type, t.LOWER_LIMIT AS lower_limit,
+               t.UPPER_LIMIT AS upper_limit, t.ENABLED AS enabled, l.VALUE AS value,
+               l.QUALITY_CODE AS quality_code, l.EVENT_TIME_UTC AS event_time_utc,
+               u.PLANT_ID AS plant_id, u.UNIT_ID AS unit_id
+        FROM dbo.ENG_LAKEHOUSE_TAGS t
+        LEFT JOIN dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l ON l.TAG_ID = t.TAG_ID
+        LEFT JOIN dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e ON e.EQUIPMENT_ID = t.EQUIPMENT_ID
+        LEFT JOIN dbo.ENG_LAKEHOUSE_UNIDADES u ON u.UNIT_ID = e.UNIT_ID
+        WHERE t.TAG_ID IN (SELECT [value] COLLATE Latin1_General_100_BIN2 FROM OPENJSON(@tagIds))
+      `, { tagIds: JSON.stringify(tagIds) });
+      for (const row of rows) out.set(row.tag_id, row);
+      return out;
+    }
     const pgRes = await pgPool.query(
       `SELECT
          t.tag_id, t.tag_type, t.lower_limit, t.upper_limit, t.enabled,
@@ -402,6 +418,17 @@ export async function exportTelemetryRange(params: {
 }
 
 export async function getLatestTelemetrySnapshot(sinceUtc?: Date) {
+  if (usesEngineeringSql()) {
+    return queryEngineeringSql(`
+      SELECT l.TAG_ID AS tag_id, CONVERT(nvarchar(32), l.VALUE) AS value,
+             l.QUALITY_CODE AS quality_code, l.EVENT_TIME_UTC AS event_time_utc
+      FROM dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l
+      JOIN dbo.ENG_LAKEHOUSE_TAGS t ON t.TAG_ID = l.TAG_ID
+      WHERE t.ENABLED = 1
+        AND (@sinceUtc IS NULL OR l.UPDATED_AT >= CONVERT(datetimeoffset(6), @sinceUtc, 127))
+      ORDER BY l.TAG_ID
+    `, { sinceUtc: sinceUtc?.toISOString() ?? null });
+  }
   if (sinceUtc) {
     const result = await pgPool.query(
       `SELECT l.tag_id, l.value, l.quality_code, l.event_time_utc
@@ -423,8 +450,46 @@ export async function getLatestTelemetrySnapshot(sinceUtc?: Date) {
   return result.rows;
 }
 
-export async function getPointHealthDetails(tagId: string): Promise<PointHealthDetailResponse | null> {
-  const res = await pgPool.query(
+type PointHealthRow = Pick<PointHealthDetailResponse,
+  'tag_id' | 'description' | 'source_system' | 'source_node_id' | 'tag_type' | 'engineering_unit'
+  | 'aggregation_mode' | 'enabled' | 'pi_scan' | 'pi_archiving' | 'pi_pointsource'
+  | 'pi_excmax_sec' | 'sampling_interval_ms' | 'exclusion_reason'
+> & {
+  equipment_id: string | null;
+  equipment_name: string | null;
+  plant_id: string | null;
+  plant_name: string | null;
+  unit_id: string | null;
+  unit_name: string | null;
+  quality_code: number | null;
+  latest_value: number | string | null;
+  latest_timestamp: Date | string | null;
+  lower_limit: number | null;
+  upper_limit: number | null;
+};
+
+async function readPointHealthRow(tagId: string): Promise<PointHealthRow | undefined> {
+  if (usesEngineeringSql()) {
+    const rows = await queryEngineeringSql<PointHealthRow>(`
+      SELECT t.TAG_ID AS tag_id, t.DESCRIPTION AS description, t.SOURCE_SYSTEM AS source_system,
+             t.SOURCE_NODE_ID AS source_node_id, t.TAG_TYPE AS tag_type, t.ENGINEERING_UNIT AS engineering_unit,
+             COALESCE(t.AGGREGATION_MODE, 'AVG') AS aggregation_mode, t.ENABLED AS enabled,
+             t.LOWER_LIMIT AS lower_limit, t.UPPER_LIMIT AS upper_limit, t.SAMPLING_INTERVAL_MS AS sampling_interval_ms,
+             t.PI_SCAN AS pi_scan, t.PI_ARCHIVING AS pi_archiving, t.PI_POINTSOURCE AS pi_pointsource,
+             t.PI_EXCMAX_SEC AS pi_excmax_sec, t.EXCLUSION_REASON AS exclusion_reason,
+             e.EQUIPMENT_ID AS equipment_id, e.NAME AS equipment_name, u.UNIT_ID AS unit_id, u.NAME AS unit_name,
+             p.PLANT_ID AS plant_id, p.NAME AS plant_name, l.VALUE AS latest_value,
+             l.QUALITY_CODE AS quality_code, l.EVENT_TIME_UTC AS latest_timestamp
+      FROM dbo.ENG_LAKEHOUSE_TAGS t
+      LEFT JOIN dbo.ENG_LAKEHOUSE_EQUIPAMENTOS e ON e.EQUIPMENT_ID = t.EQUIPMENT_ID
+      LEFT JOIN dbo.ENG_LAKEHOUSE_UNIDADES u ON u.UNIT_ID = e.UNIT_ID
+      LEFT JOIN dbo.ENG_LAKEHOUSE_USINAS p ON p.PLANT_ID = u.PLANT_ID
+      LEFT JOIN dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l ON l.TAG_ID = t.TAG_ID
+      WHERE t.TAG_ID = @tagId AND t.ENABLED = 1
+    `, { tagId });
+    return rows[0];
+  }
+  const res = await pgPool.query<PointHealthRow>(
     `SELECT
        t.tag_id, t.description, t.source_system, t.source_node_id,
        t.tag_type, t.engineering_unit, COALESCE(t.aggregation_mode, 'AVG') AS aggregation_mode,
@@ -443,8 +508,12 @@ export async function getPointHealthDetails(tagId: string): Promise<PointHealthD
     [tagId]
   );
 
-  if (res.rows.length === 0) return null;
-  const r = res.rows[0];
+  return res.rows[0];
+}
+
+export async function getPointHealthDetails(tagId: string): Promise<PointHealthDetailResponse | null> {
+  const r = await readPointHealthRow(tagId);
+  if (!r) return null;
 
   const qCode = r.quality_code !== null && r.quality_code !== undefined ? Number(r.quality_code) : 0;
   const enabled = Boolean(r.enabled);
@@ -630,15 +699,22 @@ export async function getPointHealthDetails(tagId: string): Promise<PointHealthD
 
   // Inclui auditoria de configuração se houver
   try {
-    const auditRes = await pgPool.query(
-      `SELECT changed_by, changed_at
-       FROM tag_config_audit
-       WHERE tag_id = $1
-       ORDER BY changed_at DESC
-       LIMIT 2`,
-      [tagId]
-    );
-    for (const a of auditRes.rows) {
+    const auditRows = usesEngineeringSql()
+      ? await queryEngineeringSql(`
+          SELECT TOP (2) CHANGED_BY AS changed_by, CHANGED_AT AS changed_at
+          FROM dbo.ENG_LAKEHOUSE_TAGS_AUDITORIA
+          WHERE TAG_ID = @tagId
+          ORDER BY CHANGED_AT DESC
+        `, { tagId })
+      : (await pgPool.query(
+          `SELECT changed_by, changed_at
+           FROM tag_config_audit
+           WHERE tag_id = $1
+           ORDER BY changed_at DESC
+           LIMIT 2`,
+          [tagId]
+        )).rows;
+    for (const a of auditRows) {
       incidents.push({
         timestamp: a.changed_at instanceof Date ? a.changed_at.toISOString() : String(a.changed_at),
         status: 'CONFIG',

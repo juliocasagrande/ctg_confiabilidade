@@ -494,6 +494,8 @@ const ANNUAL_PROJECTION_SQL = `
   `;
 
 function mapAnnualAvailability(rows, complexName = null) {
+  const isCtg = (row) => Number(row.id) === 0
+    || String(row.acronym || '').trim().toUpperCase() === 'CTG';
   const availabilityRows = rows.filter((row) => nullableNumber(row.decemberIndex) !== null);
   const allItems = availabilityRows.map((row) => ({
     order: Number(row.sortOrder) || 0,
@@ -508,7 +510,7 @@ function mapAnnualAvailability(rows, complexName = null) {
       goal100: toPercentage(row.goal100),
       goal120: toPercentage(row.goal120)
     },
-    isCtg: Number(row.id) === 0 || String(row.acronym || '').trim().toUpperCase() === 'CTG'
+    isCtg: isCtg(row)
   }));
   const items = complexName
     ? allItems.filter((item) => item.isCtg || item.complexName === complexName)
@@ -521,13 +523,13 @@ function mapAnnualAvailability(rows, complexName = null) {
     ['jul', 'julyIndex'], ['ago', 'augustIndex'], ['set', 'septemberIndex'],
     ['out', 'octoberIndex'], ['nov', 'novemberIndex'], ['dez', 'decemberIndex']
   ];
-  const buildHistory = (rows, fields, goalFields, normalize) => {
-    const ctgRow = rows.find((row) => Number(row.id) === 0
-      || String(row.acronym || '').trim().toUpperCase() === 'CTG');
+  const plantRows = rows.filter((row) => !isCtg(row)
+    && nullableNumber(row.id) > 0
+    && (!complexName || row.complexName === complexName));
+  const buildHistory = (aggregateRows, fields, goalFields, normalize) => {
+    const ctgRow = aggregateRows.find(isCtg);
     const selectedRows = complexName
-      ? rows.filter((row) => Number(row.id) !== 0
-        && String(row.acronym || '').trim().toUpperCase() !== 'CTG'
-        && row.complexName === complexName)
+      ? aggregateRows.filter((row) => !isCtg(row) && row.complexName === complexName)
       : [];
     const weightedValue = (field) => {
       const usableRows = selectedRows.filter((row) => nullableNumber(row[field]) !== null && nullableNumber(row.weight) > 0);
@@ -535,8 +537,10 @@ function mapAnnualAvailability(rows, complexName = null) {
       if (!totalWeight) return null;
       return normalize(usableRows.reduce((sum, row) => sum + Number(row[field]) * Number(row.weight), 0) / totalWeight);
     };
-    const ctgGoals = Object.fromEntries(goalFields.map(([key, field]) => [key, normalize(ctgRow?.[field])]));
-    const ctgValues = fields.map(([, field]) => normalize(ctgRow?.[field]));
+    const goalsFor = (row) => Object.fromEntries(goalFields.map(([key, field]) => [key, normalize(row?.[field])]));
+    const valuesFor = (row) => fields.map(([, field]) => normalize(row?.[field]));
+    const ctgGoals = goalsFor(ctgRow);
+    const ctgValues = valuesFor(ctgRow);
     return {
       year,
       label: complexName || 'CTG',
@@ -548,7 +552,14 @@ function mapAnnualAvailability(rows, complexName = null) {
         ? Object.fromEntries(goalFields.map(([key, field]) => [key, weightedValue(field)]))
         : ctgGoals,
       ctgValues,
-      ctgGoals
+      ctgGoals,
+      plants: plantRows.map((row) => ({
+        id: Number(row.id),
+        name: row.name || row.acronym,
+        acronym: row.acronym,
+        values: valuesFor(row),
+        goals: goalsFor(row)
+      }))
     };
   };
   const goalFields = ['goal80', 'goal100', 'goal120'].map((field) => [field, field]);
@@ -577,6 +588,106 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
   return mapAnnualAvailability(rows, complexName);
 }
 
+const ANNUAL_TEIFA_TEIP_SQL = `
+  SELECT
+    P.ANO AS year,
+    P.MES AS month,
+    P.UHE_ID AS plantId,
+    LTRIM(RTRIM(U.SIGLA)) AS acronym,
+    COALESCE(U.NOME_CURTO, U.NOME, U.SIGLA) AS name,
+    U.ORDEM AS sortOrder,
+    P.TEIFA AS teifa,
+    P.TEIP AS teip,
+    LTRIM(RTRIM(U.POLO_NOME)) AS complexName,
+    COALESCE(U.POTENCIA_ONS, U.POTENCIA, 0) AS weight
+  FROM dbo.PERF_KPI_PARAMETROS AS P
+  INNER JOIN dbo.ENG_UHES AS U
+    ON U.UP_COD = P.UHE_ID
+   AND U.ATIVO = 1
+  WHERE P.ANO = YEAR(GETDATE())
+    AND P.MES BETWEEN 1 AND 12
+  ORDER BY P.MES, U.ORDEM, U.UP_COD
+`;
+
+function toRatePercentage(value) {
+  const number = nullableNumber(value);
+  if (number === null) return null;
+  return Math.abs(number) <= 1 ? number * 100 : number;
+}
+
+function mapTeifaTeipHistory(rows, complexName = null) {
+  const year = rows[0]?.year || new Date().getFullYear();
+  const shortYear = String(year).slice(-2);
+  const monthNames = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const months = monthNames.map((m) => `${m}/${shortYear}`);
+
+  const weightedMonth = (sourceRows, monthNumber, field) => {
+    const usable = sourceRows.filter(
+      (row) => Number(row.month) === monthNumber && nullableNumber(row[field]) !== null && Number(row.weight) > 0
+    );
+    const totalWeight = usable.reduce((sum, row) => sum + Number(row.weight), 0);
+    if (!totalWeight) return null;
+    const weighted = usable.reduce((sum, row) => sum + Number(row[field]) * Number(row.weight), 0) / totalWeight;
+    return Number(toRatePercentage(weighted).toFixed(4));
+  };
+
+  const ctgTeifa = monthNames.map((_, idx) => weightedMonth(rows, idx + 1, 'teifa'));
+  const ctgTeip = monthNames.map((_, idx) => weightedMonth(rows, idx + 1, 'teip'));
+  const scopedRows = complexName
+    ? rows.filter((row) => String(row.complexName || '').trim() === complexName)
+    : rows;
+
+  const plantMap = new Map();
+  for (const row of scopedRows) {
+    const plantId = Number(row.plantId);
+    if (!Number.isFinite(plantId) || plantId <= 0) continue;
+    let entry = plantMap.get(plantId);
+    if (!entry) {
+      entry = {
+        id: plantId,
+        acronym: String(row.acronym || row.name || '').trim().toUpperCase(),
+        name: String(row.name || row.acronym || '').trim(),
+        order: Number(row.sortOrder) || 0,
+        teifa: Array(12).fill(null),
+        teip: Array(12).fill(null)
+      };
+      plantMap.set(plantId, entry);
+    }
+    const monthIndex = Number(row.month) - 1;
+    if (monthIndex >= 0 && monthIndex < 12) {
+      const teifaPct = toRatePercentage(row.teifa);
+      const teipPct = toRatePercentage(row.teip);
+      if (teifaPct !== null) entry.teifa[monthIndex] = Number(teifaPct.toFixed(4));
+      if (teipPct !== null) entry.teip[monthIndex] = Number(teipPct.toFixed(4));
+    }
+  }
+
+  const plants = [...plantMap.values()]
+    .sort((a, b) => a.order - b.order || a.acronym.localeCompare(b.acronym))
+    .map(({ id, acronym, name, teifa, teip }) => ({ id, acronym, name, teifa, teip }));
+
+  return {
+    year,
+    label: complexName || 'CTG',
+    months,
+    teifa: complexName ? monthNames.map((_, idx) => weightedMonth(scopedRows, idx + 1, 'teifa')) : ctgTeifa,
+    teip: complexName ? monthNames.map((_, idx) => weightedMonth(scopedRows, idx + 1, 'teip')) : ctgTeip,
+    ctgTeifa,
+    ctgTeip,
+    plants
+  };
+}
+
+async function listCurrentYearTeifaTeipHistory(complexName = null) {
+  const pool = await getPool();
+  const { executiveCache } = require('../services/readCache');
+  const rows = await executiveCache.get('performance:annual-teifa-teip-rows', async () => {
+    const result = await pool.request().query(ANNUAL_TEIFA_TEIP_SQL);
+    return result.recordset;
+  });
+  return mapTeifaTeipHistory(rows, complexName);
+}
+
 /** Reutiliza leituras entre filtros, sem serializar as consultas originais. */
 async function getExecutiveKpiData(complexName = null) {
   const { executiveCache } = require('../services/readCache');
@@ -584,12 +695,13 @@ async function getExecutiveKpiData(complexName = null) {
     'performance:kpis:' + JSON.stringify(complex || null),
     () => listExecutiveKpis(complex)
   );
-  const [kpis, ctgKpis, annualAvailability] = await Promise.all([
+  const [kpis, ctgKpis, annualAvailability, teifaTeipHistory] = await Promise.all([
     kpisFor(complexName),
     complexName ? kpisFor(null) : Promise.resolve(null),
-    listCurrentYearAvailabilityProjection(complexName)
+    listCurrentYearAvailabilityProjection(complexName),
+    listCurrentYearTeifaTeipHistory(complexName)
   ]);
-  return { kpis, ctgKpis, annualAvailability };
+  return { kpis, ctgKpis, annualAvailability, teifaTeipHistory };
 }
 
 /** Retorna as paradas forçadas e metas por UHE, incluindo o total da CTG Brasil. */
@@ -1089,6 +1201,7 @@ async function listPlantPerformance(complexName = null) {
 module.exports = {
   getExecutiveKpiData,
   listCurrentYearAvailabilityProjection,
+  listCurrentYearTeifaTeipHistory,
   listExecutiveKpis,
   listForcedOutageHistory,
   listPlantPerformance,

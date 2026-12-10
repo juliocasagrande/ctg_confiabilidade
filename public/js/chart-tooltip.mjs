@@ -60,6 +60,7 @@ export function tooltipChrome({
   const cfg = {
     trigger,
     renderMode: 'html',
+    transitionDuration: 0,
     confine,
     appendToBody,
     padding: 0,

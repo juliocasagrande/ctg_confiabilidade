@@ -50,9 +50,11 @@ function mockPlanningRepository(current, targetState = 'Reprogramado', previousT
   const sql = { Request, Transaction, NVarChar: () => {}, ISOLATION_LEVEL: {} };
   const context = {
     module: { exports: {} },
-    require: (name) => name.includes('database')
-      ? { getPool: async () => ({}), sql }
-      : { syncKpiProjectionsSafely: async () => {} }
+    require: (name) => {
+      if (name.includes('database')) return { getPool: async () => ({}), sql };
+      if (name.includes('partialSchedule')) return require('../backend/services/partialSchedule');
+      return { syncKpiProjectionsSafely: async () => {} };
+    }
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../backend/repositories/planningRepository'), 'utf8'), context);
   return { ...context.module.exports, writtenPeriods, insertedPlans };
@@ -158,6 +160,61 @@ test('createPlanning and updatePlanning support manualHours precision, zero hour
       end: '2026-12-01',
       expurgoHoras: 6,
       manualHours: 4
+    }),
+    { statusCode: 400 }
+  );
+});
+
+test('createPlanning and updatePlanning compute exact durationDays from partialSchedule', async () => {
+  const repoWeekdaysOnly = mockPlanningRepository(null, 'Planejado');
+  await repoWeekdaysOnly.createPlanning({
+    ...planFields,
+    start: '2026-12-07',
+    end: '2026-12-13',
+    expurgoHoras: 0,
+    partialSchedule: {
+      enabled: true,
+      weekdayStart: '07:00',
+      weekdayEnd: '17:00',
+      includeWeekends: false
+    }
+  });
+  assert.equal(repoWeekdaysOnly.insertedPlans[0].dailyReturn, 0);
+  assert.ok(Math.abs(repoWeekdaysOnly.writtenPeriods[0].days - (50 / 24)) < 1e-9);
+
+  const repoCustomWeekend = mockPlanningRepository({ typeCode: 'PRED', status: 'Planejado', durationDays: 7 }, 'Reprogramado');
+  await repoCustomWeekend.updatePlanning(3532, {
+    ...planFields,
+    start: '2026-12-07',
+    end: '2026-12-13',
+    stateId: 2,
+    expurgoHoras: 5,
+    partialSchedule: {
+      enabled: true,
+      weekdayStart: '08:00',
+      weekdayEnd: '17:00',
+      includeWeekends: true,
+      customWeekendHours: true,
+      saturdayEnabled: true,
+      saturdayStart: '08:00',
+      saturdayEnd: '12:00',
+      sundayEnabled: false
+    }
+  });
+  assert.ok(Math.abs(repoCustomWeekend.writtenPeriods[0].days - (49 / 24)) < 1e-9);
+
+  const repoInvalidTime = mockPlanningRepository(null, 'Planejado');
+  await assert.rejects(
+    () => repoInvalidTime.createPlanning({
+      ...planFields,
+      start: '2026-12-07',
+      end: '2026-12-07',
+      partialSchedule: {
+        enabled: true,
+        weekdayStart: '18:00',
+        weekdayEnd: '07:00',
+        includeWeekends: false
+      }
     }),
     { statusCode: 400 }
   );

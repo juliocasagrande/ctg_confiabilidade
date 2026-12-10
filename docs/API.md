@@ -36,9 +36,11 @@ A resposta contém `year`, `currentYear`, `years`, `fid`, `id` e `ctg`.
 `years` lista os anos disponíveis na view. `fid` e `id` contêm `ORDEM`,
 `UHE_ID`, `UHE_SIGLA`, `JAN` a `DEZ`, `80%`, `100%` e `120%`, com `UHE_ID > 0`,
 ordenados por `ORDEM`, sigla e ID. `ctg` contém `KPI` (FID/ID), os mesmos meses
-e metas, consultando `UHE_ID = 0` e combinando os resultados com `UNION`.
-Valores numéricos e nulos preservam a escala original da view
-`[Engenharia].[dbo].[vPERF_KPI_PARAMETROS_ANUAL]`.
+e metas. O histórico até o mês-base ONS e as metas vêm da view
+`[Engenharia].[dbo].[vPERF_KPI_PARAMETROS_ANUAL]`. Os meses seguintes usam o
+motor do Simulador FID com o plano oficial, expurgos e o ID de referência padrão.
+Para esses meses, a CTG consolida as UHEs por potência instalada.
+Os valores mantêm a escala decimal no JSON e são exibidos com seis casas na página.
 IDs e `ORDEM` são metadados da API e não aparecem nas tabelas da tela.
 Sem dados, os conjuntos são arrays vazios. A consulta usa `sql.Int` para
 parametrizar o ano; não há gravações.

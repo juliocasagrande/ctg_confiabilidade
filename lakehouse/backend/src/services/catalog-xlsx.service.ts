@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { pgPool } from '../db/postgres';
+import { connectLakehouseTransaction, queryLakehouseRows, usesEngineeringSql, type LakehouseTransactionClient } from '../db/engineeringSql';
 import { invalidateCatalogCache } from './catalog.service';
 import { isSafeIdentifier, isSafeTagId } from '../utils/security';
 
@@ -50,12 +50,16 @@ function styleHeaderRow(row: ExcelJS.Row, bgArgb = 'FF0F172A') {
 }
 
 export async function exportCatalogWorkbook(): Promise<Buffer> {
-  const [entRes, plantRes, unitRes, eqRes, tagRes, tierRes] = await Promise.all([
-    pgPool.query('SELECT enterprise_id, name, parent_enterprise_id FROM enterprise ORDER BY enterprise_id'),
-    pgPool.query('SELECT plant_id, enterprise_id, name, location FROM plant ORDER BY plant_id'),
-    pgPool.query('SELECT unit_id, plant_id, name, nominal_power_mw, status FROM generation_unit ORDER BY unit_id'),
-    pgPool.query('SELECT equipment_id, unit_id, name, equipment_type, parent_equipment_id FROM equipment ORDER BY equipment_id'),
-    pgPool.query(`
+  const [enterprises, plants, units, equipment, tags, tiers] = await Promise.all([
+    queryLakehouseRows('SELECT enterprise_id, name, parent_enterprise_id FROM enterprise ORDER BY enterprise_id',
+      'SELECT ENTERPRISE_ID, NAME, PARENT_ENTERPRISE_ID FROM dbo.ENG_LAKEHOUSE_EMPRESAS ORDER BY ENTERPRISE_ID'),
+    queryLakehouseRows('SELECT plant_id, enterprise_id, name, location FROM plant ORDER BY plant_id',
+      'SELECT PLANT_ID, ENTERPRISE_ID, NAME, LOCATION FROM dbo.ENG_LAKEHOUSE_USINAS ORDER BY PLANT_ID'),
+    queryLakehouseRows('SELECT unit_id, plant_id, name, nominal_power_mw, status FROM generation_unit ORDER BY unit_id',
+      'SELECT UNIT_ID, PLANT_ID, NAME, NOMINAL_POWER_MW, STATUS FROM dbo.ENG_LAKEHOUSE_UNIDADES ORDER BY UNIT_ID'),
+    queryLakehouseRows('SELECT equipment_id, unit_id, name, equipment_type, parent_equipment_id FROM equipment ORDER BY equipment_id',
+      'SELECT EQUIPMENT_ID, UNIT_ID, NAME, EQUIPMENT_TYPE, PARENT_EQUIPMENT_ID FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS ORDER BY EQUIPMENT_ID'),
+    queryLakehouseRows(`
       SELECT
         tag_id, equipment_id, description, source_system, source_node_id,
         tag_type, engineering_unit, enabled, sampling_interval_ms, publishing_interval_ms,
@@ -67,11 +71,22 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
         exclusion_reason
       FROM tag_catalog
       ORDER BY tag_id
+    `, `
+      SELECT TAG_ID, EQUIPMENT_ID, DESCRIPTION, SOURCE_SYSTEM, SOURCE_NODE_ID,
+             TAG_TYPE, ENGINEERING_UNIT, ENABLED, SAMPLING_INTERVAL_MS, PUBLISHING_INTERVAL_MS,
+             DEADBAND_VALUE, COALESCE(AGGREGATION_MODE, 'AVG') AS aggregation_mode,
+             LOWER_LIMIT, UPPER_LIMIT, ALARM_LOW, ALARM_HIGH, DIGITAL_ZERO_LABEL, DIGITAL_ONE_LABEL,
+             FINOPS_TIER, INGESTION_POLICY, PI_POINTSOURCE, PI_POINTTYPE, PI_COMPDEV, PI_EXCDEV,
+             PI_EXCMAX_SEC, PI_COMPRESSING, PI_ARCHIVING, PI_SCAN, EXCLUSION_REASON
+      FROM dbo.ENG_LAKEHOUSE_TAGS ORDER BY TAG_ID
     `),
-    pgPool.query(`
+    queryLakehouseRows(`
       SELECT tier_code, label, description, default_ingestion_policy, default_sampling_ms, default_enabled
       FROM finops_tiers
       ORDER BY tier_code
+    `, `
+      SELECT TIER_CODE, LABEL, DESCRIPTION, DEFAULT_INGESTION_POLICY, DEFAULT_SAMPLING_MS, DEFAULT_ENABLED
+      FROM dbo.ENG_LAKEHOUSE_NIVEIS_FINOPS ORDER BY TIER_CODE
     `),
   ]);
 
@@ -93,7 +108,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
   ];
   styleHeaderRow(wsTree.getRow(1));
 
-  for (const r of entRes.rows) {
+  for (const r of enterprises) {
     wsTree.addRow({
       level: 'ENTERPRISE',
       id: r.enterprise_id,
@@ -105,7 +120,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
       status: '',
     });
   }
-  for (const r of plantRes.rows) {
+  for (const r of plants) {
     wsTree.addRow({
       level: 'PLANT',
       id: r.plant_id,
@@ -117,7 +132,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
       status: '',
     });
   }
-  for (const r of unitRes.rows) {
+  for (const r of units) {
     wsTree.addRow({
       level: 'UNIT',
       id: r.unit_id,
@@ -129,7 +144,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
       status: r.status || 'OPERATIONAL',
     });
   }
-  for (const r of eqRes.rows) {
+  for (const r of equipment) {
     wsTree.addRow({
       level: 'EQUIPMENT',
       id: r.equipment_id,
@@ -177,7 +192,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
   ];
   styleHeaderRow(wsTags.getRow(1), 'FF1E3A8A');
 
-  for (const t of tagRes.rows) {
+  for (const t of tags) {
     wsTags.addRow({
       tag_id: t.tag_id,
       equipment_id: t.equipment_id,
@@ -222,7 +237,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
     { header: 'description', key: 'description', width: 55 },
   ];
   styleHeaderRow(wsTiers.getRow(1), 'FF7C2D12');
-  for (const ft of tierRes.rows) {
+  for (const ft of tiers) {
     wsTiers.addRow({
       tier_code: ft.tier_code,
       label: ft.label,
@@ -234,9 +249,9 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
   }
 
   // Dropdown de validação na coluna finops_tier (coluna S = 19) de Pontos_Aquisicao
-  if (tierRes.rows.length > 0 && tagRes.rows.length > 0) {
-    const maxTierRow = tierRes.rows.length + 1;
-    const maxTagRow = tagRes.rows.length + 1;
+  if (tiers.length > 0 && tags.length > 0) {
+    const maxTierRow = tiers.length + 1;
+    const maxTagRow = tags.length + 1;
     for (let r = 2; r <= maxTagRow; r++) {
       wsTags.getCell(r, 19).dataValidation = {
         type: 'list',
@@ -253,7 +268,7 @@ export async function exportCatalogWorkbook(): Promise<Buffer> {
     { header: 'Regra / Valores Aceitos', key: 'regra', width: 92 },
   ];
   styleHeaderRow(wsHelp.getRow(1), 'FF065F46');
-  const tierCodesList = tierRes.rows.map((r) => r.tier_code).join(' | ');
+  const tierCodesList = tiers.map((r) => r.tier_code).join(' | ');
   wsHelp.addRows([
     { campo: 'REGRA ANTI-DUPLICIDADE', regra: 'Mantenha o campo tag_id (Pontos_Aquisicao) e id (Hierarquia_Ativos) iguais ao exportado para SOBRESCREVER o registro existente sem duplicar.' },
     { campo: 'Hierarquia_Ativos.level', regra: 'ENTERPRISE | PLANT | UNIT | EQUIPMENT. Novos IDs são criados automaticamente; IDs existentes têm nome, pai e atributos atualizados.' },
@@ -346,6 +361,98 @@ function readSheetRows(ws: ExcelJS.Worksheet): Record<string, ExcelJS.CellValue>
 
 const VALID_LEVELS = new Set(['ENTERPRISE', 'PLANT', 'UNIT', 'EQUIPMENT']);
 const VALID_AGG = new Set(['AVG', 'MIN', 'MAX', 'SUM', 'LAST', 'RAW']);
+
+const workbookTables = {
+  ENG_LAKEHOUSE_EMPRESAS: 'enterprise_id',
+  ENG_LAKEHOUSE_USINAS: 'plant_id',
+  ENG_LAKEHOUSE_UNIDADES: 'unit_id',
+  ENG_LAKEHOUSE_EQUIPAMENTOS: 'equipment_id',
+  ENG_LAKEHOUSE_TAGS: 'tag_id'
+} as const;
+
+const workbookColumnTypes: Record<string, string> = {
+  nominal_power_mw: 'decimal(10,2)',
+  enabled: 'bit', pi_compressing: 'bit', pi_archiving: 'bit', pi_scan: 'bit',
+  sampling_interval_ms: 'int', publishing_interval_ms: 'int', pi_excmax_sec: 'int',
+  deadband_value: 'float', lower_limit: 'float', upper_limit: 'float',
+  alarm_low: 'float', alarm_high: 'float', pi_compdev: 'float', pi_excdev: 'float',
+  estimated_monthly_events: 'bigint'
+};
+
+async function upsertWorkbookRows(
+  client: LakehouseTransactionClient,
+  table: keyof typeof workbookTables,
+  data: object[]
+) {
+  if (!data.length) return;
+  const key = workbookTables[table];
+  const columns = Object.keys(data[0]);
+  if (!columns.includes(key) || columns.some(column => !/^[a-z_]+$/.test(column))) {
+    throw new Error('Colunas inválidas para a importação do catálogo.');
+  }
+  const definitions = columns.map(column => `[${column}] ${workbookColumnTypes[column] ?? 'nvarchar(max)'} '$.${column}'`);
+  const updates = columns.filter(column => column !== key).map(column => `[${column}] = source.[${column}]`);
+  if (table === 'ENG_LAKEHOUSE_TAGS') {
+    updates.push('CONFIG_VERSION = target.CONFIG_VERSION + 1', 'UPDATED_AT = SYSUTCDATETIME()');
+  }
+  await client.query('', [data], `
+    MERGE dbo.${table} WITH (HOLDLOCK) AS target
+    USING OPENJSON(@p1) WITH (${definitions.join(', ')}) AS source
+    ON target.[${key}] = source.[${key}] COLLATE Latin1_General_100_BIN2
+    WHEN MATCHED THEN UPDATE SET ${updates.join(', ')}
+    WHEN NOT MATCHED THEN INSERT (${columns.map(column => `[${column}]`).join(', ')})
+      VALUES (${columns.map(column => `source.[${column}]`).join(', ')});
+  `);
+}
+
+function estimateWorkbookTagEvents(tag: TagRow) {
+  if (!tag.enabled) return 0;
+  if (tag.tag_type === 'DIGITAL') return 1800;
+  const factor = tag.pi_compressing && tag.deadband_value > 0 ? 0.35 : tag.deadband_value > 0 ? 0.7 : 1.0;
+  return Math.round((SECONDS_PER_MONTH / Math.max(1, tag.sampling_interval_ms / 1000)) * factor);
+}
+
+async function importEngineeringWorkbookRows(
+  client: LakehouseTransactionClient,
+  enterprises: HierarchyRow[],
+  plants: HierarchyRow[],
+  units: HierarchyRow[],
+  equipment: HierarchyRow[],
+  tags: TagRow[]
+) {
+  const rootsFirst = [...enterprises].sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
+  for (const e of rootsFirst) {
+    await upsertWorkbookRows(client, 'ENG_LAKEHOUSE_EMPRESAS', [
+      { enterprise_id: e.id, name: e.name, parent_enterprise_id: e.parent_id }
+    ]);
+  }
+  await upsertWorkbookRows(client, 'ENG_LAKEHOUSE_USINAS', plants.map(p => ({
+    plant_id: p.id, enterprise_id: p.parent_id, name: p.name, location: p.location_or_type || null
+  })));
+  await upsertWorkbookRows(client, 'ENG_LAKEHOUSE_UNIDADES', units.map(u => ({
+    unit_id: u.id, plant_id: u.parent_id, name: u.name, nominal_power_mw: u.nominal_power_mw, status: u.status
+  })));
+  await upsertWorkbookRows(client, 'ENG_LAKEHOUSE_EQUIPAMENTOS', equipment
+    .filter(e => e.parent_level !== 'EQUIPMENT')
+    .map(e => ({
+      equipment_id: e.id, unit_id: e.parent_id, name: e.name,
+      equipment_type: e.location_or_type || 'OTHER', parent_equipment_id: null
+    })));
+  for (const e of equipment.filter(e => e.parent_level === 'EQUIPMENT')) {
+    const parent = await client.query('', [e.parent_id],
+      'SELECT UNIT_ID FROM dbo.ENG_LAKEHOUSE_EQUIPAMENTOS WHERE EQUIPMENT_ID = @p1');
+    await upsertWorkbookRows(client, 'ENG_LAKEHOUSE_EQUIPAMENTOS', [{
+      equipment_id: e.id, unit_id: parent.rows[0]?.unit_id ?? null, name: e.name,
+      equipment_type: e.location_or_type || 'OTHER', parent_equipment_id: e.parent_id
+    }]);
+  }
+  for (let offset = 0; offset < tags.length; offset += 1000) {
+    const batch = tags.slice(offset, offset + 1000).map(({ rowNum, ...tag }) => ({
+      ...tag, estimated_monthly_events: estimateWorkbookTagEvents({ rowNum, ...tag })
+    }));
+    await upsertWorkbookRows(client, 'ENG_LAKEHOUSE_TAGS', batch);
+  }
+}
 
 export async function importCatalogWorkbook(
   buffer: Buffer,
@@ -493,10 +600,13 @@ export async function importCatalogWorkbook(
     };
   }
 
-  const client = await pgPool.connect();
+  const client = await connectLakehouseTransaction();
   try {
     await client.query('BEGIN');
 
+    if (usesEngineeringSql()) {
+      await importEngineeringWorkbookRows(client, enterprises, plants, units, equipments, tagRows);
+    } else {
     // 1. Enterprises (top-down: raízes antes de filhas)
     if (enterprises.length > 0) {
       const sortedEnts = [...enterprises].sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
@@ -682,15 +792,11 @@ export async function importCatalogWorkbook(
           chunk.map((t) => t.pi_compressing),
           chunk.map((t) => t.pi_archiving),
           chunk.map((t) => t.pi_scan),
-          chunk.map((t) => {
-            if (!t.enabled) return 0;
-            if (t.tag_type === 'DIGITAL') return 1800;
-            const factor = t.pi_compressing && t.deadband_value > 0 ? 0.35 : t.deadband_value > 0 ? 0.7 : 1.0;
-            return Math.round((SECONDS_PER_MONTH / Math.max(1, t.sampling_interval_ms / 1000)) * factor);
-          }),
+          chunk.map(estimateWorkbookTagEvents),
           chunk.map((t) => t.exclusion_reason),
         ]
       );
+    }
     }
 
     // Garante registro de auditoria macro para rastreabilidade
@@ -708,7 +814,9 @@ export async function importCatalogWorkbook(
             tags: tagRows.length,
           }),
           changedBy,
-        ]
+        ],
+        `INSERT dbo.ENG_LAKEHOUSE_TAGS_AUDITORIA (TAG_ID, PREVIOUS_CONFIG, NEW_CONFIG, CHANGED_BY)
+         VALUES (@p1, '{}', @p2, @p3)`
       );
     }
 

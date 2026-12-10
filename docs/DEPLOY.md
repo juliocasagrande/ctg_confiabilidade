@@ -15,7 +15,7 @@ está incluído. Não hospede somente a pasta `public`: a aplicação exige o se
 
 ## Configurar e iniciar
 
-1. Dentro da pasta copiada, crie `.env` a partir de `.env.example`:
+1. Preserve o `.env` existente no servidor. Na primeira implantação, crie-o a partir de `.env.example`:
    - Windows PowerShell: `Copy-Item .env.example .env`
    - Linux: `cp .env.example .env`
 2. Preencha `SQL_SERVER`, `SQL_DATABASE`, `SQL_USER` e `SQL_PASSWORD`.
@@ -29,7 +29,8 @@ está incluído. Não hospede somente a pasta `public`: a aplicação exige o se
    node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
    ```
 
-5. Defina `ENG_SESSION_COOKIE_SECURE=true` para HTTPS. Ajuste `PORT` e `HOST`;
+5. Use `NODE_ENV=production`, `DEV_AUTH_BYPASS=false` e
+   `ENG_SESSION_COOKIE_SECURE=true`. Ajuste `ENG_PORT` e `HOST`;
    use `HOST=127.0.0.1` quando o proxy reverso estiver no mesmo servidor.
 6. Execute `npm start` na pasta copiada. As dependências já estão incluídas.
    Se precisar reinstalá-las no destino, use `npm ci --omit=dev` (requer acesso

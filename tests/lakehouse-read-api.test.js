@@ -1,9 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createLakehouseReadApi, resolvePlantScope } = require('../backend/services/lakehouseReadApi');
+const { loadAuthorization } = require('../backend/services/authorizationService');
 
 const user = { id: '17', sessionId: '38a41874-2df1-4e52-b6c2-8af75ca07e44', sessionExpiresAt: 600_000 };
-const grants = { admin: false, permissions: ['VISUALIZAR', 'LAKEHOUSE_DADOS'].map(permission => ({
+const grants = { admin: false, lakehouseOwner: true, permissions: ['VISUALIZAR', 'LAKEHOUSE_DADOS'].map(permission => ({
   application: 'ENGENHARIA', module: 'LAKEHOUSE', plantId: 3, permission
 })) };
 const adminOrigin = 'http://localhost';
@@ -56,6 +57,15 @@ function setup(t, options = {}) {
   const key = async (method = 'POST') => send(method, tokenRoute, { headers: { 'content-type': 'application/json' } });
   return { send, key, calls: () => calls, tick: ms => { currentClock += ms; } };
 }
+
+test('outro administrador não pode emitir chaves da API de leitura', async t => {
+  const { key, calls } = setup(t, {
+    authenticate: async () => ({ ...user, admin: true }),
+    authorization: loadAuthorization
+  });
+  assert.equal((await key()).code, 403);
+  assert.equal(calls(), 0);
+});
 
 test('a API aceita somente GET com chave e parâmetros limitados', async t => {
   const { send, key, calls } = setup(t);

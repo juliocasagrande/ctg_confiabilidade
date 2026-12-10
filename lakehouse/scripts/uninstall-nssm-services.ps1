@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Para e remove os serviços Windows do Lakehouse (LakehouseIngestion, LakehouseBackend, LakehousePostgres).
+  Para e remove o Lakehouse, o PostgreSQL local e os serviços anteriores, quando registrados.
   Não apaga os dados em lakehouse\data\.
 #>
 param(
@@ -33,7 +33,7 @@ foreach ($dir in $candidates) {
   }
 }
 
-foreach ($svc in @("LakehouseIngestion", "LakehouseBackend")) {
+foreach ($svc in @("Lakehouse", "LakehouseIngestion", "LakehouseBackend")) {
   if (Get-Service -Name $svc -ErrorAction SilentlyContinue) {
     Write-Host "Parando e removendo $svc..."
     Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue

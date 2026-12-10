@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { initializeRiskForm } from './risk-form.js';
 

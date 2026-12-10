@@ -1,4 +1,4 @@
-import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261208-1';
+import { dayOffsetInYear, daysInCalendarYear } from './gantt-drag.mjs?v=20261210-1';
 
 export function bindScrollableGanttTooltip(container, selector, getDetails) {
   const dialogHost = container?.closest?.('dialog') || null;

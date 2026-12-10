@@ -35,7 +35,6 @@ async function listUserPermissions(employeeId) {
 
     /* Permissões padrão para todo usuário autenticado em todas as UHEs ativas:
        - ENGENHARIA / SIMULADOR_FID: Simulador de Cenários (VISUALIZAR, SALVAR_CENARIO)
-       - ENGENHARIA / LAKEHOUSE: Supervisão e Análise Estática (VISUALIZAR)
        - ENGENHARIA / FATOR_UTILIZACAO_UGS: Supervisão (VISUALIZAR)
        Respeita eventual bloqueio/inativação explícita na UHE/módulo. */
     SELECT DISTINCT a.CODIGO AS application, m.CODIGO AS module, m.MODULO_ID AS moduleId,
@@ -49,7 +48,6 @@ async function listUserPermissions(employeeId) {
     WHERE u.FUNCIONARIO_COD=@user AND u.BLOQUEADO=0 AND u.SSO_HABILITADO=1
       AND (
         (m.CODIGO='SIMULADOR_FID' AND p.CODIGO IN ('VISUALIZAR','SALVAR_CENARIO'))
-        OR (m.CODIGO='LAKEHOUSE' AND p.CODIGO='VISUALIZAR')
         OR (m.CODIGO='FATOR_UTILIZACAO_UGS' AND p.CODIGO='VISUALIZAR')
       )
       AND NOT EXISTS (

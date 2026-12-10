@@ -9,6 +9,7 @@ dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
 dotenv.config();
 
 import { pgPool } from './db/postgres';
+import { closeEngineeringSql, queryEngineeringSql, usesEngineeringSql } from './db/engineeringSql';
 import { closeDuck, getDuckStats } from './db/duckdb';
 import { getLocalStorageRoot, getStorageBackend, isLocalStorage } from './db/storage';
 import { requireAuth } from './middleware/auth.middleware';
@@ -18,7 +19,7 @@ import { lakehouseRouter } from './routes/lakehouse.routes';
 import { externalReadRouter } from './routes/external-read.routes';
 import { tagsRouter } from './routes/tags.routes';
 import { telemetryRouter } from './routes/telemetry.routes';
-import { ensureAuthSchemaAndSeed } from './services/auth.service';
+import { ensureAuthSchemaAndSeed, getAuthConfig } from './services/auth.service';
 import { ensureCatalogSchema } from './services/catalog.service';
 import { ensureLakehouseSchema } from './services/lakehouse.service';
 import { ensureMLOpsSchemaAndSeed } from './services/mlops.service';
@@ -136,12 +137,14 @@ app.get('/metrics', (req: Request, res: Response) => {
       `lakehouse_http_slow_requests_total ${totalSlowRequests}`,
       `# TYPE lakehouse_sse_subscribers gauge`,
       `lakehouse_sse_subscribers ${sse.subscribers}`,
+      ...(!usesEngineeringSql() ? [
       `# TYPE lakehouse_pg_pool_total gauge`,
       `lakehouse_pg_pool_total ${pgPool.totalCount}`,
       `# TYPE lakehouse_pg_pool_idle gauge`,
       `lakehouse_pg_pool_idle ${pgPool.idleCount}`,
       `# TYPE lakehouse_pg_pool_waiting gauge`,
       `lakehouse_pg_pool_waiting ${pgPool.waitingCount}`,
+      ] : []),
       `# TYPE lakehouse_duckdb_active_queries gauge`,
       `lakehouse_duckdb_active_queries ${duck.active_queries}`,
       `# TYPE lakehouse_duckdb_queued_queries gauge`,
@@ -156,14 +159,16 @@ app.get('/metrics', (req: Request, res: Response) => {
 });
 
 app.get('/health', async (_req: Request, res: Response) => {
-  let postgresOk = false;
+  const sqlServer = usesEngineeringSql();
+  let databaseOk = false;
   let minioOk = false;
 
   try {
-    await pgPool.query('SELECT 1');
-    postgresOk = true;
+    if (sqlServer) await queryEngineeringSql('SELECT TOP (1) TAG_ID FROM dbo.ENG_LAKEHOUSE_TAGS', {}, 3000);
+    else await pgPool.query('SELECT 1');
+    databaseOk = true;
   } catch {
-    postgresOk = false;
+    databaseOk = false;
   }
 
   if (isLocalStorage()) {
@@ -186,23 +191,23 @@ app.get('/health', async (_req: Request, res: Response) => {
     }
   }
 
-  res.status(postgresOk ? 200 : 503).json({
-    status: postgresOk ? 'ok' : 'degraded',
+  res.status(databaseOk ? 200 : 503).json({
+    status: databaseOk ? 'ok' : 'degraded',
     service: 'lakehouse-backend-api',
     storage_backend: getStorageBackend(),
     uptime_sec: Math.round(process.uptime()),
     services: {
       api: true,
-      postgres: postgresOk,
+      [sqlServer ? 'sqlserver' : 'postgres']: databaseOk,
       minio: minioOk,
       storage: minioOk,
       duckdb: true,
     },
-    pg_pool: {
+    ...(!sqlServer ? { pg_pool: {
       total: pgPool.totalCount,
       idle: pgPool.idleCount,
       waiting: pgPool.waitingCount,
-    },
+    } } : {}),
     duckdb: getDuckStats(),
     sse: getTelemetryStreamStats(),
   });
@@ -237,6 +242,17 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 async function bootstrap() {
+  if (usesEngineeringSql()) {
+    if (getAuthConfig().auth_mode !== 'CTG_PROXY') {
+      throw new Error('A integração com o SQL Server da Engenharia exige AUTH_MODE=CTG_PROXY.');
+    }
+    const tables: Record<string, string> = require('../../database/sql-server-tables.json');
+    const missing = await queryEngineeringSql<{ name: string }>(`
+      SELECT [value] AS name FROM OPENJSON(@tables)
+      WHERE OBJECT_ID(N'dbo.' + [value], N'U') IS NULL
+    `, { tables: JSON.stringify(Object.values(tables)) });
+    if (missing.length) throw new Error(`Tabelas do Lakehouse ausentes em dbo: ${missing.map(row => row.name).join(', ')}`);
+  }
   // Executa as migrações de forma SEQUENCIAL: todas alteram tabelas compartilhadas
   // (tag_catalog, enterprise...) e rodá-las em paralelo pode gerar deadlocks de DDL.
   await ensureAuthSchemaAndSeed();
@@ -244,9 +260,11 @@ async function bootstrap() {
   await ensureLakehouseSchema();
   await ensureMLOpsSchemaAndSeed();
 
-  const server = app.listen(port, () => {
+  const onListening = () => {
     console.log(`Backend API industrial rodando na porta ${port}`);
-  });
+  };
+  const bindHost = process.env.LAKEHOUSE_BIND_HOST;
+  const server = bindHost ? app.listen(port, bindHost, onListening) : app.listen(port, onListening);
 
   let shuttingDown = false;
   const shutdown = (signal: string) => {
@@ -255,7 +273,7 @@ async function bootstrap() {
     console.log(`Recebido ${signal}; encerrando backend de forma graciosa...`);
     stopTelemetryBroadcaster();
     server.close(() => {
-      Promise.allSettled([pgPool.end(), closeDuck()]).finally(() => process.exit(0));
+      Promise.allSettled([pgPool.end(), closeEngineeringSql(), closeDuck()]).finally(() => process.exit(0));
     });
     // Força saída se conexões SSE mantiverem o servidor aberto
     setTimeout(() => process.exit(0), 8000).unref();

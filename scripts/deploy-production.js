@@ -141,7 +141,6 @@ function verifyDistPackage() {
   const required = [
     'server.js',
     '.env.example',
-    '.env.production.example',
     'LEIA-ME-DEPLOY.md',
     'docs/PLANO_MIGRACAO_PRODUCAO.md',
     'docs/RESUMO_ALTERACOES_PRODUCAO.html',

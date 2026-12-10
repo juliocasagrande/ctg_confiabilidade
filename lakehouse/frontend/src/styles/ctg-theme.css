@@ -589,6 +589,10 @@ body {
  * ÁREA DE CONTEÚDO + CABEÇALHO DE SUBPÁGINA (PADRÃO PLANNING / SIMULADOR FID)
  * ============================================================================ */
 
+#sidebar ~ .ctg-main-shell {
+  margin-left: var(--sidebar-width);
+}
+
 .ctg-main-shell {
   flex: 1;
   min-width: 0;

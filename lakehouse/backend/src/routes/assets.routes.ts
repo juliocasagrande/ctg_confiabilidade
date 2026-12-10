@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { isDuplicateLakehouseKey } from '../db/engineeringSql';
 import { requireAuth, requireLakehousePermission } from '../middleware/auth.middleware';
 import {
   createEnterprise,
@@ -45,7 +46,7 @@ assetsRouter.post('/enterprises', requireAuth, requireCatalogManage, async (req:
     const ent = await createEnterprise(parsed.data);
     return res.status(201).json(ent);
   } catch (err: unknown) {
-    if ((err as { code?: string })?.code === '23505') {
+    if (isDuplicateLakehouseKey(err)) {
       return res.status(409).json({ error: 'Empresa já cadastrada com este ID.' });
     }
     return sendInternalError(res, 'POST /api/assets/enterprises', err);
@@ -62,7 +63,7 @@ assetsRouter.post('/plants', requireAuth, requireCatalogManage, async (req: Requ
     const plant = await createPlant(parsed.data);
     return res.status(201).json(plant);
   } catch (err: unknown) {
-    if ((err as { code?: string })?.code === '23505') {
+    if (isDuplicateLakehouseKey(err)) {
       return res.status(409).json({ error: 'Usina já cadastrada com este ID.' });
     }
     return sendInternalError(res, 'POST /api/assets/plants', err);
@@ -79,7 +80,7 @@ assetsRouter.post('/equipments', requireAuth, requireCatalogManage, async (req: 
     const eq = await createEquipment(parsed.data);
     return res.status(201).json(eq);
   } catch (err: unknown) {
-    if ((err as { code?: string })?.code === '23505') {
+    if (isDuplicateLakehouseKey(err)) {
       return res.status(409).json({ error: 'Equipamento já cadastrado com este ID.' });
     }
     return sendInternalError(res, 'POST /api/assets/equipments', err);
@@ -96,7 +97,7 @@ assetsRouter.post('/units', requireAuth, requireCatalogManage, async (req: Reque
     const unit = await createUnit(parsed.data);
     return res.status(201).json(unit);
   } catch (err: unknown) {
-    if ((err as { code?: string })?.code === '23505') {
+    if (isDuplicateLakehouseKey(err)) {
       return res.status(409).json({ error: 'Unidade geradora já cadastrada com este ID.' });
     }
     return sendInternalError(res, 'POST /api/assets/units', err);

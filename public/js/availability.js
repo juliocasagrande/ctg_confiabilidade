@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { buildAvailabilityChartData, createAvailabilityCharts, createAvailabilityAnalyticsCharts } from './availability-charts.js';
 
@@ -397,7 +397,6 @@ async function init() {
   yearSelect.value = String(currentYear);
   replaceLocalIcons();
   document.querySelector('#availability-schedules-back').addEventListener('click', returnToAvailability);
-  document.querySelector('#menu-button').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
   document.querySelector('#availability-filters').addEventListener('submit', (event) => event.preventDefault());
   yearSelect.addEventListener('change', loadAvailability);
   plantSelect.addEventListener('change', () => {

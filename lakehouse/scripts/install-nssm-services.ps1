@@ -4,9 +4,8 @@
   no mesmo padrão do App Engenharia (Startup Type = Automatic, reinício automático e rotação de logs).
 .DESCRIPTION
   Serviços criados:
-    1. LakehousePostgres  — PostgreSQL isolado na porta 5433 (serviço nativo via pg_ctl register)
-    2. LakehouseBackend   — API Node.js + DuckDB na porta 4000 (NSSM, depende de LakehousePostgres)
-    3. LakehouseIngestion — Worker Python de ingestão/simulador (NSSM, depende de LakehousePostgres)
+    Lakehouse — API Node.js, DuckDB e coletor Python via NSSM.
+    No modo legado, registra também LakehousePostgres.
 .EXAMPLE
   # Para produção (após promover para E:\apps\Engenharia), execute em PowerShell como Administrador:
   powershell -ExecutionPolicy Bypass -File E:\apps\Engenharia\lakehouse\scripts\install-nssm-services.ps1
@@ -62,17 +61,19 @@ $lakehouse = Join-Path $AppRoot "lakehouse"
 $logs = Join-Path $lakehouse "logs"
 $dataDir = Join-Path $lakehouse "data"
 $pgData = Join-Path $dataDir "pgdata"
-$pgBin = Find-PostgresBin $PostgresBin
-$pgCtl = Join-Path $pgBin "pg_ctl.exe"
 $venvPy = Join-Path $lakehouse "ingestion\.venv\Scripts\python.exe"
 $backendDist = Join-Path $lakehouse "backend\dist\server.js"
+$supervisor = Join-Path $lakehouse "scripts\run-service.cjs"
 $cfg = Load-DotEnv (Join-Path $lakehouse ".env")
+$sqlServer = $cfg["LAKEHOUSE_DATABASE_ENGINE"] -eq "sqlserver"
 $PgPort = if ($cfg["POSTGRES_PORT"]) { $cfg["POSTGRES_PORT"] } else { "5433" }
 
 if (-not (Test-Path $nssm)) { throw "nssm.exe não encontrado em $nssm" }
 if (-not (Test-Path $NodeExe)) { throw "node.exe não encontrado em $NodeExe" }
 if (-not (Test-Path $backendDist)) { throw "Backend não compilado ($backendDist). Execute primeiro setup-native-windows.ps1." }
-if (-not (Test-Path (Join-Path $pgData "PG_VERSION"))) {
+if (-not (Test-Path $venvPy)) { throw "Python do coletor não encontrado em $venvPy." }
+if (-not (Test-Path $supervisor)) { throw "Supervisor não encontrado em $supervisor." }
+if (-not $sqlServer -and -not (Test-Path (Join-Path $pgData "PG_VERSION"))) {
   throw "Cluster PostgreSQL não inicializado em $pgData. Execute primeiro setup-native-windows.ps1."
 }
 
@@ -105,6 +106,7 @@ function Register-NssmService {
   & $nssm set $Name Start SERVICE_AUTO_START
   & $nssm set $Name AppExit Default Restart
   & $nssm set $Name AppRestartDelay 5000
+  & $nssm set $Name AppStopMethodConsole 20000
   & $nssm set $Name AppStdout (Join-Path $logs "$Name-stdout.log")
   & $nssm set $Name AppStderr (Join-Path $logs "$Name-stderr.log")
   & $nssm set $Name AppRotateFiles 1
@@ -112,46 +114,47 @@ function Register-NssmService {
   & $nssm set $Name AppRotateBytes 10485760
   if ($DependsOn) {
     & $nssm set $Name DependOnService $DependsOn
+  } else {
+    & sc.exe config $Name "depend=" "/" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao limpar dependências de $Name." }
   }
 }
 
 # 1. PostgreSQL como serviço nativo do Windows (pg_ctl reduz privilégios admin automaticamente ao iniciar como Local System)
-if (-not (Get-Service -Name "LakehousePostgres" -ErrorAction SilentlyContinue)) {
+if (-not $sqlServer -and -not (Get-Service -Name "LakehousePostgres" -ErrorAction SilentlyContinue)) {
+  $pgCtl = Join-Path (Find-PostgresBin $PostgresBin) "pg_ctl.exe"
   Write-Host "Registrando serviço LakehousePostgres (porta $PgPort)..."
   & $pgCtl register -N "LakehousePostgres" -D $pgData -S auto -o "-p $PgPort"
   & sc.exe config LakehousePostgres DisplayName= "App Engenharia - Lakehouse PostgreSQL" | Out-Null
   & sc.exe description LakehousePostgres "Banco PostgreSQL isolado do Lakehouse Industrial (porta $PgPort)." | Out-Null
   & sc.exe failure LakehousePostgres reset= 86400 actions= restart/5000/restart/5000/restart/10000 | Out-Null
-} else {
+} elseif (-not $sqlServer) {
   Write-Host "Serviço LakehousePostgres já existe."
 }
 
-# 2. Backend Node.js + DuckDB via NSSM
-Write-Host "Registrando serviço LakehouseBackend..."
-Register-NssmService -Name "LakehouseBackend" `
-  -DisplayName "App Engenharia - Lakehouse Backend" `
-  -Description "API REST/SSE e motor analítico DuckDB do Lakehouse Industrial (porta 4000)." `
-  -Binary $NodeExe -WorkDir (Join-Path $lakehouse "backend") -Arguments "dist\server.js" `
-  -DependsOn "LakehousePostgres"
-
-# 3. Worker Python de Ingestão via NSSM
-if (Test-Path $venvPy) {
-  Write-Host "Registrando serviço LakehouseIngestion..."
-  Register-NssmService -Name "LakehouseIngestion" `
-    -DisplayName "App Engenharia - Lakehouse Ingestion" `
-    -Description "Worker Python de coleta PI/Simulador e gravação Parquet Bronze do Lakehouse." `
-    -Binary $venvPy -WorkDir (Join-Path $lakehouse "ingestion\src") -Arguments "generator.py" `
-    -DependsOn "LakehousePostgres"
+foreach ($previous in "LakehouseBackend", "LakehouseIngestion") {
+  $registered = Get-Service -Name $previous -ErrorAction SilentlyContinue
+  if ($registered -and -not $NoStart) {
+    Stop-Service -InputObject $registered
+    Set-Service -Name $previous -StartupType Disabled
+  }
 }
+
+Write-Host "Registrando serviço Lakehouse..."
+$dependency = if ($sqlServer) { "" } else { "LakehousePostgres" }
+Register-NssmService -Name "Lakehouse" `
+  -DisplayName "Lakehouse" `
+  -Description "API REST/SSE, consultas DuckDB e coleta PI com gravação Parquet." `
+  -Binary $NodeExe -WorkDir $lakehouse -Arguments "scripts\run-service.cjs" `
+  -DependsOn $dependency
 
 if (-not $NoStart) {
   Write-Host "Iniciando serviços..."
-  Start-Service -Name "LakehousePostgres"
-  Start-Sleep -Seconds 3
-  Start-Service -Name "LakehouseBackend"
-  if (Get-Service -Name "LakehouseIngestion" -ErrorAction SilentlyContinue) {
-    Start-Service -Name "LakehouseIngestion"
+  if (-not $sqlServer) {
+    Start-Service -Name "LakehousePostgres"
+    Start-Sleep -Seconds 3
   }
+  Restart-Service -Name "Lakehouse"
 }
 
 Get-Service -Name "Lakehouse*" | Select-Object Status, Name, DisplayName, StartType | Format-Table -AutoSize

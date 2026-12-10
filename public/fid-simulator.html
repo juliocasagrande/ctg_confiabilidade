@@ -15,137 +15,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/index.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261208-2" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/fid-simulator.js?v=20261208-2"></script>
+    <script type="module" src="/js/sidebar.mjs?v=1"></script>
+    <script type="module" src="/js/fid-simulator.js?v=20261210-sidebar"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
-      <aside class="sidebar executive-sidebar" id="sidebar">
-        <a class="brand" href="/index.html" aria-label="CTG Brasil"><img class="logo" src="/assets/ctg-dark.png" alt="CTG Brasil" /></a>
-        <nav class="side-nav" aria-label="Navegação principal">
-          <div class="nav-section">
-            <span class="nav-section-title">Visão Geral</span>
-            <a class="nav-item" href="/index.html"><i data-local-icon="panels-top-left"></i><span>Visão CTG</span></a>
-            <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
-          </div>
-          <div class="nav-section">
-            <span class="nav-section-title">Disponibilidade &amp; FID</span>
-            <a class="nav-item" href="/planning.html"><i data-local-icon="calendar-clock"></i><span>Planejamento</span></a>
-            <a class="nav-item" href="/availability.html"><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a>
-            <a class="nav-item" href="/forced-outages.html"><i data-local-icon="clock-alert"></i><span>Paradas Forçadas</span></a>
-            <a class="nav-item" href="/forecast.html"><i data-local-icon="orbit"></i><span>Desempenho - Forecast</span></a>
-            <div class="sim-nav-group" data-access-application="PLANEJAMENTO">
-              <a class="nav-item active sim-nav-link" aria-current="page" href="/fid-simulator.html" id="sim-nav-toggle" aria-expanded="true" aria-controls="sim-nav-submenu sim-sidebar-filters" title="Alternar subpáginas e parâmetros do Simulador FID">
-                <i data-local-icon="trending-up"></i><span>Simulador FID</span><i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
-              </a>
-              <div class="sim-submenu" id="sim-nav-submenu">
-                <a class="sim-submenu-link" id="sim-link-compare" data-sim-scenario-link href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
-                <a class="sim-submenu-link" id="sim-link-scenario-planning" data-sim-scenario-link href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
-                <a class="sim-submenu-link" id="sim-link-plan-simulator" data-sim-scenario-link href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
-              </div>
-              <div class="sim-sidebar-filters" id="sim-sidebar-filters" role="region" aria-label="Filtros e premissas da simulação">
-                <div class="sim-sb-section">
-                  <span class="sim-sb-section-title">Local e horizonte</span>
-                  <label class="sim-sb-field">
-                    <span>Polo / Complexo</span>
-                    <select id="sim-polo"><option value="">Todos os polos</option></select>
-                  </label>
-                  <label class="sim-sb-field">
-                    <span>Usina (UHE)</span>
-                    <select id="sim-usina"></select>
-                  </label>
-                  <label class="sim-sb-field sim-sb-inline">
-                    <span>Horizonte <small>meses</small></span>
-                    <input id="sim-horizonte" type="number" min="1" step="1" value="24" />
-                  </label>
-                </div>
-                <div class="sim-sb-section">
-                  <span class="sim-sb-section-title">Referência do FID</span>
-                  <label class="sim-sb-field">
-                    <span id="sim-id-ref-label" title="Índice de Disponibilidade de Referência usado no cálculo do FID">ID referência (%)</span>
-                    <input id="sim-id-ref" type="number" step="0.0001" min="0.0001" max="100" />
-                  </label>
-                  <div class="sim-sb-presets" role="group" aria-label="Atalhos de ID de referência inicial">
-                    <button type="button" class="sim-sb-chip" id="btn-reset-idref" title="Usar Portaria MME 709/2022 como referência inicial">MME 2022</button>
-                    <button type="button" class="sim-sb-chip" id="btn-use-ref2028" title="Usar projeção da Faixa SIN 2028 como referência inicial">Faixa 2028</button>
-                  </div>
-                  <button type="button" class="sim-sb-btn sim-sb-periods" id="btn-reference-periods" aria-haspopup="dialog">Definir períodos <span aria-hidden="true">↗</span></button>
-                  <span class="sim-sb-hint" id="sim-reference-summary" aria-live="polite">Um valor em todo o horizonte</span>
-                </div>
-                <div class="sim-sb-section">
-                  <span class="sim-sb-section-title">Premissas</span>
-                  <div class="sim-sb-checks">
-                    <label class="sim-sb-check">
-                      <input type="checkbox" id="sim-incluir-plano" checked />
-                      <span>Plano oficial</span>
-                    </label>
-                    <label class="sim-sb-check">
-                      <input type="checkbox" id="sim-aplicar-expurgos" checked />
-                      <span title="Aplicar expurgos regulatórios ONS (HRD/HDCE)">Expurgos ONS</span>
-                    </label>
-                  </div>
-                </div>
-                <div class="sim-sb-actions">
-                  <button type="button" class="sim-sb-btn sim-sb-btn-primary" id="btn-load-plan" title="Recarregar paradas programadas do plano plurianual">↻ Plano</button>
-                  <button type="button" class="sim-sb-btn" id="btn-zero-horizon" title="Zerar horizonte sem novas paradas">Zerar</button>
-                </div>
-              </div>
-            </div>
-            <a class="nav-item" href="/id-ref-projection.html"><i data-local-icon="chart-no-axes-combined"></i><span>Projeção ID Ref</span></a>
-          </div>
-          <div class="nav-section">
-            <span class="nav-section-title">Engenharia</span>
-            <a class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
-            <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
-              <div class="sim-nav-row">
-                <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
-                  ><i data-local-icon="workflow"></i><span>Lakehouse</span></a
-                >
-                <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="lakehouse-nav-submenu" title="Expandir subpáginas do Lakehouse" aria-label="Expandir subpáginas do Lakehouse">
-                  <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
-                </button>
-              </div>
-              <div class="sim-submenu" id="lakehouse-nav-submenu" hidden>
-                <a hidden class="sim-submenu-link" href="/lakehouse-health.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="SAUDE_PI_MDM"><i data-local-icon="circle-check-big"></i><span>Saúde PI &amp; MDM</span></a>
-                <a class="sim-submenu-link" href="/lakehouse-analysis.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estática</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-data.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="cpu"></i><span>Lakehouse &amp; Dados</span></a>
-                <a hidden class="sim-submenu-link" href="/lakehouse-api.html" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE" data-access-permission="LAKEHOUSE_DADOS"><i data-local-icon="file-text"></i><span>API de leitura</span></a>
-              </div>
-            </div>
-          </div>
-        </nav>
-        <div class="sidebar-theme-footer">
-          <div class="sidebar-meta-row" title="Base ONS">
-            <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="sim-ons-base">—</strong></span>
-            <button class="sidebar-icon-btn" id="sim-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
-          </div>
-          <div class="sidebar-user-row">
-            <img id="userimg" class="avatar" src="/assets/avatar-default.svg" alt="" />
-            <span id="username" class="sidebar-user-name">Usuário</span>
-          </div>
-          <div class="sidebar-utility-bar">
-            <button class="theme-toggle theme-toggle-compact" type="button" aria-label="Ativar tema claro" aria-pressed="false">
-              <span class="theme-toggle-icons" aria-hidden="true"><i class="theme-icon theme-icon-sun" data-local-icon="sun"></i><i class="theme-icon theme-icon-moon" data-local-icon="moon"></i></span>
-              <span class="theme-toggle-track" aria-hidden="true"><i></i></span>
-            </button>
-            <div class="sidebar-utility-actions">
-              <a class="sidebar-icon-btn" id="system-settings-button" href="/settings.html" hidden title="Configurações" aria-label="Configurações"><i data-local-icon="settings"></i></a>
-              <a class="sidebar-icon-btn sidebar-logout-btn" id="logout-button" href="#" title="Sair" aria-label="Sair"><i data-local-icon="logout"></i></a>
-            </div>
-          </div>
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="sim-ons-base">—</strong></span>
+          <button class="sidebar-icon-btn" id="sim-refresh" type="button" title="Recarregar dados" aria-label="Recarregar dados"><i data-local-icon="refresh-cw"></i></button>
         </div>
       </aside>
 
       <main class="planning-main">
         <header class="planning-header fid-nav-header">
-          <button class="menu-button hidden" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
             <span>REGULAÇÃO ANEEL · REN 1.033/2022 · JANELA MÓVEL 60 MESES</span>
             <div class="sim-heading-row">
@@ -254,6 +147,56 @@
             <button type="button" class="sim-btn sim-btn-accent" id="btn-open-commit" hidden disabled>Gravar no Planejamento</button>
           </div>
         </header>
+        <details class="page-filters" open>
+          <summary>Filtros e premissas</summary>
+          <div class="sim-page-filters" id="sim-page-filters" role="region" aria-label="Filtros e premissas da simulação">
+            <div class="sim-sb-section">
+              <span class="sim-sb-section-title">Local e horizonte</span>
+              <label class="sim-sb-field">
+                <span>Polo / Complexo</span>
+                <select id="sim-polo"><option value="">Todos os polos</option></select>
+              </label>
+              <label class="sim-sb-field">
+                <span>Usina (UHE)</span>
+                <select id="sim-usina"></select>
+              </label>
+              <label class="sim-sb-field sim-sb-inline">
+                <span>Horizonte <small>meses</small></span>
+                <input id="sim-horizonte" type="number" min="1" step="1" value="24" />
+              </label>
+            </div>
+            <div class="sim-sb-section">
+              <span class="sim-sb-section-title">Referência do FID</span>
+              <label class="sim-sb-field">
+                <span id="sim-id-ref-label" title="Índice de Disponibilidade de Referência usado no cálculo do FID">ID referência (%)</span>
+                <input id="sim-id-ref" type="number" step="0.0001" min="0.0001" max="100" />
+              </label>
+              <div class="sim-sb-presets" role="group" aria-label="Atalhos de ID de referência inicial">
+                <button type="button" class="sim-sb-chip" id="btn-reset-idref" title="Usar Portaria MME 709/2022 como referência inicial">MME 2022</button>
+                <button type="button" class="sim-sb-chip" id="btn-use-ref2028" title="Usar projeção da Faixa SIN 2028 como referência inicial">Faixa 2028</button>
+              </div>
+              <button type="button" class="sim-sb-btn sim-sb-periods" id="btn-reference-periods" aria-haspopup="dialog">Definir períodos <span aria-hidden="true">↗</span></button>
+              <span class="sim-sb-hint" id="sim-reference-summary" aria-live="polite">Um valor em todo o horizonte</span>
+            </div>
+            <div class="sim-sb-section">
+              <span class="sim-sb-section-title">Premissas</span>
+              <div class="sim-sb-checks">
+                <label class="sim-sb-check">
+                  <input type="checkbox" id="sim-incluir-plano" checked />
+                  <span>Plano oficial</span>
+                </label>
+                <label class="sim-sb-check">
+                  <input type="checkbox" id="sim-aplicar-expurgos" checked />
+                  <span title="Aplicar expurgos regulatórios ONS (HRD/HDCE)">Expurgos ONS</span>
+                </label>
+              </div>
+            </div>
+            <div class="sim-sb-actions">
+              <button type="button" class="sim-sb-btn sim-sb-btn-primary" id="btn-load-plan" title="Recarregar paradas programadas do plano plurianual">↻ Plano</button>
+              <button type="button" class="sim-sb-btn" id="btn-zero-horizon" title="Zerar horizonte sem novas paradas">Zerar</button>
+            </div>
+          </div>
+        </details>
 
         <section class="planning-page sim-page">
           <div id="sim-banner" class="sim-banner" hidden role="status" aria-live="polite"></div>
