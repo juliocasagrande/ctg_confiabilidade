@@ -34,7 +34,7 @@ O fator agregado é ponderado pelas horas totais desde a referência de cada UG.
 
 ## Execução
 
-A integração usa o projeto funcional em `Ajustes/pi_ug_realtime`. O servidor Node lê uma fotografia do SQLite em processo Python separado, sem abrir o painel original nem conectar outro leitor ao PI. A coleta AF SDK continua independente da aplicação HTTP e deve rodar como um serviço Windows sob uma conta autorizada a consultar o PI.
+A integração usa o coletor distribuído em `services/pi-ug-realtime`. O servidor Node lê uma fotografia do SQLite em processo Python separado, sem abrir o painel original nem conectar outro leitor ao PI. A coleta AF SDK continua independente da aplicação HTTP e deve rodar como um serviço Windows sob uma conta autorizada a consultar o PI.
 
 Pré-requisitos da coleta: Python compatível com pythonnet, .NET Framework, PI AF SDK instalado e acesso de leitura ao servidor PI. A leitura da fotografia SQLite requer apenas a biblioteca padrão do Python.
 
@@ -57,7 +57,9 @@ PI_REALTIME_DIR=E:\dados\pi_ug_realtime
 PI_REALTIME_PYTHON=C:\Python\python.exe
 ```
 
-O diretório padrão é `Ajustes/pi_ug_realtime`. Ele precisa conter `monitor.py`, `dashboard.py`, `inventory.csv` e, após iniciar a coleta, `events.sqlite`. O serviço HTTP precisa conseguir ler esse diretório. O coletor precisa conseguir escrever nele.
+O diretório padrão de instalações novas é `services/pi-ug-realtime`. Ele precisa conter `monitor.py`, `dashboard.py`, `inventory.csv` e, após iniciar a coleta, `events.sqlite`. O serviço HTTP precisa conseguir ler esse diretório. O coletor precisa conseguir escrever nele. A configuração explícita `PI_REALTIME_DIR` tem precedência. Sem configuração explícita, instalações com `Ajustes/pi_ug_realtime/events.sqlite` continuam usando o histórico antigo até a transferência.
+
+Transfira a instalação existente em uma janela de manutenção. Pare o coletor e os processos que o reiniciam automaticamente, preserve uma cópia consistente do SQLite com o WAL caso ele ainda exista e copie o inventário em uso e o histórico para o novo diretório. Recrie o ambiente Python no destino e aponte `PI_REALTIME_DIR` e `PI_REALTIME_PYTHON` para os novos caminhos. Após confirmar a leitura de dados antigos e a chegada de novos eventos, a pasta antiga pode ser arquivada ou removida.
 
 Mantenha os dados fora de pastas de releases para preservar as sessões entre implantações. O pacote `dist` inclui somente código e inventário do coletor; não copia ambientes virtuais, horas exportadas ou bancos locais. Não substitua um inventário customizado do ambiente de produção.
 
@@ -82,4 +84,4 @@ Para manter os fatores atualizados mesmo sem ninguém com a página aberta, o ag
 
 `npm run test:ug-realtime` verifica cálculo histórico, ausência de dupla contagem, parada, lacunas, reinícios, associação de tags, ponderação por horas, compartilhamento de consultas e restrição de acesso.
 
-Os testes originais do coletor continuam disponíveis em `Ajustes/pi_ug_realtime` com `python -m unittest -v`. A base local consultada em 03/12/2026 possui 71 tags associadas a 71 das 73 UGs do cadastro; UGA-01 e UGA-02 de Jupiá não têm tags no inventário recebido.
+Execute os testes do coletor com `python -B -m unittest discover -s services/pi-ug-realtime -v`. A base local consultada em 03/12/2026 possui 71 tags associadas a 71 das 73 UGs do cadastro. UGA-01 e UGA-02 de Jupiá não têm tags no inventário recebido.

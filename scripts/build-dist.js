@@ -27,13 +27,11 @@ for (const entry of entries) {
   fs.cpSync(path.join(root, entry), path.join(target, entry), { recursive: true });
 }
 // O coletor AF SDK roda como serviço separado. Não distribuir venv, bancos ou históricos locais.
-const piSource = path.join(root, 'Ajustes', 'pi_ug_realtime');
-if (fs.existsSync(piSource)) {
-  const piTarget = path.join(target, 'Ajustes', 'pi_ug_realtime');
-  fs.mkdirSync(piTarget, { recursive: true });
-  for (const file of ['monitor.py', 'dashboard.py', 'inventory.csv', 'requirements.txt']) {
-    fs.copyFileSync(path.join(piSource, file), path.join(piTarget, file));
-  }
+const piDirectory = path.join('services', 'pi-ug-realtime');
+const piTarget = path.join(target, piDirectory);
+fs.mkdirSync(piTarget, { recursive: true });
+for (const file of ['monitor.py', 'dashboard.py', 'inventory.csv', 'requirements.txt', 'web']) {
+  fs.cpSync(path.join(root, piDirectory, file), path.join(piTarget, file), { recursive: true });
 }
 if (fs.existsSync(path.join(root, 'data'))) {
   fs.cpSync(path.join(root, 'data'), path.join(target, 'data'), { recursive: true });

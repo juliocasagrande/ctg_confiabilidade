@@ -62,6 +62,12 @@ Ajustes/pi_ug_realtime/artifacts/
 Ajustes/pi_ug_realtime/*.sqlite*
 Ajustes/pi_ug_realtime/collector.lock
 Ajustes/pi_ug_realtime/hours.csv
+services/pi-ug-realtime/.venv/
+services/pi-ug-realtime/__pycache__/
+services/pi-ug-realtime/artifacts/
+services/pi-ug-realtime/*.sqlite*
+services/pi-ug-realtime/collector.lock
+services/pi-ug-realtime/hours.csv
 backend/scripts/__pycache__/
 
 # Arquivos do latex
@@ -77,6 +83,7 @@ lakehouse/.env.*
 !lakehouse/.env.example
 lakehouse/data/
 lakehouse/logs/
+lakehouse/database/03-pi-catalog-seed.sql
 lakehouse/**/node_modules/
 lakehouse/**/dist/
 lakehouse/**/__pycache__/

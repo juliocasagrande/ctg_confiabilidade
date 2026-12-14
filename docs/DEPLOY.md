@@ -1,5 +1,19 @@
 # Implantação no servidor
 
+## Migrações SQL Server e componentes auxiliares
+
+`npm run db:migrate:prod:check` consulta o estado das migrações e mantém o diagnóstico do deploy. `npm run db:migrate -- 023.1 --dry-run` consulta só a migração selecionada. Para aplicar versões explicitamente em produção, informe `--confirm-prod` após confirmar o backup e a janela. O runner registra versão, arquivo, SHA-256 e data em `dbo.schema_migrations`. Uma versão registrada com o mesmo conteúdo é ignorada em nova execução. Um checksum divergente exige revisão.
+
+Os dois arquivos históricos de número 023 mantêm seus nomes. O identificador `023.1` é a jornada parcial e `023.2` é a criação do catálogo de preparação do Lakehouse. A criação desse catálogo e a remoção de tabelas na versão 025 exigem seleção explícita no runner. A partir da versão 027, use pares `NNN_nome.up.sql` e `NNN_nome.down.sql`. O rollback usa `npm run db:migrate -- NNN --rollback` com a confirmação apropriada ao ambiente.
+
+O instalador Windows está em `scripts/ops/install-service.ps1`. O pacote inclui o coletor e seu painel em `services/pi-ug-realtime`. Em instalações com coleta ativa, siga a transferência descrita em [Situação UGs](SITUACAO_UGS.md).
+
+O pacote web do Lakehouse continua versionado porque a CI copia `public/lakehouse` diretamente para a distribuição. Para atualizá-lo, execute `npm run build:ctg --prefix lakehouse/frontend` com as dependências do frontend instaladas. O build substitui o conteúdo gerado após a compilação. A instalação nativa gera o SQL de seed a partir de `lakehouse/shared/pi_points_seed.json`. Para gerar o arquivo isoladamente, execute `node lakehouse/scripts/generate-pi-catalog-seed.mjs`.
+
+Os Parquets ONS continuam no pacote. A CI verifica `REFERENCIAS_FID.parquet` e a inicialização usa os arquivos locais via `ONS_DATA_DIR`. Retirar os Parquets do Git exige provisionar uma cópia inicial nesse diretório em todos os ambientes.
+
+## Distribuição
+
 Copie todo o conteúdo de `dist` para uma pasta própria no servidor, incluindo
 `node_modules` e `.env.example`. O pacote contém o backend, frontend, bibliotecas
 locais, dependências Node.js e migrações SQL. O banco de dados é externo e não

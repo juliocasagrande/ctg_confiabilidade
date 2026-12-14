@@ -34,6 +34,9 @@ jobs:
       - name: Suíte completa de testes unitários e segurança
         run: npm test
 
+      - name: Testes do coletor PI
+        run: python3 -B -m unittest discover -s services/pi-ug-realtime -v
+
       - name: Auditoria de higiene e pré-requisitos de produção
         run: |
           if git ls-files --error-unmatch .env >/dev/null 2>&1; then
@@ -86,6 +89,9 @@ jobs:
           test -f dist/server.js
           test -f dist/.env.example
           test -f dist/backend/scripts/runProductionMigration.js
+          test -f dist/services/pi-ug-realtime/monitor.py
+          test -f dist/services/pi-ug-realtime/web/index.html
+          test ! -e dist/services/pi-ug-realtime/events.sqlite
           test -f dist/docs/PLANO_MIGRACAO_PRODUCAO.md
           test -f dist/docs/RESUMO_ALTERACOES_PRODUCAO.html
           test -f dist/data/ons/mme/REFERENCIAS_FID.parquet

@@ -1,8 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import zlib from 'zlib';
 import { pgPool } from '../db/postgres';
-import { PI_POINTS_SEED_B64 } from './pi-points-seed';
+import { readPiPointsSeed } from './pi-points-seed';
 
 const STANDARDIZER_META_KEY = 'catalog_standardizer_fingerprint';
 
@@ -11,9 +10,9 @@ const STANDARDIZER_META_KEY = 'catalog_standardizer_fingerprint';
  * execução, o boot não reaplica DDL/upserts de ~4.4k tags (que exigem locks exclusivos e
  * sobrescreviam edições feitas pelos usuários no catálogo a cada restart do backend).
  */
-function computeStandardizerFingerprint(): string {
+function computeStandardizerFingerprint(seed: string): string {
   const hash = crypto.createHash('sha256');
-  hash.update(PI_POINTS_SEED_B64);
+  hash.update(seed);
   try {
     hash.update(fs.readFileSync(__filename));
   } catch {
@@ -778,14 +777,22 @@ export async function standardizeCatalogAndSimulator(): Promise<{
       updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  const fingerprint = computeStandardizerFingerprint();
+  const seedRows = readPiPointsSeed();
+  const serializedSeed = JSON.stringify(seedRows);
+  const fingerprint = computeStandardizerFingerprint(serializedSeed);
   const [metaRes, tagCountRes] = await Promise.all([
     pgPool.query('SELECT meta_value FROM app_metadata WHERE meta_key = $1', [STANDARDIZER_META_KEY]),
     pgPool.query('SELECT COUNT(*)::int AS cnt FROM tag_catalog'),
   ]);
+  // Os dois hashes são do padronizador anterior com LF e CRLF.
+  const previousFingerprint = metaRes.rows[0]?.meta_value;
+  const sameLegacySeed = ['5831e8503193068a6aa8cb0e218eeb4836b1801a985faa2573972428b5c4e30e',
+    'ab576ac8e7df9ceab3ad3627c69fbeb6e655e73c9139e4228035be0312e00a91'].includes(previousFingerprint)
+    && crypto.createHash('sha256').update(serializedSeed).digest('hex') ===
+      'ae3fffb9458f05464dc4afbe7b806dbff48364c66c5af9a51aa1e89e6f6c8fa0';
   const catalogUpToDate =
     bootMode !== 'always' &&
-    metaRes.rows[0]?.meta_value === fingerprint &&
+    (previousFingerprint === fingerprint || sameLegacySeed) &&
     Number(tagCountRes.rows[0]?.cnt ?? 0) > 0;
 
   const client = await pgPool.connect();
@@ -843,10 +850,6 @@ export async function standardizeCatalogAndSimulator(): Promise<{
     `);
     }
 
-    // Decompress embedded PI System catalog seed (4,420 non-wind points from dados_iniciais.xlsx)
-    const rawTsv = zlib.inflateSync(Buffer.from(PI_POINTS_SEED_B64, 'base64')).toString('utf-8');
-    const seedLines = rawTsv.split('\n').filter((l) => l.trim().length > 0);
-
     const unitsMap = new Map<string, { plantId: string; name: string; mw: number }>();
     const eqsMap = new Map<string, { unitId: string; name: string; eqType: EquipmentType }>();
 
@@ -888,9 +891,8 @@ export async function standardizeCatalogAndSimulator(): Promise<{
     const records: TagSeedRecord[] = [];
     const SECONDS_PER_MONTH = 30 * 24 * 3600;
 
-    for (const line of seedLines) {
+    for (const cols of seedRows) {
       // 0:tag_id | 1:raw_short | 2:eu | 3:dset | 4:ps | 5:ptype | 6:compdev | 7:excdev | 8:excmax | 9:arch | 10:comp | 11:scan | 12:instr
-      const cols = line.split('\t');
       const tagId = (cols[0] || '').trim();
       if (!tagId) continue;
 

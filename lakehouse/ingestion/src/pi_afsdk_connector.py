@@ -30,13 +30,16 @@ def _ensure_pythonnet_importable() -> None:
     if importlib.util.find_spec("pythonnet") is not None:
         return
     repo_root = Path(__file__).resolve().parents[3]
-    candidates = [
-        repo_root / "Ajustes" / "pi_ug_realtime" / ".venv" / "Lib" / "site-packages",
-        Path(r"E:\apps\Engenharia\Ajustes\pi_ug_realtime\.venv\Lib\site-packages"),
+    collector_dirs = [
+        repo_root / "services" / "pi-ug-realtime",
+        repo_root / "Ajustes" / "pi_ug_realtime",
     ]
-    for candidate in candidates:
-        if candidate.exists():
-            site.addsitedir(str(candidate))
+    if configured_dir := os.getenv("PI_REALTIME_DIR"):
+        collector_dirs.insert(0, Path(configured_dir))
+    for directory in collector_dirs:
+        packages = directory / ".venv" / "Lib" / "site-packages"
+        if packages.exists():
+            site.addsitedir(str(packages))
             if importlib.util.find_spec("pythonnet") is not None:
                 return
 

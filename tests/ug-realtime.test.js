@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { referenceDate, matchUnit, calculatePiFactor, buildManualHoursAdjustment } = require('../backend/services/ugRealtimeModel');
 
 const origin = Date.parse('2020-01-01T00:00:00Z') / 1000;
@@ -115,7 +116,7 @@ function fakeService() {
       return require(name);
     }
   };
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../backend/services/ugRealtimeService.js'), 'utf8'), context);
+  loadLocalModule(path.resolve(__dirname, '../backend/services/ugRealtimeService.js'), context);
   return { service: context.module.exports, timers, counts: () => ({ sqlReads, snapshots, saves }) };
 }
 test('servidor compartilha uma coleta entre usuários e filtra UHEs antes de responder', async () => {
@@ -164,7 +165,7 @@ test('rota e página exigem ENGENHARIA/FATOR_UTILIZACAO_UGS (Supervisão leitura
           }
         : {}
   };
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
+  loadLocalModule(path.resolve(__dirname, '../backend/controllers/dashboardController.js'), context);
 
   // Supervisão (VISUALIZAR) pode ler a UHE autorizada
   await context.module.exports.handleApiRequest({ method: 'GET', auth: {} }, {},
@@ -334,7 +335,7 @@ test('Opção 1 calcula tempo real em memória e persiste SQL apenas no seeding,
       return require(name);
     }
   };
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../backend/services/ugRealtimeService.js'), 'utf8'), context);
+  loadLocalModule(path.resolve(__dirname, '../backend/services/ugRealtimeService.js'), context);
   const service = context.module.exports;
 
   // 1. Primeiro ciclo: sem baseline, lê SQL uma vez e grava baseline inicial uma vez

@@ -4,10 +4,10 @@ require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env'), qu
 if (!process.env.SQL_REQUEST_TIMEOUT_MS) process.env.SQL_REQUEST_TIMEOUT_MS = '180000';
 
 const { getPool, closePool } = require('../config/database');
-const { EXPECTED_INDEXES, runPerformanceIndexesMigration } = require('./runPerformanceIndexesMigration');
+const { EXPECTED_INDEXES } = require('./runPerformanceIndexesMigration');
 const { runOnsSqlSync } = require('./runOnsSqlSync');
 
-const MIGRATIONS_DIR = path.resolve(__dirname, '..', 'migrations');
+const { applyMigrations } = require('./schemaMigrations');
 
 const REQUIRED_NEW_TABLES = [
   'PERF_SIMULACAO_CENARIO',
@@ -35,23 +35,6 @@ const REQUIRED_VIEWS = [
 
 const REQUIRED_PERMISSIONS = ['VISUALIZAR', 'SALVAR_CENARIO', 'GRAVAR_PRODUCAO']; // módulo PLANEJAMENTO/SIMULADOR_FID
 const REQUIRED_PROFILES = ['SIMULADOR', 'PUBLICADOR_FID'];
-
-function splitSqlBatches(script) {
-  return String(script)
-    .split(/^\s*GO\s*$/gim)
-    .map((b) => b.trim())
-    .filter(Boolean);
-}
-
-async function runSqlFile(pool, filename) {
-  const fullPath = path.join(MIGRATIONS_DIR, filename);
-  const content = await fs.readFile(fullPath, 'utf8');
-  const batches = splitSqlBatches(content);
-  for (let i = 0; i < batches.length; i += 1) {
-    await pool.request().batch(batches[i]);
-  }
-  return batches.length;
-}
 
 /** Inspeciona pré-requisitos e estado atual do banco sem realizar escritas. */
 async function inspectDatabaseState(pool) {
@@ -169,9 +152,9 @@ async function smokeTestViews(pool) {
 /**
  * Orquestrador completo da migração de banco para produção (idempotente):
  *  1. Valida SQL Server >= compat 130 e baseline (001..005).
- *  2. Aplica Migrations 006 -> 007 -> 008 -> 009 -> 010.
+ *  2. Aplica e registra as migrações da aplicação no catálogo de versões.
  *  3. Sincroniza Parquets ONS/MME -> SQL Server (substituindo 2020+ e preservando <2020 por padrão).
- *  4. Valida todos os objetos criados e executa smoke test nas 5 views ONS/KPI.
+ *  4. Valida todos os objetos criados e executa smoke test nas views ONS/KPI.
  */
 async function runProductionMigration({
   dryRun = false,
@@ -200,7 +183,7 @@ async function runProductionMigration({
     }
 
     const missingBaseline = Object.entries(before.baseline)
-      .filter(([, ok]) => !ok)
+      .filter(([name, ok]) => /^has00[1-5]/.test(name) && !ok)
       .map(([k]) => k);
     if (missingBaseline.length) {
       throw new Error(`Pré-requisitos 001..005 ausentes no banco ${dbName}: ${missingBaseline.join(', ')}`);
@@ -218,7 +201,12 @@ async function runProductionMigration({
     ]);
     console.log('Contagens atuais:', before.counts);
 
+    const versions = ['006', '007', '008', '009', '011', '012', '013', '014', '015', '016', '017', '018', '019', '020', '021', '022', '023.1', '026'];
+    if (!skipIndexes) versions.push('010');
+
     if (dryRun) {
+      const migrations = await applyMigrations(pool, versions, { dryRun: true });
+      console.table(migrations);
       let onsDryRun = null;
       if (!skipOnsSync) {
         onsDryRun = await runOnsSqlSync({
@@ -228,7 +216,7 @@ async function runProductionMigration({
           closeAfter: false
         });
       }
-      const report = { startedAt, finishedAt: new Date().toISOString(), dryRun: true, before, onsDryRun };
+      const report = { startedAt, finishedAt: new Date().toISOString(), dryRun: true, before, migrations, onsDryRun };
       if (reportPath) await fs.writeFile(path.resolve(reportPath), JSON.stringify(report, null, 2), 'utf8');
       console.log('\nDRY-RUN concluído com sucesso. Nenhuma alteração foi feita no banco.');
       return report;
@@ -241,49 +229,8 @@ async function runProductionMigration({
       );
     }
 
-    const steps = [];
-
-    console.log('\n[1/6] Aplicando Migration 006 (Cenários Simulador FID)...');
-    const b006 = await runSqlFile(pool, '006_create_fid_simulator_scenarios.sql');
-    steps.push({ step: '006_create_fid_simulator_scenarios.sql', status: 'ok', batches: b006 });
-
-    console.log('[2/6] Aplicando Migration 007 (Views Regulatórias ONS RO-AO.BR.04 Rev. 47)...');
-    const b007 = await runSqlFile(pool, '007_fix_ons_views_and_calculations.sql');
-    steps.push({ step: '007_fix_ons_views_and_calculations.sql', status: 'ok', batches: b007 });
-
-    console.log('[3/6] Aplicando Migration 008 (Parâmetros e Rastreio MPP)...');
-    const b008 = await runSqlFile(pool, '008_create_mpp_parameters.sql');
-    steps.push({ step: '008_create_mpp_parameters.sql', status: 'ok', batches: b008 });
-
-    console.log('[4/6] Aplicando Migration 009 (Permissões Granulares PLANEJAMENTO/GERAL)...');
-    const b009 = await runSqlFile(pool, '009_add_planning_granular_permissions.sql');
-    steps.push({ step: '009_add_planning_granular_permissions.sql', status: 'ok', batches: b009 });
-
-    if (skipIndexes) {
-      console.log('[5/7] Migration 010 (Índices) ignorada via --skip-indexes.');
-      steps.push({ step: '010_performance_indexes_and_view_sargability.sql', status: 'skipped' });
-    } else {
-      console.log('[5/7] Aplicando Migration 010 (14 Índices Não-Redundantes de Performance)...');
-      const idxRes = await runPerformanceIndexesMigration({ closeAfter: false });
-      steps.push({ step: '010_performance_indexes_and_view_sargability.sql', status: 'ok', indexes: idxRes.total });
-    }
-
-    console.log('[6/8] Aplicando Migration 011 (Exclusão de manutenções canceladas nas views)...');
-    const b011 = await runSqlFile(pool, '011_exclude_cancelled_maintenances.sql');
-    steps.push({ step: '011_exclude_cancelled_maintenances.sql', status: 'ok', batches: b011 });
-
-    console.log('[7/8] Aplicando Migration 012 (Compartilhamento e privacidade de cenários FID)...');
-    const b012 = await runSqlFile(pool, '012_create_fid_scenario_sharing.sql');
-    steps.push({ step: '012_create_fid_scenario_sharing.sql', status: 'ok', batches: b012 });
-
-    console.log('Aplicando Migration 013 (Revogações persistentes de sessão)...');
-    const b013 = await runSqlFile(pool, '013_create_session_revocations.sql');
-    steps.push({ step: '013_create_session_revocations.sql', status: 'ok', batches: b013 });
-
-    for (const filename of ['014_prepare_mpp_pi_utilization_factor.sql', '015_ug_realtime_baseline.sql', '017_add_fid_scenario_share_permission.sql', '018_add_access_groups.sql']) {
-      const batches = await runSqlFile(pool, filename);
-      steps.push({ step: filename, status: 'ok', batches });
-    }
+    const steps = await applyMigrations(pool, versions);
+    console.table(steps);
 
     let onsSync = null;
     if (skipOnsSync) {

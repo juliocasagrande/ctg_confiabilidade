@@ -151,6 +151,8 @@ work_mem = 8MB
     }
 
     $dbDir = Join-Path $LakehouseRoot "database"
+    & node (Join-Path $PSScriptRoot "generate-pi-catalog-seed.mjs")
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar o seed do catálogo PI." }
     foreach ($sqlFile in @("init.sql", "seed.sql", "03-pi-catalog-seed.sql")) {
       $fullSql = Join-Path $dbDir $sqlFile
       if (Test-Path $fullSql) {

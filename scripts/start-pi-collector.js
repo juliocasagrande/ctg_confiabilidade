@@ -1,9 +1,10 @@
 'use strict';
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { resolvePiRealtimeDirectory } = require('../backend/services/piRealtimePaths');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env'), quiet: true });
 
-const base = path.resolve(process.env.PI_REALTIME_DIR || path.join(__dirname, '../Ajustes/pi_ug_realtime'));
+const base = resolvePiRealtimeDirectory(path.resolve(__dirname, '..'));
 const python = process.env.PI_REALTIME_PYTHON || 'python';
 const collectorScript = path.resolve(__dirname, '../backend/scripts/piCollector.py');
 const extraArgs = process.argv.slice(2);

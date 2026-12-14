@@ -3,6 +3,7 @@ const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const { matchUnit, referenceDate, calculatePiFactor, buildManualHoursAdjustment } = require('./ugRealtimeModel');
+const { resolvePiRealtimeDirectory } = require('./piRealtimePaths');
 const executeFile = promisify(execFile);
 const root = path.resolve(__dirname, '../..');
 const intervalMs = Math.max(15000, Math.min(300000, Number(process.env.PI_REALTIME_REFRESH_MS) || 30000));
@@ -55,7 +56,7 @@ function ensureCollectorRunning() {
   if (Date.now() - lastCollectorSpawnAt < 60000) return;
   lastCollectorSpawnAt = Date.now();
   try {
-    const base = path.resolve(process.env.PI_REALTIME_DIR || path.join(root, 'Ajustes/pi_ug_realtime'));
+    const base = resolvePiRealtimeDirectory(root);
     const python = process.env.PI_REALTIME_PYTHON || 'python';
     const child = spawn(python, ['-u', path.join(root, 'backend/scripts/piCollector.py'), '--base', base], {
       cwd: base,
@@ -70,7 +71,7 @@ function ensureCollectorRunning() {
   }
 }
 async function readSnapshot() {
-  const base = path.resolve(process.env.PI_REALTIME_DIR || path.join(root, 'Ajustes/pi_ug_realtime'));
+  const base = resolvePiRealtimeDirectory(root);
   const python = process.env.PI_REALTIME_PYTHON || 'python';
   const { stdout } = await executeFile(python, [path.join(root, 'backend/scripts/piRealtimeSnapshot.py'), '--base', base],
     { windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024, encoding: 'utf8' });

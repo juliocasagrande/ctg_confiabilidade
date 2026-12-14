@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0..\.."
 
 set "MSG=%~1"
 if "%MSG%"=="" set /p MSG=Mensagem do commit: 

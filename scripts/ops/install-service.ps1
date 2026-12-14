@@ -1,5 +1,5 @@
-$nssm = "E:\apps\Engenharia\nssm.exe"
-$app = "E:\apps\Engenharia"
+$app = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$nssm = Join-Path $app 'nssm.exe'
 $node = "C:\Program Files\nodejs\node.exe"
 $servico = "AppEngenharia"
 

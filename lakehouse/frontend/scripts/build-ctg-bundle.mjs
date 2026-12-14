@@ -23,6 +23,10 @@ execSync('npx tsc --noEmit && npx vite build', {
 });
 
 const DIST_DIR = path.join(FRONTEND_DIR, 'dist');
+const indexFile = path.join(DIST_DIR, 'index.html');
+const indexHtml = fs.readFileSync(indexFile, 'utf8').replace(/\r\n/g, '\n');
+fs.writeFileSync(indexFile, indexHtml, 'utf8');
+
 fs.rmSync(TARGET_DIR, { recursive: true, force: true });
 fs.mkdirSync(TARGET_DIR, { recursive: true });
 fs.cpSync(DIST_DIR, TARGET_DIR, { recursive: true });

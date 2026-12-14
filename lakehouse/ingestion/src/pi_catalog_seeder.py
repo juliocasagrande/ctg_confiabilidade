@@ -1,14 +1,12 @@
-import base64
 import datetime
 import hashlib
 import logging
 import math
 import re
-import zlib
 from typing import Dict, List, Tuple
 from psycopg2.extras import execute_values
 
-from pi_seed_data import PI_POINTS_SEED_B64
+from pi_seed_data import read_pi_points_seed
 
 logger = logging.getLogger("lakehouse-ingestion")
 
@@ -220,55 +218,34 @@ def ensure_pi_catalog_seeded(conn) -> None:
         latest_count,
     )
 
-    raw_tsv = zlib.decompress(base64.b64decode(PI_POINTS_SEED_B64)).decode("utf-8")
-    lines = [ln for ln in raw_tsv.splitlines() if ln.strip()]
-
     units_map: Dict[str, Tuple[str, str]] = {}
     equip_map: Dict[str, Tuple[str, str, str]] = {}
     tag_rows = []
     latest_rows = []
     now_utc = datetime.datetime.now(datetime.timezone.utc)
 
-    for line in lines:
-        parts = line.split("\t")
-        if len(parts) < 33:
-            continue
-        tag_id = parts[0]
+    for parts in read_pi_points_seed():
+        (tag_id, desc, eng_unit, dig_set, pi_pt_src, pi_point_type, comp_dev,
+         exc_dev, exc_max, arch_en, comp_en, scan_md, inst_tag) = parts
         if tag_id.startswith("SDP"):
             continue
-
-        desc = parts[1]
-        tag_type = parts[2]
-        pi_point_type = parts[3]
-        eng_unit = parts[4]
-        samp_ms = int(float(parts[5] or 5000))
-        deadband_val = float(parts[6] or 0.0)
-        deadband_pct = float(parts[7] or 0.0)
-        comp_dev = float(parts[8] or 0.0)
-        comp_pct = float(parts[9] or 0.0)
-        comp_max = int(float(parts[10] or 28800))
-        exc_max = int(float(parts[11] or 600))
-        lower_lim = float(parts[12] or 0.0)
-        upper_lim = float(parts[13] or 100.0)
-        typ_val = float(parts[14] or 50.0)
-        alarm_low = float(parts[15]) if parts[15] != "" else None
-        alarm_high = float(parts[16]) if parts[16] != "" else None
-        dig_set = parts[17]
-        pi_pt_id = int(float(parts[18] or 0))
-        pi_pt_src = parts[19]
-        loc1 = int(float(parts[20] or 1))
-        loc2 = int(float(parts[21] or 0))
-        loc3 = int(float(parts[22] or 1))
-        loc4 = int(float(parts[23] or 1))
-        loc5 = int(float(parts[24] or 0))
-        inst_tag = parts[25]
-        exdesc = parts[26]
-        src_node = parts[27]
-        arch_en = parts[28] == "1"
-        comp_en = parts[29] == "1"
-        step_md = parts[30] == "1"
-        scan_md = parts[31] == "1"
-        enabled = parts[32] == "1"
+        tag_type = "DIGITAL" if "digital" in pi_point_type.lower() or dig_set else "ANALOG"
+        samp_ms = 5000
+        deadband_val = float(exc_dev or 0)
+        deadband_pct = 0.0
+        comp_dev = float(comp_dev or 0)
+        comp_pct = 0.0
+        comp_max = 28800
+        exc_max = int(float(exc_max or 600))
+        lower_lim, upper_lim, typ_val = 0.0, (1.0 if tag_type == "DIGITAL" else 100.0), 0.0
+        alarm_low = alarm_high = None
+        pi_pt_id = None
+        loc1, loc2, loc3, loc4, loc5 = 1, 0, 1, 1, 0
+        exdesc = ""
+        src_node = f"pi://{pi_pt_src}/{tag_id}"
+        arch_en, comp_en, scan_md = (value != "0" for value in (arch_en, comp_en, scan_md))
+        step_md = tag_type == "DIGITAL"
+        enabled = arch_en and scan_md
 
         p_code, uid, uname, eq_id, eq_name, eq_type = classify_pi_tag(tag_id)
         units_map[uid] = (p_code, uname)

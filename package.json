@@ -23,6 +23,7 @@
     "db:sync:ons": "node backend/scripts/runOnsSqlSync.js",
     "db:migrate:prod:check": "node backend/scripts/runProductionMigration.js --dry-run",
     "db:migrate:prod": "node backend/scripts/runProductionMigration.js",
+    "db:migrate": "node backend/scripts/runSchemaMigration.js",
     "git:setup-remotes": "node scripts/setup-git-remotes.js",
     "deploy:prod:dry-run": "node scripts/deploy-production.js --dry-run",
     "deploy:prod": "node scripts/deploy-production.js",
