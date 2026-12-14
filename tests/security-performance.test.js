@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { createRequire } = require('node:module');
 const { EventEmitter, once } = require('node:events');
 const { Readable } = require('node:stream');
@@ -122,7 +123,7 @@ test('painel executivo compartilha consultas e não duplica capacidade no consol
   };
   const repo = Object.fromEntries(Object.entries(result).map(([name, value]) => [name, async () => { counts[name] = (counts[name] || 0) + 1; return value; }]));
   const context = { module: { exports: {} }, Buffer, require: name => name.includes('readCache') ? { executiveCache: cache } : repo };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'backend/controllers/dashboardController.js'), 'utf8'), context);
+  loadLocalModule(path.join(root, 'backend/controllers/dashboardController.js'), context);
   const invoke = () => context.module.exports.handleApiRequest({ method: 'GET' }, {}, new URL('http://dashboard.test/api/executive'), () => {});
   await Promise.all([invoke(), invoke()]); await invoke();
   for (const name of Object.keys(result)) assert.equal(counts[name], 1, name);

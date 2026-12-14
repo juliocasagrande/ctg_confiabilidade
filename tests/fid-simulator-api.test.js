@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { Readable } = require('node:stream');
 const fidCollabService = require('../backend/services/fidCollabService');
 const { parseScenarioPayload } = require('../backend/repositories/fidSimulatorRepository');
@@ -41,7 +42,7 @@ function loadController(access, overrides = {}) {
       ? { ...authService, loadAuthorization: async () => access }
       : name.endsWith('/fidCollabService') ? fidCollabService : mocks)
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
+  loadLocalModule(path.join(__dirname, '../backend/controllers/dashboardController.js'), context);
   async function invoke(method, route, body = {}) {
     const req = Readable.from([Buffer.from(JSON.stringify(body))]);
     req.method = method;

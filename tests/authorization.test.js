@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { createRequire } = require('node:module');
 const path = require('node:path');
 const { Readable } = require('node:stream');
@@ -66,7 +67,7 @@ function controller(access) {
     getForcedOutageForm:async()=>{calls.push(['form']);return {item:{plantId:1}};}
   };
   const context={module:{exports:{}},Buffer,require:name=>name.includes('authorizationService') ? {...s,loadAuthorization:async user=>{if(!user)throw Object.assign(new Error(),{statusCode:401});return access;}} : repositories};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../backend/controllers/dashboardController.js'),'utf8'),context);
+  loadLocalModule(path.join(__dirname,'../backend/controllers/dashboardController.js'),context);
   async function invoke(method,route,body={}) {
     const request=Readable.from([Buffer.from(JSON.stringify(body))]); request.method=method;request.auth={id:'5',admin:access.admin};
     let result;

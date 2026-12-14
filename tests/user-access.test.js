@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
@@ -188,7 +189,7 @@ test('rotas exigem ADMIN inclusive para consulta e transmitem identidade da URL/
   let saved;
   const access = { getUserAccess: async id => ({ user: { id } }), saveUserGrant: async (...args) => { saved = args; return { id: '12' }; }, saveUserAccount: async (...args) => { saved = args; return {id:args[0]}; } };
   const context = { module: { exports: {} }, Buffer, require: name => name.includes('userAccessRepository') ? access : {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
+  loadLocalModule(path.join(__dirname, '../backend/controllers/dashboardController.js'), context);
   async function request(method, route, admin) {
     const req = Readable.from([Buffer.from(JSON.stringify(payload))]); Object.assign(req, { method, auth: { id: '7', admin } });
     let result;

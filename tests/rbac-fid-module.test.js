@@ -34,7 +34,7 @@ test('migration 021 cria a aplicação Engenharia com os módulos Simulador FID 
 });
 
 test('API e tela do Simulador FID avaliam salvar/efetivar em ENGENHARIA/SIMULADOR_FID', () => {
-  const controller = read('backend/controllers/dashboardController.js');
+  const controller = read('backend/controllers/fidController.js');
   assert.match(controller, /const FID_APP = 'ENGENHARIA'/);
   assert.match(controller, /const FID_MODULE = 'SIMULADOR_FID'/);
   assert.doesNotMatch(controller, /'(?:SALVAR_CENARIO|GRAVAR_PRODUCAO)'\s*\)/, 'toda checagem deve informar o módulo');

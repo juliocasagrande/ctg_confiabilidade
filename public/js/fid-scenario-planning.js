@@ -1,3 +1,6 @@
+import {
+  applyPartialScheduleToForm, readPartialScheduleFromForm, syncPartialSchedulePanel
+} from './planning-partial-schedule-form.mjs';
 import { getJson } from './api.js';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
@@ -25,8 +28,6 @@ import {
   LEGACY_DAILY_RETURN_SCHEDULE,
   calculatePartialScheduleHours,
   formatPartialScheduleBadge,
-  normalizePartialSchedule,
-  timeRangeHours,
   validatePartialSchedule
 } from './partial-schedule.mjs?v=20261209-1';
 
@@ -649,108 +650,14 @@ function renderScenarioEdits() {
   renderWorkspace();
 }
 
-function readSpPartialScheduleFromForm(form) {
-  if (!form?.elements.namedItem('retorno_diario')?.checked) return null;
-  const includeWeekends = Boolean(form.elements.namedItem('partialIncludeWeekends')?.checked);
-  const customWeekendHours = includeWeekends && Boolean(form.elements.namedItem('partialCustomWeekend')?.checked);
-  return {
-    enabled: true,
-    weekdayStart: form.elements.namedItem('partialWeekdayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.weekdayStart,
-    weekdayEnd: form.elements.namedItem('partialWeekdayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.weekdayEnd,
-    includeWeekends,
-    customWeekendHours,
-    saturdayEnabled: Boolean(form.elements.namedItem('partialSaturdayEnabled')?.checked),
-    saturdayStart: form.elements.namedItem('partialSaturdayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.saturdayStart,
-    saturdayEnd: form.elements.namedItem('partialSaturdayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.saturdayEnd,
-    sundayEnabled: Boolean(form.elements.namedItem('partialSundayEnabled')?.checked),
-    sundayStart: form.elements.namedItem('partialSundayStart')?.value || DEFAULT_PARTIAL_SCHEDULE.sundayStart,
-    sundayEnd: form.elements.namedItem('partialSundayEnd')?.value || DEFAULT_PARTIAL_SCHEDULE.sundayEnd
-  };
-}
-
-function applySpPartialScheduleToForm(form, rawSchedule = null) {
-  const schedule = normalizePartialSchedule(rawSchedule);
-  const cfg = schedule || DEFAULT_PARTIAL_SCHEDULE;
-  const retornoEl = form.elements.namedItem('retorno_diario');
-  if (retornoEl) retornoEl.checked = Boolean(schedule);
-  const set = (name, value) => {
-    const el = form.elements.namedItem(name);
-    if (el) el.value = value ?? '';
-  };
-  set('partialWeekdayStart', cfg.weekdayStart);
-  set('partialWeekdayEnd', cfg.weekdayEnd);
-  const incEl = form.elements.namedItem('partialIncludeWeekends');
-  if (incEl) incEl.checked = Boolean(cfg.includeWeekends);
-  const customEl = form.elements.namedItem('partialCustomWeekend');
-  if (customEl) customEl.checked = Boolean(cfg.customWeekendHours);
-  const satEnEl = form.elements.namedItem('partialSaturdayEnabled');
-  if (satEnEl) satEnEl.checked = cfg.saturdayEnabled !== false;
-  set('partialSaturdayStart', cfg.saturdayStart || cfg.weekdayStart);
-  set('partialSaturdayEnd', cfg.saturdayEnd || cfg.weekdayEnd);
-  const sunEnEl = form.elements.namedItem('partialSundayEnabled');
-  if (sunEnEl) sunEnEl.checked = cfg.sundayEnabled !== false;
-  set('partialSundayStart', cfg.sundayStart || cfg.weekdayStart);
-  set('partialSundayEnd', cfg.sundayEnd || cfg.weekdayEnd);
-}
+const scenarioPartialCheckbox = 'retorno_diario';
+const readSpPartialScheduleFromForm = (form) => readPartialScheduleFromForm(form, scenarioPartialCheckbox);
+const applySpPartialScheduleToForm = (form, schedule) => applyPartialScheduleToForm(form, schedule, scenarioPartialCheckbox);
 
 function syncSpPartialSchedulePanelUI(form, inicio, fim) {
   const panel = document.querySelector('#sp-partial-schedule-panel');
   if (!panel) return { enabled: false, schedule: null, calc: null, error: '' };
-  const enabled = Boolean(form.elements.namedItem('retorno_diario')?.checked);
-  panel.hidden = !enabled;
-  if (!enabled) return { enabled: false, schedule: null, calc: null, error: '' };
-
-  const schedule = readSpPartialScheduleFromForm(form);
-  const customWrap = panel.querySelector('[data-partial-custom-weekend-wrap]');
-  const weekendDaysBox = panel.querySelector('[data-partial-weekend-days]');
-  if (customWrap) customWrap.hidden = !schedule.includeWeekends;
-  if (weekendDaysBox) weekendDaysBox.hidden = !(schedule.includeWeekends && schedule.customWeekendHours);
-
-  const satStartEl = form.elements.namedItem('partialSaturdayStart');
-  const satEndEl = form.elements.namedItem('partialSaturdayEnd');
-  const sunStartEl = form.elements.namedItem('partialSundayStart');
-  const sunEndEl = form.elements.namedItem('partialSundayEnd');
-  if (satStartEl) satStartEl.disabled = !schedule.saturdayEnabled;
-  if (satEndEl) satEndEl.disabled = !schedule.saturdayEnabled;
-  if (sunStartEl) sunStartEl.disabled = !schedule.sundayEnabled;
-  if (sunEndEl) sunEndEl.disabled = !schedule.sundayEnabled;
-
-  const wdHours = timeRangeHours(schedule.weekdayStart, schedule.weekdayEnd);
-  const satHours = schedule.saturdayEnabled ? timeRangeHours(schedule.saturdayStart, schedule.saturdayEnd) : 0;
-  const sunHours = schedule.sundayEnabled ? timeRangeHours(schedule.sundayStart, schedule.sundayEnd) : 0;
-
-  const wdBadge = panel.querySelector('[data-partial-weekday-badge]');
-  const satBadge = panel.querySelector('[data-partial-sat-badge]');
-  const sunBadge = panel.querySelector('[data-partial-sun-badge]');
-  const summaryEl = panel.querySelector('[data-partial-summary]');
-
-  if (wdBadge) wdBadge.textContent = Number.isFinite(wdHours) ? `${fmtHours(wdHours)}/dia` : 'Inválido';
-  if (satBadge) satBadge.textContent = !schedule.saturdayEnabled ? 'Folga' : (Number.isFinite(satHours) ? fmtHours(satHours) : 'Inválido');
-  if (sunBadge) sunBadge.textContent = !schedule.sundayEnabled ? 'Folga' : (Number.isFinite(sunHours) ? fmtHours(sunHours) : 'Inválido');
-
-  try {
-    validatePartialSchedule(schedule);
-    if (inicio && fim && fim >= inicio) {
-      const calc = calculatePartialScheduleHours(inicio, fim, schedule);
-      if (summaryEl) {
-        summaryEl.classList.remove('is-error');
-        summaryEl.textContent = `${calc.summaryText} · Total: ${fmtHours(calc.totalHours)}`;
-      }
-      return { enabled: true, schedule, calc, error: '' };
-    }
-    if (summaryEl) {
-      summaryEl.classList.remove('is-error');
-      summaryEl.textContent = 'Informe um período válido para calcular o total de horas.';
-    }
-    return { enabled: true, schedule, calc: null, error: '' };
-  } catch (err) {
-    const message = err?.message || 'Configuração de horário parcial inválida.';
-    if (summaryEl) {
-      summaryEl.classList.add('is-error');
-      summaryEl.textContent = message;
-    }
-    return { enabled: true, schedule, calc: null, error: message };
-  }
+  return syncPartialSchedulePanel(form, panel, inicio, fim, { checkbox: scenarioPartialCheckbox, formatHours: fmtHours });
 }
 
 function updateModalHoursControl() {

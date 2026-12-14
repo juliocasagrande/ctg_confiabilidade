@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { Readable } = require('node:stream');
 
 function repository(failure = null) {
@@ -90,7 +91,7 @@ test('falhas de escopo ou registro ausente revertem a transacao', async () => {
 
 function controller(repo) {
   const context = { module: { exports: {} }, Buffer, require: name => name.includes('rbacSettingsRepository') ? repo : {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../backend/controllers/dashboardController.js'), 'utf8'), context);
+  loadLocalModule(path.join(__dirname, '../backend/controllers/dashboardController.js'), context);
   return context.module.exports.handleApiRequest;
 }
 async function invoke(handle, method, pathname, admin, body = {}) {

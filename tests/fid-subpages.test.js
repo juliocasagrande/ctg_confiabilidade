@@ -1417,8 +1417,8 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const uiVersion = '20261210-1';
   const ganttDragVersion = '20261210-1';
   const planningControlsVersion = '20261208-5';
-  const planningScriptVersion = '20261210-sidebar';
-  const scenarioPlanningVersion = '20261211-1';
+  const planningScriptVersion = '20261214-1';
+  const scenarioPlanningVersion = planningScriptVersion;
   const planningVersion = '20261210-sidebar';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
@@ -1860,7 +1860,10 @@ test('Gantt tooltips expose and render full activity description above observati
   const scenarioJs = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-scenario-planning.js'), 'utf8');
   const planningCss = fs.readFileSync(path.resolve(__dirname, '../public/css/planning.css'), 'utf8');
 
-  for (const src of [planningJs, scenarioJs]) {
+  for (const [src, descriptionLabel] of [
+    [planningJs, 'Observações Gerais:'],
+    [scenarioJs, 'Descrição completa:']
+  ]) {
     const fnStart = src.indexOf('function ganttTooltipContent(');
     const fnEnd = src.indexOf('\nfunction ', fnStart + 1);
     const fnBody = src.slice(fnStart, fnEnd > fnStart ? fnEnd : undefined);
@@ -1868,7 +1871,7 @@ test('Gantt tooltips expose and render full activity description above observati
     const obsIdx = fnBody.indexOf('gantt-tip-obs');
     assert.ok(descIdx > 0, 'expected .gantt-tip-desc in ganttTooltipContent');
     assert.ok(obsIdx > descIdx, 'expected .gantt-tip-desc before .gantt-tip-obs');
-    assert.ok(fnBody.includes('Descrição completa:'));
+    assert.ok(fnBody.includes(descriptionLabel));
   }
 
   assert.ok(planningCss.includes('.gantt-tip-desc'));

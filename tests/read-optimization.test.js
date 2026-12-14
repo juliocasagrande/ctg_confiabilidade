@@ -46,12 +46,14 @@ test('executive reads reuse annual and CTG data across filters and invalidate to
     };
   }};
   const repo = load('backend/repositories/performanceRepository.js', {
-    '../config/database': { sql, getPool: async () => pool }, '../services/readCache': { executiveCache: cache }
+    '../config/database': { sql, getPool: async () => pool },
+    '../services/readCache': { executiveCache: cache },
+    '../services/officialKpiService': { getOfficialMonthlyKpis: async () => null }
   });
   const all = await repo.getExecutiveKpiData();
-  assert.equal(calls.length, 2);
-  const selected = await repo.getExecutiveKpiData('A');
   assert.equal(calls.length, 3);
+  const selected = await repo.getExecutiveKpiData('A');
+  assert.equal(calls.length, 4);
   assert.deepEqual(json(selected.ctgKpis), json(all.kpis));
   assert.equal(selected.kpis[0].label, 'A');
   assert.equal(selected.annualAvailability.history.label, 'A');

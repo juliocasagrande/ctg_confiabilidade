@@ -1,15 +1,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const path = require('node:path');
-const vm = require('node:vm');
 const { Readable } = require('node:stream');
 const validation = require('../backend/repositories/accessValidation');
 
 function load(file, resolve) {
   const context = { module: { exports: {} }, Buffer, require: resolve };
-  const source = fs.readFileSync(path.join(__dirname, '..', 'backend', file), 'utf8');
-  vm.runInNewContext(source, context);
+  loadLocalModule(path.join(__dirname, '..', 'backend', file), context);
   return context.module.exports;
 }
 

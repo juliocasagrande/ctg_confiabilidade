@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { createRequire } = require('node:module');
 const { Readable } = require('node:stream');
 const { test } = require('node:test');
@@ -93,7 +94,7 @@ function loadServerWithMocks({ user = { id: '10', name: 'Alice', email: 'alice@c
   };
 
   const controllerModule = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(controllerPath, 'utf8'), {
+  loadLocalModule(controllerPath, {
     module: controllerModule,
     exports: controllerModule.exports,
     require(specifier) {
@@ -283,7 +284,7 @@ function loadRepositoryWithMockDb({ onQuery, onCommit = async () => {} } = {}) {
   };
 
   const repoModule = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(repoPath, 'utf8'), {
+  loadLocalModule(repoPath, {
     module: repoModule,
     exports: repoModule.exports,
     require(specifier) {

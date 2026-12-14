@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { loadLocalModule } = require('./helpers/load-local-module');
 const { createRequire } = require('node:module');
 const { Readable } = require('node:stream');
 const { test } = require('node:test');
@@ -193,7 +194,7 @@ function testHandler() {
   const authorization = {
     async loadAuthorization() { return {}; }, assertPermission() {}, allowedPlants() { return null; }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'backend/controllers/dashboardController.js'), 'utf8'), {
+  loadLocalModule(path.join(root, 'backend/controllers/dashboardController.js'), {
     module: controllerModule, exports: controllerModule.exports, Buffer, console,
     require(name) {
       if (name === '../repositories/fidSimulatorRepository') return repository;
@@ -736,7 +737,8 @@ test('POST /api/fid-simulator/export-projection-excel returns styled XLSX attach
 
 test('SQL repositories do not nest SELECT subqueries inside aggregate functions', () => {
   const repoFiles = [
-    path.join(__dirname, '..', 'backend', 'repositories', 'fidSimulatorRepository.js'),
+    ...['fidOnsDataRepository.js', 'fidProductionRepository.js', 'fidScenarioRepository.js', 'fidSharingRepository.js']
+      .map((file) => path.join(__dirname, '..', 'backend', 'repositories', file)),
     path.join(__dirname, '..', 'backend', 'repositories', 'mppSchedulerRepository.js')
   ];
   for (const filePath of repoFiles) {
@@ -782,7 +784,7 @@ test('commitSimulatedEventsToPlanning validates horasBrutas bounds and preserves
     (err) => err.statusCode === 400 && /Horas brutas inválidas/i.test(err.message)
   );
 
-  const repoSrc = fs.readFileSync(path.join(__dirname, '..', 'backend', 'repositories', 'fidSimulatorRepository.js'), 'utf8');
+  const repoSrc = fs.readFileSync(path.join(__dirname, '..', 'backend', 'repositories', 'fidProductionRepository.js'), 'utf8');
   assert.match(repoSrc, /dias = horasNum \/ \(retornoDiario \? 12 : 24\);/);
   const simJsSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'fid-simulator.js'), 'utf8');
   assert.match(simJsSrc, /const explicitHoras = optionalHours\(ev\.horas_brutas\);/);
