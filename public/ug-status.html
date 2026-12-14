@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/ug-status.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/ug-status.css?v=20261211-filters" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
@@ -49,39 +49,60 @@
           </div>
         </header>
         <details class="page-filters" open>
-          <summary>Filtros</summary>
+          <summary class="ug-filters-summary">
+            <span class="ug-filters-summary-title">
+              <i data-local-icon="settings-2"></i>
+              <span>Filtros</span>
+            </span>
+            <i class="ug-filters-chevron" data-local-icon="chevron-down"></i>
+          </summary>
           <div class="ug-page-filters" id="ug-page-filters" role="search" aria-label="Filtrar usinas e unidades geradoras">
-            <div class="ug-sb-section">
-              <span class="ug-sb-section-title">Localização</span>
-              <label class="ug-sb-field">
-                <span>Polo</span>
-                <select id="ug-complex"><option value="">Todos os polos</option></select>
-              </label>
-              <label class="ug-sb-field">
-                <span>Usina (abrir UGs)</span>
-                <select id="ug-plant"><option value="">Visão consolidada por UHE</option></select>
-              </label>
+            <div class="ug-filter-group ug-filter-group-location">
+              <div class="ug-filter-group-head">
+                <span class="ug-filter-group-title">Localização</span>
+              </div>
+              <div class="ug-filter-row">
+                <label class="ug-filter-field ug-filter-field-complex">
+                  <span>Polo</span>
+                  <select id="ug-complex"><option value="">Todos os polos</option></select>
+                </label>
+                <label class="ug-filter-field ug-filter-field-plant">
+                  <span>Usina (abrir UGs)</span>
+                  <select id="ug-plant"><option value="">Visão consolidada por UHE</option></select>
+                </label>
+              </div>
             </div>
-            <div class="ug-sb-section">
-              <span class="ug-sb-section-title">Monitoramento PI</span>
-              <label class="ug-sb-field">
-                <span>Situação PI</span>
-                <select id="ug-state">
-                  <option value="">Todas as situações</option>
-                  <option value="operacao">Em operação</option>
-                  <option value="parada">Parada</option>
-                  <option value="indefinido">Indefinida</option>
-                  <option value="invalidos">Dados inválidos</option>
-                  <option value="sem_dados">Sem dados</option>
-                </select>
-              </label>
-              <label class="ug-sb-field">
-                <span>Buscar UG ou tag PI</span>
-                <input id="ug-search" type="search" placeholder="Ex.: UG-01, ILS, JUP..." autocomplete="off" />
-              </label>
+
+            <div class="ug-filter-group ug-filter-group-monitoring">
+              <div class="ug-filter-group-head">
+                <span class="ug-filter-group-title">Monitoramento PI</span>
+              </div>
+              <div class="ug-filter-row">
+                <label class="ug-filter-field ug-filter-field-state">
+                  <span>Situação PI</span>
+                  <select id="ug-state">
+                    <option value="">Todas as situações</option>
+                    <option value="operacao">Em operação</option>
+                    <option value="parada">Parada</option>
+                    <option value="indefinido">Indefinida</option>
+                    <option value="invalidos">Dados inválidos</option>
+                    <option value="sem_dados">Sem dados</option>
+                  </select>
+                </label>
+                <label class="ug-filter-field ug-filter-field-search">
+                  <span>Buscar UG ou tag PI</span>
+                  <input id="ug-search" type="search" placeholder="Ex.: UG-01, ILS, JUP..." autocomplete="off" />
+                </label>
+              </div>
             </div>
-            <div class="ug-sb-actions">
-              <button type="button" class="ug-sb-btn" id="btn-ug-clear">Limpar filtros</button>
+
+            <div class="ug-filter-group ug-filter-group-actions">
+              <div class="ug-filter-group-head">
+                <span class="ug-filter-group-title">Ações</span>
+              </div>
+              <div class="ug-filter-row ug-filter-actions">
+                <button type="button" class="ug-filter-btn" id="btn-ug-clear">Limpar filtros</button>
+              </div>
             </div>
           </div>
         </details>

@@ -1,4 +1,5 @@
 import { getJson } from './api.js';
+import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { normalizeScenario, formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
@@ -226,6 +227,8 @@ function evaluateAll() {
 }
 
 function renderControls() {
+  const ceg = state.selectedCegs.find((plant) => typeof state.sourceByCeg.get(plant) === 'number') || state.selectedCegs[0];
+  updateScenarioLinks({ ceg, id: state.sourceByCeg.get(ceg) });
   const yearSel = document.querySelector('#ps-year-select');
   const years = getAvailableYears();
   yearSel.replaceChildren(...years.map((y) => new Option(String(y), String(y))));
@@ -872,6 +875,10 @@ async function applyInitialSelectionFromUrl() {
     }
   }
 
+  const cegParam = params.get('ceg');
+  if (cegParam && !state.selectedCegs.length && state.dados.usinas.some(({ cod_ceg }) => cod_ceg === cegParam)) {
+    state.selectedCegs = [cegParam];
+  }
   const poloParam = params.get('polo');
   if (!state.selectedCegs.length && poloParam) {
     const byPolo = getPlantsByPolo(state.dados, poloParam);

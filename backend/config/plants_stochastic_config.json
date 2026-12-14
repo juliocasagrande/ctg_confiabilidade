@@ -1,0 +1,171 @@
+{
+  "JURUMIRIM": {
+    "teif_ref": 0.01844,
+    "ip_ref": 0.03641,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 42.5,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "CANOAS_I": {
+    "teif_ref": 0.01684,
+    "ip_ref": 0.03796,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 51.5,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "CANOAS_II": {
+    "teif_ref": 0.01684,
+    "ip_ref": 0.03796,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 43.4,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "CAPIVARA": {
+    "teif_ref": 0.01591,
+    "ip_ref": 0.03707,
+    "mod_ugs": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 328.6,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "CHAVANTES": {
+    "teif_ref": 0.01591,
+    "ip_ref": 0.03707,
+    "mod_ugs": [
+      1,
+      2,
+      3
+    ],
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 168.9,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "GARIBALDI": {
+    "teif_ref": 0.01591,
+    "ip_ref": 0.03707,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 84.9,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "ILHA_SOLTEIRA": {
+    "teif_ref": 0.01591,
+    "ip_ref": 0.03707,
+    "mod_ugs": [
+      1,
+      3,
+      4,
+      7,
+      9,
+      13,
+      20
+    ],
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 2,
+    "gf_mwmed": 1645.0,
+    "pct_cotas": 0.7,
+    "gag_om_mi": 443.783044,
+    "mes_corte_aji": 12
+  },
+  "JUPIA": {
+    "teif_ref": 0.0319,
+    "ip_ref": 0.05923,
+    "mod_ugs": [
+      1,
+      2,
+      3,
+      6,
+      10,
+      13
+    ],
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 849.9,
+    "pct_cotas": 0.7,
+    "gag_om_mi": 191.77936572,
+    "mes_corte_aji": 12,
+    "max_hdp_mes": 1500
+  },
+  "ROSANA": {
+    "teif_ref": 0.01591,
+    "ip_ref": 0.03707,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 173.6,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "SALTO": {
+    "teif_ref": 0.01844,
+    "ip_ref": 0.03641,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 63.2,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "SALTO_GRANDE": {
+    "teif_ref": 0.01684,
+    "ip_ref": 0.03796,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 49.7,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  },
+  "TAQUARUCU": {
+    "teif_ref": 0.01591,
+    "ip_ref": 0.03707,
+    "mod_ugs": null,
+    "gsu_mode": "dedicado",
+    "gsu_grupos": [],
+    "gsu_reserva": 1,
+    "gf_mwmed": 195.4,
+    "pct_cotas": 0.0,
+    "gag_om_mi": 0.0,
+    "mes_corte_aji": null
+  }
+}

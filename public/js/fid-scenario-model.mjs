@@ -726,6 +726,7 @@ export function listScenarioVisibleMaintenances(dados, scenario, { includeOffici
       eventUid: ev._uid,
       cod_ceg: codCeg,
       ug: isAll ? 'ALL' : String(ugNum),
+      ...(ev.ugs ? { ugs: ev.ugs } : {}),
       ugLabel: isAll ? 'Todas UGs' : (ugMeta?.unitName || `UG${String(ugNum).padStart(2, '0')}`),
       ugOrder: ugNum,
       tipo_id: ev.tipo_id ?? null,

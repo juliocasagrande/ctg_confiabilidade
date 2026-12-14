@@ -11,9 +11,8 @@ const modelPromise = import('../public/js/fid-scenario-model.mjs');
 const ganttDragPromise = import('../public/js/gantt-drag.mjs');
 const chartTooltipPromise = import('../public/js/chart-tooltip.mjs');
 
-async function buildFixtureDados() {
+async function buildFixtureDados(base = '2026-12') {
   const { moverMes, horasMes } = await enginePromise;
-  const base = '2026-12';
   const ceg = 'UHE.TEST.001';
   const mensal = Array.from({ length: 60 }, (_, i) => {
     const mes = moverMes(base, i - 59);
@@ -308,6 +307,92 @@ test('buildOfficialBaselineScenario, sliceScenarioMetrics, and buildScenarioSave
   assert.equal(parsed.eventos[0].horasBrutas, 48);
 });
 
+test('exporta a matriz e as séries do Comparador na janela comum de 242 meses', async () => {
+  const { buildOfficialBaselineScenario, evaluateScenarioProjection, normalizeScenario, sliceScenarioMetrics } = await modelPromise;
+  const { buildFidScenarioExport } = await import('../public/js/fid-scenario-export.mjs');
+  const data = await buildFixtureDados('2026-11');
+  const codCeg = data.usinas[0].cod_ceg;
+  const periodosReferencia = [{ inicio: '2027-03', idRefPct: 99.5 }];
+  const scenario = normalizeScenario({
+    id: 77, nome: 'Cenário 1', cod_ceg: codCeg, horizonte_meses: 242,
+    config: {
+      idRefPct: 97,
+      periodosReferencia,
+      incluirPlano: false,
+      aplicarExpurgos: true,
+      edicoesManuais: { '2046-12|1': { HEDF: 12.345678, HEDP: 10, HDCE: 7 } }
+    },
+    eventos: [{
+      ug: 1, tipo_codigo: 'MPP1', campo_impacto: 'HDP', inicio: '2046-08-01', termino: '2046-08-20',
+      horas_brutas: 480, expurgada: true, expurgo_horas: 24
+    }]
+  }, data);
+  const official = buildOfficialBaselineScenario(data, codCeg, 242, { idRefPct: 97, periodosReferencia, aplicarExpurgos: true });
+  const selectedEval = evaluateScenarioProjection(data, scenario);
+  const officialEval = evaluateScenarioProjection(data, official);
+  const projection = {
+    ...selectedEval,
+    planProj: { resultados: [{ mes: '2026-12', fid_bruto: 0.5 }] }
+  };
+  const input = { data, scenario, name: scenario.nome, projection, flow: [], results: {} };
+  const { comparador, deterministico } = JSON.parse(buildFidScenarioExport(input).json);
+  assert.deepEqual(comparador.janela, {
+    mes_inicio: '2026-12', mes_fim: '2047-01', total_meses: 242, mes_base_ons: '2026-11'
+  });
+  const [base, selected] = comparador.cenarios;
+  assert.equal(comparador.base_delta_id, base.id);
+  assert.equal(base.plano_oficial, true);
+  assert.equal(base.incluir_plano, true);
+  assert.equal(base.quantidade_eventos, null);
+  assert.equal(selected.cenario_id, 77);
+  assert.equal(selected.plano_oficial, false);
+  assert.equal(selected.incluir_plano, false);
+  assert.equal(selected.quantidade_eventos, 1);
+  assert.equal(base.cod_ceg, selected.cod_ceg);
+  assert.equal(base.aplicar_expurgos, selected.aplicar_expurgos);
+  assert.equal(deterministico.series_mensais[0].fid_bruto_plano, 0.5);
+  assert.notEqual(base.series_mensais[0].fid_bruto, 0.5);
+  for (const [entry, evaluation] of [[base, officialEval], [selected, selectedEval]]) {
+    const { rows, lastRes, minFidRes, riskMonths, totals, margem } = sliceScenarioMetrics(evaluation, '2026-12', '2047-01');
+    assert.deepEqual(entry.series_mensais, rows.map((row) => {
+      const { HDP, HEDP, HDF, HEDF, HRD, HDCE } = evaluation.byMonthHours.get(row.mes);
+      return {
+        mes: row.mes, id: row.id_verificado, idr: row.id_referencia, fid_bruto: row.fid_bruto,
+        fid_mra: row.fid_mra, teifa: row.teifa, teip: row.teip,
+        hdp: HDP, hedp: HEDP, hdf: HDF, hedf: HEDF, hrd: HRD, hdce: HDCE
+      };
+    }));
+    assert.deepEqual(entry.kpis, {
+      id_final: lastRes.id_verificado, fid_bruto_final: lastRes.fid_bruto, fid_mra_final: lastRes.fid_mra,
+      pior_fid_bruto: minFidRes.fid_bruto, pior_fid_mes: minFidRes.mes, meses_fid_menor_1: riskMonths,
+      teifa_final: lastRes.teifa, teip_final: lastRes.teip, headroom_hdp_h: margem.margem_horas_hdp_ug_media,
+      headroom_dias_ug: margem.margem_dias_hdp_ug_media,
+      hdp_total_h: totals.HDP + totals.HEDP, hdf_total_h: totals.HDF + totals.HEDF, expurgo_total_h: totals.HRD + totals.HDCE
+    });
+  }
+  assert.equal(base.series_mensais[0].idr, 0.97);
+  assert.equal(base.series_mensais[3].idr, 0.995);
+  assert.equal(base.series_mensais[3].hrd, 24);
+  assert.equal(selected.series_mensais[3].hrd, 0);
+  assert.equal(selected.kpis.hdf_total_h, 12.345678);
+  assert.notEqual(base.kpis.id_final, selected.kpis.id_final);
+
+  const withoutExclusions = { ...scenario, aplicarExpurgos: false };
+  const { cenarios } = JSON.parse(buildFidScenarioExport({ ...input, scenario: withoutExclusions }).json).comparador;
+  assert.deepEqual(cenarios.map((entry) => entry.aplicar_expurgos), [false, false]);
+  assert.equal(cenarios[0].kpis.hdp_total_h, 216);
+  assert.equal(cenarios[0].kpis.expurgo_total_h, 0);
+  assert.equal(cenarios[1].kpis.hdp_total_h, 490);
+  assert.equal(cenarios[1].kpis.expurgo_total_h, 7);
+
+  const withoutHistory = { ...data, mensal: [] };
+  const partial = JSON.parse(buildFidScenarioExport({ ...input, data: withoutHistory }).json).comparador;
+  assert.equal(partial.cenarios[0].series_mensais[0].id, null);
+  assert.equal(partial.cenarios[0].series_mensais[0].hdp, 0);
+  const offline = JSON.parse(buildFidScenarioExport({ ...input, data: { ...data, sql_conectado: false } }).json);
+  assert.equal(offline.comparador, null);
+});
+
 test('parseScenarioPayload validates and deduplicates config.oficialExclusoes', () => {
   const base = {
     nome: 'Teste Exclusões',
@@ -353,6 +438,7 @@ test('authorizationService maps new FID subpages to ENGENHARIA/SIMULADOR_FID and
   assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-compare.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
   assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-scenario-planning.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
   assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-plan-simulator.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
+  assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-stochastic.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
 
   granted = [];
   await assert.rejects(
@@ -367,11 +453,16 @@ test('authorizationService maps new FID subpages to ENGENHARIA/SIMULADOR_FID and
     () => authorizePage({ id: 9999999, admin: false }, '/fid-plan-simulator.html'),
     { statusCode: 403 }
   );
+  await assert.rejects(
+    () => authorizePage({ id: 9999999, admin: false }, '/fid-stochastic.html'),
+    { statusCode: 403 }
+  );
 
   granted = [{ application: 'ENGENHARIA', permission: 'VISUALIZAR', module: 'SIMULADOR_FID', plantId: 10 }];
   await authorizePage({ id: 42, admin: false }, '/fid-compare.html');
   await authorizePage({ id: 42, admin: false }, '/fid-scenario-planning.html');
   await authorizePage({ id: 42, admin: false }, '/fid-plan-simulator.html');
+  await authorizePage({ id: 42, admin: false }, '/fid-stochastic.html');
   await authorizePage({ id: 1, admin: true }, '/fid-compare.html');
   await authorizePage({ id: 1, admin: true }, '/fid-scenario-planning.html');
   await authorizePage({ id: 1, admin: true }, '/fid-plan-simulator.html');
@@ -389,6 +480,7 @@ test('HTML subpages and updated sidebars comply with CSP and reference only exis
     'fid-compare.html',
     'fid-scenario-planning.html',
     'fid-plan-simulator.html',
+    'fid-stochastic.html',
     'fid-simulator.html',
     'index.html',
     'planning.html',
@@ -422,7 +514,7 @@ test('HTML subpages and updated sidebars comply with CSP and reference only exis
   }
 
   const sidebar = fs.readFileSync(path.resolve(__dirname, '../public/js/sidebar.mjs'), 'utf8');
-  for (const ref of ['/fid-compare.html', '/fid-scenario-planning.html', '/fid-plan-simulator.html', '/UG.html']) {
+  for (const ref of ['/fid-compare.html', '/fid-scenario-planning.html', '/fid-plan-simulator.html', '/fid-stochastic.html', '/UG.html']) {
     assert.ok(sidebar.includes(ref), 'Destino ausente na sidebar: ' + ref);
   }
   for (const match of sidebar.matchAll(/data-local-icon="([^"]+)"/g)) {
@@ -709,6 +801,8 @@ test('Planejamento do Cenário carrega o rascunho compartilhado e grava alteraç
   const basePath = '/api/fid-simulator/scenarios/42';
   const context = vm.createContext({
     ...await modelPromise,
+    replaceScenarioUrl() {},
+    updateScenarioLinks() {},
     createFidCollaboration,
     renderFidCollaborationPresence() {},
     createToast: () => () => {},
@@ -1324,7 +1418,7 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const ganttDragVersion = '20261210-1';
   const planningControlsVersion = '20261208-5';
   const planningScriptVersion = '20261210-sidebar';
-  const scenarioPlanningVersion = '20261210-sidebar';
+  const scenarioPlanningVersion = '20261211-1';
   const planningVersion = '20261210-sidebar';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);

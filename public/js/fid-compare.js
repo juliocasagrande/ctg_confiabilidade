@@ -1,7 +1,9 @@
 import { getJson } from './api.js';
+import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
+import { downloadComparisonChartPng } from './fid-compare-chart-export.mjs';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
@@ -149,9 +151,7 @@ function syncComparisonUrl() {
   picker.replaceChildren(...scenarios.map((sc) => new Option(sc.nome, String(sc.id))));
   picker.value = activeId;
   picker.closest('label').hidden = ids.length === 0;
-  document.querySelectorAll('#cmp-link-simulator, #cmp-link-planning').forEach((link) => {
-    link.href = activeId ? `${link.pathname}?scenario=${activeId}` : link.pathname;
-  });
+  updateScenarioLinks({ ceg: scenarios.find((sc) => String(sc.id) === activeId)?.cod_ceg || url.searchParams.get('ceg'), id: activeId });
 }
 
 /** Retorna os cenários após filtro de UHE + eventual Plano Oficial virtual. */
@@ -527,7 +527,8 @@ function renderTrajectoryChart(slicedItems, baselineItem) {
     const map = rowMaps[idx];
     const data = months.map((m) => extractTrajectoryPoint(map.get(m), baseByMonth.get(m), state.metric));
     return {
-      name: item.sc.nome,
+      id: item.key,
+      name: item.chartName,
       type: 'line',
       smooth: 0.15,
       showSymbol: months.length <= 24,
@@ -546,8 +547,14 @@ function renderTrajectoryChart(slicedItems, baselineItem) {
   const cegs = [...new Set(visible.map((v) => v.sc.cod_ceg).filter(Boolean))];
   if (state.metric === 'id' && cegs.length === 1 && visible.length) {
     const refMap = rowMaps[0];
+    const referencesDiffer = rowMaps.slice(1).some((rows) => months.some((month) => {
+      const reference = rows.get(month)?.id_referencia;
+      const firstReference = refMap.get(month)?.id_referencia;
+      return reference != null && firstReference != null && reference !== firstReference;
+    }));
     series.push({
-      name: 'ID Referência',
+      id: 'id-reference',
+      name: referencesDiffer ? `ID Referência · ${visible[0].chartName}` : 'ID Referência',
       type: 'line',
       showSymbol: false,
       lineStyle: { width: 1.6, type: 'dotted', color: p.text },
@@ -565,7 +572,9 @@ function renderTrajectoryChart(slicedItems, baselineItem) {
       silent: true,
       lineStyle: { type: 'dashed', width: 1.4, color: p.red },
       label: { formatter: cfg.refLabel, color: p.red, fontSize: 11 },
-      data: [{ yAxis: cfg.refLine }]
+      data: [{ yAxis: cfg.refLine, name: state.metric === 'delta' && baselineItem
+        ? `${cfg.refLabel} · ${baselineItem.chartName}`
+        : cfg.refLabel }]
     };
   }
 
@@ -584,7 +593,7 @@ function renderTrajectoryChart(slicedItems, baselineItem) {
         const list = Array.isArray(params) ? params : [params];
         if (!list.length) return '';
         const axisMonth = list[0].axisValue;
-        const basePt = baselineItem ? list.find((pt) => pt.seriesName === baselineItem.sc.nome) : null;
+        const basePt = baselineItem ? list.find((pt) => pt.seriesId === baselineItem.key) : null;
         const baseVal = basePt?.value != null ? Number(basePt.value) : null;
         const rows = list
           .filter((pt) => pt.value !== null && pt.value !== undefined)
@@ -593,7 +602,7 @@ function renderTrajectoryChart(slicedItems, baselineItem) {
             const num = Number(pt.value);
             let delta = '';
             let deltaTone = '';
-            if (baseVal !== null && pt.seriesName !== baselineItem?.sc?.nome && pt.seriesName !== 'ID Referência' && state.metric !== 'delta') {
+            if (baseVal !== null && pt.seriesId !== baselineItem?.key && pt.seriesId !== 'id-reference' && state.metric !== 'delta') {
               const diff = num - baseVal;
               if (Math.abs(diff) >= 1e-9) {
                 delta = `(${diff > 0 ? '+' : ''}${fmtNum(diff, cfg.decimals)})`;
@@ -664,9 +673,10 @@ function renderHoursChart(slicedItems) {
   const byMonth = months.length <= 18;
   const buckets = byMonth ? months : [...new Set(months.map((m) => m.slice(0, 4)))].sort();
 
-  document.querySelector('#cmp-hours-title').textContent = byMonth
+  const title = byMonth
     ? 'Indisponibilidade Programada + Forçada por Mês (h)'
     : 'Indisponibilidade Programada + Forçada por Ano (h)';
+  document.querySelector('#cmp-hours-title').textContent = title;
 
   const series = visible.map((item) => {
     const agg = new Map();
@@ -678,7 +688,8 @@ function renderHoursChart(slicedItems) {
       agg.set(key, (agg.get(key) || 0) + hrs);
     }
     return {
-      name: item.sc.nome,
+      id: item.key,
+      name: item.chartName,
       type: 'bar',
       barMaxWidth: 26,
       itemStyle: { color: item.color, borderRadius: [3, 3, 0, 0] },
@@ -749,7 +760,7 @@ function renderHeadroomChart(slicedItems) {
         if (!hr) return '';
         const isPos = hr.margem_dias_hdp_ug_media >= 0;
         return renderTooltipCard({
-          title: item.sc.nome,
+          title: item.chartName,
           subtitle: `Margem regulatória (FID ≥ 1,000) · ${item.sc.uheNome || ''}`,
           badge: isPos ? 'Folga' : 'Déficit',
           accentColor: isPos ? p.green : p.red,
@@ -769,7 +780,7 @@ function renderHeadroomChart(slicedItems) {
     },
     yAxis: {
       type: 'category',
-      data: ordered.map((x) => x.sc.nome),
+      data: ordered.map((x) => x.chartName),
       axisLine: { lineStyle: { color: p.axisLine } },
       axisLabel: {
         color: p.text,
@@ -782,7 +793,7 @@ function renderHeadroomChart(slicedItems) {
       type: 'bar',
       barMaxWidth: 26,
       data: ordered.map((item) => {
-        const val = Number((item.evalRes.margem.margem_dias_hdp_ug_media || 0).toFixed(2));
+        const val = item.evalRes.margem.margem_dias_hdp_ug_media || 0;
         return {
           value: val,
           itemStyle: {
@@ -912,13 +923,20 @@ function renderAll() {
   const allMonths = collectAllMonths(evaluated);
   syncFilterControls(allMonths, evaluated);
 
-  const slicedItems = evaluated.map((item) => ({
-    ...item,
-    slice: sliceScenarioMetrics(item.evalRes, state.windowStart, state.windowEnd)
-  }));
+  const nameCounts = new Map([['ID Referência', 1]]);
+  for (const { sc } of evaluated) nameCounts.set(sc.nome, (nameCounts.get(sc.nome) || 0) + 1);
+  const slicedItems = evaluated.map((item) => {
+    const { sc } = item;
+    const suffix = sc.isOfficialBaseline ? 'Plano oficial' : `#${sc.id}`;
+    return {
+      ...item,
+      chartName: nameCounts.get(sc.nome) > 1 ? `${sc.nome} · ${suffix}` : sc.nome,
+      slice: sliceScenarioMetrics(item.evalRes, state.windowStart, state.windowEnd)
+    };
+  });
 
-  const visibleCount = slicedItems.filter((x) => x.visible).length;
-  if (visibleCount === 1) {
+  const visibleItems = slicedItems.filter((item) => item.visible);
+  if (visibleItems.length === 1) {
     showBanner('Você está visualizando 1 cenário. Clique em "+ Importar cenários" ou ative "Incluir Plano Oficial" para comparar dois ou mais cenários.', 'warning');
   } else {
     showBanner('');
@@ -930,6 +948,12 @@ function renderAll() {
   renderTrajectoryChart(slicedItems, baselineItem);
   renderHoursChart(slicedItems);
   renderHeadroomChart(slicedItems);
+  for (const button of document.querySelectorAll('[data-cmp-chart-export]')) {
+    const key = button.dataset.cmpChartExport;
+    button.disabled = !state.charts[key] || !visibleItems.some(({ slice, evalRes }) => (
+      key === 'headroom' ? evalRes.margem : slice.rows.length
+    ));
+  }
   renderMonthlyTable(slicedItems, baselineItem);
 }
 
@@ -1139,6 +1163,20 @@ function bindEvents() {
   });
 
   document.querySelector('#btn-cmp-export-csv')?.addEventListener('click', exportComparisonCsv);
+  for (const button of document.querySelectorAll('[data-cmp-chart-export]')) {
+    button.addEventListener('click', async () => {
+      const key = button.dataset.cmpChartExport;
+      const chart = state.charts[key];
+      if (!chart) return;
+      try {
+        const title = button.closest('.sim-chart-panel').querySelector('h2').textContent;
+        const exported = await downloadComparisonChartPng(chart, { title, palette: getPalette(), headroom: key === 'headroom' });
+        if (!exported) showBanner('Exiba pelo menos um cenário com dados no gráfico para exportar o PNG.');
+      } catch {
+        showBanner('Não foi possível exportar o gráfico como PNG.', 'error');
+      }
+    });
+  }
 
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => btn.closest('dialog')?.close());

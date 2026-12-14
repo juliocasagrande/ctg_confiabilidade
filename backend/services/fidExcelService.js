@@ -1233,8 +1233,37 @@ async function parseWorkbook(buffer, {
   return { items, warnings, totalRead: items.length };
 }
 
+async function buildFidCalendarWorkbook({ rows }) {
+  if (!Array.isArray(rows) || rows.length > LIMITS.events) {
+    throw Object.assign(new Error(`A exportação aceita até ${LIMITS.events} realocações.`), { statusCode: 400 });
+  }
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Realocações', { views: [{ state: 'frozen', ySplit: 1 }] });
+  sheet.columns = [
+    { header: 'UG', width: 18 }, { header: 'Tipo', width: 15 }, { header: 'Horas (HDP)', width: 16 },
+    { header: 'Mês original', width: 18 }, { header: 'Mês otimizado', width: 18 },
+    { header: 'Deslocamento (meses)', width: 24 }, { header: 'Motivo principal', width: 55 }
+  ];
+  sheet.getRow(1).font = { bold: true };
+  sheet.autoFilter = 'A1:G1';
+  sheet.getColumn(3).numFmt = '#,##0.00';
+  sheet.getColumn(4).numFmt = 'mmm/yyyy';
+  sheet.getColumn(5).numFmt = 'mmm/yyyy';
+  for (const row of rows) {
+    const original = parseIsoToUtcDate(`${row?.originalMonth}-01`);
+    const optimized = parseIsoToUtcDate(`${row?.optimizedMonth}-01`);
+    if (!original || !optimized || !Number.isFinite(row.hours) || row.hours < 0 || !Number.isInteger(row.delta)) {
+      throw Object.assign(new Error('A tabela contém uma realocação inválida.'), { statusCode: 400 });
+    }
+    sheet.addRow([String(row.ug ?? '').slice(0, 40), String(row.tipo ?? '').slice(0, 40),
+      row.hours, original, optimized, row.delta, String(row.reason ?? '').slice(0, 200)]);
+  }
+  return workbook.xlsx.writeBuffer();
+}
+
 module.exports = {
   buildFidEventsWorkbookBuffer: options => withWorkbookSlot(() => buildWorkbook(options)),
   buildFidProjectionWorkbookBuffer: options => withWorkbookSlot(() => buildProjectionWorkbook(options)),
+  buildFidCalendarWorkbookBuffer: options => withWorkbookSlot(() => buildFidCalendarWorkbook(options)),
   parseFidEventsWorkbookBuffer: (buffer, options) => withWorkbookSlot(() => parseWorkbook(buffer, options))
 };

@@ -172,8 +172,7 @@
   align-items: flex-end;
 }
 
-.cmp-header-actions > .sim-btn,
-.cmp-header-actions > .sim-scenario-links {
+.cmp-header-actions > .sim-btn {
   flex: 0 0 auto;
 }
 
@@ -202,8 +201,13 @@
 .cmp-presets {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   height: 32px;
+  padding: 2px;
+}
+
+.cmp-presets .sim-filter-chip {
+  height: 26px;
 }
 
 .cmp-empty-panel {

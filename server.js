@@ -21,12 +21,15 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const REAL_PUBLIC_DIR = typeof fs.realpathSync === 'function'
   ? (() => { try { return fs.realpathSync(PUBLIC_DIR); } catch { return PUBLIC_DIR; } })()
   : PUBLIC_DIR;
+const HIGHS_ASSET_DIR = path.join(__dirname, 'node_modules', 'highs', 'build');
+const HIGHS_ASSETS = new Set(['/vendor/highs/highs.mjs', '/vendor/highs/highs.wasm']);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
@@ -45,11 +48,12 @@ const LAKEHOUSE_SPA_PAGES = new Set([
   '/lakehouse-data.html',
   '/lakehouse-api.html'
 ]);
-const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|commit-planning|scenarios(?:\/\d+(?:\/collab\/patch)?)?))$/;
+const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|export-calendar-excel|commit-planning|scenarios(?:\/\d+(?:\/collab\/patch)?)?))$/;
 const READ_ONLY_POST_ROUTES = new Set([
   '/api/mpp-scheduler/preview',
   '/api/fid-simulator/export-excel',
   '/api/fid-simulator/export-projection-excel',
+  '/api/fid-simulator/export-calendar-excel',
   '/api/fid-simulator/import-excel'
 ]);
 const CSP_POLICY = [
@@ -67,6 +71,7 @@ const CSP_POLICY = [
   "frame-ancestors 'self'",
   "form-action 'self'"
 ].join('; ');
+const OPTIMIZER_WORKER_CSP = CSP_POLICY.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'");
 
 const LAKEHOUSE_CSP_POLICY = [
   "default-src 'self'",
@@ -93,7 +98,7 @@ const MIN_COMPRESS_BYTES = 1024;
 const rateLimiter = createRateLimiter();
 const RATE_LIMIT_RULES = [
   { pattern: /^\/api\/auth\/azure-login$/, limit: 30, windowMs: 60_000 },
-  { pattern: /^\/api\/fid-simulator\/(?:import-excel|export-excel|export-projection-excel)$/, limit: 20, windowMs: 60_000 },
+  { pattern: /^\/api\/fid-simulator\/(?:import-excel|export-excel|export-projection-excel|export-calendar-excel)$/, limit: 20, windowMs: 60_000 },
   { pattern: /^\/api\/settings\/ons-sync$/, method: 'POST', limit: 10, windowMs: 60_000 },
   { pattern: /^\/api\/mpp-scheduler\/preview$/, limit: 40, windowMs: 60_000 }
 ];
@@ -228,9 +233,12 @@ function serveStatic(requestPath, response, request) {
       : LAKEHOUSE_SPA_PAGES.has(lowerPath) || lowerPath === '/lakehouse' || lowerPath === '/lakehouse/'
         ? '/lakehouse/index.html'
         : requestPath;
-  const filePath = path.resolve(PUBLIC_DIR, `.${normalizedPath}`);
+  const isHighsAsset = HIGHS_ASSETS.has(normalizedPath);
+  const root = isHighsAsset ? HIGHS_ASSET_DIR : PUBLIC_DIR;
+  const realRoot = isHighsAsset ? HIGHS_ASSET_DIR : REAL_PUBLIC_DIR;
+  const filePath = isHighsAsset ? path.join(root, path.basename(normalizedPath)) : path.resolve(root, `.${normalizedPath}`);
 
-  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
+  if (!filePath.startsWith(root + path.sep)) {
     sendJson(response, 403, { error: 'Acesso negado.' }, request);
     return;
   }
@@ -342,7 +350,7 @@ function serveStatic(requestPath, response, request) {
         sendJson(response, 404, { error: 'Recurso não encontrado.' }, request);
         return;
       }
-      if (!realPath.startsWith(REAL_PUBLIC_DIR + path.sep)) {
+      if (!realPath.startsWith(realRoot + path.sep)) {
         sendJson(response, 403, { error: 'Acesso negado.' }, request);
         return;
       }
@@ -476,6 +484,9 @@ async function handleRequest(request, response) {
   const lowerPathname = url.pathname.toLowerCase();
   if (LAKEHOUSE_SPA_PAGES.has(lowerPathname) || lowerPathname.startsWith('/lakehouse/')) {
     response.setHeader('Content-Security-Policy', LAKEHOUSE_CSP_POLICY);
+  }
+  if (lowerPathname === '/js/fid-calendar-optimizer.worker.mjs') {
+    response.setHeader('Content-Security-Policy', OPTIMIZER_WORKER_CSP);
   }
 
   if (isProtectedPage(url.pathname)) {

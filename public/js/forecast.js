@@ -4,6 +4,7 @@ import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
 import { getPlantColor } from './plant-colors.mjs';
+import { buildPlantRateReferenceSeries } from './plant-rate-references.mjs?v=20261211-canoas';
 import {
   MONTH_LABELS,
   getPolosCatalog,
@@ -34,10 +35,6 @@ const TABLE_TABS = {
   hdf: {
     eyebrow: 'INDISPONIBILIDADE FORÇADA DO PLANO DE MANUTENÇÃO',
     title: (year) => `Horas de Desligamento Forçado (HDF) — ${year}`
-  },
-  targets: {
-    eyebrow: 'PROJEÇÃO ANUAL DE METAS · 120% (PLANO), 100% (+10% HDP) E 80% (+20% HDP)',
-    title: (year) => `Projeção Meta — ${year}`
   }
 };
 
@@ -138,10 +135,6 @@ function syncTableCardView() {
     const pane = document.querySelector(`#forecast-panel-${key}`);
     if (pane) pane.hidden = key !== tab;
   });
-
-  const treeActions = document.querySelector('#ps-matrix-tree-actions');
-  if (treeActions) treeActions.hidden = tab === 'targets';
-  if (tab === 'targets') renderTargetsProjectionTable();
 }
 
 function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
@@ -205,49 +198,6 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
   tbody.innerHTML = rowsHtml.join('');
 }
 
-function renderTargetsProjectionTable() {
-  const tbody = document.querySelector('#ps-targets-tbody');
-  if (!tbody) return;
-  const rows = getAvailabilityTargets();
-  if (!rows.length) {
-    const message = chartState.dados?.sql_aviso ? 'Plano oficial indisponível.' : 'Carregando dados...';
-    tbody.innerHTML = `<tr><td colspan="7">${message}</td></tr>`;
-    return;
-  }
-
-  const consolidated = rows.find((entry) => !entry.codCeg) || null;
-  const plants = rows.filter((entry) => entry.codCeg);
-  const ordered = consolidated ? [...plants, consolidated] : plants;
-
-  const valueByLevel = (targets, level, field) => {
-    const target = (targets || []).find((entry) => entry.level === level);
-    return target?.[field]?.[11] ?? null;
-  };
-
-  tbody.innerHTML = ordered.map((entry) => {
-    const isCtg = !entry.codCeg;
-    const label = isCtg ? 'CTG Brasil' : (entry.name || entry.sigla);
-    const rowCls = isCtg ? 'ps-row-year forecast-row-ctg' : 'ps-row-plant';
-    const id80 = formatAvailabilityValue('id', valueByLevel(entry.targets, 80, 'monthly'));
-    const id100 = formatAvailabilityValue('id', valueByLevel(entry.targets, 100, 'monthly'));
-    const id120 = formatAvailabilityValue('id', valueByLevel(entry.targets, 120, 'monthly'));
-    const fid80 = formatValue(valueByLevel(entry.targets, 80, 'fidMonthly'));
-    const fid100 = formatValue(valueByLevel(entry.targets, 100, 'fidMonthly'));
-    const fid120 = formatValue(valueByLevel(entry.targets, 120, 'fidMonthly'));
-    return `
-      <tr class="${rowCls}">
-        <th scope="row">${escapeHtml(label)}</th>
-        <td class="forecast-goal forecast-goal-80 forecast-first-goal">${id80}</td>
-        <td class="forecast-goal forecast-goal-100">${id100}</td>
-        <td class="forecast-goal forecast-goal-120">${id120}</td>
-        <td class="forecast-goal forecast-goal-80 forecast-first-goal">${fid80}</td>
-        <td class="forecast-goal forecast-goal-100">${fid100}</td>
-        <td class="forecast-goal forecast-goal-120">${fid120}</td>
-      </tr>
-    `;
-  }).join('');
-}
-
 function renderMatrixTables() {
   renderHoursMatrix({
     tbodySelector: '#ps-hdp-tbody',
@@ -259,10 +209,9 @@ function renderMatrixTables() {
     keyField: 'hdfTable',
     expandedSet: chartState.hdfExpandedCegs
   });
-  if (activeTableTab === 'targets') renderTargetsProjectionTable();
   if (lastForecastData) {
-    renderCard('fid', lastForecastData.fid, lastForecastData.year, lastForecastData.ctg);
-    renderCard('id', lastForecastData.id, lastForecastData.year, lastForecastData.ctg);
+    renderCard('fid', lastForecastData);
+    renderCard('id', lastForecastData);
   }
 }
 
@@ -281,10 +230,21 @@ function findEvaluationForForecastItem(item) {
 }
 
 /** Exibe usinas, meses e metas com expansão por UG e linha consolidada CTG Brasil. */
-function renderCard(key, items, year, ctgRows = []) {
+function renderCard(key, data) {
   const table = document.querySelector(`#forecast-${key}-table`);
   if (!table) return;
   const expandedSet = key === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
+  const useProjectedGoals = Number(data.year) > Number(data.currentYear);
+  const projectedGoals = useProjectedGoals && chartState.selectedYear === Number(data.year)
+    ? new Map(getAvailabilityTargets().map((entry) => [entry.codCeg, entry.targets]))
+    : new Map();
+  const targetField = key === 'id' ? 'monthly' : 'fidMonthly';
+  const cellValue = (item, column, codCeg) => {
+    if (!useProjectedGoals || !goals.includes(column)) return item[column];
+    const level = Number.parseInt(column, 10);
+    const target = projectedGoals.get(codCeg)?.find((entry) => entry.level === level);
+    return target?.[targetField]?.[11];
+  };
   const columns = ['UHE', ...months, ...goals];
   const head = document.createElement('tr');
   columns.forEach((column, index) => {
@@ -292,13 +252,16 @@ function renderCard(key, items, year, ctgRows = []) {
     cell.scope = 'col';
     cell.textContent = index === 0 ? 'UHE / UG' : (goals.includes(column) ? `Meta ${column}` : column);
     const goalCls = getGoalClassName(column);
-    if (goalCls) cell.className = goalCls;
+    if (goalCls) {
+      cell.className = goalCls;
+      if (useProjectedGoals) cell.title = `Projeção de dezembro · ${TARGET_RULE_LABELS[Number.parseInt(column, 10)]}`;
+    }
     head.append(cell);
   });
   table.tHead.replaceChildren(head);
 
   const rows = [];
-  for (const item of (items || [])) {
+  for (const item of (data[key] || [])) {
     const ev = findEvaluationForForecastItem(item);
     const units = ev?.unitMetrics || [];
     const plantName = ev?.usina || item.UHE?.trim() || item.UHE_SIGLA || '—';
@@ -330,7 +293,7 @@ function renderCard(key, items, year, ctgRows = []) {
           cell.textContent = plantName;
         }
       } else {
-        cell.textContent = formatAvailabilityValue(key, item[column]);
+        cell.textContent = formatAvailabilityValue(key, cellValue(item, column, ev?.cod_ceg));
       }
       const goalCls = getGoalClassName(column);
       if (goalCls) cell.className = goalCls;
@@ -362,14 +325,14 @@ function renderCard(key, items, year, ctgRows = []) {
     }
   }
 
-  const ctgRow = (ctgRows || []).find((entry) => String(entry.KPI || '').toUpperCase() === key.toUpperCase());
+  const ctgRow = (data.ctg || []).find((entry) => String(entry.KPI || '').toUpperCase() === key.toUpperCase());
   if (ctgRow) {
     const row = document.createElement('tr');
     row.className = 'ps-row-year forecast-row-ctg';
     columns.forEach((column, index) => {
       const cell = document.createElement(index === 0 ? 'th' : 'td');
       if (index === 0) cell.scope = 'row';
-      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, ctgRow[column]);
+      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, cellValue(ctgRow, column, ''));
       const goalCls = getGoalClassName(column);
       if (goalCls) cell.className = goalCls;
       row.append(cell);
@@ -1036,6 +999,9 @@ function renderChartTaxas(activeEvals, p, mob) {
 
   const basePoints = getPoints(activeEvals[0]);
   const categories = basePoints.map((pt) => fmtMesLabel(pt.mes));
+  const plantReferences = isSingle
+    ? buildPlantRateReferenceSeries(activeEvals[0].usina, categories.length, [p.red, p.amber])
+    : [];
   const series = [];
 
   if (isSingle) {
@@ -1160,7 +1126,7 @@ function renderChartTaxas(activeEvals, p, mob) {
         formatter: ({ value }) => Number.isFinite(value) ? `${fmtNum(value, 3)}%` : ''
       },
       labelLayout: { hideOverlap: true }
-    }))
+    })).concat(plantReferences)
   }, true);
 }
 
@@ -1330,6 +1296,7 @@ async function loadChartData() {
 /** Atualiza as tabelas de FID e ID; respostas antigas não sobrescrevem o ano selecionado. */
 async function loadForecast() {
   const current = ++requestId;
+  lastForecastData = null;
   const cards = ['fid', 'id'];
   cards.forEach((key) => {
     document.querySelector(`#forecast-${key}-status`).textContent = 'Carregando dados...';
@@ -1345,7 +1312,6 @@ async function loadForecast() {
     const years = [...new Set([data.currentYear, data.year, ...data.years].map(Number))].sort((a, b) => b - a);
     yearSelect.replaceChildren(...years.map((year) => new Option(year, year)));
     yearSelect.value = String(data.year);
-    cards.forEach((key) => renderCard(key, data[key], data.year, data.ctg));
     document.querySelector('#forecast-update').textContent = new Date().toLocaleString('pt-BR');
 
     const nextYear = Number(data.year);
@@ -1360,8 +1326,10 @@ async function loadForecast() {
         evaluateCharts();
         renderMatrixTables();
         renderChartSection();
+        return;
       }
     }
+    cards.forEach((key) => renderCard(key, data));
   } catch (error) {
     if (current === requestId) cards.forEach((key) => {
       document.querySelector(`#forecast-${key}-status`).textContent = error.message || 'Não foi possível carregar os dados.';
@@ -1453,7 +1421,7 @@ async function init() {
       const plantKey = btn.dataset.plantKey;
       if (expandedSet.has(plantKey)) expandedSet.delete(plantKey);
       else expandedSet.add(plantKey);
-      if (lastForecastData) renderCard(key, lastForecastData[key], lastForecastData.year, lastForecastData.ctg);
+      if (lastForecastData) renderCard(key, lastForecastData);
     });
   };
   bindForecastTreeClicks('#forecast-fid-table', 'fid', chartState.fidExpandedPlants);
@@ -1478,7 +1446,7 @@ async function init() {
       (lastForecastData?.[activeTableTab] || []).forEach((item) => {
         expandedSet.add(String(item.UHE_ID ?? item.UHE_SIGLA ?? ''));
       });
-      if (lastForecastData) renderCard(activeTableTab, lastForecastData[activeTableTab], lastForecastData.year, lastForecastData.ctg);
+      if (lastForecastData) renderCard(activeTableTab, lastForecastData);
       return;
     }
     const expandedSet = activeTableTab === 'hdf' ? chartState.hdfExpandedCegs : chartState.hdpExpandedCegs;
@@ -1489,7 +1457,7 @@ async function init() {
     if (activeTableTab === 'fid' || activeTableTab === 'id') {
       const expandedSet = activeTableTab === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
       expandedSet.clear();
-      if (lastForecastData) renderCard(activeTableTab, lastForecastData[activeTableTab], lastForecastData.year, lastForecastData.ctg);
+      if (lastForecastData) renderCard(activeTableTab, lastForecastData);
       return;
     }
     const expandedSet = activeTableTab === 'hdf' ? chartState.hdfExpandedCegs : chartState.hdpExpandedCegs;

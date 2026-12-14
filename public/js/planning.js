@@ -633,7 +633,7 @@ function ganttTooltipContent(item) {
         <div class="gantt-tip-hour-pill"><span>Expurgado</span><strong>${formatHours(item.expurgoHoras, fractionDigits)}</strong></div>
         <div class="gantt-tip-hour-pill"><span>Líquido</span><strong>${formatHours(item.indispHoras, fractionDigits)}</strong></div>
       </div>` : ''}
-    ${fullDescription && fullDescription !== String(item.description || '').trim() ? `<div class="gantt-tip-desc"><strong>Descrição completa:</strong> ${escapeHtml(fullDescription)}</div>` : ''}
+    ${fullDescription && fullDescription !== String(item.description || '').trim() ? `<div class="gantt-tip-desc"><strong>Observações Gerais:</strong> ${escapeHtml(fullDescription)}</div>` : ''}
     ${item.observation ? `<div class="gantt-tip-obs"><strong>Obs.:</strong> ${escapeHtml(item.observation)}</div>` : ''}
     <div class="gantt-tip-hint">${canDrag ? 'Clique para editar · arraste para reprogramar/trocar UG · Ctrl+C/X/V · Del · Ctrl+Z · Ctrl+S' : 'Clique na barra para visualizar detalhes'}</div>
   `;
@@ -797,16 +797,25 @@ function xlsxCell(value, row, column, style = 0) {
   return `<c r="${reference}" t="inlineStr"${style ? ` s="${style}"` : ''}><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
 }
 
-/** Gera a planilha com as onze colunas de negócio e apenas os itens filtrados. */
-function buildPlanningSheetXml(items) {
+/** Gera a planilha com os itens filtrados e as observações de cada planejamento. */
+function buildPlanningSheetXml(items, yearRange) {
   const headers = [
     'Polo', 'Unidade', 'Unid. Geradora', 'Tipo de manutenção', 'Descrição da manutenção',
-    'Classificação', 'Início', 'Término', 'Duração da manutenção', 'Status da manutenção', 'Observação'
+    'Classificação', 'Início', 'Término', 'Duração da manutenção', 'Status da manutenção', 'Observação',
+    'Observações Gerais'
   ];
+  const headerRow = 4;
+  const firstDataRow = headerRow + 1;
+  const lastRow = headerRow + items.length;
+  const lastColumn = excelColumnName(headers.length);
+  const makeRow = (number, values, style, height) => (
+    `<row r="${number}"${height ? ` ht="${height}" customHeight="1"` : ''}>${values.map((value, column) => xlsxCell(value, number, column + 1, style)).join('')}</row>`
+  );
   const rows = [
-    `<row r="1">${headers.map((header, index) => xlsxCell(header, 1, index + 1, 1)).join('')}</row>`,
+    makeRow(1, ['Planejamento de Manutenções'], 1, 26),
+    makeRow(2, [`Período de planejamento · ${yearRange}`], 2, 18),
+    makeRow(headerRow, headers, 3, 26),
     ...items.map((item, index) => {
-      const row = index + 2;
       const values = [
         item.complexName || '',
         item.plant,
@@ -818,20 +827,22 @@ function buildPlanningSheetXml(items) {
         formatDate(item.end),
         Number(item.durationDays),
         item.status,
-        item.observation
+        item.observation,
+        item.fullDescription
       ];
-      return `<row r="${row}">${values.map((value, column) => xlsxCell(value, row, column + 1)).join('')}</row>`;
+      return makeRow(firstDataRow + index, values, index % 2 === 0 ? 4 : 5);
     })
   ].join('');
-  const lastRow = items.length + 1;
-  const widths = [18, 18, 18, 28, 38, 18, 13, 13, 24, 24, 45];
+  const widths = [18, 18, 18, 28, 38, 18, 13, 13, 24, 24, 45, 65];
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <dimension ref="A1:K${lastRow}"/>
-  <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <dimension ref="A1:${lastColumn}${lastRow}"/>
+  <sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerRow}" topLeftCell="A${firstDataRow}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+  <sheetFormatPr defaultRowHeight="16"/>
   <cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join('')}</cols>
   <sheetData>${rows}</sheetData>
-  <autoFilter ref="A1:K${lastRow}"/>
+  <autoFilter ref="A${headerRow}:${lastColumn}${lastRow}"/>
+  <mergeCells count="2"><mergeCell ref="A1:${lastColumn}1"/><mergeCell ref="A2:${lastColumn}2"/></mergeCells>
 </worksheet>`;
 }
 
@@ -916,14 +927,43 @@ function createZip(files) {
 }
 
 /** Empacota worksheet, estilos e relacionamentos em um arquivo XLSX real. */
-function buildPlanningWorkbook(items) {
+function buildPlanningWorkbook(items, yearRange) {
   return createZip({
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Planejamento" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF005BAC"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-    'xl/worksheets/sheet1.xml': buildPlanningSheetXml(items)
+    'xl/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="4">
+    <font><sz val="10"/><color rgb="FF152D42"/><name val="Arial"/></font>
+    <font><b/><sz val="16"/><color rgb="FF123A5A"/><name val="Arial"/></font>
+    <font><sz val="10"/><color rgb="FF475B70"/><name val="Arial"/></font>
+    <font><b/><sz val="10"/><color rgb="FF123A5A"/><name val="Arial"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEAF0F6"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF7FAFC"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="3">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left/><right/><top style="thin"><color rgb="FFC8D6E5"/></top><bottom style="medium"><color rgb="FF123A5A"/></bottom><diagonal/></border>
+    <border><left/><right/><top/><bottom style="hair"><color rgb="FFD9E2EC"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="6">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`,
+    'xl/worksheets/sheet1.xml': buildPlanningSheetXml(items, yearRange)
   });
 }
 
@@ -934,13 +974,14 @@ function exportPlanningToExcel() {
     showToast('Não há planejamentos para exportar com os filtros atuais.', 'warning');
     return;
   }
-  const blob = new Blob([buildPlanningWorkbook(items)], {
+  const yearRange = formatYearRange(state.year, state.endYear);
+  const blob = new Blob([buildPlanningWorkbook(items, yearRange)], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `planejamento-${formatYearRange(state.year, state.endYear)}.xlsx`;
+  link.download = `planejamento-${yearRange}.xlsx`;
   document.body.appendChild(link);
   link.click();
   link.remove();

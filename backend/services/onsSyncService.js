@@ -178,6 +178,40 @@ async function readParquetObjects(filePath, columns = undefined) {
   });
 }
 
+// O FID clássico concilia a versão do conjunto completo. A análise estocástica
+// usa a última versão de cada insumo, inclusive quando as versões divergem.
+async function readStochasticOnsHours(dataDir = getDataDir()) {
+  const directory = path.join(dataDir, 'parametros');
+  const files = (await fsp.readdir(directory))
+    .filter((name) => /^TAXA_TEIF_TEIP_PARAM_\d{4}\.parquet$/i.test(name))
+    .sort();
+  const units = new Map();
+  for (const file of files) {
+    const rows = await readParquetObjects(path.join(directory, file), [
+      'cod_ceg', 'nom_unidadegeradora', 'dat_periodo', 'din_parametro',
+      'nom_tpinsumo', 'val_parametro', 'num_versao'
+    ]);
+    for (const row of rows) {
+      const ceg = String(row.cod_ceg || '').trim();
+      const ug = Number(String(row.nom_unidadegeradora || '').trim().match(/(\d+)\s+[A-Z]{2}$/)?.[1]);
+      const data = toMonthIso(row.dat_periodo, row.din_parametro);
+      const field = String(row.nom_tpinsumo || '').trim().toUpperCase();
+      const version = toFiniteNumber(row.num_versao);
+      if (!CTG_BY_CEG.has(ceg) || !ug || !data || !VALID_INPUTS.has(field) || version === null) continue;
+      const key = `${ceg}|${ug}|${data}`;
+      if (!units.has(key)) {
+        const hours = Object.fromEntries([...VALID_INPUTS].map((input) => [input, 0]));
+        units.set(key, { row: { cod_ceg: ceg, ug, data, ...hours }, versions: {} });
+      }
+      const unit = units.get(key);
+      if (version < (unit.versions[field] ?? -Infinity)) continue;
+      unit.versions[field] = version;
+      unit.row[field] = Math.max(0, toFiniteNumber(row.val_parametro) ?? 0);
+    }
+  }
+  return [...units.values()].map(({ row }) => row).filter(({ HP }) => HP > 0);
+}
+
 /** Baixa um arquivo Parquet validando assinatura mágica PAR1, redirects e limite de tamanho. */
 async function downloadParquet(resourcePath, destPath) {
   const url = ONS_BASE_URL + resourcePath;
@@ -1186,6 +1220,7 @@ module.exports = {
   getSyncStatus,
   computeOnsDatasetFromParquets,
   getOnsDataset,
+  readStochasticOnsHours,
   triggerSync,
   startAutoUpdate,
   stopAutoUpdate,

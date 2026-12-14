@@ -1,0 +1,282 @@
+/* ===== OTIMIZADOR DE CALENDÁRIO — CARD DE FILTROS ===== */
+
+.milp-top-bar {
+  align-items: flex-end;
+  gap: 12px 18px;
+}
+
+.milp-filter-group-plant {
+  flex: 1 1 240px;
+  max-width: 320px;
+}
+
+.milp-filter-field-plant {
+  flex: 1 1 110px;
+}
+
+.milp-filter-group-presets {
+  flex: 0 1 auto;
+}
+
+.milp-filter-group-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+.milp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.milp-actions .sim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+}
+
+/* Barra de restrições principais */
+.milp-restrictions {
+  grid-template-columns: minmax(220px, 1.35fr) minmax(170px, 1fr) minmax(165px, 1fr) minmax(135px, 0.8fr) auto;
+  align-items: end;
+  gap: 12px 14px;
+}
+
+.milp-ceiling-item {
+  gap: 5px;
+}
+
+.milp-ceiling-item .stoc-range-head {
+  min-height: 24px;
+}
+
+.milp-ceiling-input {
+  height: 26px;
+  width: 82px;
+  padding: 0 7px 0 3px;
+  border-radius: 6px;
+}
+
+.milp-ceiling-input input[type="number"] {
+  font-size: 11.5px;
+  text-align: right;
+  padding: 0 4px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.milp-ceiling-input input[type="number"]::-webkit-outer-spin-button,
+.milp-ceiling-input input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.milp-ceiling-item input[type="range"] {
+  height: 22px;
+  accent-color: var(--color-primary);
+}
+
+.milp-lock-mod {
+  justify-self: stretch;
+  box-sizing: border-box;
+}
+
+/* Acordeões de restrições avançadas e pesos */
+.milp-details {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
+  background: var(--color-surface-container-lowest);
+}
+
+.milp-details > details {
+  min-width: 0;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.milp-details > details:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-outline-variant));
+}
+
+.milp-details > details[open] {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-surface-container-low) 35%, var(--color-surface-container-lowest));
+}
+
+.milp-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: var(--color-on-surface);
+  font: 600 11.5px/1.25 Inter, sans-serif;
+}
+
+.milp-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.milp-details summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-right: 1.75px solid var(--color-on-surface-variant);
+  border-bottom: 1.75px solid var(--color-on-surface-variant);
+  transform: rotate(45deg);
+  margin-top: -2px;
+  transition: transform 0.16s ease, border-color 0.15s ease;
+}
+
+.milp-details > details[open] > summary {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+  color: var(--color-primary);
+}
+
+.milp-details > details[open] > summary::after {
+  transform: rotate(-135deg);
+  margin-top: 2px;
+  border-color: var(--color-primary);
+}
+
+.milp-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 11px 11px;
+}
+
+.milp-locks {
+  max-height: 210px;
+  overflow: auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.milp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 11.5px;
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+}
+
+.milp-check input {
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.milp-weights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  padding: 10px 11px 11px;
+}
+
+.milp-weights input {
+  width: 100%;
+}
+
+/* Tabela e diagnóstico */
+.milp-table {
+  overflow-x: auto;
+}
+
+.milp-table .sim-table :is(th, td) {
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.milp-table .sim-table td {
+  border-bottom: 1px solid var(--color-outline-variant);
+}
+
+.milp-gantt {
+  height: clamp(360px, 48vw, 540px);
+}
+
+.milp-diagnosis ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.milp-diagnosis .sim-panel-actions {
+  flex-wrap: wrap;
+}
+
+/* Responsividade */
+@media (min-width: 1520px) {
+  .milp-top-bar .milp-filter-group-actions {
+    margin-left: auto;
+    padding-left: 16px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .milp-restrictions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .milp-ceiling-item {
+    grid-column: span 2;
+  }
+
+  .milp-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .milp-filter-group-plant {
+    max-width: none;
+  }
+
+  .milp-filter-group-actions {
+    margin-left: 0;
+    flex: 1 1 100%;
+  }
+
+  .milp-restrictions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .milp-ceiling-item {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .milp-restrictions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .milp-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .milp-actions {
+    width: 100%;
+  }
+
+  .milp-actions .sim-btn {
+    flex: 1 1 auto;
+  }
+}

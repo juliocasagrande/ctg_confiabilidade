@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <title>Otimizador de Calendário — Simulador FID — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
+    <link rel="stylesheet" href="/css/fid-stochastic.css?v=20261211-1" />
+    <link rel="stylesheet" href="/css/fid-calendar-optimizer.css?v=20261211-1" />
+    <script src="/js/pwa.js" defer></script>
+    <script src="/vendor/echarts/echarts.min.js" defer></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261211-3"></script>
+    <script type="module" src="/js/fid-calendar-optimizer.js?v=20261211-5"></script>
+  </head>
+  <body class="planning-body">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="milp-ons">—</strong></span>
+        </div>
+      </aside>
+      <main class="planning-main">
+        <header class="planning-header fid-nav-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>SIMULADOR FID</span>
+            <div class="sim-heading-row">
+              <h1>Otimizador de Calendário</h1>
+              <span class="sim-pill stoc-catalog-pill" title="Catálogo de intervenções ativo">
+                <i data-local-icon="clipboard-list"></i>
+                <strong id="milp-catalog">—</strong>
+              </span>
+            </div>
+          </div>
+          <div class="sim-header-actions">
+            <nav class="sim-scenario-links" aria-label="Páginas do Simulador FID">
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-stochastic.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
+            </nav>
+          </div>
+        </header>
+        <details class="page-filters sim-filters-panel stoc-filters-panel milp-filters-panel" open>
+          <summary class="sim-filters-summary">
+            <span class="sim-filters-summary-title"><i data-local-icon="settings-2"></i><span>Restrições e pesos</span></span>
+            <span class="stoc-summary-right">
+              <span id="milp-status" class="stoc-status-inline" role="status" aria-live="polite">Carregando base ONS e catálogo…</span>
+              <i class="sim-filters-chevron" data-local-icon="chevron-down"></i>
+            </span>
+          </summary>
+          <form id="milp-form" class="stoc-controls">
+            <fieldset id="milp-controls" disabled>
+              <div class="sim-page-filters stoc-page-filters milp-top-bar">
+                <div class="sim-filter-group milp-filter-group-plant">
+                  <div class="sim-filter-group-head">
+                    <span class="sim-filter-group-title">Usina e cenário</span>
+                  </div>
+                  <div class="sim-filter-row">
+                    <div class="sim-filter-field milp-filter-field-plant">
+                      <select id="milp-plant" aria-label="Usina (UHE)" required></select>
+                    </div>
+                    <div class="sim-filter-field milp-filter-field-plant">
+                      <select id="milp-scenario" aria-label="Cenário"></select>
+                    </div>
+                  </div>
+                </div>
+                <div class="sim-filter-group milp-filter-group-presets">
+                  <div class="sim-filter-group-head">
+                    <span class="sim-filter-group-title">Perfil de otimização</span>
+                  </div>
+                  <div class="sim-filter-row">
+                    <div class="sim-filter-presets stoc-presets" role="group" aria-label="Perfil de otimização">
+                      <button class="sim-filter-chip is-active" type="button" data-profile="balanceado" aria-pressed="true">Balanceado</button>
+                      <button class="sim-filter-chip" type="button" data-profile="maximizar_aji" aria-pressed="false">Maximizar AjI</button>
+                      <button class="sim-filter-chip" type="button" data-profile="nivelar_equipe" aria-pressed="false">Nivelar Equipe</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="sim-filter-group milp-filter-group-actions">
+                  <div class="sim-filter-row milp-actions">
+                    <button type="submit" id="milp-run" class="sim-btn sim-btn-soft-primary" disabled>Otimizar Calendário</button>
+                    <button type="button" id="milp-cancel" class="sim-btn" hidden>Cancelar</button>
+                    <button type="button" id="milp-simulate" class="sim-btn" hidden>Simular Calendário Otimizado</button>
+                    <button type="button" id="milp-save" class="sim-btn sim-btn-primary" hidden>Salvar como Novo Cenário</button>
+                  </div>
+                </div>
+              </div>
+              <div class="stoc-ranges-bar milp-restrictions">
+                <div class="stoc-range-item milp-ceiling-item">
+                  <div class="stoc-range-head">
+                    <label for="milp-ceiling">Teto mensal de HDP</label>
+                    <span class="sim-input-unit milp-ceiling-input">
+                      <input id="milp-ceiling" name="ceiling" type="number" min="0" step="any" value="1500" required />
+                      <small>h</small>
+                    </span>
+                  </div>
+                  <input id="milp-ceiling-range" type="range" min="0" max="3000" step="any" value="1500" aria-label="Teto mensal de HDP em horas" />
+                </div>
+                <label class="sim-filter-field"><span>UGs simultâneas em parada pesada</span>
+                  <select id="milp-units">
+                    <option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="">Sem limite</option>
+                  </select>
+                </label>
+                <label class="sim-filter-field"><span>Janela de deslocamento</span>
+                  <select id="milp-window">
+                    <option value="same_year">Dentro do mesmo ano</option><option value="pm2">±2 meses</option>
+                    <option value="pm3">±3 meses</option><option value="free">Livre no horizonte</option>
+                  </select>
+                </label>
+                <label class="sim-filter-field"><span>Mês de corte AjI</span><select id="milp-cut"></select></label>
+                <label class="sim-filter-check milp-lock-mod"><input id="milp-lock-mod" type="checkbox" checked /><span>Travar modernizações (MOD)</span></label>
+              </div>
+              <div class="milp-details">
+                <details><summary>Meses críticos (HEDF / cheia)</summary><div class="milp-choices" id="milp-critical"></div></details>
+                <details><summary>Meses bloqueados</summary><div class="milp-choices" id="milp-blackout"></div></details>
+                <details><summary>Travar tarefas por UG</summary><div class="milp-choices milp-locks" id="milp-locks"></div></details>
+                <details>
+                  <summary>Pesos do objetivo</summary>
+                  <div class="milp-weights">
+                    <label class="sim-filter-field"><span>Cortes AjI</span><input id="milp-weight-aji" type="number" min="0" step="any" required /></label>
+                    <label class="sim-filter-field"><span>Meses críticos</span><input id="milp-weight-critical" type="number" min="0" step="any" required /></label>
+                    <label class="sim-filter-field"><span>Pico de equipe</span><input id="milp-weight-peak" type="number" min="0" step="any" required /></label>
+                    <label class="sim-filter-field"><span>Deslocamento</span><input id="milp-weight-distance" type="number" min="0" step="any" required /></label>
+                  </div>
+                </details>
+              </div>
+            </fieldset>
+          </form>
+        </details>
+
+        <section class="planning-page sim-page stoc-page" aria-label="Resultados do otimizador">
+          <div id="milp-error" class="sim-banner is-error" role="alert" hidden></div>
+          <details id="milp-duration-notice" class="sim-banner sim-banner-details" hidden>
+            <summary id="milp-duration-summary"></summary>
+            <ul id="milp-duration-items" class="sim-banner-list"></ul>
+          </details>
+          <div id="milp-diagnosis" class="sim-banner is-warning milp-diagnosis" hidden>
+            <div role="status"><strong id="milp-diagnosis-title"></strong><ul id="milp-diagnosis-items"></ul></div>
+            <div id="milp-guides" class="sim-panel-actions"></div>
+          </div>
+          <div id="milp-results" class="stoc-results" hidden>
+            <section id="milp-kpis" class="sim-kpi-grid stoc-kpis" aria-label="Comparativo de indicadores"></section>
+            <section class="stoc-charts" aria-label="Comparativo de calendários">
+              <section class="planning-panel sim-chart-panel">
+                <div class="planning-panel-header"><h2>Carga mensal de HDP</h2></div>
+                <div id="milp-chart-load" class="sim-chart stoc-chart" aria-label="Horas de HDP e teto de equipe por mês"></div>
+              </section>
+              <section class="planning-panel sim-chart-panel">
+                <div class="planning-panel-header"><h2>Trajetória do IDv · 60 meses</h2></div>
+                <div id="milp-chart-idv" class="sim-chart stoc-chart" aria-label="IDv original e otimizado, referência e cortes AjI"></div>
+              </section>
+              <section class="planning-panel sim-chart-panel stoc-wide">
+                <div class="planning-panel-header"><h2>Calendário de intervenções por UG</h2></div>
+                <div id="milp-chart-gantt" class="sim-chart stoc-chart milp-gantt" aria-label="Linha do tempo das manutenções fixas e realocadas por UG"></div>
+              </section>
+            </section>
+            <section class="planning-panel sim-chart-panel">
+              <div class="planning-panel-header">
+                <h2>Realocações sugeridas</h2>
+                <div class="sim-panel-actions">
+                  <button type="button" id="milp-csv" class="sim-btn">Exportar CSV</button>
+                  <button type="button" id="milp-excel" class="sim-btn">Exportar Excel</button>
+                </div>
+              </div>
+              <div class="milp-table">
+                <table class="sim-table">
+                  <thead><tr><th scope="col">UG</th><th scope="col">Tipo</th><th scope="col">Horas (HDP)</th><th scope="col">Mês original</th><th scope="col">Mês otimizado</th><th scope="col">Deslocamento (meses)</th><th scope="col">Motivo principal</th></tr></thead>
+                  <tbody id="milp-changes"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog id="milp-save-dialog" class="sim-dialog" aria-labelledby="milp-save-title">
+      <form id="milp-save-form" method="dialog" class="sim-dialog-form">
+        <div class="sim-dialog-header"><h2 id="milp-save-title">Salvar calendário como novo cenário</h2></div>
+        <div class="sim-form-grid">
+          <label class="sim-full">
+            <span>Nome do cenário</span>
+            <input id="milp-save-name" maxlength="100" required />
+          </label>
+        </div>
+        <p id="milp-save-feedback" class="sim-feedback" role="status"></p>
+        <div class="sim-dialog-footer">
+          <button id="milp-save-cancel" type="button" class="sim-btn">Cancelar</button>
+          <button id="milp-save-submit" type="submit" class="sim-btn sim-btn-primary">Salvar e abrir no Simulador FID</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

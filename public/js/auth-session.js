@@ -18,7 +18,7 @@ export function canAccess(application, permission = 'VISUALIZAR', plantId = null
 }
 const NAV_APPLICATIONS = [
   ['a[href^="/planning.html"],a[href^="/availability.html"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
-  ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
+  ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],a[href^="/fid-stochastic.html"],a[href^="/fid-calendar-optimizer.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
   ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
   ['a[href^="/forced-outages.html"]', 'FORCED_OUTAGES', null, 'VISUALIZAR'],
   ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]', 'KPIS', null, 'VISUALIZAR'],

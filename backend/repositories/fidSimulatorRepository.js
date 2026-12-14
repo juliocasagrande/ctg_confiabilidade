@@ -8,9 +8,10 @@
  */
 
 const { getPool, sql } = require('../config/database');
+const stochasticConfigs = require('../config/plants_stochastic_config.json');
 const { LIMITS } = require('../services/workbookSafety');
-const { getOnsDataset } = require('../services/onsSyncService');
-const { resolveCtgOnsMeta } = require('../services/onsCatalog');
+const { getOnsDataset, readStochasticOnsHours } = require('../services/onsSyncService');
+const { normalizeKey, resolveCtgOnsMeta } = require('../services/onsCatalog');
 const { catalogCache, fidDataCache, sagerEventsCache, clearFidCaches } = require('../services/readCache');
 const { syncKpiProjectionsSafely } = require('../services/kpiProjectionService');
 const {
@@ -293,6 +294,7 @@ async function loadSqlHistoricalSagerEvents(allowedPlantIds = null, { plantId = 
       condicao,
       origem: String(row.ORIGEM || '').trim().toUpperCase(),
       numero_ons: String(row.NUMERO_ONS || '').trim(),
+      equipamento: String(row.EQUIPAMENTO || '').trim(),
       inicio,
       termino,
       hdp: Number(hdp.toFixed(4)),
@@ -532,6 +534,10 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
     }
 
     const { usinas, ugs, visibleCegs } = buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds);
+    const configs = Object.fromEntries(Object.entries(stochasticConfigs).filter(([name]) => {
+      const plant = resolveCtgOnsMeta({ name: name.replaceAll('_', ' '), sigla: normalizeKey(name) });
+      return visibleCegs.has(plant?.cod_ceg);
+    }));
     const horas = slimHoras.filter((h) => visibleCegs.has(h.cod_ceg));
     const mensal = dataset.mensal.filter((m) => visibleCegs.has(m.cod_ceg));
     const visibleEvents = allOnsEvents.filter((ev) => visibleCegs.has(ev.cod_ceg));
@@ -566,6 +572,7 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
       sql_aviso: sqlWarning,
       usinas,
       ugs,
+      configs,
       horas,
       mensal,
       projecao_faixas: dataset.projecao_faixas || [],
@@ -582,6 +589,26 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
       ...(includeSager ? {} : { sager_eventos_lazy: true }),
       tipos_manutencao: sqlCtx?.maintenanceTypes || [],
       classificacoes_ons: CLASSIFICADORES_ONS
+    };
+  });
+}
+
+async function getFidStochasticData({ allowedPlantIds = null } = {}) {
+  return fidDataCache.get(plantScopeCacheKey('fid-stochastic', allowedPlantIds), async () => {
+    const [base, hours] = await Promise.all([
+      getFidSimulatorData({ allowedPlantIds, includeSager: false }),
+      fidDataCache.get('fid-hours-stochastic:ALL', () => readStochasticOnsHours())
+    ]);
+    const visible = new Set(base.usinas.map(({ cod_ceg }) => cod_ceg));
+    return {
+      mes_base: base.mes_base,
+      usinas: base.usinas,
+      ugs: base.ugs,
+      horas: hours.filter(({ cod_ceg }) => visible.has(cod_ceg)),
+      manutencoes_eventos: base.manutencoes_eventos,
+      classificacoes_ons: base.classificacoes_ons,
+      configs: base.configs,
+      sql_aviso: base.sql_aviso
     };
   });
 }
@@ -2099,6 +2126,7 @@ async function commitSimulatedEventsToPlanning(payload = {}, authUser, allowedPl
 }
 
 module.exports = {
+  getFidStochasticData,
   getFidSimulatorData,
   getFidCatalogData,
   getFidSagerEvents,

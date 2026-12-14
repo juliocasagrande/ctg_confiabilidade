@@ -1,4 +1,9 @@
 const { getPool, sql } = require('../config/database');
+const {
+  formatYm,
+  getOfficialMonthlyKpis,
+  getOfficialPlantMetric
+} = require('../services/officialKpiService');
 
 function nullableNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -310,7 +315,7 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
           AND (K.ANO < YEAR(@Hoje) OR (K.ANO = YEAR(@Hoje) AND K.MES <= MONTH(@Hoje)))
           AND (@plantId IS NULL OR U.UP_COD = @plantId)
       )
-      SELECT NOME_CURTO AS name, IDv AS value FROM Latest WHERE position = 1 ORDER BY IDv DESC;
+      SELECT UP_COD AS id, NOME_CURTO AS name, IDv AS value FROM Latest WHERE position = 1 ORDER BY IDv DESC;
 
       SELECT TOP (10)
         eventDate, plant, unit, systemName AS system, description, duration
@@ -348,6 +353,21 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
   const planned = nullableNumber(maintenance.planned) ?? 0;
   const completed = nullableNumber(maintenance.completed) ?? 0;
 
+  const [refYear, refMonth] = String(referenceDate).split('-').map(Number);
+  const official = await getOfficialMonthlyKpis({ referenceYear: refYear }).catch(() => null);
+  const targetYm = Number.isInteger(refYear) && Number.isInteger(refMonth) ? formatYm(refYear, refMonth) : null;
+  const availabilityByPlant = (result.recordsets[7] || [])
+    .map((row) => {
+      const metric = official && targetYm && row.id != null
+        ? getOfficialPlantMetric(official, row.id, targetYm)
+        : null;
+      const value = metric?.id_verificado != null
+        ? metric.id_verificado * 100
+        : toPercentage(row.value);
+      return { name: String(row.name).trim(), value };
+    })
+    .sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
+
   return {
     meta: {
       lastUpdate: formatDateTime(result.recordsets[0]?.[0]?.lastUpdate),
@@ -379,7 +399,7 @@ async function getUgDynamicData({ referenceDate, plantId = null, unitId = null, 
       completed: formatNumber(completed),
       compliance: planned ? Number(((completed * 100) / planned).toFixed(1)) : 0
     },
-    availabilityByPlant: (result.recordsets[7] || []).map((row) => ({ name: String(row.name).trim(), value: toPercentage(row.value) })),
+    availabilityByPlant,
     recentEvents: (result.recordsets[8] || []).map((row) => ({
       date: formatEventDateTime(row.eventDate),
       plant: String(row.plant || '').trim(),

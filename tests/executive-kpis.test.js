@@ -75,7 +75,7 @@ test('FID ignora pesos e valores ausentes sem converter meses vazios em zero', a
   assert.equal(empty.fidHistory.goals.goal100, null);
 });
 
-function chartContext() {
+function chartContext(imports = {}) {
   const options = [];
   const elements = {};
   const makeEl = () => ({
@@ -87,6 +87,7 @@ function chartContext() {
     querySelectorAll: () => []
   });
   const context = {
+    ...imports,
     createToast: () => () => {},
     document: {
       documentElement: { dataset: {} },
@@ -137,7 +138,7 @@ test('gráficos sem dados mantêm escala finita e disponibilidade mantém percen
   assert.ok(options[0].yAxis.max > options[0].yAxis.min);
   const data = await repository([ctg]).listCurrentYearAvailabilityProjection();
   context.renderAnnualKpiChart(data.history, { id: 'availability', title: 'Disponibilidade' });
-  assert.equal(options[1].series[0].label.formatter({ value: 95 }), '95,0%');
+  assert.equal(options[1].series[0].label.formatter({ value: 95 }), '95,00%');
   assert.equal(options[1].yAxis.interval, 1);
 });
 
@@ -294,7 +295,8 @@ test('TEIFa e TEIP consolidam média ponderada por potência e alternam no card 
   assert.equal(complexRates.ctgTeifa[0], 2.5);
   assert.equal(complexRates.plants.length, 1);
 
-  const { context, options, elements } = chartContext();
+  const { buildPlantRateReferenceSeries } = await import('../public/js/plant-rate-references.mjs');
+  const { context, options, elements } = chartContext({ buildPlantRateReferenceSeries });
   const dashboardPayload = {
     outageHistory: [{ uhe: 'CTG', foAnterior: 10, meta120: 5, meta100: 8, meta80: 12, foAtual: 4, referenciaAnterior: 9 }],
     activeComplex: null,
@@ -321,5 +323,229 @@ test('TEIFa e TEIP consolidam média ponderada por potência e alternam no card 
   const plantRatesOpt = options[options.length - 1];
   assert.equal(plantRatesOpt.series[0].name, 'TEIFa (ILS)');
   assert.equal(plantRatesOpt.series[0].data[0], 1);
-  assert.equal(plantRatesOpt.series[2].name, 'TEIFa (CTG)');
+  assert.equal(plantRatesOpt.series.length, 4);
+  assert.equal(plantRatesOpt.series[2].name, 'TEIFa de referência');
+  assert.equal(plantRatesOpt.series[3].name, 'TEIP de referência');
+  assert.equal(plantRatesOpt.series[2].lineStyle.type, 'dotted');
+  assert.equal(plantRatesOpt.series[3].lineStyle.type, 'dotted');
+  assert.deepEqual(plantRatesOpt.series[2].data, Array(12).fill(1.591));
+  assert.deepEqual(plantRatesOpt.series[3].data, Array(12).fill(3.707));
+
+  vm.runInNewContext('selectedTeifaPlantId = "2";', context);
+  context.renderOutagesPanel(dashboardPayload);
+  const jupiaRatesOpt = options[options.length - 1];
+  assert.deepEqual(jupiaRatesOpt.series[2].data, Array(12).fill(3.190));
+  assert.deepEqual(jupiaRatesOpt.series[3].data, Array(12).fill(5.923));
+  assert.ok(jupiaRatesOpt.yAxis.max >= 5.923);
+});
+
+test('Visão Geral exibe as referências de TEIFa e TEIP para Canoas 01 e Canoas 02', async () => {
+  const { buildPlantRateReferenceSeries } = await import('../public/js/plant-rate-references.mjs');
+  const { context, options } = chartContext({ buildPlantRateReferenceSeries });
+  const rateRows = ['01', '02'].map((number, index) => ({
+    year: 2026, month: 1, plantId: index + 1, acronym: `CN${index + 1}`, name: `Canoas ${number}`,
+    sortOrder: index + 1, teifa: 0.0028, teip: 0.0205, weight: 100
+  }));
+  const teifaTeipHistory = await repository(rateRows).listCurrentYearTeifaTeipHistory();
+
+  vm.runInNewContext('activeOutagesMode = "rates";', context);
+  for (const { plantId } of rateRows) {
+    vm.runInNewContext(`selectedTeifaPlantId = "${plantId}";`, context);
+    context.renderOutagesPanel({ teifaTeipHistory });
+    const chart = options.at(-1);
+    for (const [name, rate] of [['TEIFa de referência', 1.684], ['TEIP de referência', 3.796]]) {
+      assert.ok(chart.legend.data.includes(name), `${name} deve aparecer na legenda da usina ${plantId}`);
+      const reference = chart.series.find(series => series.name === name);
+      assert.equal(reference.lineStyle.type, 'dotted');
+      assert.deepEqual(reference.data, Array(12).fill(rate));
+      assert.ok(chart.yAxis.max >= rate);
+    }
+  }
+});
+
+test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do Simulador FID e Forecast', async (t) => {
+  const { horasMes, moverMes, idReferenciaPadraoPct, projetarPlanoOficial } = await import('../public/js/fid-engine.mjs');
+  const { computeHistoricalWindowMetrics } = await import('../public/js/fid-plan-model.mjs');
+  const { normalizarEventoSql, agregarManutencoesMensal } = require('../backend/services/onsMaintenanceEngine');
+  const { clearAllCaches } = require('../backend/services/readCache');
+  const db = require('../backend/config/database');
+  const sim = require('../backend/repositories/fidSimulatorRepository');
+
+  clearAllCaches();
+  const now = new Date();
+  const year = now.getFullYear();
+  const base = `${year}-11`;
+  const decYm = `${year}-12`;
+
+  const evento = normalizarEventoSql({
+    UHE: 'Ilha Solteira', UG: 'UG-01', TIPO: 'MOD', PLANO: 'Sim',
+    INICIO: `${year}-12-01`, TERMINO: `${year}-12-10`, DURACAO_DIAS: 10
+  });
+  const catalog = [
+    { id: 1, name: 'Ilha Solteira', acronym: 'ILS', complexName: 'Polo Ilha Solteira', weight: 3444, onsWeight: 3444, cod_ceg: evento.cod_ceg, id_referencia: 0.94761 },
+    { id: 2, name: 'Jupiá', acronym: 'JUP', complexName: 'Polo Jupiá', weight: 1551.2, onsWeight: 1551.2, cod_ceg: 'UHE.PH.SP.001279-3.01', id_referencia: 0.91078 }
+  ];
+  const usinas = catalog.map((p) => ({
+    plantId: p.id, cod_ceg: p.cod_ceg, usina: p.name, id_referencia: p.id_referencia
+  }));
+  const mensal = usinas.flatMap(({ cod_ceg }, idx) => Array.from({ length: 72 }, (_, i) => {
+    const mes = moverMes(base, i - 71);
+    const hp = horasMes(mes);
+    const nf = idx === 0 ? 100 * hp * 0.015 : 100 * hp * 0.025;
+    const np = idx === 0 ? 100 * hp * 0.028 : 100 * hp * 0.045;
+    return {
+      cod_ceg, mes, mes_valido: true,
+      numerador_teifa: nf, denominador_teifa: 100 * hp,
+      numerador_teip: np, denominador_teip: 100 * hp
+    };
+  }));
+  const dados = {
+    mes_base: base, sql_conectado: true, usinas, mensal,
+    horas: usinas.map(({ cod_ceg }) => ({ cod_ceg, data: base, ug: 1, potencia_ug_mw: 100 })),
+    manutencoes_mensal: agregarManutencoesMensal([evento])
+  };
+
+  // Valores oficiais do Simulador FID (fonte da verdade)
+  const expectedByPlant = new Map();
+  for (const p of catalog) {
+    const idRef = idReferenciaPadraoPct(p.id_referencia) / 100;
+    const nov = computeHistoricalWindowMetrics(dados, p.cod_ceg, base, idRef);
+    const dec = projetarPlanoOficial(dados, p.cod_ceg, 1, { idRef }).resultados[0];
+    expectedByPlant.set(p.id, { nov, dec });
+  }
+  const totalOnsWeight = catalog.reduce((sum, p) => sum + p.onsWeight, 0);
+  const expectedCtgDecId = catalog.reduce((sum, p) => sum + expectedByPlant.get(p.id).dec.id_verificado * p.onsWeight, 0) / totalOnsWeight;
+  const expectedCtgDecFid = catalog.reduce((sum, p) => sum + expectedByPlant.get(p.id).dec.fid_bruto * p.onsWeight, 0) / totalOnsWeight;
+
+  t.mock.method(sim, 'getFidSimulatorData', async () => dados);
+
+  // Simula SQL retornando valores propositalmente defasados/incoerentes (ex.: 0.9000 em vez do oficial)
+  const staleAnnualRows = [
+    ...catalog.map((p, idx) => ({
+      sortOrder: idx + 1, id: p.id, name: p.name, acronym: p.acronym, year,
+      complexName: p.complexName, weight: p.weight, onsWeight: p.onsWeight,
+      januaryIndex: 0.90, februaryIndex: 0.90, marchIndex: 0.90, aprilIndex: 0.90,
+      mayIndex: 0.90, juneIndex: 0.90, julyIndex: 0.90, augustIndex: 0.90,
+      septemberIndex: 0.90, octoberIndex: 0.90, novemberIndex: 0.90, decemberIndex: 0.90,
+      goal80: 94.94, goal100: 95.17, goal120: 95.49,
+      januaryFid: 0.95, februaryFid: 0.95, marchFid: 0.95, aprilFid: 0.95,
+      mayFid: 0.95, juneFid: 0.95, julyFid: 0.95, augustFid: 0.95,
+      septemberFid: 0.95, octoberFid: 0.95, novemberFid: 0.95, decemberFid: 0.95,
+      fidGoal80: 1.00, fidGoal100: 1.01, fidGoal120: 1.02
+    })),
+    {
+      sortOrder: 99, id: 0, name: 'CTG Brasil', acronym: 'CTG', year,
+      complexName: null, weight: totalOnsWeight, onsWeight: totalOnsWeight,
+      januaryIndex: 0.90, februaryIndex: 0.90, marchIndex: 0.90, aprilIndex: 0.90,
+      mayIndex: 0.90, juneIndex: 0.90, julyIndex: 0.90, augustIndex: 0.90,
+      septemberIndex: 0.90, octoberIndex: 0.90, novemberIndex: 0.90, decemberIndex: 0.90,
+      goal80: 94.0, goal100: 94.5, goal120: 95.0,
+      januaryFid: 0.95, februaryFid: 0.95, marchFid: 0.95, aprilFid: 0.95,
+      mayFid: 0.95, juneFid: 0.95, julyFid: 0.95, augustFid: 0.95,
+      septemberFid: 0.95, octoberFid: 0.95, novemberFid: 0.95, decemberFid: 0.95,
+      fidGoal80: 1.00, fidGoal100: 1.01, fidGoal120: 1.02
+    }
+  ];
+
+  t.mock.method(db, 'getPool', async () => ({
+    request: () => ({
+      input() { return this; },
+      async query(statement) {
+        if (statement.includes('vPERF_KPI_PARAMETROS_ANUAL') && statement.includes('decemberIndex')) {
+          return { recordset: staleAnnualRows };
+        }
+        if (statement.includes('DISPONIBILIDADE DEZ/')) {
+          return {
+            recordset: [{
+              sortOrder: 1, label: `DISPONIBILIDADE DEZ/${year}`, value: '90,00%',
+              note: 'Meta: 95,00%', variation: '▼ -5,00 p.p.', tone: 'red', featured: true,
+              sparkType: null, sparkList: '90.00'
+            }]
+          };
+        }
+        if (statement.includes('P.TEIFA AS teifa')) {
+          return {
+            recordset: catalog.map((p, idx) => ({
+              year, month: 12, plantId: p.id, acronym: p.acronym, name: p.name,
+              sortOrder: idx + 1, teifa: 0.09, teip: 0.09, complexName: p.complexName, weight: p.onsWeight
+            }))
+          };
+        }
+        if (statement.includes('KpiPlant')) {
+          return {
+            recordsets: [
+              [{ availability: null, availabilityIndex: 0.90, fid: 0.95 }],
+              [
+                { monthDate: new Date(`${year}-11-01T00:00:00Z`), plantValue: 90, targetValue: 95.17, companyValue: 90 },
+                { monthDate: new Date(`${year}-12-01T00:00:00Z`), plantValue: 90, targetValue: 95.17, companyValue: 90 }
+              ],
+              [{}], [], [], [], [{}], [], [{}], [{}],
+              catalog.map((p) => ({ id: p.id, weight: p.onsWeight }))
+            ]
+          };
+        }
+        if (statement.includes('#UgSager')) {
+          return {
+            recordsets: [
+              [{}], [{}], [], [{}], [], [], [{}],
+              catalog.map((p) => ({ id: p.id, name: p.name, value: 0.90 })),
+              [], []
+            ]
+          };
+        }
+        return { recordset: [], recordsets: [] };
+      }
+    })
+  }));
+
+  const {
+    listCurrentYearAvailabilityProjection,
+    listExecutiveKpis,
+    listCurrentYearTeifaTeipHistory
+  } = require('../backend/repositories/performanceRepository');
+  const { getPlantDashboard } = require('../backend/repositories/plantDashboardRepository');
+  const { getUgDynamicData } = require('../backend/repositories/UGRepository');
+
+  // 1. Visão CTG — Projeção DEZ, Evolução ID e Evolução FID (todas as usinas + CTG)
+  const projection = await listCurrentYearAvailabilityProjection();
+  for (const p of catalog) {
+    const exp = expectedByPlant.get(p.id);
+    const barItem = projection.items.find((item) => item.id === p.id);
+    const idPlant = projection.history.plants.find((item) => item.id === p.id);
+    const fidPlant = projection.fidHistory.plants.find((item) => item.id === p.id);
+    assert.ok(Math.abs(barItem.value - exp.dec.id_verificado * 100) < 1e-10, `ID_DEZ divergente em ${p.acronym}`);
+    assert.ok(Math.abs(idPlant.values[10] - exp.nov.id_verificado * 100) < 1e-10, `ID NOV divergente em ${p.acronym}`);
+    assert.ok(Math.abs(idPlant.values[11] - exp.dec.id_verificado * 100) < 1e-10, `ID DEZ divergente em ${p.acronym}`);
+    assert.ok(Math.abs(fidPlant.values[10] - exp.nov.fid_bruto) < 1e-10, `FID NOV divergente em ${p.acronym}`);
+    assert.ok(Math.abs(fidPlant.values[11] - exp.dec.fid_bruto) < 1e-10, `FID DEZ divergente em ${p.acronym}`);
+  }
+  assert.ok(Math.abs(projection.history.values[11] - expectedCtgDecId * 100) < 1e-10);
+  assert.ok(Math.abs(projection.fidHistory.values[11] - expectedCtgDecFid) < 1e-10);
+
+  // 2. Visão CTG — KPI executivo DISPONIBILIDADE DEZ/YYYY
+  const kpis = await listExecutiveKpis();
+  const expectedKpiText = `${(expectedCtgDecId * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+  assert.equal(kpis[0].value, expectedKpiText);
+
+  // 3. Visão CTG — TEIFa e TEIP
+  const rates = await listCurrentYearTeifaTeipHistory();
+  for (const p of catalog) {
+    const exp = expectedByPlant.get(p.id);
+    const plantRates = rates.plants.find((item) => item.id === p.id);
+    assert.equal(plantRates.teifa[11], Number((exp.dec.teifa * 100).toFixed(4)));
+    assert.equal(plantRates.teip[11], Number((exp.dec.teip * 100).toFixed(4)));
+  }
+
+  // 4. Visão por Usina (uhe.html)
+  const plantDash = await getPlantDashboard({ id: 1, shortName: 'Ilha Solteira', prefix: 'UHE' }, `${decYm}-15`);
+  assert.ok(Math.abs(plantDash.availability.plant[0] - expectedByPlant.get(1).nov.id_verificado * 100) < 1e-10);
+  assert.ok(Math.abs(plantDash.availability.plant[1] - expectedByPlant.get(1).dec.id_verificado * 100) < 1e-10);
+  assert.ok(Math.abs(plantDash.availability.company[1] - expectedCtgDecId * 100) < 1e-10);
+
+  // 5. Unidades Geradoras (UG.html)
+  const ugData = await getUgDynamicData({ referenceDate: `${decYm}-15` });
+  for (const p of catalog) {
+    const row = ugData.availabilityByPlant.find((item) => item.name === p.name);
+    assert.ok(Math.abs(row.value - expectedByPlant.get(p.id).dec.id_verificado * 100) < 1e-10);
+  }
 });

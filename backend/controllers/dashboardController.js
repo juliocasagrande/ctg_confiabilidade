@@ -66,6 +66,7 @@ const { listForcedOutages } = require('../repositories/forcedOutagesRepository')
 const { getForcedOutageForm, saveForcedOutage } = require('../repositories/forcedOutageEditRepository');
 const {
   getFidSimulatorData,
+  getFidStochasticData,
   getFidCatalogData,
   getFidSagerEvents,
   listScenarios,
@@ -86,6 +87,7 @@ const fidCollabService = require('../services/fidCollabService');
 const {
   buildFidEventsWorkbookBuffer,
   buildFidProjectionWorkbookBuffer,
+  buildFidCalendarWorkbookBuffer,
   parseFidEventsWorkbookBuffer
 } = require('../services/fidExcelService');
 const { getIdRefProjectionData } = require('../repositories/idRefProjectionRepository');
@@ -886,6 +888,16 @@ async function handleApiRequest(request, response, url, sendJson) {
     return true;
   }
 
+  if (url.pathname === '/api/fid-simulator/stochastic-data') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta da análise estocástica aceita apenas GET.' });
+      return true;
+    }
+    const data = await getFidStochasticData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    sendJson(response, 200, data, { cacheable: true });
+    return true;
+  }
+
   if (url.pathname === '/api/fid-simulator/sager-events') {
     if (request.method !== 'GET') {
       sendJson(response, 405, { error: 'A consulta de eventos SAGER aceita apenas GET.' });
@@ -977,6 +989,27 @@ async function handleApiRequest(request, response, url, sendJson) {
     response.writeHead(200, {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store'
+    });
+    response.end(buffer);
+    return true;
+  }
+
+  if (url.pathname === '/api/fid-simulator/export-calendar-excel') {
+    if (request.method !== 'POST') {
+      sendJson(response, 405, { error: 'A exportação Excel aceita apenas POST.' });
+      return true;
+    }
+    const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
+    const data = await getFidCatalogData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    if (!data.usinas.some(({ cod_ceg }) => cod_ceg === payload?.cod_ceg)) {
+      sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
+      return true;
+    }
+    const buffer = await buildFidCalendarWorkbookBuffer({ rows: payload.rows });
+    response.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="Realocacoes_Manutencoes_FID.xlsx"',
       'Cache-Control': 'no-store'
     });
     response.end(buffer);

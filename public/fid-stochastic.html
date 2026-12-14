@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
+    <title>Análise Estocástica — Simulador FID — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
+    <link rel="stylesheet" href="/css/fid-stochastic.css?v=20261211-2" />
+    <script src="/js/pwa.js" defer></script>
+    <script src="/vendor/echarts/echarts.min.js" defer></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261211-3"></script>
+    <script type="module" src="/js/fid-stochastic.js?v=20261211-5"></script>
+  </head>
+  <body class="planning-body">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base ONS</span><strong id="stoc-ons-base">—</strong></span>
+        </div>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header fid-nav-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>SIMULADOR FID · MODELAGEM MONTE CARLO · JANELA MÓVEL 60 MESES</span>
+            <div class="sim-heading-row">
+              <h1>Análise Estocástica</h1>
+              <span class="sim-pill stoc-catalog-pill" title="Catálogo de intervenções ativo">
+                <i data-local-icon="clipboard-list"></i>
+                <strong id="stoc-catalog">—</strong>
+              </span>
+            </div>
+          </div>
+          <div class="sim-header-actions">
+            <nav class="sim-scenario-links" aria-label="Páginas do Simulador FID">
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-calendar-optimizer.html"><i data-local-icon="calendar-clock"></i><span>Otimizador Manut</span></a>
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
+            </nav>
+          </div>
+        </header>
+
+        <details class="page-filters sim-filters-panel stoc-filters-panel" open>
+          <summary class="sim-filters-summary">
+            <span class="sim-filters-summary-title">
+              <i data-local-icon="settings-2"></i>
+              <span>Filtros, estratégias e premissas</span>
+            </span>
+            <span class="stoc-summary-right">
+              <span id="stoc-status" class="stoc-status-inline" role="status" aria-live="polite">Carregando base ONS e catálogo do Simulador FID…</span>
+              <i class="sim-filters-chevron" data-local-icon="chevron-down"></i>
+            </span>
+          </summary>
+
+          <form id="stoc-controls" class="stoc-controls">
+            <fieldset id="stoc-fields" disabled>
+              <div class="sim-page-filters stoc-page-filters">
+                <div class="sim-filter-group stoc-filter-group-plant">
+                  <div class="sim-filter-group-head">
+                    <span class="sim-filter-group-title">Usina e cenário</span>
+                  </div>
+                  <div class="sim-filter-row">
+                    <label class="sim-filter-field stoc-filter-field-plant">
+                      <span>Usina (UHE)</span>
+                      <select id="stoc-plant" required></select>
+                    </label>
+                    <label class="sim-filter-field stoc-filter-field-plant">
+                      <span>Cenário</span>
+                      <select id="stoc-scenario"></select>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="sim-filter-group stoc-filter-group-presets">
+                  <div class="sim-filter-group-head">
+                    <span class="sim-filter-group-title">Estratégia contrafactual</span>
+                    <span class="sim-filter-hint">Compare cenários de engenharia frente ao Caso-Base</span>
+                  </div>
+                  <div class="sim-filter-row">
+                    <div class="sim-filter-presets stoc-presets" role="group" aria-label="Estratégias">
+                      <button class="sim-filter-chip is-active" type="button" data-stoc-preset="0" aria-pressed="true">Caso-Base</button>
+                      <button class="sim-filter-chip" type="button" data-stoc-preset="1" aria-pressed="false">Ação A (−70% HEDF)</button>
+                      <button class="sim-filter-chip" type="button" data-stoc-preset="2" aria-pressed="false">Ação B (−70% HEDF + Prazo HDP)</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stoc-ranges-bar">
+                <div class="stoc-range-item">
+                  <div class="stoc-range-head">
+                    <label for="stoc-hedf">Mitigação HEDF</label>
+                    <output for="stoc-hedf" id="stoc-hedf-value" class="stoc-range-output">0%</output>
+                  </div>
+                  <input id="stoc-hedf" type="range" min="0" max="100" value="0" />
+                </div>
+                <div class="stoc-range-item">
+                  <div class="stoc-range-head">
+                    <label for="stoc-hdp">Risco de estouro HDP</label>
+                    <output for="stoc-hdp" id="stoc-hdp-value" class="stoc-range-output">100%</output>
+                  </div>
+                  <input id="stoc-hdp" type="range" min="0" max="200" value="100" />
+                </div>
+                <div class="stoc-range-item">
+                  <div class="stoc-range-head">
+                    <label for="stoc-severe">Preditiva em UGs não modernizadas</label>
+                    <output for="stoc-severe" id="stoc-severe-value" class="stoc-range-output">0%</output>
+                  </div>
+                  <input id="stoc-severe" type="range" min="0" max="100" value="0" />
+                </div>
+              </div>
+
+              <details class="stoc-assumptions">
+                <summary class="stoc-assumptions-summary">
+                  <span class="stoc-assumptions-title">
+                    <i data-local-icon="cog"></i>
+                    <span>Premissas técnicas e comerciais</span>
+                  </span>
+                  <i class="stoc-assumptions-chevron" data-local-icon="chevron-down"></i>
+                </summary>
+                <div class="stoc-inputs">
+                  <label class="sim-filter-field"><span>TEIF de referência (%)</span><input id="stoc-teif-ref" type="number" min="0" max="99.99" step="any" required /></label>
+                  <label class="sim-filter-field"><span>IP de referência (%)</span><input id="stoc-ip-ref" type="number" min="0" max="99.99" step="any" required /></label>
+                  <label class="sim-filter-field"><span>UGs modernizadas</span><input id="stoc-modern" type="text" placeholder="1, 2, 3" /></label>
+                  <label class="sim-filter-field"><span>Topologia GSU</span><select id="stoc-gsu"><option value="dedicado">Dedicado</option><option value="compartilhado">Compartilhado</option></select></label>
+                  <label class="sim-filter-field" id="stoc-groups-label" hidden><span>Grupos GSU</span><input id="stoc-groups" type="text" placeholder="1, 2; 3, 4" /></label>
+                  <div class="sim-filter-field stoc-check-wrap">
+                    <span>Equipamento reserva</span>
+                    <label class="sim-filter-check"><input id="stoc-reserve" type="checkbox" /><span>GSU de reserva</span></label>
+                  </div>
+                  <label class="sim-filter-field"><span>Garantia física (MW médios)</span><input id="stoc-gf" type="number" min="0" step="any" required /></label>
+                  <label class="sim-filter-field"><span>Parcela em cotas (%)</span><input id="stoc-quota" type="number" min="0" max="100" step="any" required /></label>
+                  <label class="sim-filter-field"><span>GAGO&amp;M anual (R$ mi)</span><input id="stoc-gag" type="number" min="0" step="any" required /></label>
+                  <label class="sim-filter-field"><span>Mês de corte AjI</span><select id="stoc-cut"></select></label>
+                  <label class="sim-filter-field"><span>GSF médio (%)</span><input id="stoc-gsf" type="number" min="62" max="102" step="any" required /></label>
+                  <label class="sim-filter-field"><span>PLD mediano (R$/MWh)</span><input id="stoc-pld" type="number" min="61.07" max="716.80" step="any" required /></label>
+                  <label class="sim-filter-field"><span>Regime hidrológico (MRA)</span><select id="stoc-hydro"><option value="todos">Todos</option><option value="seco">Seco</option><option value="tipico">Típico</option><option value="umido">Úmido</option></select></label>
+                </div>
+              </details>
+            </fieldset>
+          </form>
+        </details>
+
+        <section class="planning-page sim-page stoc-page" aria-label="Análise de disponibilidade e exposição financeira">
+          <div id="stoc-error" class="sim-banner is-error" role="alert" hidden></div>
+          <div id="stoc-defaults" class="sim-banner is-warning" role="status" hidden>Usina operando com parâmetros padrão. Ajuste UGs modernizadas, topologia de GSU e dados comerciais nos controles ou cadastre em <code>plants_stochastic_config.json</code>.</div>
+          <div id="stoc-history-fallback" class="sim-banner" role="status" hidden>Sem cronograma SGI futuro. O HDP foi projetado pela média de cada mês-calendário dos últimos cinco anos da base ONS disponível.</div>
+
+          <div id="stoc-results" class="stoc-results" hidden>
+            <section class="sim-kpi-grid stoc-kpis" aria-label="Indicadores da análise">
+              <article class="sim-kpi-card" id="stoc-kpi-card-idv">
+                <span>IDv PROJETADO (P50)</span>
+                <strong id="stoc-kpi-idv">—</strong>
+                <small id="stoc-kpi-idv-note"></small>
+              </article>
+              <article class="sim-kpi-card" id="stoc-kpi-card-risk">
+                <span>RISCO DE VIOLAÇÃO</span>
+                <strong id="stoc-kpi-risk">—</strong>
+                <small id="stoc-kpi-risk-note"></small>
+              </article>
+              <article class="sim-kpi-card" id="stoc-kpi-card-aji">
+                <span>BÔNUS / ÔNUS AjI (COTAS)</span>
+                <strong id="stoc-kpi-aji">—</strong>
+                <small id="stoc-kpi-aji-note"></small>
+              </article>
+              <article class="sim-kpi-card" id="stoc-kpi-card-mra">
+                <span>EXPOSIÇÃO MRA (LIVRE / MRE)</span>
+                <strong id="stoc-kpi-mra">—</strong>
+                <small id="stoc-kpi-mra-note"></small>
+              </article>
+            </section>
+
+            <section class="planning-panel sim-chart-panel stoc-audit-body" id="stoc-calendar-comparison" hidden>
+              <div class="planning-panel-header"><h2>Calendário Original × Otimizado</h2></div>
+              <div class="sim-table-scroll">
+                <table class="sim-table">
+                  <thead><tr><th scope="col">Mês</th><th scope="col">IDv P50 original</th><th scope="col">IDv P50 otimizado</th><th scope="col">Variação</th><th scope="col">Risco original</th><th scope="col">Risco otimizado</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="stoc-charts" aria-label="Gráficos da análise">
+              <section class="planning-panel sim-chart-panel stoc-wide">
+                <div class="planning-panel-header">
+                  <div>
+                    <span>TRAJETÓRIA PROBABILÍSTICA · JANELA MÓVEL 60 MESES</span>
+                    <h2>Projeção em janela de 60 meses</h2>
+                  </div>
+                  <div class="sim-panel-actions">
+                    <div class="sim-segmented" id="stoc-metric-tabs" role="group" aria-label="Indicador da projeção">
+                      <button type="button" class="sim-seg is-active" data-stoc-metric="idv" aria-pressed="true">IDv (%)</button>
+                      <button type="button" class="sim-seg" data-stoc-metric="teip" aria-pressed="false">TEIP (%)</button>
+                      <button type="button" class="sim-seg" data-stoc-metric="teifa" aria-pressed="false">TEIFa (%)</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="sim-chart stoc-chart stoc-fan" id="stoc-chart-fan" aria-label="Histórico ONS, bandas probabilísticas e projeção do contrafactual"></div>
+              </section>
+
+              <section class="planning-panel sim-chart-panel">
+                <div class="planning-panel-header">
+                  <div>
+                    <span>INDISPONIBILIDADE FORÇADA ANUAL</span>
+                    <h2>Histórico ONS de HDF e HEDF</h2>
+                  </div>
+                </div>
+                <div class="sim-chart stoc-chart" id="stoc-chart-history" aria-label="Horas anuais de HDF e HEDF"></div>
+              </section>
+
+              <section class="planning-panel sim-chart-panel">
+                <div class="planning-panel-header">
+                  <div>
+                    <span>SENSIBILIDADE · CORRELAÇÃO DE SPEARMAN</span>
+                    <h2>Drivers de risco do IDv</h2>
+                  </div>
+                </div>
+                <div class="sim-chart stoc-chart" id="stoc-chart-drivers" aria-label="Peso dos fatores de risco pela correlação de Spearman"></div>
+              </section>
+
+              <section class="planning-panel sim-chart-panel stoc-distribution-panel">
+                <div class="planning-panel-header">
+                  <div>
+                    <span id="stoc-distribution-eyebrow">EXPOSIÇÃO FINANCEIRA · DISTRIBUIÇÃO</span>
+                    <h2 id="stoc-distribution-title">Distribuição do bônus / ônus AjI na RAG</h2>
+                  </div>
+                </div>
+                <div class="sim-chart stoc-chart" id="stoc-chart-distribution" aria-label="Distribuição financeira dos casos simulados"></div>
+              </section>
+
+              <section class="planning-panel sim-chart-panel">
+                <div class="planning-panel-header">
+                  <div>
+                    <span id="stoc-comparison-eyebrow">COMPARATIVO DE ESTRATÉGIAS</span>
+                    <h2 id="stoc-comparison-title">Contrafactuais de engenharia na RAG</h2>
+                  </div>
+                </div>
+                <div class="sim-chart stoc-chart stoc-compare" id="stoc-chart-comparison" aria-label="Comparação financeira dos três presets"></div>
+                <div class="sim-table-wrap stoc-mra-wrap" id="stoc-mra-wrap" hidden>
+                  <div class="stoc-subtable-title" id="stoc-mra-caption">MRA por regime hidrológico</div>
+                  <table class="sim-table" id="stoc-mra-regimes">
+                    <thead>
+                      <tr>
+                        <th scope="col">Regime (GSF)</th>
+                        <th scope="col">Corte</th>
+                        <th scope="col">Média</th>
+                        <th scope="col">CVaR 99%</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </section>
+            </section>
+
+            <section class="planning-panel stoc-insights-panel" aria-label="Insights da usina">
+              <div class="planning-panel-header">
+                <div>
+                  <span>SÍNTESE EXECUTIVA</span>
+                  <h2>Insights da usina</h2>
+                </div>
+              </div>
+              <ul id="stoc-insights" class="stoc-insights-list"></ul>
+            </section>
+
+            <details class="planning-panel stoc-audit-panel">
+              <summary class="planning-panel-header stoc-audit-summary">
+                <div>
+                  <span>RASTREABILIDADE DO MODELO</span>
+                  <h2>Auditoria da simulação</h2>
+                </div>
+                <i class="sim-filters-chevron" data-local-icon="chevron-down"></i>
+              </summary>
+              <div class="stoc-audit-body">
+                <div class="stoc-audit-section">
+                  <h3 class="stoc-subtable-title">Marcos temporais</h3>
+                  <div class="sim-table-wrap">
+                    <table class="sim-table" id="stoc-milestones">
+                      <thead>
+                        <tr>
+                          <th scope="col">Mês</th>
+                          <th scope="col">Marco</th>
+                          <th scope="col">Resultado</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="stoc-audit-section">
+                  <h3 class="stoc-subtable-title">Posteriores bayesianas</h3>
+                  <div class="sim-table-wrap">
+                    <table class="sim-table" id="stoc-posteriors">
+                      <thead>
+                        <tr>
+                          <th scope="col">Processo</th>
+                          <th scope="col">Evidência</th>
+                          <th scope="col">Média</th>
+                          <th scope="col">Intervalo de 90%</th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

@@ -468,7 +468,7 @@ test('evaluatePlanPlant expõe flowSeries e projectedSeries para TEIFa/TEIP e En
   }
   assert.match(forecastHtml, /class="sim-seg is-active" data-chart-mode="id"/);
   assert.doesNotMatch(forecastHtml, /data-chart-mode="fluxo"/);
-  for (const tab of ['data-forecast-tab="fid"', 'data-forecast-tab="id"', 'data-forecast-tab="hdp"', 'data-forecast-tab="hdf"', 'data-forecast-tab="targets"']) {
+  for (const tab of ['data-forecast-tab="fid"', 'data-forecast-tab="id"', 'data-forecast-tab="hdp"', 'data-forecast-tab="hdf"']) {
     assert.equal(forecastHtml.includes(tab), true, `forecast.html deve conter ${tab}`);
   }
   assert.equal(forecastHtml.includes('data-forecast-tab="ctg"'), false);

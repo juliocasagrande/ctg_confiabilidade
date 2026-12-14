@@ -8,6 +8,8 @@ const PAGE_APPLICATIONS = Object.freeze({
   '/fid-compare.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-scenario-planning.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-plan-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
+  '/fid-stochastic.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
+  '/fid-calendar-optimizer.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/forced-outages.html': 'FORCED_OUTAGES',
   '/forecast.html': 'KPIS',
   '/id-ref-projection.html': 'KPIS',

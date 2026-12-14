@@ -6,10 +6,14 @@ import {
   normalizeBulkSearchText
 } from './bulk-spreadsheet.mjs?v=20261204-1';
 import { getJson } from './api.js';
+import { bindScenarioDraftLinks, readScenarioDraft, replaceScenarioUrl, scenarioContext, updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
 import { replaceLocalIcons } from './icons.js';
-import { confirmAction } from './ui-feedback.mjs?v=20261207-3';
+import { confirmAction, createToast } from './ui-feedback.mjs?v=20261207-3';
+import { fidChartFilename } from './fid-chart-filename.mjs';
+import { normalizeScenario } from './fid-scenario-model.mjs';
+import { buildFidScenarioExport, canExportFidScenario, downloadFidScenarioJson, projectionHourTotals } from './fid-scenario-export.mjs';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { flowTooltipChrome, renderFlowImpactTooltip, buildMonthlyFlowEventsIndex } from './fid-flow-tooltip.mjs?v=20261204-5';
 import {
@@ -29,6 +33,8 @@ import {
 } from './fid-engine.mjs?v=20261210-2';
 
 const CEG_JUPIA = 'UHE.PH.SP.001282-3.01';
+const CHART_TITLES = { id: 'ID(%)', fid: 'FID Bruto / MRA', taxas: 'TEIFa & TEIP', fluxo: 'Entrada / Saída (60m)' };
+const showToast = createToast('#sim-toast', 3000);
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
 
 const state = {
@@ -65,6 +71,7 @@ const state = {
   saveErrorBannerActive: false,
   pendingScenarioUrlId: null,
   canSaveScenario: false,
+  canExportScenario: false,
   canCommitProduction: false,
   chartFid: null,
   lastProjection: null,
@@ -138,6 +145,7 @@ function connectScenario(sc) {
 function detachScenario() {
   collaboration.close();
   state.cenarioAtivo = null;
+  replaceScenarioUrl({ ceg: state.ceg });
 }
 
 function applyCollabSnapshot(data, replaceDraft) {
@@ -364,7 +372,7 @@ function showBanner(text, variant = 'warning') {
   state.saveErrorBannerActive = false;
   const el = document.querySelector('#sim-banner');
   if (!el) return;
-  el.classList.remove('is-error', 'is-warning', 'is-success');
+  el.classList.remove('is-error', 'is-warning', 'is-success', 'is-info');
   el.style.borderColor = '';
   if (!text) {
     el.hidden = true;
@@ -390,21 +398,27 @@ function renderScenarioBanner({ statusNotice = '', sqlAviso = '', avisos = [] } 
 
   el.hidden = false;
   el.style.borderColor = '';
-  el.classList.remove('is-error', 'is-warning', 'is-success');
-  const hasBlocking = list.some((a) => a.severidade === 'error');
-  el.classList.add(hasBlocking ? 'is-error' : 'is-warning');
+  el.classList.remove('is-error', 'is-warning', 'is-success', 'is-info');
+  const projected = list.filter((a) => a.noHorizonte);
+  const inHorizonCount = projected.length;
+  const outHorizonCount = list.length - inHorizonCount;
+  if (inHorizonCount) {
+    const hasBlocking = projected.some((a) => a.severidade === 'error');
+    el.classList.add(hasBlocking ? 'is-error' : 'is-warning');
+  } else {
+    el.classList.add('is-info');
+  }
 
   const frag = document.createDocumentFragment();
-  const inHorizonCount = list.filter((a) => a.noHorizonte).length;
-  const outHorizonCount = list.length - inHorizonCount;
-
   const head = document.createElement('div');
   head.className = 'sim-banner-head';
   const title = document.createElement('strong');
   const scopeParts = [];
   if (inHorizonCount > 0) scopeParts.push(`${inHorizonCount} no horizonte`);
   if (outHorizonCount > 0) scopeParts.push(`${outHorizonCount} fora do horizonte`);
-  title.textContent = `Atenção: ${list.length} inconsistência(s) apontada(s) no cadastro de manutenções (${scopeParts.join(' · ')}). As manutenções existentes foram carregadas junto com o cenário.`;
+  title.textContent = inHorizonCount
+    ? `Inconsistências no cadastro de manutenções (${scopeParts.join(' · ')}).`
+    : `${outHorizonCount} inconsistência(s) no cadastro histórico de manutenções, sem impacto na projeção.`;
   head.append(title);
 
   if (messages.length) {
@@ -428,16 +442,14 @@ function renderScenarioBanner({ statusNotice = '', sqlAviso = '', avisos = [] } 
     return ul;
   };
 
-  const MAX_VISIBLE = 3;
-  if (list.length <= MAX_VISIBLE) {
-    frag.append(buildItemsList(list));
-  } else {
-    frag.append(buildItemsList(list.slice(0, MAX_VISIBLE)));
+  const visibleCount = Math.min(3, inHorizonCount);
+  if (visibleCount) frag.append(buildItemsList(projected.slice(0, visibleCount)));
+  if (list.length > visibleCount) {
     const details = document.createElement('details');
     details.className = 'sim-banner-details';
     const summary = document.createElement('summary');
-    summary.textContent = `Ver todas as ${list.length} inconsistências (+${list.length - MAX_VISIBLE} oculta(s))`;
-    details.append(summary, buildItemsList(list.slice(MAX_VISIBLE)));
+    summary.textContent = visibleCount ? 'Ver demais inconsistências' : 'Ver registros históricos';
+    details.append(summary, buildItemsList([...projected.slice(visibleCount), ...list.filter((a) => !a.noHorizonte)]));
     frag.append(details);
   }
 
@@ -709,7 +721,7 @@ function initEnhancedChart(selector) {
     if (option && typeof option === 'object') {
       const yCfg = Array.isArray(option.yAxis) ? option.yAxis[0] : option.yAxis;
       const temEixoYNumerico = Boolean(yCfg && (!yCfg.type || yCfg.type === 'value'));
-      if (instance.__yScale) {
+      if (instance.__yScale && yCfg) {
         instance.__yScale.habilitado = temEixoYNumerico;
         instance.__yScale.isArrayY = Array.isArray(option.yAxis);
         instance.__yScale.baseYAxis = temEixoYNumerico
@@ -1291,6 +1303,7 @@ function findHourLimitViolations(merged, ugs, mesMin, mesMax) {
 }
 
 function recalculateAndRender(statusNotice = '', { forceEventsTable = false } = {}) {
+  state.projectionCurrent = false;
   if (state.editorRecalcTimer) {
     clearTimeout(state.editorRecalcTimer);
     state.editorRecalcTimer = null;
@@ -1347,6 +1360,7 @@ function recalculateAndRender(statusNotice = '', { forceEventsTable = false } = 
       avisos,
       invalidSimUids
     };
+    state.projectionCurrent = true;
     renderScenarioBanner({
       statusNotice,
       sqlAviso: state.dados.sql_aviso || '',
@@ -1397,9 +1411,7 @@ function renderKpis() {
     ? `FID MRA: ${fmtNum(fidMra, 5)} · Pior: ${fmtNum(minFidRes.fid_bruto, 4)} (${fmtMes(minFidRes.mes)})`
     : '—';
 
-  const totalHdp = simProj.plano.reduce((s, r) => s + (r.HDP || 0) + (r.HEDP || 0), 0);
-  const totalHdf = simProj.plano.reduce((s, r) => s + (r.HDF || 0) + (r.HEDF || 0), 0);
-  const totalExp = simProj.plano.reduce((s, r) => s + (r.HRD || 0) + (r.HDCE || 0), 0);
+  const { hdp_total_h: totalHdp, hdf_total_h: totalHdf, expurgo_total_h: totalExp } = projectionHourTotals(simProj.plano);
   document.querySelector('#kpi-taxas').textContent = `${fmtPct(lastRes?.teifa, 2)} / ${fmtPct(lastRes?.teip, 2)}`;
   document.querySelector('#kpi-taxas-sub').textContent =
     `HDP: ${fmtNum(totalHdp, 0)} h · HDF: ${fmtNum(totalHdf, 0)} h · Expurgo: ${fmtNum(totalExp, 0)} h`;
@@ -1485,7 +1497,7 @@ function renderHeadroom() {
 }
 
 /** Monta a série mês a mês de horas entrando/saindo da janela 60m e o saldo acumulado para FID = 1 (h·UG). */
-function buildMonthlyFlowSeries(simProj) {
+function buildMonthlyFlowSeries(simProj, { includeEvents = true } = {}) {
   const horasPorMes = new Map();
   const addMes = (mes, prog, forc) => {
     const prev = horasPorMes.get(mes) || { prog: 0, forc: 0, total: 0 };
@@ -1509,7 +1521,7 @@ function buildMonthlyFlowSeries(simProj) {
     );
   }
 
-  const eventsByMonth = buildMonthlyFlowEventsIndex({
+  const eventsByMonth = includeEvents ? buildMonthlyFlowEventsIndex({
     dados: state.dados,
     codCeg: state.ceg,
     horizonte: state.horizonte,
@@ -1520,7 +1532,7 @@ function buildMonthlyFlowSeries(simProj) {
     oficialExclusoes: state.oficialExclusoes,
     eventosSimulados: state.eventosSimulados,
     edicoesManuais: state.edicoesManuais
-  });
+  }) : null;
 
   return simProj.resultados.map((r) => {
     const mesEntrando = mesDe(r.mes);
@@ -1548,8 +1560,8 @@ function buildMonthlyFlowSeries(simProj) {
         ? Number((r.margem_horas_hdp_ug_media / 24).toFixed(6))
         : null,
       fidBruto: r.fid_bruto,
-      leavingEvents: eventsByMonth.get(mesSaindo) || [],
-      enteringEvents: eventsByMonth.get(mesEntrando) || []
+      leavingEvents: eventsByMonth?.get(mesSaindo) || [],
+      enteringEvents: eventsByMonth?.get(mesEntrando) || []
     };
   });
 }
@@ -1592,6 +1604,10 @@ function getCachedFlowSeries(simProj) {
   const value = buildMonthlyFlowSeries(simProj);
   flowSeriesCache = { simProj, ceg: state.ceg, sagerCount, value };
   return value;
+}
+
+function chartImageName() {
+  return fidChartFilename('Simulador FID', CHART_TITLES[state.metricaSim], state.cenarioAtivo?.nome);
 }
 
 function renderCharts() {
@@ -1915,6 +1931,7 @@ function renderCharts() {
     };
   }
 
+  state.chartImageName = chartImageName();
   const option = {
     animationDuration: metricChanged ? 240 : 120,
     animationDurationUpdate: 120,
@@ -1929,6 +1946,7 @@ function renderCharts() {
       feature: {
         saveAsImage: {
           title: 'Salvar PNG',
+          name: state.chartImageName,
           backgroundColor: p.exportBg,
           pixelRatio: 2
         }
@@ -2677,6 +2695,11 @@ function toggleHeaderMenu(menuId, caretId) {
 }
 
 function updateActiveScenarioPill() {
+  const imageName = chartImageName();
+  if (state.chartImageName && state.chartImageName !== imageName) {
+    state.chartImageName = imageName;
+    state.chartFid.setOption({ toolbox: { feature: { saveAsImage: { name: imageName } } } });
+  }
   const pill = document.querySelector('#sim-active-scenario-pill');
   const nameEl = document.querySelector('#sim-active-scenario-name');
   const tagBtn = document.querySelector('#sim-active-scenario-tag');
@@ -2734,9 +2757,15 @@ function updateButtonsState() {
 
   const saveMenuWrap = document.querySelector('#sim-menu-save');
   const saveBtn = document.querySelector('#btn-open-save');
-  if (saveMenuWrap) saveMenuWrap.hidden = !canSavePlant;
+  const exportBtn = document.querySelector('#btn-menu-export-json');
+  if (exportBtn) {
+    exportBtn.hidden = !state.canExportScenario;
+    exportBtn.disabled = !state.lastProjection || state.lastProjection.usina.cod_ceg !== state.ceg;
+  }
+  if (saveMenuWrap) saveMenuWrap.hidden = !canSavePlant && !state.canExportScenario;
   if (saveBtn) {
-    saveBtn.hidden = !canSavePlant;
+    saveBtn.hidden = !canSavePlant && !state.canExportScenario;
+    saveBtn.disabled = !canSavePlant || state.savingScenario;
     const sc = state.cenarioAtivo;
     const isOwnedActive = isScenarioOwner(sc);
     const isSharedEditor = isSharedEditorScenario(sc);
@@ -2757,10 +2786,15 @@ function updateButtonsState() {
     const saveCurTitle = document.querySelector('#menu-save-current-title');
     const saveCurSub = document.querySelector('#menu-save-current-sub');
     const saveMetaBtn = document.querySelector('#btn-menu-save-meta');
+    const saveAsBtn = document.querySelector('#btn-menu-save-as');
     const shareActiveBtn = document.querySelector('#btn-menu-share-active');
     const shareActiveSub = document.querySelector('#menu-share-active-sub');
+    const shareDivider = document.querySelector('#sim-share-divider');
+    if (saveAsBtn) saveAsBtn.hidden = !canSavePlant;
+    if (shareDivider) shareDivider.hidden = !canSavePlant;
 
     if (saveCurBtn && saveCurTitle && saveCurSub) {
+      saveCurBtn.hidden = !canSavePlant;
       if (isSharedReadOnly) {
         saveCurBtn.disabled = true;
         saveCurTitle.textContent = 'Salvar cenário atual';
@@ -2778,9 +2812,10 @@ function updateButtonsState() {
       }
     }
     if (saveMetaBtn) {
-      saveMetaBtn.hidden = !isOwnedActive;
+      saveMetaBtn.hidden = !canSavePlant || !isOwnedActive;
     }
     if (shareActiveBtn && shareActiveSub) {
+      shareActiveBtn.hidden = !canSavePlant;
       if (isOwnedActive) {
         const sharedCount = Number(sc.compartilhado_com_count ?? sc.compartilhado_com?.length ?? 0);
         shareActiveBtn.disabled = false;
@@ -2835,10 +2870,7 @@ function populatePlantSelects({ skipRecalculate = false } = {}) {
 }
 
 function updateHeaderSubtitle() {
-  const scenarioId = state.cenarioAtivo?.id;
-  document.querySelectorAll('[data-sim-scenario-link]').forEach((link) => {
-    link.href = scenarioId ? `${link.pathname}?scenario=${Number(scenarioId)}` : link.pathname;
-  });
+  updateScenarioLinks({ ceg: state.ceg, id: state.cenarioAtivo?.id });
   const sub = document.querySelector('#sim-subtitle');
   if (!sub) return;
   const usina = getSelectedUsina();
@@ -4365,6 +4397,7 @@ function buildCurrentScenarioPayload(nome, descricao) {
           inicio: ev.data_inicio,
           termino: ev.data_fim,
           retorno_diario: Boolean(ev.retorno_diario),
+          partial_schedule: ev.partial_schedule ?? null,
           horas_brutas: preview.horas_brutas,
           expurgada: Boolean(ev.expurgada || preview.expurgo_horas > 0),
           expurgo_horas: preview.expurgo_horas,
@@ -4379,6 +4412,32 @@ function buildCurrentScenarioPayload(nome, descricao) {
         };
       })
   };
+}
+
+function exportCurrentScenarioJson() {
+  if (!state.canExportScenario) return;
+  closeAllHeaderMenus();
+  try {
+    if (state.editorRecalcTimer || !state.projectionCurrent
+        || state.lastProjection?.usina.cod_ceg !== state.ceg
+        || state.lastProjection.idRef !== Number(state.idRefPct) / 100) {
+      recalculateAndRender();
+    }
+    if (!state.projectionCurrent) throw new Error('Revise as premissas para exportar a projeção atual.');
+    const name = state.cenarioAtivo?.nome;
+    const current = buildCurrentScenarioPayload(name, state.cenarioAtivo?.descricao);
+    const scenarioId = state.cenarioAtivo?.id ?? state.cenarioAtivo?.exportSourceId;
+    const scenario = normalizeScenario({ ...current, id: scenarioId }, state.dados);
+    const projection = state.lastProjection;
+    const file = buildFidScenarioExport({
+      data: state.dados, scenario, name, projection,
+      flow: buildMonthlyFlowSeries(projection.simProj, { includeEvents: false })
+    });
+    downloadFidScenarioJson(file);
+    showToast('JSON do cenário exportado com sucesso.', 'success');
+  } catch (error) {
+    showToast(error.message || 'Não foi possível exportar o JSON do cenário.', 'error');
+  }
 }
 
 function clearSaveButtonFlash() {
@@ -5223,6 +5282,7 @@ function loadScenarioIntoState(sc, { connect = true } = {}) {
       data_fim: ev.data_fim || ev.termino || `${ev.mes_referencia || nextMonthFallback}-05`,
       classificacao: cls,
       retorno_diario: Boolean(ev.retorno_diario),
+      partial_schedule: ev.partial_schedule ?? null,
       horas_brutas: optionalHours(ev.horas_brutas ?? ev.horas),
       expurgada: Boolean(ev.expurgada || expHoras > 0 || clsInfo?.expurgo_integral),
       expurgo_horas: expHoras > 0 ? expHoras : (clsInfo?.expurgo_integral ? 999999 : 0),
@@ -5236,7 +5296,10 @@ function loadScenarioIntoState(sc, { connect = true } = {}) {
   setActiveScenarioSubtitle(sc.nome);
   populateEditMonthSelect();
   recalculateAndRender();
-  if (connect) connectScenario(sc);
+  if (connect) {
+    replaceScenarioUrl({ ceg: state.ceg, id: sc.id });
+    connectScenario(sc);
+  }
 }
 
 function openCommitModal() {
@@ -5353,7 +5416,10 @@ async function loadData(prefetched = null, { prefetchedScenarios = null, prefetc
       .filter((c) => c.aplica_uhe)
       .map((c) => new Option(`${c.codigo} — ${c.nome}`, c.codigo))
   );
-  const hasPendingUrlScenario = Boolean(state.pendingScenarioUrlId);
+  const draftContext = state.pendingScenarioDraft;
+  const draft = draftContext ? readScenarioDraft(draftContext, dados) : null;
+  state.pendingScenarioDraft = null;
+  const hasPendingUrlScenario = Boolean(state.pendingScenarioUrlId || draft);
   const poloSel = document.querySelector('#sim-polo');
   const polos = [...new Set((state.dados.usinas || []).map((u) => u.polo).filter(Boolean))].sort();
   poloSel.replaceChildren(
@@ -5374,7 +5440,12 @@ async function loadData(prefetched = null, { prefetchedScenarios = null, prefetc
   } else {
     scenarios = await refreshScenarioCount();
   }
-  if (state.pendingScenarioUrlId) {
+  if (draft) {
+    state.pendingScenarioUrlId = null;
+    collaboration.close();
+    loadScenarioIntoState({ ...draft, id: null, exportSourceId: draftContext.id }, { connect: false });
+    showBanner('Rascunho carregado. Salve para adicioná-lo ao catálogo de cenários.');
+  } else if (state.pendingScenarioUrlId) {
     const targetId = Number(state.pendingScenarioUrlId);
     state.pendingScenarioUrlId = null;
     const found = scenarios.find((sc) => Number(sc.id) === targetId);
@@ -5403,6 +5474,15 @@ function bindEvents() {
   document.addEventListener('click', (event) => {
     if (!event.target.closest('.sim-split-menu')) closeAllHeaderMenus();
   });
+  bindScenarioDraftLinks(
+    () => ({ ceg: state.ceg, id: state.cenarioAtivo?.id }),
+    () => {
+      if (!state.ceg || !state.dados) return null;
+      const active = state.cenarioAtivo;
+      if (active?.id && !collaboration.getStatus()?.dirty) return null;
+      return buildCurrentScenarioPayload(active?.nome || 'Planejamento em edição', active?.descricao || '');
+    }
+  );
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeAllHeaderMenus();
   });
@@ -6070,6 +6150,7 @@ function bindEvents() {
     closeAllHeaderMenus();
     openSaveScenarioModal('save-as');
   });
+  document.querySelector('#btn-menu-export-json')?.addEventListener('click', exportCurrentScenarioJson);
   document.querySelector('#btn-menu-save-meta')?.addEventListener('click', () => {
     closeAllHeaderMenus();
     if (state.cenarioAtivo?.id && state.cenarioAtivo.isOwner !== false) {
@@ -6186,6 +6267,7 @@ function bindEvents() {
         connectScenario(state.cenarioAtivo);
       }
       setActiveScenarioSubtitle(isUpdate ? nomeVal.trim() : payload.nome);
+      replaceScenarioUrl({ ceg: state.ceg, id: savedItem.id });
       if (state.saveErrorBannerActive) showBanner('');
       feedback.className = 'sim-feedback is-success';
       feedback.textContent = isUpdate
@@ -6356,7 +6438,11 @@ function bindEvents() {
 
 async function init() {
   replaceLocalIcons();
-  const urlScenario = new URLSearchParams(window.location.search).get('scenario');
+  const initialParams = new URLSearchParams(window.location.search);
+  const initialContext = scenarioContext(initialParams);
+  if (initialContext.draft) state.pendingScenarioDraft = initialContext;
+  state.ceg = initialParams.get('ceg') || state.ceg;
+  const urlScenario = initialParams.get('scenario');
   if (urlScenario && /^\d+$/.test(urlScenario.trim())) {
     state.pendingScenarioUrlId = Number(urlScenario.trim());
   }
@@ -6368,7 +6454,7 @@ async function init() {
     const urlScenarioPrefetch = state.pendingScenarioUrlId
       ? getJson(`/api/fid-simulator/scenarios/${state.pendingScenarioUrlId}`).catch(() => null)
       : Promise.resolve(null);
-    await initializeAuthenticatedPage();
+    state.canExportScenario = canExportFidScenario(await initializeAuthenticatedPage());
     state.canSaveScenario = canAccess('ENGENHARIA', 'SALVAR_CENARIO', null, 'SIMULADOR_FID');
     state.canCommitProduction = canAccess('ENGENHARIA', 'GRAVAR_PRODUCAO', null, 'SIMULADOR_FID');
     const [prefetched, prefetchedScenarios, prefetchedUrlScenario] = await Promise.all([

@@ -27,7 +27,7 @@
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
     <script type="module" src="/js/sidebar.mjs?v=1"></script>
-    <script type="module" src="/js/forecast.js?v=20261210-sidebar"></script>
+    <script type="module" src="/js/forecast.js?v=20261211-table-goals"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -61,7 +61,6 @@
                   <button type="button" class="sim-seg" id="forecast-tab-fid" data-forecast-tab="fid" role="tab" aria-selected="false" aria-controls="forecast-panel-fid">FID</button>
                   <button type="button" class="sim-seg" id="forecast-tab-hdp" data-forecast-tab="hdp" role="tab" aria-selected="false" aria-controls="forecast-panel-hdp">HDP</button>
                   <button type="button" class="sim-seg" id="forecast-tab-hdf" data-forecast-tab="hdf" role="tab" aria-selected="false" aria-controls="forecast-panel-hdf">HDF</button>
-                  <button type="button" class="sim-seg" id="forecast-tab-targets" data-forecast-tab="targets" role="tab" aria-selected="false" aria-controls="forecast-panel-targets">Projeção Meta</button>
                 </div>
                 <div class="sim-panel-actions ps-matrix-tree-actions" id="ps-matrix-tree-actions">
                   <button type="button" class="sim-btn-mini" id="btn-ps-matrix-expand">Expandir UGs</button>
@@ -116,24 +115,6 @@
               </div>
             </div>
 
-            <div class="forecast-table-pane ps-matrix-pane" id="forecast-panel-targets" role="tabpanel" aria-labelledby="forecast-tab-targets" hidden>
-              <div class="sim-table-wrap ps-matrix-wrap" tabindex="0" role="region" aria-label="Tabela Projeção Meta">
-                <table class="sim-table ps-table ps-matrix-table forecast-matrix-table" id="forecast-targets-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">UHE</th>
-                      <th scope="col" class="forecast-goal forecast-goal-80 forecast-first-goal" title="Plano + 20% HDP">ID Meta 80%</th>
-                      <th scope="col" class="forecast-goal forecast-goal-100" title="Plano + 10% HDP">ID Meta 100%</th>
-                      <th scope="col" class="forecast-goal forecast-goal-120" title="Plano oficial">ID Meta 120%</th>
-                      <th scope="col" class="forecast-goal forecast-goal-80 forecast-first-goal" title="Plano + 20% HDP">FID Meta 80%</th>
-                      <th scope="col" class="forecast-goal forecast-goal-100" title="Plano + 10% HDP">FID Meta 100%</th>
-                      <th scope="col" class="forecast-goal forecast-goal-120" title="Plano oficial">FID Meta 120%</th>
-                    </tr>
-                  </thead>
-                  <tbody id="ps-targets-tbody"></tbody>
-                </table>
-              </div>
-            </div>
           </section>
 
           <section class="planning-panel ps-section-panel ps-chart-panel" aria-label="Gráficos de disponibilidade e margem">

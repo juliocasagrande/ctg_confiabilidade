@@ -52,9 +52,11 @@ const markup = `
         </button>
       </div>
       <div class="sim-submenu" id="sim-nav-submenu" hidden>
-        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador de Cenários</span></a>
-        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento do Cenário</span></a>
+        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
+        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
         <a class="sim-submenu-link" data-sim-scenario-link href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
+        <a class="sim-submenu-link" data-fid-stochastic href="/fid-stochastic.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
+        <a class="sim-submenu-link" data-fid-optimizer href="/fid-calendar-optimizer.html"><i data-local-icon="chart-gantt"></i><span>Otimizador Manut</span></a>
       </div>
     </div>
     <a hidden class="nav-item" href="/id-ref-projection.html" title="Projeção ID Referência 2028"

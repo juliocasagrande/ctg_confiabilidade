@@ -1,4 +1,10 @@
 const { sql, getPool } = require('../config/database');
+const {
+  formatYm,
+  getOfficialMonthlyKpis,
+  getOfficialPlantMetric,
+  computeOfficialWeightedMetric
+} = require('../services/officialKpiService');
 
 function nullableNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -335,11 +341,15 @@ async function getPlantDashboard(plant, referenceDate = null) {
       WHERE S.UHE_ID = @plantId
         AND S.INICIO <= @Agora;
 
+      SELECT UP_COD AS id, CAST(POTENCIA_ONS AS float) AS weight
+      FROM dbo.ENG_UHES
+      WHERE ATIVO = 1 AND POTENCIA_ONS > 0;
+
       DROP TABLE #PlantOutages;
     `);
 
-  const metrics = result.recordsets[0]?.[0] || {};
-  const seriesRows = result.recordsets[1] || [];
+  const metrics = { ...(result.recordsets[0]?.[0] || {}) };
+  let seriesRows = result.recordsets[1] || [];
   const outageSummary = result.recordsets[2]?.[0] || {};
   const systems = result.recordsets[3] || [];
   const causes = result.recordsets[4] || [];
@@ -348,6 +358,41 @@ async function getPlantDashboard(plant, referenceDate = null) {
   const modernizationRows = result.recordsets[7] || [];
   const lastModernization = result.recordsets[8]?.[0]?.lastModernization;
   const lastUpdate = result.recordsets[9]?.[0]?.lastUpdate;
+  const onsPlants = result.recordsets[10] || [];
+
+  const refDateObj = referenceDate ? new Date(`${referenceDate}T12:00:00Z`) : new Date();
+  const refYear = refDateObj.getUTCFullYear();
+  const refMonth = refDateObj.getUTCMonth() + 1;
+  const official = await getOfficialMonthlyKpis({ referenceYear: refYear }).catch(() => null);
+  if (official) {
+    const refMetric = getOfficialPlantMetric(official, plant.id, formatYm(refYear, refMonth));
+    if (refMetric) {
+      if (refMetric.id_verificado !== null && refMetric.id_verificado !== undefined) {
+        metrics.availabilityIndex = refMetric.id_verificado;
+      }
+      if (refMetric.fid_bruto !== null && refMetric.fid_bruto !== undefined) {
+        metrics.fid = refMetric.fid_bruto;
+      }
+      if (refMetric.teifa !== null && refMetric.teifa !== undefined) {
+        metrics.teifa = refMetric.teifa;
+      }
+      if (refMetric.teip !== null && refMetric.teip !== undefined) {
+        metrics.teip = refMetric.teip;
+      }
+    }
+    seriesRows = seriesRows.map((row) => {
+      const dt = row.monthDate ? new Date(row.monthDate) : null;
+      if (!dt || Number.isNaN(dt.getTime())) return row;
+      const ym = formatYm(dt.getUTCFullYear(), dt.getUTCMonth() + 1);
+      const plantMetric = getOfficialPlantMetric(official, plant.id, ym);
+      const companyMetric = computeOfficialWeightedMetric(official, onsPlants, ym, 'id_verificado');
+      return {
+        ...row,
+        plantValue: plantMetric?.id_verificado != null ? plantMetric.id_verificado * 100 : row.plantValue,
+        companyValue: companyMetric != null ? companyMetric * 100 : row.companyValue
+      };
+    });
+  }
 
   const availability = toPercentage(metrics.availability ?? metrics.availabilityIndex);
   const latestTarget = [...seriesRows].reverse().find((row) => nullableNumber(row.targetValue) !== null)?.targetValue;

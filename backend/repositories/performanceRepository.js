@@ -1,5 +1,113 @@
 const { sql, getPool } = require('../config/database');
 
+const ANNUAL_MONTH_INDEX_FIELDS = [
+  'januaryIndex', 'februaryIndex', 'marchIndex', 'aprilIndex',
+  'mayIndex', 'juneIndex', 'julyIndex', 'augustIndex',
+  'septemberIndex', 'octoberIndex', 'novemberIndex', 'decemberIndex'
+];
+const ANNUAL_MONTH_FID_FIELDS = [
+  'januaryFid', 'februaryFid', 'marchFid', 'aprilFid',
+  'mayFid', 'juneFid', 'julyFid', 'augustFid',
+  'septemberFid', 'octoberFid', 'novemberFid', 'decemberFid'
+];
+
+function loadOfficialKpiService() {
+  try {
+    return require('../services/officialKpiService');
+  } catch {
+    return null;
+  }
+}
+
+function isCtgRow(row) {
+  return Number(row?.id) === 0 || String(row?.acronym || '').trim().toUpperCase() === 'CTG';
+}
+
+function effectiveOnsWeight(row) {
+  const ons = nullableNumber(row?.onsWeight);
+  if (ons !== null) return ons;
+  return nullableNumber(row?.weight) || 0;
+}
+
+function applyOfficialAnnualRows(rows, official, officialKpi) {
+  if (!Array.isArray(rows) || !rows.length || !official || !officialKpi) return rows;
+  const year = Number(rows[0]?.year) || new Date().getFullYear();
+  const cloned = rows.map((row) => ({ ...row }));
+  const updatedMonths = new Set();
+
+  for (const row of cloned) {
+    if (isCtgRow(row)) continue;
+    const plantId = Number(row.id);
+    if (!Number.isInteger(plantId) || plantId <= 0) continue;
+    for (let month = 1; month <= 12; month += 1) {
+      const ym = officialKpi.formatYm(year, month);
+      const metric = officialKpi.getOfficialPlantMetric(official, plantId, ym);
+      if (!metric) continue;
+      if (metric.id_verificado !== null && metric.id_verificado !== undefined) {
+        row[ANNUAL_MONTH_INDEX_FIELDS[month - 1]] = metric.id_verificado;
+        updatedMonths.add(month);
+      }
+      if (metric.fid_bruto !== null && metric.fid_bruto !== undefined) {
+        row[ANNUAL_MONTH_FID_FIELDS[month - 1]] = metric.fid_bruto;
+        updatedMonths.add(month);
+      }
+    }
+  }
+
+  const ctgRow = cloned.find(isCtgRow);
+  if (ctgRow && updatedMonths.size) {
+    const plantRows = cloned.filter((row) => !isCtgRow(row) && Number(row.id) > 0);
+    const weightedAvg = (field) => {
+      let weightedSum = 0;
+      let totalWeight = 0;
+      for (const row of plantRows) {
+        const weight = effectiveOnsWeight(row);
+        const value = nullableNumber(row[field]);
+        if (!(weight > 0) || value === null) continue;
+        weightedSum += value * weight;
+        totalWeight += weight;
+      }
+      return totalWeight > 0 ? weightedSum / totalWeight : null;
+    };
+    for (const month of updatedMonths) {
+      const idField = ANNUAL_MONTH_INDEX_FIELDS[month - 1];
+      const fidField = ANNUAL_MONTH_FID_FIELDS[month - 1];
+      const idAvg = weightedAvg(idField);
+      const fidAvg = weightedAvg(fidField);
+      if (idAvg !== null) ctgRow[idField] = idAvg;
+      if (fidAvg !== null) ctgRow[fidField] = fidAvg;
+    }
+  }
+
+  return cloned;
+}
+
+function applyOfficialTeifaTeipRows(rows, official, officialKpi) {
+  if (!Array.isArray(rows) || !rows.length || !official || !officialKpi) return rows;
+  return rows.map((row) => {
+    const metric = officialKpi.getOfficialPlantMetric(
+      official,
+      row.plantId,
+      officialKpi.formatYm(row.year, row.month)
+    );
+    if (!metric) return row;
+    return {
+      ...row,
+      teifa: metric.teifa !== null && metric.teifa !== undefined ? metric.teifa : row.teifa,
+      teip: metric.teip !== null && metric.teip !== undefined ? metric.teip : row.teip
+    };
+  });
+}
+
+async function getCachedAnnualRows() {
+  const pool = await getPool();
+  const { executiveCache } = require('../services/readCache');
+  return executiveCache.get('performance:annual-rows', async () => {
+    const result = await pool.request().query(ANNUAL_PROJECTION_SQL);
+    return result.recordset;
+  });
+}
+
 /** Converte índices armazenados como fração e metas já percentuais para %. */
 function toPercentage(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -438,10 +546,50 @@ function mapExecutiveKpis(rows) {
 /** Mantém a API de consulta individual para consumidores existentes. */
 async function listExecutiveKpis(complexName = null) {
   const pool = await getPool();
-  const result = await pool.request()
-    .input('complexName', sql.NVarChar(255), complexName || null)
-    .query(EXECUTIVE_KPIS_SQL);
-  return mapExecutiveKpis(result.recordset);
+  const officialKpi = loadOfficialKpiService();
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+  const [result, annualRows, official] = await Promise.all([
+    pool.request()
+      .input('complexName', sql.NVarChar(255), complexName || null)
+      .query(EXECUTIVE_KPIS_SQL),
+    officialKpi ? getCachedAnnualRows().catch(() => null) : Promise.resolve(null),
+    officialKpi ? officialKpi.getOfficialMonthlyKpis({ referenceYear: currentYear }).catch(() => null) : Promise.resolve(null)
+  ]);
+  const kpis = mapExecutiveKpis(result.recordset);
+
+  if (official && officialKpi && Array.isArray(annualRows) && annualRows.length) {
+    const alignedRows = applyOfficialAnnualRows(annualRows, official, officialKpi);
+    const annual = mapAnnualAvailability(alignedRows, complexName);
+    const dispKpi = kpis.find((item) => item.featured || String(item.label || '').startsWith('DISPONIBILIDADE DEZ/'));
+    const decId = annual.history?.values?.[11];
+    const goal120 = annual.history?.goals?.goal120;
+    if (dispKpi && decId !== null && decId !== undefined && Number.isFinite(decId)) {
+      dispKpi.value = `${formatSummaryNumber(decId, 2)}%`;
+      if (goal120 !== null && goal120 !== undefined && Number.isFinite(goal120)) {
+        const diff = decId - goal120;
+        dispKpi.note = `Meta: ${formatSummaryNumber(goal120, 2)}%`;
+        dispKpi.variation = `${diff >= 0 ? '▲' : '▼'} ${formatSummaryNumber(diff, 2)} p.p.`;
+        dispKpi.tone = diff >= 0 ? 'green' : 'red';
+      }
+      const scopedPlants = alignedRows
+        .filter((row) => !isCtgRow(row) && Number(row.id) > 0 && (!complexName || row.complexName === complexName))
+        .map((row) => ({ id: Number(row.id), weight: effectiveOnsWeight(row) }));
+      const sparkMonths = [];
+      for (let offset = -12; offset <= 0; offset += 1) {
+        const d = new Date(Date.UTC(currentYear, currentMonth - 1 + offset, 1));
+        const ym = officialKpi.formatYm(d.getUTCFullYear(), d.getUTCMonth() + 1);
+        const val = officialKpi.computeOfficialWeightedMetric(official, scopedPlants, ym, 'id_verificado');
+        if (val !== null) sparkMonths.push(Number((val * 100).toFixed(2)));
+      }
+      if (sparkMonths.length) {
+        dispKpi.spark = sparkMonths;
+      }
+    }
+  }
+
+  return kpis;
 }
 
 const ANNUAL_PROJECTION_SQL = `
@@ -482,7 +630,8 @@ const ANNUAL_PROJECTION_SQL = `
       D.[FID GOAL 100%] AS fidGoal100,
       D.[FID GOAL 120%] AS fidGoal120,
       LTRIM(RTRIM(U.POLO_NOME)) AS complexName,
-      COALESCE(U.POTENCIA_ONS, U.POTENCIA, 0) AS weight
+      COALESCE(U.POTENCIA_ONS, U.POTENCIA, 0) AS weight,
+      CAST(U.POTENCIA_ONS AS float) AS onsWeight
     FROM dbo.vPERF_KPI_PARAMETROS_ANUAL AS D
     LEFT JOIN dbo.ENG_UHES AS U
       ON U.UP_COD = D.UHE_ID
@@ -579,13 +728,14 @@ function mapAnnualAvailability(rows, complexName = null) {
 
 
 async function listCurrentYearAvailabilityProjection(complexName = null) {
-  const pool = await getPool();
-  const { executiveCache } = require('../services/readCache');
-  const rows = await executiveCache.get('performance:annual-rows', async () => {
-    const result = await pool.request().query(ANNUAL_PROJECTION_SQL);
-    return result.recordset;
-  });
-  return mapAnnualAvailability(rows, complexName);
+  const officialKpi = loadOfficialKpiService();
+  const rows = await getCachedAnnualRows();
+  const year = Number(rows[0]?.year) || new Date().getFullYear();
+  const official = officialKpi
+    ? await officialKpi.getOfficialMonthlyKpis({ referenceYear: year }).catch(() => null)
+    : null;
+  const alignedRows = applyOfficialAnnualRows(rows, official, officialKpi);
+  return mapAnnualAvailability(alignedRows, complexName);
 }
 
 const ANNUAL_TEIFA_TEIP_SQL = `
@@ -681,11 +831,17 @@ function mapTeifaTeipHistory(rows, complexName = null) {
 async function listCurrentYearTeifaTeipHistory(complexName = null) {
   const pool = await getPool();
   const { executiveCache } = require('../services/readCache');
+  const officialKpi = loadOfficialKpiService();
   const rows = await executiveCache.get('performance:annual-teifa-teip-rows', async () => {
     const result = await pool.request().query(ANNUAL_TEIFA_TEIP_SQL);
     return result.recordset;
   });
-  return mapTeifaTeipHistory(rows, complexName);
+  const year = Number(rows[0]?.year) || new Date().getFullYear();
+  const official = officialKpi
+    ? await officialKpi.getOfficialMonthlyKpis({ referenceYear: year }).catch(() => null)
+    : null;
+  const alignedRows = applyOfficialTeifaTeipRows(rows, official, officialKpi);
+  return mapTeifaTeipHistory(alignedRows, complexName);
 }
 
 /** Reutiliza leituras entre filtros, sem serializar as consultas originais. */
@@ -1043,8 +1199,35 @@ async function listPeriodSummary(complexName = null) {
   `);
 
   const row = result.recordset[0] || {};
+  let disponibilidadeAtual = row.DISPONIBILIDADE_ATUAL;
+  let disponibilidadeAnterior = row.DISPONIBILIDADE_ANTERIOR;
+
+  const officialKpi = loadOfficialKpiService();
+  if (officialKpi) {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    const [annualRows, official] = await Promise.all([
+      getCachedAnnualRows().catch(() => null),
+      officialKpi.getOfficialMonthlyKpis({ referenceYear: currentYear }).catch(() => null)
+    ]);
+    if (official && Array.isArray(annualRows) && annualRows.length) {
+      const scopedPlants = annualRows
+        .filter((r) => !isCtgRow(r) && Number(r.id) > 0 && (!complexName || r.complexName === complexName))
+        .map((r) => ({ id: Number(r.id), weight: effectiveOnsWeight(r) }));
+      const curOfficial = officialKpi.computeOfficialWeightedMetric(
+        official, scopedPlants, officialKpi.formatYm(currentYear, currentMonth), 'id_verificado'
+      );
+      const prevOfficial = officialKpi.computeOfficialWeightedMetric(
+        official, scopedPlants, officialKpi.formatYm(currentYear - 1, currentMonth), 'id_verificado'
+      );
+      if (curOfficial !== null) disponibilidadeAtual = curOfficial * 100;
+      if (prevOfficial !== null) disponibilidadeAnterior = prevOfficial * 100;
+    }
+  }
+
   const definitions = [
-    { indicator: 'Disponibilidade Global (%)', current: row.DISPONIBILIDADE_ATUAL, previous: row.DISPONIBILIDADE_ANTERIOR, digits: 2, suffix: '%', points: true },
+    { indicator: 'Disponibilidade Global (%)', current: disponibilidadeAtual, previous: disponibilidadeAnterior, digits: 2, suffix: '%', points: true },
     { indicator: 'Paradas Forçadas (Nº)', current: row.NUMERO_FALHAS_ATUAL, previous: row.NUMERO_FALHAS_ANTERIOR, digits: 0, lowerIsBetter: true },
     { indicator: 'Horas de Indisponibilidade (h)', current: row.HORAS_INDISPONIBILIDADE_ATUAL, previous: row.HORAS_INDISPONIBILIDADE_ANTERIOR, digits: 2, lowerIsBetter: true },
     { indicator: 'MTBF (h)', current: row.MTBF_ATUAL, previous: row.MTBF_ANTERIOR, digits: 2 },
@@ -1180,22 +1363,44 @@ async function listPlantPerformance(complexName = null) {
     ORDER BY CASE WHEN DP.DISP IS NULL THEN 1 ELSE 0 END, DP.DISP DESC, UH.UHE;
   `);
 
-  return result.recordset.map((row, index) => ({
-    id: row.id,
-    rank: index + 1,
-    slug: toSlug(row.name) || String(row.id),
-    name: String(row.name || '').trim(),
-    type: row.type === null || row.type === undefined ? null : String(row.type).trim(),
-    power: nullableNumber(row.installedPower),
-    availability: nullableNumber(row.availability),
-    occurrences: nullableNumber(row.occurrences),
-    hours: nullableNumber(row.outageHours),
-    mtbf: nullableNumber(row.mtbf),
-    mttr: nullableNumber(row.mttr),
-    manProg: nullableNumber(row.scheduledMaintenances),
-    manExec: nullableNumber(row.executedMaintenances),
-    modernization: nullableNumber(row.lastModernization)
-  }));
+  const officialKpi = loadOfficialKpiService();
+  const now = new Date();
+  const currentYm = officialKpi ? officialKpi.formatYm(now.getFullYear(), now.getMonth() + 1) : null;
+  const official = officialKpi
+    ? await officialKpi.getOfficialMonthlyKpis({ referenceYear: now.getFullYear() }).catch(() => null)
+    : null;
+
+  const items = result.recordset.map((row) => {
+    const metric = official && currentYm ? officialKpi.getOfficialPlantMetric(official, row.id, currentYm) : null;
+    const availability = metric && metric.id_verificado !== null && metric.id_verificado !== undefined
+      ? metric.id_verificado * 100
+      : nullableNumber(row.availability);
+    return {
+      id: row.id,
+      slug: toSlug(row.name) || String(row.id),
+      name: String(row.name || '').trim(),
+      type: row.type === null || row.type === undefined ? null : String(row.type).trim(),
+      power: nullableNumber(row.installedPower),
+      availability,
+      occurrences: nullableNumber(row.occurrences),
+      hours: nullableNumber(row.outageHours),
+      mtbf: nullableNumber(row.mtbf),
+      mttr: nullableNumber(row.mttr),
+      manProg: nullableNumber(row.scheduledMaintenances),
+      manExec: nullableNumber(row.executedMaintenances),
+      modernization: nullableNumber(row.lastModernization)
+    };
+  });
+
+  items.sort((a, b) => {
+    const aNull = a.availability === null ? 1 : 0;
+    const bNull = b.availability === null ? 1 : 0;
+    if (aNull !== bNull) return aNull - bNull;
+    if (a.availability !== b.availability) return (b.availability ?? 0) - (a.availability ?? 0);
+    return a.name.localeCompare(b.name, 'pt-BR');
+  });
+
+  return items.map((item, index) => ({ ...item, rank: index + 1 }));
 }
 
 module.exports = {

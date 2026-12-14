@@ -3,6 +3,7 @@ import { replaceLocalIcons } from "./icons.js";
 import { renderSidebarPlants } from "./sidebar.mjs?v=1";
 import { initializeAuthenticatedPage } from "./auth-session.js?v=20261210-sidebar";
 import { createToast } from "./ui-feedback.mjs?v=20261207-3";
+import { buildPlantRateReferenceSeries } from "./plant-rate-references.mjs?v=20261211-canoas-2";
 
 const charts = [];
 let evolutionChart = null;
@@ -383,7 +384,7 @@ function renderAvailabilityProjection(projection) {
           fontSize: 12,
           fontWeight: 600,
           formatter: ({ value }) =>
-            `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`,
+            `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`,
         },
         z: 2,
       },
@@ -463,7 +464,7 @@ function renderAnnualKpiChart(
     titleEl.title = titleEl.textContent;
   }
   const formatValue = (value) => Number.isFinite(value)
-    ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: isFid ? 4 : 1, maximumFractionDigits: isFid ? 4 : 1 })}${isFid ? "" : "%"}`
+    ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: isFid ? 4 : 2, maximumFractionDigits: isFid ? 4 : 2 })}${isFid ? "" : "%"}`
     : "—";
   const chart = window.echarts.init(container, null, {
     renderer: "canvas",
@@ -1307,20 +1308,24 @@ function renderTeifaTeipChart(data, selectedPlant = null) {
   const teip = selectedPlant
     ? (Array.isArray(selectedPlant.teip) ? selectedPlant.teip : [])
     : (Array.isArray(data?.teip) ? data.teip : []);
-  const showCtgReference = Boolean(selectedPlant || hasComplexFilter);
+  const showCtgReference = !selectedPlant && hasComplexFilter;
+  const plantReferences = selectedPlant
+    ? buildPlantRateReferenceSeries(selectedPlant.name, months.length, [theme.danger, theme.attention])
+    : [];
   const scopeTag = selectedPlant
     ? (selectedPlant.acronym || selectedPlant.name)
     : (hasComplexFilter ? data.label : null);
 
-  const formatRate = (value) =>
+  const formatRate = (value, digits = 2) =>
     Number.isFinite(value)
-      ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+      ? `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`
       : "—";
 
   const plotted = [
     ...teifa,
     ...teip,
     ...(showCtgReference ? [...ctgTeifa, ...ctgTeip] : []),
+    ...plantReferences.flatMap(({ data }) => data),
   ].filter(Number.isFinite);
   const maxVal = plotted.length ? Math.max(...plotted) : 5;
   const scaleMax = Math.max(1, Math.ceil((maxVal * 1.18) * 2) / 2);
@@ -1339,7 +1344,7 @@ function renderTeifaTeipChart(data, selectedPlant = null) {
     animationDuration: 500,
     color: [theme.danger, theme.attention],
     tooltip: execTooltipOptions(theme, {
-      valueFormatter: formatRate,
+      valueFormatter: (value) => formatRate(value),
       formatter: (params) => {
         const list = Array.isArray(params) ? params : [params];
         if (!list.length) return "";
@@ -1348,7 +1353,7 @@ function renderTeifaTeipChart(data, selectedPlant = null) {
           subtitle: `Taxas equivalentes de indisponibilidade — ${data?.year || new Date().getFullYear()}`,
           rows: list.map((pt) => ({
             label: pt.seriesName,
-            value: formatRate(pt.value),
+            value: formatRate(pt.value, plantReferences.some(({ name }) => name === pt.seriesName) ? 3 : 2),
             color: typeof pt.color === "string" ? pt.color : "",
           })),
         });
@@ -1369,6 +1374,7 @@ function renderTeifaTeipChart(data, selectedPlant = null) {
         teifaSeriesName,
         teipSeriesName,
         ...(showCtgReference ? ["TEIFa (CTG)", "TEIP (CTG)"] : []),
+        ...plantReferences.map(({ name }) => name),
       ],
     },
     grid: { top: 58, left: 54, right: 32, bottom: 42 },
@@ -1469,6 +1475,7 @@ function renderTeifaTeipChart(data, selectedPlant = null) {
           },
         ]
         : []),
+      ...plantReferences,
     ],
   });
   charts.push(chart);

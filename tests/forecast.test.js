@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para ID e FID', async (t) => {
   const { horasMes, moverMes, projetarPlanoOficial } = await import('../public/js/fid-engine.mjs');
@@ -115,7 +116,7 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   assert.equal(restricted.fid[0].NOV, forecast.fid[0].NOV);
 });
 
-test('Forecast consolida FID, ID, HDP, HDF e Projeção Meta com expansão por UGs, plano oficial e card de gráficos', () => {
+test('Forecast exibe quatro tabelas com expansão por UGs, plano oficial e card de gráficos', () => {
   const html = fs.readFileSync(path.resolve(__dirname, '../public/forecast.html'), 'utf8');
   assert.equal((html.match(/class="planning-panel ps-section-panel forecast-card"/g) || []).length, 1);
   assert.equal(html.includes('id="forecast-table-tab"'), true);
@@ -123,27 +124,24 @@ test('Forecast consolida FID, ID, HDP, HDF e Projeção Meta com expansão por U
     'data-forecast-tab="fid"',
     'data-forecast-tab="id"',
     'data-forecast-tab="hdp"',
-    'data-forecast-tab="hdf"',
-    'data-forecast-tab="targets"'
+    'data-forecast-tab="hdf"'
   ]) {
     assert.equal(html.includes(tab), true, `forecast.html deve conter ${tab}`);
   }
   assert.equal(html.includes('>FID</button>'), true);
   assert.equal(html.includes('>ID</button>'), true);
-  assert.equal(html.includes('>Projeção Meta</button>'), true);
+  assert.equal(html.includes('data-forecast-tab="targets"'), false);
+  assert.equal(html.includes('data-chart-mode="targets"'), true);
   assert.equal(html.includes('data-forecast-tab="ctg"'), false);
   for (const tableId of [
     'id="forecast-fid-table"',
     'id="forecast-id-table"',
     'id="forecast-hdp-table"',
-    'id="forecast-hdf-table"',
-    'id="forecast-targets-table"'
+    'id="forecast-hdf-table"'
   ]) {
     assert.equal(html.includes(tableId), true, `forecast.html deve conter ${tableId}`);
   }
-  for (const col of ['ID Meta 80%', 'ID Meta 100%', 'ID Meta 120%', 'FID Meta 80%', 'FID Meta 100%', 'FID Meta 120%']) {
-    assert.equal(html.includes(col), true, `forecast.html deve conter coluna ${col}`);
-  }
+  assert.equal(html.includes('id="forecast-targets-table"'), false);
   assert.equal(html.includes('id="forecast-table-note"'), false);
   assert.equal(html.includes('<caption>'), false);
   assert.equal(html.includes('ps-hdf-memory'), false);
@@ -151,7 +149,6 @@ test('Forecast consolida FID, ID, HDP, HDF e Projeção Meta com expansão por U
   assert.ok(html.indexOf('id="forecast-table-card"') < html.indexOf('id="forecast-year"'));
   assert.equal(html.includes('id="ps-hdp-tbody"'), true);
   assert.equal(html.includes('id="ps-hdf-tbody"'), true);
-  assert.equal(html.includes('id="ps-targets-tbody"'), true);
   assert.equal(html.includes('id="btn-ps-matrix-expand"'), true);
   assert.equal(html.includes('id="btn-ps-matrix-collapse"'), true);
   assert.equal(html.includes('id="btn-ps-matrix-png"'), true);
@@ -169,4 +166,65 @@ test('Forecast consolida FID, ID, HDP, HDF e Projeção Meta com expansão por U
   for (const cls of ['.forecast-goal-80', '.forecast-goal-100', '.forecast-goal-120']) {
     assert.equal(css.includes(cls), true, `forecast.css deve estilizar ${cls}`);
   }
+});
+
+test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos anos futuros', () => {
+  const createElement = () => ({
+    children: [],
+    dataset: {},
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute() {}
+  });
+  const table = { tHead: createElement(), tBodies: [createElement()] };
+  const status = createElement();
+  const elements = { '#forecast-id-table': table, '#forecast-fid-table': table,
+    '#forecast-id-status': status, '#forecast-fid-status': status };
+  const uhe = { UHE_ID: 1, UHE: 'UHE A', DEZ: 0.97, '80%': 0.8, '100%': 0.9, '120%': 0.95 };
+  const targets = (codCeg, start) => ({
+    codCeg,
+    targets: [80, 100, 120].map((level, index) => ({
+      level,
+      monthly: [...Array(11).fill(0.1), start + index / 100],
+      fidMonthly: [...Array(11).fill(0.2), 1.05 + start + index / 100]
+    }))
+  });
+  const context = vm.createContext({
+    document: { createElement, querySelector: (selector) => elements[selector] || null },
+    data: { year: 2026, currentYear: 2026, id: [uhe], fid: [uhe], ctg: [{ ...uhe, KPI: 'ID' }] },
+    evaluations: [{ plantId: 1, cod_ceg: 'CEG-A', unitMetrics: [
+      { unitName: 'UG 01', idMonths: Array(12).fill(0.98) }
+    ] }],
+    projected: [targets('CEG-A', 0), targets('', 0.9)]
+  });
+  const source = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
+  vm.runInContext(source.replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/void init\(\);\s*$/, ''), context);
+  const render = (key) => vm.runInContext(`renderCard('${key}', data)`, context);
+  const goalsFor = (rowIndex) => table.tBodies[0].children[rowIndex].children.slice(-3).map((cell) => cell.textContent);
+
+  vm.runInContext(`
+    chartState.selectedYear = 2026;
+    chartState.evaluations = evaluations;
+    chartState.availabilityTargets = projected;
+    chartState.idExpandedPlants.add('1');
+  `, context);
+  render('id');
+  assert.deepEqual(table.tHead.children[0].children.slice(-3).map((cell) => cell.textContent), ['Meta 80%', 'Meta 100%', 'Meta 120%']);
+  assert.deepEqual(goalsFor(0), ['80,0000%', '90,0000%', '95,0000%']);
+  assert.deepEqual(goalsFor(1), ['—', '—', '—']);
+  assert.deepEqual(goalsFor(2), goalsFor(0));
+  render('fid');
+  assert.deepEqual(goalsFor(0), ['0,800000', '0,900000', '0,950000']);
+
+  vm.runInContext('data.year = 2027;', context);
+  render('id');
+  assert.deepEqual(goalsFor(0), ['—', '—', '—']);
+  vm.runInContext('chartState.selectedYear = 2027;', context);
+  render('id');
+  assert.equal(table.tBodies[0].children[0].children.at(-4).textContent, '97,0000%');
+  assert.deepEqual(goalsFor(0), ['0,0000%', '1,0000%', '2,0000%']);
+  assert.deepEqual(goalsFor(2), ['90,0000%', '91,0000%', '92,0000%']);
+  render('fid');
+  assert.deepEqual(goalsFor(0), ['1,050000', '1,060000', '1,070000']);
+  assert.equal(table.tBodies[0].children.length, 1);
 });

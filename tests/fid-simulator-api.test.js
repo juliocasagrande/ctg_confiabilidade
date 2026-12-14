@@ -18,6 +18,7 @@ function loadController(access, overrides = {}) {
   const authService = loadAuthService({ getRecordPlant: async (_, id) => (Number(id) === 2 ? 2 : 1) });
   const mocks = {
     getFidSimulatorData: async (opts) => { calls.push(['fid-data', opts]); return { usinas: [] }; },
+    getFidStochasticData: async (opts) => { calls.push(['fid-stochastic', opts]); return { usinas: [] }; },
     listScenarios: async (opts) => { calls.push(['sc-list', opts]); return { items: [] }; },
     createScenario: async (body, user, allowed) => { calls.push(['sc-create', body, allowed]); return { id: 10 }; },
     updateScenario: async (id, body, user, allowed) => { calls.push(['sc-update', id, allowed]); return { id: Number(id) }; },
@@ -88,6 +89,8 @@ test('RBAC protege paginas e APIs do Simulador FID, Projecao ID Ref, Analytics e
   };
   const cView = loadController(viewer);
   assert.equal((await cView.invoke('GET', '/api/fid-simulator/data')).status, 200);
+  assert.equal((await cView.invoke('GET', '/api/fid-simulator/stochastic-data')).status, 200);
+  assert.deepEqual(Array.from(cView.calls.find(([name]) => name === 'fid-stochastic')[1].allowedPlantIds), [1]);
   assert.equal((await cView.invoke('GET', '/api/fid-simulator/scenarios')).status, 200);
   assert.equal((await cView.invoke('GET', '/api/id-ref-projection')).status, 200);
   assert.equal((await cView.invoke('GET', '/api/availability/analytics?year=2026')).status, 200);
@@ -107,6 +110,7 @@ test('RBAC protege paginas e APIs do Simulador FID, Projecao ID Ref, Analytics e
     ]
   };
   const cPlan = loadController(plannerOnly);
+  await assert.rejects(cPlan.invoke('GET', '/api/fid-simulator/stochastic-data'), (error) => error.statusCode === 403);
   assert.equal((await cPlan.invoke('POST', '/api/planning', { unitId: 1 })).status, 201);
   assert.equal((await cPlan.invoke('POST', '/api/mpp-scheduler/apply-planning', { events: [] })).status, 201);
   await assert.rejects(cPlan.invoke('POST', '/api/fid-simulator/scenarios', { nome: 'C1', plantId: 1 }), (e) => e.statusCode === 403);

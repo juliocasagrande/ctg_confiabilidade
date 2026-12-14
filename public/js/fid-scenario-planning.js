@@ -1,6 +1,7 @@
 import { getJson } from './api.js';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
 import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
+import { bindScenarioDraftLinks, readScenarioDraft, replaceScenarioUrl, scenarioContext, updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction, createToast } from './ui-feedback.mjs?v=20261210-1';
 import { resumirManutencaoSimulada } from './fid-engine.mjs?v=20261204-5';
@@ -249,6 +250,10 @@ function populateScenarioPicker() {
   }
   if (state.scenario?.id) {
     select.value = String(state.scenario.id);
+  } else if (state.scenario) {
+    select.prepend(new Option(`Rascunho · ${state.scenario.nome}`, 'draft', true, true));
+  } else {
+    select.prepend(new Option('Selecione um cenário', '', true, true));
   }
 }
 
@@ -346,6 +351,7 @@ function getFilteredMaintenances(allItems) {
 
 function updateHeaderAndButtons(status = collaboration.getStatus()) {
   const sc = state.scenario;
+  updateScenarioLinks({ ceg: sc?.cod_ceg, id: sc?.id, draft: state.draftToken });
   if (!sc) return;
 
   const usina = findUsinaInData(state.dados, { codCeg: sc.cod_ceg, plantId: sc.plantId });
@@ -356,10 +362,6 @@ function updateHeaderAndButtons(status = collaboration.getStatus()) {
     : 'Cenário próprio (edições isoladas do Plano Oficial)';
   const scenarioLabel = state.collaborationDetached ? 'Cópia de trabalho local' : accessLabel;
   sub.textContent = `${usina?.usina || sc.uheNome || 'UHE'} · Horizonte ${sc.horizonte_meses} meses · ${scenarioLabel}`;
-
-  document.querySelector('#sp-link-simulator').href = `/fid-simulator.html?scenario=${sc.id}`;
-  document.querySelector('#sp-link-compare').href = `/fid-compare.html?scenario=${sc.id}`;
-  document.querySelector('#sp-nav-compare').href = `/fid-compare.html?scenario=${sc.id}`;
 
   const dirty = isDirty(status);
   document.querySelector('#sp-dirty-pill').hidden = !dirty;
@@ -1321,8 +1323,8 @@ async function exportScenarioExcel() {
   }
 }
 
-async function selectScenarioById(id, { discardConfirmed = false } = {}) {
-  if (!id || state.saving) return;
+async function selectScenarioById(id, { discardConfirmed = false, draft = null, draftToken = null } = {}) {
+  if ((!id && !draft) || state.saving) return;
   const load = ++scenarioLoad;
   if (!discardConfirmed && hasLocalChanges() && !await confirmAction({
     title: 'Trocar de cenário',
@@ -1330,15 +1332,15 @@ async function selectScenarioById(id, { discardConfirmed = false } = {}) {
     confirmLabel: 'Trocar de cenário',
     variant: 'danger'
   })) {
-    if (load === scenarioLoad) document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
+    if (load === scenarioLoad) populateScenarioPicker();
     return;
   }
   if (load !== scenarioLoad) return;
   try {
-    const res = await getJson(`/api/fid-simulator/scenarios/${Number(id)}`);
+    const res = draft ?? await getJson(`/api/fid-simulator/scenarios/${Number(id)}`);
     if (load !== scenarioLoad) return;
     if (state.saving) {
-      document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
+      populateScenarioPicker();
       return;
     }
     const raw = res?.item || res;
@@ -1349,7 +1351,8 @@ async function selectScenarioById(id, { discardConfirmed = false } = {}) {
     state.editBase = null;
     state.undoStack = [];
     state.scenario = scenario;
-    state.collaborationDetached = false;
+    state.draftToken = draftToken;
+    state.collaborationDetached = Boolean(draft);
     state.savedSignature = scenarioSignature(scenario);
     state.baselineEval = baseline;
     unitFilter.clear();
@@ -1361,17 +1364,15 @@ async function selectScenarioById(id, { discardConfirmed = false } = {}) {
     document.querySelector('#sp-filter-origin').value = '';
     document.querySelector('#sp-filter-search').value = '';
 
-    const url = new URL(window.location.href);
-    url.searchParams.set('scenario', String(state.scenario.id));
-    window.history.replaceState({}, '', url);
+    replaceScenarioUrl({ ceg: scenario.cod_ceg, id: scenario.id, draft: draftToken });
 
     populateScenarioPicker();
     showBanner('');
     renderWorkspace();
-    collaboration.open({ id: scenario.id, version: scenario.version, canEdit: canEditCurrentScenario() });
+    if (scenario.id) collaboration.open({ id: scenario.id, version: scenario.version, canEdit: canEditCurrentScenario() });
   } catch (err) {
     if (load === scenarioLoad) {
-      if (state.scenario) document.querySelector('#sp-scenario-select').value = String(state.scenario.id);
+      populateScenarioPicker();
       showBanner(err?.message || 'Não foi possível carregar o cenário selecionado.', 'error');
     }
   }
@@ -1386,20 +1387,34 @@ async function loadInitialData({ discardConfirmed = false } = {}) {
   state.catalogScenarios = Array.isArray(scenariosRes?.items) ? scenariosRes.items : [];
   document.querySelector('#sp-ons-base').textContent = dados.mes_base || '—';
 
-  if (!state.catalogScenarios.length) {
-    collaboration.close();
-    state.scenario = null;
-    populateScenarioPicker();
-    renderWorkspace();
+  const context = scenarioContext(new URLSearchParams(window.location.search));
+  const draft = readScenarioDraft(context, dados);
+  if (draft) {
+    await selectScenarioById(null, { discardConfirmed, draft, draftToken: context.draft });
     return;
   }
 
-  const urlId = Number(new URLSearchParams(window.location.search).get('scenario'));
-  const target = state.catalogScenarios.find((s) => Number(s.id) === urlId) || state.catalogScenarios[0];
+  const target = state.catalogScenarios.find((s) => Number(s.id) === context.id)
+    || state.catalogScenarios.find((s) => !context.ceg || s.cod_ceg === context.ceg);
+  if (!target) {
+    collaboration.close();
+    state.scenario = null;
+    state.draftToken = null;
+    populateScenarioPicker();
+    renderWorkspace();
+    updateScenarioLinks(context);
+    return;
+  }
   await selectScenarioById(target.id, { discardConfirmed });
 }
 
 function bindEvents() {
+  bindScenarioDraftLinks(
+    () => ({ ceg: state.scenario?.cod_ceg, id: state.scenario?.id, draft: state.draftToken }),
+    () => state.scenario && (hasLocalChanges() || (state.collaborationDetached && !state.draftToken))
+      ? buildScenarioSavePayload(state.scenario, state.dados)
+      : null
+  );
   updateGanttScale = bindGanttScale(document.querySelector('#sp-gantt-scale'), document.querySelector('#sp-gantt-container'));
   yearRange = createYearRange(document.querySelector('#sp-filter-year'), {
     currentYear, minYear: currentYear - 1, maxYear: currentYear + 5,
@@ -1490,7 +1505,8 @@ function bindEvents() {
       ganttClipboard?.clear();
       renderScenarioEdits();
     } else {
-      void selectScenarioById(sc.id, { discardConfirmed: true });
+      const draft = readScenarioDraft({ draft: state.draftToken }, state.dados);
+      void selectScenarioById(sc.id, { discardConfirmed: true, draft, draftToken: state.draftToken });
     }
   });
   document.querySelector('#btn-sp-excluded')?.addEventListener('click', openExcludedModal);
