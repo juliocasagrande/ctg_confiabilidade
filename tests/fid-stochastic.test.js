@@ -9,6 +9,34 @@ const engine = import('../public/js/fid-stochastic-engine.mjs');
 const catalogPath = process.env.FID_JUPIA_CATALOG;
 const jupiaCeg = 'UHE.PH.SP.001282-3.01';
 
+test('o motor aplica parâmetros individuais de UGs e GSUs sem mudar a ponderação regulatória por potência', async () => {
+  const [{ plantAssumptions, prepareStochasticInput }, { runStochasticSuite }] = await Promise.all([model, engine]);
+  const plant = { cod_ceg: 'UHE.FROTA', usina: 'Usina de teste' };
+  const data = {
+    horas: [1, 2].map((ug) => ({ cod_ceg: plant.cod_ceg, ug, data: '2026-11-01', HP: 720 })),
+    ugs: [1, 2].map((ug) => ({ cod_ceg: plant.cod_ceg, ug, potencia_mw: 100 }))
+  };
+  const input = prepareStochasticInput({ data, plant, catalog: [] });
+  const base = { ...plantAssumptions(plant), mod_ugs: [2] };
+  const config = {
+    ...base,
+    confiabilidade_ugs: {
+      2: { original: { rho: 0.95 }, modernizada: { rho: 1.1, lambda: 100, mttr_h: 70 } }
+    },
+    confiabilidade_gsus: { 2: { lambda: 0, mttr_h: 300 } }
+  };
+  const options = { n: 32, seed: 42 };
+  const reference = runStochasticSuite(input, base, undefined, options);
+  const configured = runStochasticSuite(input, config, undefined, options);
+  assert.equal(reference.potencia_equivalente_mw[0].potencia_mw, 200);
+  assert.equal(configured.potencia_equivalente_mw[0].potencia_mw, 210);
+  assert.equal(configured.janela_historica.at(-1).hp, reference.janela_historica.at(-1).hp);
+  assert.ok(configured.analyses[0].projecao[0].p50 < reference.analyses[0].projecao[0].p50);
+  assert.throws(() => runStochasticSuite(input, {
+    ...config, confiabilidade_gsus: { 2: { lambda: -1 } }
+  }, undefined, options), /GSU 2: lambda/);
+});
+
 function near(actual, expected, tolerance) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `observado ${actual}, esperado ${expected} ± ${tolerance}`);
 }

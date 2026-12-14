@@ -134,7 +134,7 @@ function loadSager(plant) {
 
 function runWorker(input, config, strategy, id, originalInput) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./fid-stochastic.worker.mjs?v=20261211-1', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./fid-stochastic.worker.mjs?v=20261214-1', import.meta.url), { type: 'module' });
     state.worker = {
       cancel() {
         worker.terminate();

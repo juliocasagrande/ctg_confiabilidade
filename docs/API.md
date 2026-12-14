@@ -8,10 +8,14 @@ nos ramos aplicação/módulo/UHE. A autorização desse endpoint continua exclu
 
 ADMIN mantém acesso total. Para os demais, leitura exige VISUALIZAR e mutações exigem
 VISUALIZAR + EDITAR no módulo GERAL e na UHE do registro. As aplicações são:
-`/api/planning*`, `/api/availability*` e `/api/fid-simulator*` → PLANEJAMENTO;
+`/api/planning*`, `/api/availability*` e `/api/mpp-scheduler*` → PLANEJAMENTO;
 `/api/forced-outages*` → FORCED_OUTAGES; `/api/forecast` e `/api/id-ref-projection` → KPIS;
 `/api/risks*` → CONTROLE_RISCOS. GETs de formulários de edição também exigem EDITAR.
 Sem permissão, inclusive em acesso direto, retorna 403; sem sessão, 401.
+
+`/api/fid-simulator/*` usa ENGENHARIA / SIMULADOR_FID. Operações de cenário e efetivação exigem, conforme a rota, SALVAR_CENARIO e GRAVAR_PRODUCAO. `/api/ug-realtime/*` usa ENGENHARIA / FATOR_UTILIZACAO_UGS. O ajuste de horas requer EDITAR_HORAS na UHE correspondente.
+
+O endpoint `GET /api/fid-simulator/stochastic-data` entrega a configuração disponível para as usinas autorizadas. `confiabilidade_ugs` aceita chaves com o número da UG e parâmetros opcionais `lambda` e `lambda_severa` em eventos por ano, `mttr_h` e `mttr_severo_h` em horas, e `rho` como fator de potência equivalente. Os objetos `original` e `modernizada` permitem sobrescrever parâmetros por estado da unidade. `confiabilidade_gsus` aceita `lambda` e `mttr_h`, com chave formada pelos números de UG do grupo em ordem crescente unidos por `+`, por exemplo `1+2`. Campos ausentes mantêm a calibração padrão. A potência equivalente calculada com `rho` preserva a base regulamentar de potência usada no FID.
 
 Listagens e catálogos são limitados às UHEs permitidas. Transferências exigem edição
 na origem e destino e a UHE de UG/evento é resolvida no servidor. Campos de UHE ou

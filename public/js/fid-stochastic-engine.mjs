@@ -1,6 +1,7 @@
 import { moverMes, referenciaNoMes } from './fid-engine.mjs';
 import { PRESETS } from './fid-stochastic-input.mjs?v=20261211-1';
 import { financeResults } from './fid-stochastic-finance.mjs?v=20261211-1';
+import { repairLogMedian, resolveFleetReliability } from './fid-fleet-reliability.mjs';
 import {
   distribution, gammaDraw, latinHypercube, normalCdf, normalGenerator, posteriorQuantile,
   randomGenerator, rankCorrelation, ranks
@@ -140,7 +141,7 @@ function calibrate(input, history, config, groups) {
   return { posteriors, magnitudes };
 }
 
-function futurePlan(input, config, weights, groups) {
+function futurePlan(input, config, weights, groups, unitsByNumber) {
   return input.months.map(({ mes, hp }, index) => {
     const plan = { hp: 0, heavy: 0, pred: 0, other: 0, hedp: 0, hdf: 0, hedf: 0 };
     const units = input.units.map((unit) => {
@@ -152,7 +153,20 @@ function futurePlan(input, config, weights, groups) {
       const inProgress = mods.some((mod) => mod.inicio.slice(0, 7) <= mes && mod.termino.slice(0, 7) >= mes);
       const modern = !inProgress && (config.mod_ugs.includes(unit.ug) || mods.some((mod) => mod.termino.slice(0, 7) < mes));
       const active = slot.heavy + slot.pred + slot.other + slot.hrd < hp * 0.95;
-      return { weight, modern, active, group: groups.findIndex((group) => group.includes(unit.ug)) };
+      const fleetUnit = unitsByNumber.get(unit.ug);
+      const reliability = modern ? fleetUnit.modern : fleetUnit.original;
+      const severeSigma = modern ? 0.6 : 0.65;
+      const routineSigma = modern ? 0.65 : 1.15;
+      return {
+        weight, modern, active, group: groups.findIndex((group) => group.includes(unit.ug)),
+        lambda: reliability.lambda,
+        severeLambda: reliability.severeLambda,
+        severeMedian: repairLogMedian(reliability.severeMttrHours, severeSigma) ?? Math.log(modern ? 1200 : 1600),
+        severeSigma,
+        routineMedian: repairLogMedian(reliability.mttrHours, routineSigma) ?? Math.log(modern ? 22 : 20),
+        routineSigma,
+        effectivePower: fleetUnit.power * reliability.productivity
+      };
     });
     const groupsActive = groups.map((_, group) => units.some((unit) => unit.group === group && unit.active));
     return { ...plan, units, groupsActive };
@@ -210,6 +224,7 @@ export function runStochasticSuite(input, config, active = PRESETS[0], { n = 100
   const weights = new Map(input.units.map(({ ug, power }) => [ug, power / meanPower]));
   const history = aggregateHistory(input, weights);
   const groups = transformerGroups(input.units, config);
+  const { unitsByNumber, transformers } = resolveFleetReliability(input.units, groups, config);
   const { posteriors, magnitudes } = calibrate(input, history.filter(({ hp }) => hp > 0), config, groups);
   const posteriorsOut = posteriors.map((posterior) => {
     const inverse = posteriorQuantile(posterior);
@@ -222,7 +237,7 @@ export function runStochasticSuite(input, config, active = PRESETS[0], { n = 100
   const normal = normalGenerator(random);
   const [routineMod, routineOld, severeMod, severeOld, lambdaGsu, wetHedf, dryHedf] =
     latinHypercube(posteriors, n, randomGenerator(seed + 1));
-  const plan = futurePlan(input, config, weights, groups);
+  const plan = futurePlan(input, config, weights, groups, unitsByNumber);
   const historicalLock = history.slice(-59);
   const historicalHedp = Math.max(1, sumMonths(history.slice(-60)).hedp / Math.min(60, history.length));
   const historical = history.map((row, t) => {
@@ -254,6 +269,7 @@ export function runStochasticSuite(input, config, active = PRESETS[0], { n = 100
   const reducedSeveres = active.severeReduction ? new Float64Array(severes.length) : null;
   const groupTtrMedian = Math.log(config.gsu_reserva ? 1080 : 8760);
   const groupTtrSigma = config.gsu_reserva ? 0.65 : 0.45;
+  const groupMedians = transformers.map(({ mttrHours }) => repairLogMedian(mttrHours, groupTtrSigma) ?? groupTtrMedian);
   const AR = 0.4;
   // Para AR(1), esta recorrência aplica Cholesky sem materializar a matriz.
   const innovation = Math.sqrt(1 - AR * AR);
@@ -288,9 +304,10 @@ export function runStochasticSuite(input, config, active = PRESETS[0], { n = 100
       const pGsu = -Math.expm1(-lambdaGsu[i] * days);
       for (let group = 0; group < groups.length; group++) {
         const index = i * groups.length + group;
-        const hit = random() < pGsu;
+        const groupLambda = transformers[group].lambda;
+        const hit = random() < (groupLambda === undefined ? pGsu : -Math.expm1(-groupLambda * days));
         const clock = gsuRemaining[index] || (hit && schedule.groupsActive[group]
-          ? Math.exp(groupTtrMedian + groupTtrSigma * normal()) : 0);
+          ? Math.exp(groupMedians[group] + groupTtrSigma * normal()) : 0);
         groupHours[group] = Math.min(hp, clock);
         gsuRemaining[index] = Math.max(0, clock - hp);
       }
@@ -308,20 +325,29 @@ export function runStochasticSuite(input, config, active = PRESETS[0], { n = 100
       let routineO = 0;
       let reducedRoutineO = 0;
       for (let u = 0; u < schedule.units.length; u++) {
-        const { weight, modern, group, active: online } = schedule.units[u];
+        const {
+          weight, modern, group, active: online, lambda, severeLambda,
+          severeMedian, severeSigma, routineMedian, routineSigma
+        } = schedule.units[u];
         const clockIndex = i * input.units.length + u;
         const gsuHours = groupHours[group];
         const available = hp - gsuHours;
         const event = random();
-        const hit = event < (modern ? pSevereMod : pSevereOld);
-        const duration = online && hit
-          ? Math.max(501, Math.exp(Math.log(modern ? 1200 : 1600) + (modern ? 0.6 : 0.65) * normal()))
+        const probabilitySevere = severeLambda === undefined
+          ? (modern ? pSevereMod : pSevereOld) : -Math.expm1(-severeLambda * days);
+        const probabilityReduced = severeLambda === undefined
+          ? pSevereReduced : -Math.expm1(-severeLambda * days * (1 - active.severeReduction));
+        const hit = event < probabilitySevere;
+        const duration = online && hit && severeMedian !== -Infinity
+          ? Math.max(501, Math.exp(severeMedian + severeSigma * normal()))
           : 0;
-        const count = online ? poisson(random(), modern ? lamMod : lamOld, modern ? pZeroMod : pZeroOld) : 0;
-        const routine = count ? Math.exp(Math.log(modern ? 22 : 20) + (modern ? 0.65 : 1.15) * normal()) * count : 0;
+        const routineLambda = lambda === undefined ? (modern ? lamMod : lamOld) : lambda * days;
+        const probabilityZero = lambda === undefined ? (modern ? pZeroMod : pZeroOld) : Math.exp(-routineLambda);
+        const count = online ? poisson(random(), routineLambda, probabilityZero) : 0;
+        const routine = count ? Math.exp(routineMedian + routineSigma * normal()) * count : 0;
         const current = severes[clockIndex] || (available > 100 ? duration : 0);
         const reduced = reducedSeveres
-          ? reducedSeveres[clockIndex] || (available > 100 && (modern || event < pSevereReduced) ? duration : 0)
+          ? reducedSeveres[clockIndex] || (available > 100 && (modern || event < probabilityReduced) ? duration : 0)
           : current;
         severes[clockIndex] = Math.max(0, current - hp);
         if (reducedSeveres) reducedSeveres[clockIndex] = Math.max(0, reduced - hp);
@@ -389,6 +415,10 @@ export function runStochasticSuite(input, config, active = PRESETS[0], { n = 100
   }));
   return {
     idr, ultimo_mes_real: input.lastReal,
+    potencia_equivalente_mw: plan.map(({ units }, index) => ({
+      mes: input.months[index].mes,
+      potencia_mw: total(units.map(({ effectivePower }) => effectivePower))
+    })),
     historico_mensal: historical.filter(({ hp }) => hp > 0).slice(-24),
     historico_anual_forcadas: [...annual.values()],
     janela_historica: history.slice(-60),
