@@ -51,8 +51,6 @@ function unitSortRank(unit: UnitNode): string {
   return `5_${unit.name}`;
 }
 
-const assetNameCollator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
-
 const ENTERPRISE_ORDER: Record<string, number> = {
   CTG_BR: 0,
   CTG_HYDRO: 1,
@@ -155,7 +153,7 @@ export function buildAssetHierarchy(rows: AssetTreeRow[]): EnterpriseNode[] {
           }
         }
         rootEquipments.sort((a, b) =>
-          assetNameCollator.compare(a.name, b.name)
+          a.name.localeCompare(b.name, 'pt-BR', { numeric: true, sensitivity: 'base' })
         );
         units.push({
           unit_id: unit.unit_id,
@@ -165,7 +163,7 @@ export function buildAssetHierarchy(rows: AssetTreeRow[]): EnterpriseNode[] {
         });
       }
       units.sort((a, b) =>
-        assetNameCollator.compare(unitSortRank(a), unitSortRank(b))
+        unitSortRank(a).localeCompare(unitSortRank(b), 'pt-BR', { numeric: true, sensitivity: 'base' })
       );
       plants.push({
         plant_id: plant.plant_id,
@@ -175,7 +173,7 @@ export function buildAssetHierarchy(rows: AssetTreeRow[]): EnterpriseNode[] {
       });
     }
     plants.sort((a, b) =>
-      assetNameCollator.compare(a.plant_id, b.plant_id)
+      a.plant_id.localeCompare(b.plant_id, 'pt-BR', { numeric: true, sensitivity: 'base' })
     );
     finalEntMap.set(ent.enterprise_id, {
       enterprise_id: ent.enterprise_id,
