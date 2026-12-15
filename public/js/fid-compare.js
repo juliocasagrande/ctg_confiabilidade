@@ -4,7 +4,6 @@ import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sideba
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { downloadComparisonChartPng } from './fid-compare-chart-export.mjs';
-import { exportTableToPng } from './table-to-png.mjs?v=20261214-1';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
@@ -390,7 +389,6 @@ function renderKpiTable(slicedItems, baselineItem) {
     : '—';
 
   const visible = slicedItems.filter((x) => x.visible);
-  document.querySelector('#btn-cmp-export-kpi-png').disabled = !visible.length;
   if (!visible.length) {
     tbody.innerHTML = '<tr><td colspan="11" class="sim-empty">Todos os cenários estão ocultos. Clique nos chips acima para exibir.</td></tr>';
     return;
@@ -447,20 +445,20 @@ function renderKpiTable(slicedItems, baselineItem) {
           ${formatDeltaBadge(deltaFid, '', 4)}
         </td>
         <td>
-          ${slice.minFidRes ? `<strong>${fmtNum(slice.minFidRes.fid_bruto, 4)}</strong><br /> <small>${formatMonthBr(slice.minFidRes.mes)}</small>` : '—'}
+          ${slice.minFidRes ? `<strong>${fmtNum(slice.minFidRes.fid_bruto, 4)}</strong><br /><small>${formatMonthBr(slice.minFidRes.mes)}</small>` : '—'}
         </td>
         <td>
           <span class="sim-badge ${slice.riskMonths ? 'sim-badge-danger' : 'sim-badge-ok'}">${slice.riskMonths} / ${slice.rows.length}</span>
         </td>
         <td>${fmtPct(last?.teifa, 2)} / ${fmtPct(last?.teip, 2)}</td>
         <td>
-          <strong>${hrDays}</strong><br /> <small>${hrHours}</small>
+          <strong>${hrDays}</strong><br /><small>${hrHours}</small>
         </td>
         <td>
           <span>${fmtNum(hdpHours, 0)} / ${fmtNum(expHours, 0)} / ${fmtNum(hdfHours, 0)}</span>
         </td>
-        <td data-cmp-png-omit>${sc.isOfficialBaseline ? 'Oficial' : `${sc.eventos.length}`}</td>
-        <td data-cmp-png-omit>${actionsHtml}</td>
+        <td>${sc.isOfficialBaseline ? 'Oficial' : `${sc.eventos.length}`}</td>
+        <td>${actionsHtml}</td>
       </tr>
     `;
   }).join('');
@@ -1165,21 +1163,6 @@ function bindEvents() {
   });
 
   document.querySelector('#btn-cmp-export-csv')?.addEventListener('click', exportComparisonCsv);
-  document.querySelector('#btn-cmp-export-kpi-png')?.addEventListener('click', async () => {
-    try {
-      await exportTableToPng({
-        tableEl: document.querySelector('.cmp-kpi-table'),
-        title: 'Indicadores por Cenário',
-        subtitle: 'Matriz Executiva',
-        badge: document.querySelector('#cmp-window-badge').textContent,
-        omitCellSelector: '[data-cmp-png-omit]',
-        preserveCellStyles: true,
-        filename: 'comparador-indicadores-por-cenario.png'
-      });
-    } catch {
-      showBanner('Não foi possível exportar os indicadores por cenário como PNG.', 'error');
-    }
-  });
   for (const button of document.querySelectorAll('[data-cmp-chart-export]')) {
     button.addEventListener('click', async () => {
       const key = button.dataset.cmpChartExport;

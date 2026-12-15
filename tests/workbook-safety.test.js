@@ -78,39 +78,3 @@ test('referências malformadas não são interpretadas permissivamente pelo cons
     await assert.rejects(validateWorkbookArchive(await zipWith('<worksheet><c r="' + ref + '"/></worksheet>')), e => [400, 413].includes(e.statusCode));
   }
 });
-
-test('metadados customXml do SharePoint/Office e seleção de coluna inteira não bloqueiam a importação', async () => {
-  const ugs = [{ ug: 1 }];
-  const buffer = await buildFidEventsWorkbookBuffer({
-    usina: { usina: 'Teste' },
-    ugs,
-    events: [{ ug: '1', data_inicio: '2026-01-01', data_fim: '2026-01-02', tipo_codigo: 'MPP1', classificacao: 'GUM' }]
-  });
-  const zip = await JSZip.loadAsync(buffer);
-  zip.file(
-    'customXml/item2.xml',
-    '<ct:contentTypeSchema xmlns:ct="http://schemas.microsoft.com/office/2006/metadata/contentType" xmlns:xsd="http://www.w3.org/2001/XMLSchema">'
-    + '<xsd:schema><xsd:element ref="ns2:Data_x0020_de_x0020_Expiracao"/><xsd:attribute ref="pc:EntityName"/></xsd:schema>'
-    + '</ct:contentTypeSchema>'
-  );
-  const sheetPath = 'xl/worksheets/sheet1.xml';
-  const sheetXml = await zip.file(sheetPath).async('string');
-  zip.file(sheetPath, sheetXml.replace('</sheetView>', '<selection activeCell="B1" sqref="B1:B1048576"/></sheetView>'));
-
-  const imported = await parseFidEventsWorkbookBuffer(await zip.generateAsync({ type: 'nodebuffer' }), { ugs });
-  assert.equal(imported.items.length, 1);
-  assert.equal(imported.items[0].ug, '1');
-  assert.equal(imported.items[0].data_inicio, '2026-01-01');
-});
-
-test('customXml continua rejeitando DOCTYPE/XXE e tentativa de embutir worksheet fora de xl/', async () => {
-  for (const xml of [
-    '<!DOCTYPE schema [<!ENTITY a "x">]><schema/>',
-    '<worksheet><row r="1048576"/></worksheet>',
-    '<workbook/>'
-  ]) {
-    const zip = new JSZip();
-    zip.file('customXml/item1.xml', xml);
-    await assert.rejects(validateWorkbookArchive(await zip.generateAsync({ type: 'nodebuffer' })), e => e.statusCode === 400);
-  }
-});

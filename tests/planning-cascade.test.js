@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   getPlanningCascade,
-  aggregateCascadeGroups
+  aggregateCascadeGroups,
+  computeGoalBudgets
 } = require('../backend/repositories/planningCascadeRepository');
 const db = require('../backend/config/database');
 const fidSimulatorRepository = require('../backend/repositories/fidSimulatorRepository');
-const { normalizarEventoSql, agregarManutencoesMensal } = require('../backend/services/onsMaintenanceEngine');
 
 test('aggregateCascadeGroups agrupa por Legenda Gantt somando apenas HDP e HDF sem expurgo no ano', () => {
   const rows = [
@@ -95,7 +95,7 @@ test('aggregateCascadeGroups agrupa por Legenda Gantt somando apenas HDP e HDF s
     }
   ];
 
-  const result = aggregateCascadeGroups(rows.map(normalizarEventoSql), 2026);
+  const result = aggregateCascadeGroups(rows, 2026, 2026);
   assert.equal(result.groups.length, 3);
   assert.equal(result.groups[0].label, 'EMS');
   assert.equal(result.groups[0].hours, 96); // 48h + (72h - 24h expurgo)
@@ -124,45 +124,19 @@ test('aggregateCascadeGroups agrupa por Legenda Gantt somando apenas HDP e HDF s
   assert.equal(result.totalStats.expurgoHours, 264);
 });
 
-test('Cascata usa a precedência ONS e distribui somente as horas que cabem no mês', async () => {
-  const row = (id, unit, legend, type, days, lastDay = '01', expurgo = 0) => normalizarEventoSql({
-    PLAN_ID: id, UHE_ID: 2, UHE: 'Ilha Solteira', UG: `UG-${unit}`,
-    LEGENDA_GRAFICO: legend, TIPO: type, CLASSIFICACAO: expurgo ? 'GIM' : 'GUM',
-    INICIO: '2027-01-01', TERMINO: `2027-01-${lastDay}`, DURACAO_DIAS: days, EXPURGO_HORAS: expurgo
+test('computeGoalBudgets converte metas percentuais do banco em horas anuais da janela 60m', () => {
+  const goals = computeGoalBudgets({
+    goalsPct: { goal120: 95.49, goal100: 95.17, goal80: 94.94 },
+    prior4Indisp: 29802.06,
+    prior4Hp: 701280,
+    targetYearHp: 175200
   });
-  const events = [
-    row(1, 1, 'Modernização', 'MOD', 31, '31', 744),
-    row(2, 1, 'HDF', 'HDF', 0.5),
-    row(3, 2, 'Primeira', 'MPP0', 1),
-    row(4, 2, 'Sobreposta', 'MOD', 1),
-    row(5, 2, 'HDF', 'HDF', 0.5)
-  ];
-  const codCeg = events[0].cod_ceg;
-  const { construirEdicoesPlano } = await import('../public/js/fid-engine.mjs');
-  const dados = {
-    mes_base: '2026-12',
-    horas: [1, 2].map((ug) => ({ cod_ceg: codCeg, data: '2026-12', ug, potencia_ug_mw: 100 })),
-    manutencoes_mensal: agregarManutencoesMensal(events)
-  };
-  const official = construirEdicoesPlano(dados, codCeg, 12);
-  const result = aggregateCascadeGroups(events, 2027, 2027, new Map([[codCeg, official]]));
-  assert.deepEqual(Object.fromEntries(result.groups.map((group) => [group.label, group.hours])), {
-    'Modernização': 0, 'Primeira': 24, 'Sobreposta': 0, 'HDF': 12
-  });
-  assert.equal(result.totalHours, 36);
-});
-
-test('As barras com horas fracionárias fecham com o total exibido', () => {
-  const events = [1, 2, 3].map((unit) => normalizarEventoSql({
-    UHE_ID: 2, UHE: 'Ilha Solteira', UG: `UG-${unit}`,
-    LEGENDA_GRAFICO: `Evento ${unit}`, TIPO: 'HDF', CLASSIFICACAO: 'GUM',
-    INICIO: '2027-01-01', TERMINO: '2027-01-01', DURACAO_DIAS: 0.04 / 24
-  }));
-  const result = aggregateCascadeGroups(events, 2027);
-  assert.deepEqual(result.groups.map((group) => group.hours), [0, 0.1, 0]);
-  assert.deepEqual(result.groups.map((group) => group.hdf), [0, 0.1, 0]);
-  assert.equal(result.totalHdf, 0.1);
-  assert.equal(result.totalHours, 0.1);
+  assert.equal(goals.length, 3);
+  assert.equal(goals[0].key, '120');
+  assert.equal(goals[0].idPct, 95.49);
+  assert.equal(goals[0].hours, 9727.2);
+  assert.equal(goals[1].hours, 12531.9);
+  assert.equal(goals[2].hours, 14547.8);
 });
 
 test('buildCascadeBars monta cascata com apenas uma barra cinza para 5 anos atrás', async () => {
@@ -186,17 +160,17 @@ test('buildCascadeBars monta cascata com apenas uma barra cinza para 5 anos atr�
     leaving: { year: 2021, hours: 6155.5, hdp: 5046.6, hdf: 1108.9 }
   });
 
-  // 2 grupos + 3 metas + 3 deltas + 1 barra cinza saindo = 9 barras (sem barra azul redundante)
+  // 2 grupos + 1 planejado + 3 metas + 3 deltas + 1 barra cinza saindo = 10 barras
   const leavingBars = bars.filter((b) => b.kind === 'leaving');
   assert.equal(leavingBars.length, 1);
   assert.equal(leavingBars[0].name, '2021 (Saindo)');
   assert.equal(leavingBars[0].value, 6155.5);
 
-  // Segundo grupo começa no topo do primeiro e não existe barra planned_total
+  // Segundo grupo começa no topo do primeiro
   assert.equal(bars[0].base, 0);
   assert.equal(bars[1].base, 641.1);
-  assert.equal(bars.some((b) => b.kind === 'planned_total'), false);
-  assert.equal(bars[2].kind, 'goal_delta');
+  assert.equal(bars[2].kind, 'planned_total');
+  assert.equal(bars[2].value, 775.8);
 });
 
 async function buildCascadeForecastFixture(base = '2026-10') {
@@ -247,7 +221,7 @@ async function buildCascadeForecastFixture(base = '2026-10') {
       }
     }
   }
-  const maintenance = [
+  const manutencoes_mensal = [
     { cod_ceg: 'UHE.ILS.001', mes: '2026-11', ug: 1, hdp_programado: 48, hdf_forcado: 0, hedp_programado: 0, hedf_forcado: 0, hrd_expurgado: 0, hdce_expurgado: 0 },
     { cod_ceg: 'UHE.ILS.001', mes: '2027-03', ug: 1, hdp_programado: 240, hdf_forcado: 0, hedp_programado: 0, hedf_forcado: 0, hrd_expurgado: 0, hdce_expurgado: 0 },
     { cod_ceg: 'UHE.ILS.001', mes: '2027-06', ug: 2, hdp_programado: 120, hdf_forcado: 0, hedp_programado: 0, hedf_forcado: 0, hrd_expurgado: 0, hdce_expurgado: 0 },
@@ -255,25 +229,10 @@ async function buildCascadeForecastFixture(base = '2026-10') {
     { cod_ceg: 'UHE.ILS.001', mes: '2028-04', ug: 1, hdp_programado: 300, hdf_forcado: 0, hedp_programado: 0, hedf_forcado: 0, hrd_expurgado: 0, hdce_expurgado: 0 },
     { cod_ceg: 'UHE.JUP.001', mes: '2028-08', ug: 1, hdp_programado: 160, hdf_forcado: 0, hedp_programado: 0, hedf_forcado: 0, hrd_expurgado: 0, hdce_expurgado: 0 }
   ];
-  const manutencoes_eventos = maintenance.map((item, index) => {
-    const plant = usinas.find((usina) => usina.cod_ceg === item.cod_ceg);
-    const date = `${item.mes}-01`;
-    return {
-      ...normalizarEventoSql({
-        PLAN_ID: index + 1, UHE_ID: plant.plantId, UHE: plant.usina, UG: `UG-${item.ug}`,
-        LEGENDA_GRAFICO: 'HDP', CLASSIFICACAO: 'GUM', TIPO: 'MOD',
-        INICIO: date, TERMINO: date, DURACAO_DIAS: item.hdp_programado / 24
-      }),
-      cod_ceg: item.cod_ceg
-    };
-  });
-  return {
-    mes_base: base, sql_conectado: true, usinas, ugs, mensal, horas, manutencoes_eventos,
-    manutencoes_mensal: agregarManutencoesMensal(manutencoes_eventos)
-  };
+  return { mes_base: base, sql_conectado: true, usinas, ugs, mensal, horas, manutencoes_mensal };
 }
 
-test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID', async (t) => {
+test('getPlanningCascade usa metas hardcoded do BD em 2026 e metas calculadas do Forecast em 2027+', async (t) => {
   const dados = await buildCascadeForecastFixture('2026-10');
   const { evaluateAvailabilityTargets, consolidateAvailabilityTargets } = await import('../public/js/fid-plan-model.mjs');
 
@@ -292,12 +251,21 @@ test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID',
           return this;
         },
         async query(statement) {
-          assert.match(statement, /K\.ANO IN \(@twoYearsBack, @prevYear, @year\)/);
-          assert.equal(params.twoYearsBack, params.year - 2);
+          if (statement.includes('COL_LENGTH')) {
+            return { recordset: [{ hasCol: 0 }] };
+          }
           const scopedPlants = [
             { plantId: 1, name: 'Ilha Solteira', acronym: 'ILS', nrUgsOns: 2, powerOns: 340 },
             { plantId: 2, name: 'Jupiá', acronym: 'JUP', nrUgsOns: 1, powerOns: 110 }
           ].filter((p) => !params.plantIds || JSON.parse(params.plantIds).includes(p.plantId));
+          const meta2026 = params.year === 2026
+            ? scopedPlants.map((p) => ({
+              plantId: p.plantId,
+              goal120: p.plantId === 1 ? 0.9549 : 0.9266,
+              goal100: p.plantId === 1 ? 0.9517 : 0.9249,
+              goal80: p.plantId === 1 ? 0.9494 : 0.9234
+            }))
+            : [];
           const onsRows = scopedPlants.flatMap((p) => [2021, 2022, 2023, 2024, 2025].map((ano) => ({
             plantId: p.plantId,
             ano,
@@ -305,15 +273,13 @@ test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID',
             hdf: p.nrUgsOns * 24,
             hp: p.nrUgsOns * 8760
           })));
-          const kpis = scopedPlants.flatMap(({ plantId }) => [
-            { plantId, ano: 2025, idv: plantId === 1 ? 0.92 : 0.97 },
-            { plantId, ano: 2026, idv: 0.6 }
-          ]);
           return {
             recordsets: [
               scopedPlants,
-              kpis,
               [],
+              [],
+              [],
+              meta2026,
               onsRows
             ]
           };
@@ -322,11 +288,11 @@ test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID',
     }
   }));
 
+  // 1. Ano 2026: deve usar metas hardcoded do BD sem chamar o motor do Forecast
   const res2026 = await getPlanningCascade({ year: 2026, plantIds: [1] });
-  assert.equal(fidCalls, 1);
-  assert.equal(res2026.references.twoYearsBackDecIdPct, null);
-  assert.equal(res2026.totalPlannedHours, 48);
-  assert.deepEqual(res2026.goals.map((g) => g.hours), [48, 96, 144]);
+  assert.equal(fidCalls, 0);
+  assert.equal(res2026.goalsSource, 'database');
+  assert.deepEqual(res2026.goals.map((g) => g.idPct), [95.49, 95.17, 94.94]);
   assert.deepEqual(res2026.leavingYears.map((l) => l.year), [2021, 2022, 2023, 2024, 2025]);
   assert.equal(res2026.leavingYears[0].isCurrent, true);
   assert.equal(res2026.leavingYears[1].isCurrent, false);
@@ -334,10 +300,8 @@ test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID',
 
   // 2. Ano 2027 (CTG consolidado): deve usar exatamente as metas calculadas de Desempenho - Forecast
   const res2027 = await getPlanningCascade({ year: 2027 });
-  assert.equal(fidCalls, 2);
-  assert.equal(res2027.references.twoYearsBackDecYear, 2025);
-  assert.equal(res2027.references.twoYearsBackDecIdPct, 93.22);
-  assert.equal(res2027.references.twoYearsBackDecProjected, false);
+  assert.equal(fidCalls, 1);
+  assert.equal(res2027.goalsSource, 'forecast');
 
   const expectedPlants2027 = dados.usinas.map((u) => evaluateAvailabilityTargets(dados, {
     codCeg: u.cod_ceg,
@@ -347,26 +311,18 @@ test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID',
     aplicarExpurgosOfficial: true
   }));
   const expectedCtg2027 = consolidateAvailabilityTargets(expectedPlants2027);
+  const round2 = (v) => Math.round((v * 100 + Number.EPSILON) * 100) / 100;
   assert.deepEqual(
     res2027.goals.map((g) => g.idPct),
-    expectedCtg2027.targets.map((target) => target.monthly[11] * 100)
+    [120, 100, 80].map((lvl) => round2(expectedCtg2027.targets.find((x) => x.level === lvl).monthly[11]))
   );
-  assert.equal(res2027.totalPlannedHours, 540);
-  assert.deepEqual(res2027.goals.map((g) => g.hours), [540, 636, 732]);
-  const { buildCascadeBars } = await import('../public/js/planning-cascade.mjs');
-  const { bars } = buildCascadeBars(res2027);
-  assert.equal(bars.filter((bar) => bar.kind === 'group').at(-1).top, 540);
-  assert.equal(bars.some((bar) => bar.kind === 'planned_total'), false);
-  assert.equal(bars.filter((bar) => bar.kind === 'group').at(-1).top, bars.find((bar) => bar.goalKey === '120').value);
-  assert.deepEqual(bars.filter((bar) => bar.kind === 'goal_delta').map((bar) => bar.value), [96, 96]);
+  assert.ok(res2027.goals[0].hours > 0);
+  assert.ok(res2027.goals[0].hours <= res2027.goals[1].hours);
+  assert.ok(res2027.goals[1].hours <= res2027.goals[2].hours);
 
   // 3. Ano 2028 (usina única): janela de 4 anos anteriores inclui 2027 projetado
   const res2028Ils = await getPlanningCascade({ year: 2028, plantIds: [1] });
-  const { projetarPlanoOficial } = await import('../public/js/fid-engine.mjs');
-  const expectedDec2026 = projetarPlanoOficial(dados, 'UHE.ILS.001', 2).resultados.at(-1).id_verificado;
-  assert.equal(res2028Ils.references.twoYearsBackDecYear, 2026);
-  assert.equal(res2028Ils.references.twoYearsBackDecIdPct, Math.round(expectedDec2026 * 10000) / 100);
-  assert.equal(res2028Ils.references.twoYearsBackDecProjected, true);
+  assert.equal(res2028Ils.goalsSource, 'forecast');
   const expectedIls2028 = evaluateAvailabilityTargets(dados, {
     codCeg: 'UHE.ILS.001',
     year: 2028,
@@ -376,38 +332,15 @@ test('getPlanningCascade usa as mesmas metas anuais do Forecast, em horas e ID',
   });
   assert.deepEqual(
     res2028Ils.goals.map((g) => g.idPct),
-    expectedIls2028.targets.map((target) => target.monthly[11] * 100)
+    [120, 100, 80].map((lvl) => round2(expectedIls2028.targets.find((x) => x.level === lvl).monthly[11]))
   );
-  assert.equal(res2028Ils.totalPlannedHours, 300);
-  assert.deepEqual(res2028Ils.goals.map((g) => g.hours), [300, 348, 396]);
+  // 2028 ILS tem 300h planejadas (HDP); orçamento da Goal 120% deve ficar próximo de 300h
+  assert.ok(res2028Ils.goals[0].hours > 250 && res2028Ils.goals[0].hours < 400);
+  assert.ok(res2028Ils.goals[0].hours < res2028Ils.goals[1].hours);
+  assert.ok(res2028Ils.goals[1].hours < res2028Ils.goals[2].hours);
   // 2028: anos saindo devem incluir 2023..2027 (incluindo 2027 projetado = 360h em ILS)
   assert.deepEqual(res2028Ils.leavingYears.map((l) => l.year), [2023, 2024, 2025, 2026, 2027]);
   assert.equal(res2028Ils.leavingYears.find((l) => l.year === 2027).hours, 360);
-
-  const range = await getPlanningCascade({ year: 2027, endYear: 2028, plantIds: [1] });
-  assert.equal(range.totalPlannedHours, 660);
-  assert.deepEqual(range.goals.map((g) => g.hours), [360, 408, 456]);
-});
-
-test('Cascata exibe dezembro do ano-2 após os dois cards de referência', async () => {
-  const { createPlanningCascadeController } = await import('../public/js/planning-cascade.mjs');
-  const badgesEl = {};
-  const controller = createPlanningCascadeController({ badgesEl });
-  controller.render({
-    year: 2028,
-    references: {
-      onsRefPct: 94.76,
-      prevDecYear: 2027,
-      prevDecIdPct: 98.22,
-      twoYearsBackDecYear: 2026,
-      twoYearsBackDecIdPct: 98.05,
-      twoYearsBackDecProjected: true
-    }
-  });
-  assert.deepEqual([...badgesEl.innerHTML.matchAll(/cascade-ref-label">([^<]+)</g)].map((match) => match[1]),
-    ['ONS Ref.', 'Dez/27', 'Dez/26']);
-  assert.match(badgesEl.innerHTML, /dezembro de 2026 · projeção do Plano Oficial/);
-  assert.match(badgesEl.innerHTML, />98,05%</);
 });
 
 test('computeGoalCallouts posiciona badges das metas acima dos rótulos sem sobreposição', async () => {

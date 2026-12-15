@@ -25,7 +25,7 @@ import {
   formatPartialScheduleBadge,
   validatePartialSchedule
 } from './partial-schedule.mjs?v=20261209-1';
-import { createPlanningCascadeController } from './planning-cascade.mjs?v=20261214-5';
+import { createPlanningCascadeController } from './planning-cascade.mjs?v=20261210-9';
 
 const currentYear = new Date().getFullYear();
 
@@ -1898,6 +1898,7 @@ function bindInteractions() {
     titleEl: document.querySelector('#cascade-title'),
     subtitleEl: document.querySelector('#cascade-subtitle'),
     badgesEl: document.querySelector('#cascade-ref-badges'),
+    goalsLegendEl: document.querySelector('#cascade-legend-goals-label'),
     statusEl: document.querySelector('#cascade-status'),
     downloadBtnEl: document.querySelector('#cascade-download-button')
   });

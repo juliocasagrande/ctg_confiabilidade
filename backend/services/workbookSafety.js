@@ -22,7 +22,7 @@ function validateReference(value) {
       || Number(range[2]) > LIMITS.rows || Number(range[4] || range[2]) > LIMITS.rows) throw tooLarge();
   }
 }
-function validateXml(buffer, counts, isSpreadsheetPart = true) {
+function validateXml(buffer, counts) {
   const parser = new SaxesParser();
   let deferredValidation = false;
   let deferredRangesFound = false;
@@ -42,10 +42,6 @@ function validateXml(buffer, counts, isSpreadsheetPart = true) {
     if (++counts.nodes > LIMITS.nodes) throw tooLarge();
     if (rangeText !== null) throw invalid();
     const tag = node.name.split(':').pop();
-    if (!isSpreadsheetPart) {
-      if (tag === 'worksheet' || tag === 'workbook') throw invalid();
-      return;
-    }
     const attrs = node.attributes;
     // Nomes de filtros e impressão são removidos antes da leitura pelo ExcelJS.
     if (tag === 'sheet' && ++counts.sheets > LIMITS.sheets) throw tooLarge();
@@ -55,9 +51,7 @@ function validateXml(buffer, counts, isSpreadsheetPart = true) {
     if (tag === 'col') {
       for (const key of ['min', 'max']) if (attrs[key] && (!/^[1-9]\d*$/.test(attrs[key]) || Number(attrs[key]) > LIMITS.columns)) throw tooLarge();
     }
-    if (tag !== 'selection') {
-      for (const key of ['ref', 'sqref']) if (attrs[key]) validateReference(attrs[key]);
-    }
+    for (const key of ['ref', 'sqref']) if (attrs[key]) validateReference(attrs[key]);
     if (tag === 'mergeCell') validateRanges(attrs.ref || '');
     if (tag === 'dataValidation') {
       if (deferredValidation) throw invalid();
@@ -143,7 +137,7 @@ async function validateWorkbookArchive(buffer) {
     if (data.length > remaining) throw tooLarge();
     if (data.length !== declared) throw invalid();
     counts.expanded += data.length;
-    if (/\.(xml|rels)$/i.test(name)) validateXml(data, counts, /^xl\//i.test(name) && !/\.rels$/i.test(name));
+    if (/\.(xml|rels)$/i.test(name)) validateXml(data, counts);
     pos = next;
   }
   if (pos !== end) throw invalid();

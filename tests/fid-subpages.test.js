@@ -1417,9 +1417,9 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const uiVersion = '20261210-1';
   const ganttDragVersion = '20261210-1';
   const planningControlsVersion = '20261208-5';
-  const planningScriptVersion = '20261214-4';
-  const scenarioPlanningVersion = '20261214-1';
-  const planningVersion = '20261214-1';
+  const planningScriptVersion = '20261214-1';
+  const scenarioPlanningVersion = planningScriptVersion;
+  const planningVersion = '20261210-sidebar';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);
   assert.equal(planningJs.includes(`./gantt-controls.mjs?v=${planningControlsVersion}`), true);
@@ -2001,18 +2001,4 @@ test('Gantt colors for MPAIE and CORR match specification and default type filte
     if (prevDocument === undefined) delete global.document;
     else global.document = prevDocument;
   }
-});
-
-test('fid-simulator-render formata meses, datas, percentuais e limites sem dependências ausentes', async () => {
-  const render = await import('../public/js/fid-simulator-render.mjs');
-  assert.equal(render.fmtMes('2026-11'), '11/2026');
-  assert.equal(render.fmtMes('2026-11-01'), '11/2026');
-  assert.equal(render.fmtMes(''), '—');
-  assert.equal(render.fmtDia('2026-12-14'), '14/12/2026');
-  assert.equal(render.fmtPct(0.945839, 3), '94,584%');
-  assert.equal(render.fmtNum(1.0025, 4), '1,0025');
-  assert.equal(render.escapeHtml('<script>"x"</script>'), '&lt;script&gt;&quot;x&quot;&lt;/script&gt;');
-  const lim = render.limitesEixoYComRef(95, 2, 2, 100);
-  assert.equal(lim.min({ min: 96 }), 93);
-  assert.equal(lim.max({ max: 96 }), 97);
 });

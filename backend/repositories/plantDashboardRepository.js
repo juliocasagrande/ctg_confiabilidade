@@ -3,7 +3,6 @@ const {
   formatYm,
   getOfficialMonthlyKpis,
   getOfficialPlantMetric,
-  getOfficialAvailabilityGoals,
   computeOfficialWeightedMetric
 } = require('../services/officialKpiService');
 
@@ -387,11 +386,9 @@ async function getPlantDashboard(plant, referenceDate = null) {
       const ym = formatYm(dt.getUTCFullYear(), dt.getUTCMonth() + 1);
       const plantMetric = getOfficialPlantMetric(official, plant.id, ym);
       const companyMetric = computeOfficialWeightedMetric(official, onsPlants, ym, 'id_verificado');
-      const goals = getOfficialAvailabilityGoals(official, [plant.id], dt.getUTCFullYear());
       return {
         ...row,
         plantValue: plantMetric?.id_verificado != null ? plantMetric.id_verificado * 100 : row.plantValue,
-        targetValue: goals ? goals.find((goal) => goal.level === 100)?.id : row.targetValue,
         companyValue: companyMetric != null ? companyMetric * 100 : row.companyValue
       };
     });

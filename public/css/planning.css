@@ -1905,13 +1905,13 @@ html[data-theme] .planning-dialog .select-field-pastel select:focus {
 @media (max-width: 900px) {
   .cascade-ref-stack {
     position: static;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 112px));
+    flex-direction: row;
+    flex-wrap: wrap;
     margin-bottom: 8px;
   }
 
   .cascade-ref-box {
-    min-width: 0;
+    min-width: 112px;
     padding: 6px 10px;
   }
 }
