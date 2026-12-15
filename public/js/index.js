@@ -556,7 +556,7 @@ function renderAnnualKpiChart(
       type: "value",
       min: scaleMin,
       max: scaleMax,
-      ...(isFid ? { splitNumber: 5 } : { interval: 1 }),
+      ...(isFid || (scaleMax - scaleMin) > 15 ? { splitNumber: 5 } : { interval: 1 }),
       axisLabel: {
         color: theme.text,
         formatter: isFid ? formatValue : "{value}%",

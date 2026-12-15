@@ -99,12 +99,92 @@ function applyOfficialTeifaTeipRows(rows, official, officialKpi) {
   });
 }
 
+const ANNUAL_FALLBACK_SQL = `
+  WITH PLANTS AS (
+    SELECT
+      U.ORDEM AS sortOrder,
+      U.UP_COD AS id,
+      U.NOME AS name,
+      U.SIGLA AS acronym,
+      YEAR(GETDATE()) AS year,
+      CAST(M.[ID GOAL 80%] AS float) AS goal80,
+      CAST(M.[ID GOAL 100%] AS float) AS goal100,
+      CAST(M.[ID GOAL 120%] AS float) AS goal120,
+      CAST(M.[FID GOAL 80%] AS float) AS fidGoal80,
+      CAST(M.[FID GOAL 100%] AS float) AS fidGoal100,
+      CAST(M.[FID GOAL 120%] AS float) AS fidGoal120,
+      LTRIM(RTRIM(U.POLO_NOME)) AS complexName,
+      COALESCE(U.POTENCIA_ONS, U.POTENCIA, 0) AS weight,
+      CAST(U.POTENCIA_ONS AS float) AS onsWeight
+    FROM dbo.ENG_UHES AS U
+    INNER JOIN dbo.PERF_METAS_CTG AS M
+      ON M.UHE_ID = U.UP_COD AND M.ANO = YEAR(GETDATE())
+    WHERE U.ATIVO = 1
+  ),
+  POT AS (
+    SELECT SUM(weight) AS totalWeight FROM PLANTS
+  )
+  SELECT * FROM PLANTS
+  UNION ALL
+  SELECT
+    13 AS sortOrder,
+    0 AS id,
+    'CTG Brasil' AS name,
+    'CTG' AS acronym,
+    YEAR(GETDATE()) AS year,
+    SUM(goal80 * weight) / NULLIF(MAX(POT.totalWeight), 0) AS goal80,
+    SUM(goal100 * weight) / NULLIF(MAX(POT.totalWeight), 0) AS goal100,
+    SUM(goal120 * weight) / NULLIF(MAX(POT.totalWeight), 0) AS goal120,
+    SUM(fidGoal80 * weight) / NULLIF(MAX(POT.totalWeight), 0) AS fidGoal80,
+    SUM(fidGoal100 * weight) / NULLIF(MAX(POT.totalWeight), 0) AS fidGoal100,
+    SUM(fidGoal120 * weight) / NULLIF(MAX(POT.totalWeight), 0) AS fidGoal120,
+    NULL AS complexName,
+    MAX(POT.totalWeight) AS weight,
+    MAX(POT.totalWeight) AS onsWeight
+  FROM PLANTS
+  CROSS JOIN POT
+  HAVING COUNT(*) > 0
+  ORDER BY
+    CASE WHEN id = 0 OR UPPER(LTRIM(RTRIM(acronym))) = 'CTG' THEN 1 ELSE 0 END,
+    sortOrder,
+    name
+`;
+
+let lastValidAnnualSnapshot = { year: null, rows: null };
+
+function isCompleteAnnualSnapshot(rows) {
+  if (!Array.isArray(rows) || rows.length < 2) return false;
+  const hasCtg = rows.some(isCtgRow);
+  const plantCount = rows.filter((row) => !isCtgRow(row) && Number(row.id) > 0).length;
+  return hasCtg && plantCount >= 2;
+}
+
 async function getCachedAnnualRows() {
   const pool = await getPool();
   const { executiveCache } = require('../services/readCache');
   return executiveCache.get('performance:annual-rows', async () => {
     const result = await pool.request().query(ANNUAL_PROJECTION_SQL);
-    return result.recordset;
+    const rows = Array.isArray(result.recordset) ? result.recordset : [];
+    const currentYear = Number(rows[0]?.year) || new Date().getFullYear();
+
+    // Protege contra janelas transitórias de DELETE + INSERT externo em PERF_KPI_PARAMETROS.
+    const prev = lastValidAnnualSnapshot.year === currentYear ? lastValidAnnualSnapshot.rows : null;
+    if (isCompleteAnnualSnapshot(rows) && (!prev || rows.length >= prev.length)) {
+      lastValidAnnualSnapshot = { year: currentYear, rows };
+      return rows;
+    }
+    if (prev && prev.length) {
+      return prev;
+    }
+    try {
+      const fallback = await pool.request().query(ANNUAL_FALLBACK_SQL);
+      if (Array.isArray(fallback.recordset) && fallback.recordset.length) {
+        return fallback.recordset;
+      }
+    } catch {
+      // Se o fallback também falhar, devolve o retorno original sem derrubar a rota.
+    }
+    return rows;
   });
 }
 

@@ -11,7 +11,7 @@ import {
   evaluatePlanPlant,
   evaluateAvailabilityTargets,
   consolidateAvailabilityTargets
-} from './fid-plan-model.mjs?v=20261210-2';
+} from './fid-plan-model.mjs?v=20261215-1';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const goals = ['80%', '100%', '120%'];
@@ -1130,6 +1130,55 @@ function renderChartTaxas(activeEvals, p, mob) {
   }, true);
 }
 
+function resolveFixedAnnualGoalsForTargets(selectedEntries) {
+  if (!lastForecastData) return null;
+  if (Number(lastForecastData.year) !== Number(chartState.selectedYear)) return null;
+  if (Number(chartState.selectedYear) > Number(lastForecastData.currentYear)) return null;
+
+  const toFraction = (val) => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n > 1.5 ? n / 100 : n;
+  };
+
+  if (!chartState.chartPlantCegs && selectedEntries.length > 1) {
+    const ctgRow = (lastForecastData.ctg || []).find((r) => r.KPI === 'ID');
+    if (ctgRow) {
+      const g120 = toFraction(ctgRow['120%']);
+      const g100 = toFraction(ctgRow['100%']);
+      const g80 = toFraction(ctgRow['80%']);
+      if (g120 != null && g100 != null && g80 != null) return { 120: g120, 100: g100, 80: g80 };
+    }
+  }
+
+  const idRows = lastForecastData.id || [];
+  const sums = { 120: 0, 100: 0, 80: 0 };
+  const weights = { 120: 0, 100: 0, 80: 0 };
+  for (const entry of selectedEntries) {
+    const match = idRows.find((r) => (
+      (entry.plantId != null && Number(r.UHE_ID) === Number(entry.plantId))
+      || (entry.sigla && String(r.UHE_SIGLA || '').trim().toUpperCase() === String(entry.sigla).trim().toUpperCase())
+    ));
+    if (!match) continue;
+    const w = Number(entry.weight) > 0 ? Number(entry.weight) : 1;
+    for (const lvl of [120, 100, 80]) {
+      const f = toFraction(match[`${lvl}%`]);
+      if (f != null) {
+        sums[lvl] += f * w;
+        weights[lvl] += w;
+      }
+    }
+  }
+  if (weights[120] > 0 && weights[100] > 0 && weights[80] > 0) {
+    return {
+      120: sums[120] / weights[120],
+      100: sums[100] / weights[100],
+      80: sums[80] / weights[80]
+    };
+  }
+  return null;
+}
+
 function renderChartAvailabilityTargets(evals, p, mob) {
   const rows = getAvailabilityTargets();
   const cegs = new Set(evals.map((ev) => ev.cod_ceg));
@@ -1150,19 +1199,57 @@ function renderChartAvailabilityTargets(evals, p, mob) {
     return;
   }
 
-  const colors = [p.green, p.blue, p.amber];
+  const actualColor = p.dark ? '#f8fafc' : '#0f3d6e';
+  const targetColors = [p.green, p.blue, p.amber];
+  const bandGreen = p.dark ? 'rgba(143, 211, 176, 0.14)' : 'rgba(22, 163, 74, 0.12)';
+  const bandAmber = p.dark ? 'rgba(242, 190, 134, 0.14)' : 'rgba(245, 158, 11, 0.12)';
   const targetMonths = annual ? row.decembers.filter((mes) => isWithinChartHorizon({ mes })) : row.months;
   const categories = targetMonths.map(fmtMesLabel);
-  const series = row.targets.map(({ level, annual: decemberValues, monthly }, index) => ({
+  const baseYm = String(chartState.dados?.mes_base || '').slice(0, 7);
+
+  // Trajetória do ID atual (realizado) + projeção do plano oficial
+  const actualIdValues = annual
+    ? row.targets[0].annual.slice(0, targetMonths.length)
+    : row.targets[0].monthly;
+
+  // No ano atual (ou <= ano atual) no modo mensal, usa as metas fixas do banco em bandas horizontais
+  const fixedGoals = !annual ? resolveFixedAnnualGoalsForTargets(selected) : null;
+  const useFixedBands = Boolean(fixedGoals);
+
+  const metaDataByLevel = {};
+  for (const { level, annual: decemberValues, monthly } of row.targets) {
+    metaDataByLevel[level] = useFixedBands
+      ? Array(categories.length).fill(fixedGoals[level])
+      : (annual ? decemberValues.slice(0, targetMonths.length) : monthly);
+  }
+
+  const allValues = [
+    ...actualIdValues,
+    ...metaDataByLevel[120],
+    ...metaDataByLevel[100],
+    ...metaDataByLevel[80]
+  ].filter(Number.isFinite);
+  const rawMin = allValues.length ? Math.min(...allValues) : 0.9;
+  const rawMax = allValues.length ? Math.max(...allValues) : 1;
+  const span = Math.max(rawMax - rawMin, 0.001);
+  const yMin = Math.max(0, rawMin - span * 0.14);
+  const yMax = Math.min(1, rawMax + span * 0.14);
+
+  const metaSeries = row.targets.map(({ level }, index) => ({
     name: `Meta ${level}%`,
     type: 'line',
-    smooth: 0.2,
+    smooth: useFixedBands ? false : 0.2,
     smoothMonotone: 'x',
-    symbol: ['circle', 'diamond', 'triangle'][index],
-    symbolSize: [8, 7, 6][index],
-    lineStyle: { width: 2.5, type: ['dotted', 'dashed', 'dotted'][index] },
+    symbol: useFixedBands ? 'none' : ['circle', 'diamond', 'triangle'][index],
+    symbolSize: [7, 6, 5][index],
+    itemStyle: { color: targetColors[index] },
+    lineStyle: {
+      width: useFixedBands ? 2 : 2.2,
+      type: useFixedBands ? ['dashed', 'dashed', 'dotted'][index] : ['dotted', 'dashed', 'dotted'][index],
+      color: targetColors[index]
+    },
     label: {
-      show: chartState.targetsChartLabels,
+      show: !useFixedBands && chartState.targetsChartLabels,
       position: ['top', 'left', 'bottom'][index],
       distance: 6,
       fontSize: 11,
@@ -1173,28 +1260,172 @@ function renderChartAvailabilityTargets(evals, p, mob) {
       formatter: ({ value }) => Number.isFinite(value) ? fmtPct(value) : ''
     },
     labelLayout: { hideOverlap: true },
-    data: annual ? decemberValues.slice(0, targetMonths.length) : monthly
+    z: 5,
+    data: metaDataByLevel[level]
   }));
 
+  const actualSeries = {
+    name: 'ID Atual / Projeção',
+    type: 'line',
+    smooth: 0.2,
+    smoothMonotone: 'x',
+    symbol: 'circle',
+    symbolSize: 7,
+    itemStyle: { color: actualColor, borderColor: p.bg, borderWidth: 1.5 },
+    lineStyle: { width: 3, type: 'solid', color: actualColor },
+    label: {
+      show: chartState.targetsChartLabels,
+      position: 'top',
+      distance: 8,
+      fontSize: 11,
+      fontWeight: 700,
+      color: p.labelDark,
+      textBorderColor: p.bg,
+      textBorderWidth: 2.5,
+      formatter: ({ value }) => Number.isFinite(value) ? fmtPct(value) : ''
+    },
+    labelLayout: { hideOverlap: true },
+    z: 10,
+    data: actualIdValues,
+    ...(useFixedBands
+      ? {
+        markArea: {
+          silent: true,
+          data: [
+            [
+              {
+                yAxis: fixedGoals[100],
+                itemStyle: { color: bandGreen },
+                label: {
+                  show: true,
+                  position: 'insideTopRight',
+                  color: p.dark ? '#8fd3b0' : '#15803d',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  distance: 6,
+                  formatter: 'Faixa 100%–120%'
+                }
+              },
+              { yAxis: fixedGoals[120] }
+            ],
+            [
+              {
+                yAxis: fixedGoals[80],
+                itemStyle: { color: bandAmber },
+                label: {
+                  show: true,
+                  position: 'insideBottomRight',
+                  color: p.dark ? '#f2be86' : '#b45309',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  distance: 6,
+                  formatter: 'Faixa 80%–100%'
+                }
+              },
+              { yAxis: fixedGoals[100] }
+            ]
+          ]
+        }
+      }
+      : {})
+  };
+
+  // Bandas sombreadas entre Meta 80% -> 100% -> 120% também no modo futuro/anual
+  const bandHelperSeries = !useFixedBands
+    ? [
+      {
+        name: '__band_base__',
+        type: 'line',
+        stack: 'meta-band',
+        silent: true,
+        symbol: 'none',
+        smooth: 0.2,
+        smoothMonotone: 'x',
+        lineStyle: { width: 0 },
+        areaStyle: { color: 'transparent' },
+        tooltip: { show: false },
+        z: 1,
+        data: metaDataByLevel[80]
+      },
+      {
+        name: '__band_80_100__',
+        type: 'line',
+        stack: 'meta-band',
+        silent: true,
+        symbol: 'none',
+        smooth: 0.2,
+        smoothMonotone: 'x',
+        lineStyle: { width: 0 },
+        areaStyle: { color: bandAmber },
+        tooltip: { show: false },
+        z: 1,
+        data: metaDataByLevel[100].map((v, i) => (
+          Number.isFinite(v) && Number.isFinite(metaDataByLevel[80][i])
+            ? Math.max(0, v - metaDataByLevel[80][i])
+            : null
+        ))
+      },
+      {
+        name: '__band_100_120__',
+        type: 'line',
+        stack: 'meta-band',
+        silent: true,
+        symbol: 'none',
+        smooth: 0.2,
+        smoothMonotone: 'x',
+        lineStyle: { width: 0 },
+        areaStyle: { color: bandGreen },
+        tooltip: { show: false },
+        z: 1,
+        data: metaDataByLevel[120].map((v, i) => (
+          Number.isFinite(v) && Number.isFinite(metaDataByLevel[100][i])
+            ? Math.max(0, v - metaDataByLevel[100][i])
+            : null
+        ))
+      }
+    ]
+    : [];
+
+  const series = [...bandHelperSeries, ...metaSeries, actualSeries];
+
   chartState.chartFid1.setOption({
-    color: colors,
     tooltip: {
       ...tooltipChrome({ trigger: 'axis', appendToBody: !mob, confine: mob, isDark: p.dark }),
       formatter: (items) => {
-        if (!items?.length) return '';
+        const visible = (items || []).filter((item) => !String(item.seriesName || '').startsWith('__band_'));
+        if (!visible.length) return '';
+        const idx = visible[0].dataIndex;
+        const ym = targetMonths[idx] || '';
+        const isActual = baseYm && ym && ym <= baseYm;
         return renderTooltipCard({
-          title: items[0].axisValueLabel,
+          title: visible[0].axisValueLabel,
           subtitle: row.name,
-          rows: items.map((item) => ({
-            label: `${item.seriesName} · ${TARGET_RULE_LABELS[row.targets[item.seriesIndex].level]}`,
-            value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
-            color: item.color
-          })),
+          rows: visible.map((item) => {
+            if (item.seriesName === 'ID Atual / Projeção') {
+              const tag = isActual ? 'Realizado' : 'Projeção';
+              return {
+                label: `ID (${tag})`,
+                value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
+                color: actualColor
+              };
+            }
+            const level = Number.parseInt(String(item.seriesName).replace(/\D+/g, ''), 10);
+            const ruleLabel = useFixedBands ? 'Meta fixa anual' : (TARGET_RULE_LABELS[level] || '');
+            return {
+              label: ruleLabel ? `${item.seriesName} · ${ruleLabel}` : item.seriesName,
+              value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
+              color: item.color
+            };
+          }),
           isDark: p.dark
         });
       }
     },
-    legend: { top: 4, textStyle: { color: p.legendText, fontSize: 12 } },
+    legend: {
+      top: 4,
+      data: ['ID Atual / Projeção', 'Meta 120%', 'Meta 100%', 'Meta 80%'],
+      textStyle: { color: p.legendText, fontSize: 12 }
+    },
     toolbox: buildPlanToolbox(p, mob),
     grid: { top: 52, left: 64, right: 28, bottom: 40 },
     xAxis: {
@@ -1205,7 +1436,8 @@ function renderChartAvailabilityTargets(evals, p, mob) {
     },
     yAxis: {
       type: 'value',
-      scale: true,
+      min: yMin,
+      max: yMax,
       name: 'ID (%)',
       nameTextStyle: { color: p.text, fontSize: 11 },
       axisLabel: { color: p.text, fontSize: 11, formatter: (value) => fmtPct(value) },

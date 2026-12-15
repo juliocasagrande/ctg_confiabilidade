@@ -15,7 +15,7 @@ import {
   getPlantsByPolo,
   evaluatePlanPlant,
   buildHorimetroRows
-} from './fid-plan-model.mjs?v=20261210-2';
+} from './fid-plan-model.mjs?v=20261215-1';
 
 const projectionEndYear = 2036;
 

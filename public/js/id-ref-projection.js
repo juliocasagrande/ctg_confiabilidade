@@ -10,7 +10,7 @@ import {
   calcularProjecao2028,
   resolverSinUsinasNoMes
 } from './fid-engine.mjs?v=20261210-2';
-import { computeHistoricalWindowMetrics } from './fid-plan-model.mjs?v=20261210-2';
+import { computeHistoricalWindowMetrics } from './fid-plan-model.mjs?v=20261215-1';
 
 const CEG_JUPIA = 'UHE.PH.SP.001282-3.01';
 const POLOS_ORDEM = ['Polo Chavantes', 'Polo Capivara', 'Polo Jupiá', 'Polo Ilha Solteira'];

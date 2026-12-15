@@ -160,17 +160,19 @@ test('buildCascadeBars monta cascata com apenas uma barra cinza para 5 anos atr�
     leaving: { year: 2021, hours: 6155.5, hdp: 5046.6, hdf: 1108.9 }
   });
 
-  // 2 grupos + 1 planejado + 3 metas + 3 deltas + 1 barra cinza saindo = 10 barras
+  // 2 grupos + 3 metas + 3 deltas + 1 barra cinza saindo = 9 barras (sem barra redundante de planejado)
   const leavingBars = bars.filter((b) => b.kind === 'leaving');
   assert.equal(leavingBars.length, 1);
   assert.equal(leavingBars[0].name, '2021 (Saindo)');
   assert.equal(leavingBars[0].value, 6155.5);
 
-  // Segundo grupo começa no topo do primeiro
+  // Segundo grupo começa no topo do primeiro e conecta direto na margem para a primeira meta
   assert.equal(bars[0].base, 0);
   assert.equal(bars[1].base, 641.1);
-  assert.equal(bars[2].kind, 'planned_total');
-  assert.equal(bars[2].value, 775.8);
+  assert.equal(bars[1].top, 775.8);
+  assert.equal(bars.some((b) => b.kind === 'planned_total'), false);
+  assert.equal(bars[2].kind, 'goal_delta');
+  assert.equal(bars[2].base, 775.8);
 });
 
 async function buildCascadeForecastFixture(base = '2026-10') {

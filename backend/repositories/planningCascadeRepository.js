@@ -77,46 +77,79 @@ function weightedAverage(rows, valueFn, weightFn) {
   return fallbackCount > 0 ? fallbackSum / fallbackCount : null;
 }
 
+/** Distribui o total oficial de cada UG, mês e campo pelos eventos aceitos pelo motor ONS. */
+function collectEventHours(events, year, endYear, officialByCeg) {
+  const bySlotAndField = new Map();
+  agregarManutencoesMensal(events, {
+    onHours(event, month, field, hours) {
+      const monthYear = Number(month.slice(0, 4));
+      if (monthYear < year || monthYear > endYear) return;
+      const slotKey = `${month.slice(0, 7)}|${event.numero_ug}`;
+      const officialHours = officialByCeg?.get(event.cod_ceg)?.[slotKey]?.[field.toUpperCase()];
+      if (officialByCeg && !officialHours) return;
+
+      const key = `${event.cod_ceg}|${event.usina}|${slotKey}|${field}`;
+      if (!bySlotAndField.has(key)) {
+        const category = field === 'hrd' || field === 'hdce' ? 'expurgo' : field.endsWith('df') ? 'hdf' : 'hdp';
+        bySlotAndField.set(key, { category, officialHours, total: 0, byEvent: new Map() });
+      }
+      const bucket = bySlotAndField.get(key);
+      bucket.total += hours;
+      bucket.byEvent.set(event, (bucket.byEvent.get(event) || 0) + hours);
+    }
+  });
+
+  const eventHours = new Map();
+  for (const { category, officialHours, total, byEvent } of bySlotAndField.values()) {
+    const totalMicros = Math.round((officialHours ?? total) * 1e6);
+    let accumulated = 0;
+    let previousMicros = 0;
+    for (const [event, hours] of byEvent) {
+      if (!eventHours.has(event)) eventHours.set(event, { hdp: 0, hdf: 0, expurgo: 0 });
+      accumulated += hours;
+      const micros = Math.round(accumulated / total * totalMicros);
+      eventHours.get(event)[category] += (micros - previousMicros) / 1e6;
+      previousMicros = micros;
+    }
+  }
+  return eventHours;
+}
+
 /**
  * Agrupa eventos do planejamento por `Legenda Gantt` (LEGENDA_GRAFICO),
- * somando exclusivamente as horas que impactam o ID (HDP, HDF, HEDP e HEDF sem expurgo)
- * dentro do intervalo de anos selecionado [year, endYear].
+ * somando exclusivamente as horas aceitas pelo motor ONS (HDP, HDF, HEDP e HEDF sem expurgo,
+ * com resolução de sobreposições por UG/dia e teto 24h/dia) dentro de [year, endYear].
  */
-function aggregateCascadeGroups(rows, year, endYear = year) {
+function aggregateCascadeGroups(rowsOrEvents, year, endYear = year, officialByCeg = null) {
+  const events = (rowsOrEvents || []).map((item) => (
+    item && Object.prototype.hasOwnProperty.call(item, 'ativa_no_plano')
+      ? item
+      : normalizarEventoSql(item)
+  ));
+  const eventHours = collectEventHours(events, year, endYear, officialByCeg);
+  const start = `${year}-01-01`;
+  const end = `${endYear + 1}-01-01`;
   const groups = new Map();
-  let orderCounter = 0;
   const allUnits = new Set();
   const allPlants = new Set();
   let totalEventCount = 0;
   let totalMaxEventHours = 0;
   let totalExpurgo = 0;
 
-  for (const row of (rows || [])) {
-    const ev = normalizarEventoSql(row);
+  for (const ev of events) {
     if (!ev.ativa_no_plano) continue;
+    if (ev.data_inicio && ev.data_fim && (ev.data_inicio >= end || ev.data_fim < start)) continue;
 
-    const monthly = agregarManutencoesMensal([ev]);
-    let hdp = 0;
-    let hdf = 0;
-    let expurgo = 0;
-    for (const m of monthly) {
-      const mYear = Number(String(m.mes || '').slice(0, 4));
-      if (mYear >= year && mYear <= endYear) {
-        hdp += (Number(m.hdp_programado) || 0) + (Number(m.hedp_programado) || 0);
-        hdf += (Number(m.hdf_forcado) || 0) + (Number(m.hedf_forcado) || 0);
-        expurgo += (Number(m.hrd_expurgado) || 0) + (Number(m.hdce_expurgado) || 0);
-      }
-    }
-
+    const { hdp = 0, hdf = 0, expurgo = 0 } = eventHours.get(ev) || {};
     const total = hdp + hdf;
-    const rawLegend = String(row.LEGENDA_GRAFICO ?? row.legend ?? '').trim();
+    const rawLegend = String(ev.legenda_grafico ?? '').trim();
     const isUnnamed = !rawLegend;
     if (isUnnamed && total <= 1e-6) continue;
 
     const label = rawLegend || 'Sem legenda';
     const isForcedOnly = ev.campo_impacto === 'HDF' || ev.campo_impacto === 'HEDF' || ev.tipo_manut === 'HDF';
-    const unitKey = row.UG_ID != null ? String(row.UG_ID) : `${row.UHE_ID ?? ''}:${row.UG ?? ''}`;
-    const plantKey = row.UHE_ID != null ? String(row.UHE_ID) : String(row.UHE ?? '');
+    const plantKey = ev.uhe_id != null ? String(ev.uhe_id) : String(ev.usina ?? '');
+    const unitKey = ev.ug_id != null ? String(ev.ug_id) : `${plantKey}:${ev.numero_ug ?? ''}`;
 
     let entry = groups.get(label);
     if (!entry) {
@@ -131,8 +164,7 @@ function aggregateCascadeGroups(rows, year, endYear = year) {
         units: new Set(),
         plants: new Set(),
         isForced: isForcedOnly,
-        isUnnamed,
-        firstOrder: orderCounter++
+        isUnnamed
       };
       groups.set(label, entry);
     } else if (!isForcedOnly) {
@@ -160,12 +192,30 @@ function aggregateCascadeGroups(rows, year, endYear = year) {
 
   // Ordena: legendas nomeadas (não-forçadas) em ordem alfabética/natural,
   // depois 'Sem legenda' (se houver), e por fim paradas forçadas (HDF), como no gráfico de referência.
-  const list = [...groups.values()]
-    .map((g) => ({
+  const sortedGroups = [...groups.values()].sort((a, b) => {
+    const rank = (x) => (x.isForced ? 2 : x.isUnnamed ? 1 : 0);
+    return rank(a) - rank(b) || a.label.localeCompare(b.label, 'pt-BR', { numeric: true, sensitivity: 'base' });
+  });
+
+  let cumulativeMicros = 0;
+  let hdpTenths = 0;
+  let hdfTenths = 0;
+  // Arredonda o acumulado e separa HDP/HDF com o mesmo arredondamento das barras.
+  const addHours = (hours) => {
+    const previousTenths = Math.round(cumulativeMicros / 1e5);
+    cumulativeMicros += Math.round((Number(hours) || 0) * 1e6);
+    return Math.round(cumulativeMicros / 1e5) - previousTenths;
+  };
+  const list = sortedGroups.map((g) => {
+    const groupHdp = addHours(g.hdp);
+    const groupHdf = addHours(g.hdf);
+    hdpTenths += groupHdp;
+    hdfTenths += groupHdf;
+    return {
       label: g.label,
-      hours: round1(g.hours),
-      hdp: round1(g.hdp),
-      hdf: round1(g.hdf),
+      hours: (groupHdp + groupHdf) / 10,
+      hdp: groupHdp / 10,
+      hdf: groupHdf / 10,
       expurgoHours: round1(g.expurgoHours),
       avgHours: g.eventCount > 0 ? round1(g.hours / g.eventCount) : 0,
       maxHours: round1(g.maxEventHours),
@@ -174,17 +224,12 @@ function aggregateCascadeGroups(rows, year, endYear = year) {
       plantCount: g.plants.size,
       isForced: g.isForced,
       isUnnamed: g.isUnnamed
-    }))
-    .sort((a, b) => {
-      const rank = (x) => (x.isForced ? 2 : x.isUnnamed ? 1 : 0);
-      const rDiff = rank(a) - rank(b);
-      if (rDiff !== 0) return rDiff;
-      return a.label.localeCompare(b.label, 'pt-BR', { numeric: true, sensitivity: 'base' });
-    });
+    };
+  });
 
-  const totalHours = round1(list.reduce((sum, g) => sum + g.hours, 0));
-  const totalHdp = round1(list.reduce((sum, g) => sum + g.hdp, 0));
-  const totalHdf = round1(list.reduce((sum, g) => sum + g.hdf, 0));
+  const totalHours = (hdpTenths + hdfTenths) / 10;
+  const totalHdp = hdpTenths / 10;
+  const totalHdf = hdfTenths / 10;
   const totalStats = {
     eventCount: totalEventCount,
     groupCount: list.length,
@@ -235,7 +280,7 @@ function computeGoalBudgets({ goalsPct, prior4Indisp, prior4Hp, targetYearHp }) 
  * usando exatamente o mesmo modelo da página 'Desempenho - Forecast'
  * (`evaluateAvailabilityTargets` / `consolidateAvailabilityTargets`).
  */
-async function computeForecastCascadeGoals({ year, scopedPlants, allowedPlantIds }) {
+async function computeForecastCascadeGoals({ year, endYear = year, scopedPlants, allowedPlantIds }) {
   const dados = await fidSimulatorRepository.getFidSimulatorData({
     allowedPlantIds,
     includeSager: false
@@ -255,7 +300,7 @@ async function computeForecastCascadeGoals({ year, scopedPlants, allowedPlantIds
   if (!matchedUsinas.length) return null;
 
   const [
-    { evaluateAvailabilityTargets, consolidateAvailabilityTargets, diffMonths },
+    { evaluateAvailabilityTargets, consolidateAvailabilityTargets, diffMonths, roundAvailabilityHours },
     { mesDe, horasMes, moverMes, construirEdicoesPlano },
     { getUgsForCeg }
   ] = await Promise.all([
@@ -271,6 +316,7 @@ async function computeForecastCascadeGoals({ year, scopedPlants, allowedPlantIds
       const entry = evaluateAvailabilityTargets(dados, {
         codCeg: usina.cod_ceg,
         year,
+        chartStartYear: year,
         chartEndYear: year,
         hdfMode: 'scenario_only',
         aplicarExpurgosOfficial: true
@@ -289,9 +335,10 @@ async function computeForecastCascadeGoals({ year, scopedPlants, allowedPlantIds
     ? consolidateAvailabilityTargets(targetEntries)
     : targetEntries[0];
 
+  const yearIndex = summary.decembers.indexOf(`${year}-12`);
   const decValueFor = (level) => {
     const found = (summary.targets || []).find((t) => t.level === level);
-    return toPercentage(found?.monthly?.[11] ?? null);
+    return toPercentage(found?.annual?.[yearIndex] ?? found?.monthly?.[11] ?? null);
   };
 
   const goalsPct = {
@@ -302,6 +349,20 @@ async function computeForecastCascadeGoals({ year, scopedPlants, allowedPlantIds
   if (goalsPct.goal120 == null && goalsPct.goal100 == null && goalsPct.goal80 == null) {
     return null;
   }
+
+  const goals = (summary.targets || [])
+    .map((target) => {
+      const pct = toPercentage(target.annual?.[yearIndex] ?? target.monthly?.[11] ?? null);
+      const hours = target.annualHours?.[yearIndex];
+      if (pct == null || !Number.isFinite(hours)) return null;
+      return {
+        key: String(target.level),
+        label: `Goal ${target.level}%`,
+        idPct: round2(pct),
+        hours: roundAvailabilityHours(hours)
+      };
+    })
+    .filter(Boolean);
 
   const base = mesDe(dados.mes_base);
   const prior4StartYm = `${year - 4}-01`;
@@ -374,7 +435,22 @@ async function computeForecastCascadeGoals({ year, scopedPlants, allowedPlantIds
     }
   }
 
+  let breakdown = null;
+  if (Array.isArray(dados.manutencoes_eventos) && dados.manutencoes_eventos.length) {
+    const officialByCeg = new Map(targetEntries.map(({ codCeg }) => [
+      codCeg,
+      construirEdicoesPlano(dados, codCeg, 1, { inicioPlano: `${year}-01`, fimPlano: `${endYear}-12` })
+    ]));
+    const endDate = `${endYear + 1}-01-01`;
+    const events = dados.manutencoes_eventos.filter((event) => (
+      officialByCeg.has(event.cod_ceg) && event.data_inicio < endDate
+    ));
+    breakdown = aggregateCascadeGroups(events, year, endYear, officialByCeg);
+  }
+
   return {
+    goals,
+    breakdown,
     goalsPct,
     prior4Indisp,
     prior4Hp,
@@ -408,6 +484,7 @@ async function getPlanningCascade(filters = {}) {
     .input('plantIds', sql.NVarChar(sql.MAX), plantIds.length ? JSON.stringify(plantIds) : null)
     .input('year', sql.Int, year)
     .input('prevYear', sql.Int, year - 1)
+    .input('twoYearsBack', sql.Int, year - 2)
     .input('leavingYear', sql.Int, leavingYear)
     .input('prior4Start', sql.Int, prior4Start)
     .input('prior4End', sql.Int, prior4End)
@@ -445,7 +522,7 @@ async function getPlanningCascade(filters = {}) {
       AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
     ORDER BY P.INICIO, P.UHE, P.UG, P.PLAN_ID;
 
-    -- RS2: IDs de referência e realizados do banco (PERF_KPI_PARAMETROS para Dez/(ano-1) e Dez/ano)
+    -- RS2: IDs de referência e realizados do banco (PERF_KPI_PARAMETROS para Dez/(ano-2), Dez/(ano-1) e Dez/ano)
     SELECT K.UHE_ID AS plantId, K.ANO AS ano, K.MES AS mes,
       CAST(K.ID_REF AS float) AS idRef,
       CAST(K.IDv AS float) AS idv,
@@ -453,7 +530,7 @@ async function getPlanningCascade(filters = {}) {
     FROM dbo.PERF_KPI_PARAMETROS AS K
     INNER JOIN dbo.ENG_UHES AS U ON U.UP_COD = K.UHE_ID AND U.ATIVO = 1
     WHERE K.MES = 12
-      AND K.ANO IN (@prevYear, @year)
+      AND K.ANO IN (@twoYearsBack, @prevYear, @year)
       AND (@plantIds IS NULL OR K.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@plantIds)))
       AND (@allowedPlants IS NULL OR K.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)));
 
@@ -501,10 +578,11 @@ async function getPlanningCascade(filters = {}) {
   }));
   const plantById = new Map(scopedPlants.map((p) => [p.id, p]));
 
-  const aggregated = aggregateCascadeGroups(result.recordsets[1], year, endYear);
+  let aggregated = aggregateCascadeGroups(result.recordsets[1], year, endYear);
 
-  // Indexa ID_REF, IDv (Dez ano anterior e Dez ano selecionado) vindos diretamente do banco
+  // Indexa ID_REF, IDv (Dez ano-2, Dez ano anterior e Dez ano selecionado) vindos diretamente do banco
   const kpiRows = result.recordsets[2] || [];
+  const twoYearsBackDecRows = kpiRows.filter((r) => Number(r.ano) === year - 2);
   const prevDecRows = kpiRows.filter((r) => Number(r.ano) === year - 1);
   const targetDecRows = kpiRows.filter((r) => Number(r.ano) === year);
   const fallbackRefRows = result.recordsets[3] || [];
@@ -519,6 +597,7 @@ async function getPlanningCascade(filters = {}) {
 
   const onsRefPct = weightedAverage(onsRefSource, (r) => toPercentage(r.idRef), weightOf);
   const prevDecIdPct = weightedAverage(prevDecRows, (r) => toPercentage(r.idv), weightOf);
+  const twoYearsBackDecIdPct = weightedAverage(twoYearsBackDecRows, (r) => toPercentage(r.idv), weightOf);
   const targetDecIdPct = weightedAverage(targetDecRows, (r) => toPercentage(r.idv), weightOf);
 
   // Horas saindo (ano - 5) e próximos 4 anos que sairão da janela (ano - 4 .. ano - 1)
@@ -553,6 +632,7 @@ async function getPlanningCascade(filters = {}) {
   let goalsPct = null;
   let goalsSource = null;
   let targetYearHp = 0;
+  let forecastDirectGoals = null;
 
   if (year <= HARDCODED_GOALS_MAX_YEAR) {
     if (metaRows.length) {
@@ -572,10 +652,13 @@ async function getPlanningCascade(filters = {}) {
     try {
       const forecastGoals = await computeForecastCascadeGoals({
         year,
+        endYear,
         scopedPlants,
         allowedPlantIds
       });
       if (forecastGoals) {
+        forecastDirectGoals = forecastGoals.goals?.length ? forecastGoals.goals : null;
+        if (forecastGoals.breakdown) aggregated = forecastGoals.breakdown;
         goalsPct = forecastGoals.goalsPct;
         goalsSource = 'forecast';
         prior4Indisp = forecastGoals.prior4Indisp;
@@ -595,7 +678,7 @@ async function getPlanningCascade(filters = {}) {
     }
   }
 
-  const goals = computeGoalBudgets({ goalsPct, prior4Indisp, prior4Hp, targetYearHp });
+  const goals = forecastDirectGoals || computeGoalBudgets({ goalsPct, prior4Indisp, prior4Hp, targetYearHp });
 
   const currentLeaving = leavingMap.get(leavingYear);
   const leavingYears = [...leavingMap.values()]
@@ -632,6 +715,9 @@ async function getPlanningCascade(filters = {}) {
       onsRefPct: onsRefPct != null ? round2(onsRefPct) : null,
       prevDecYear: year - 1,
       prevDecIdPct: prevDecIdPct != null ? round2(prevDecIdPct) : null,
+      twoYearsBackDecYear: year - 2,
+      twoYearsBackDecIdPct: twoYearsBackDecIdPct != null ? round2(twoYearsBackDecIdPct) : null,
+      twoYearsBackDecProjected: false,
       targetDecIdPct: targetDecIdPct != null ? round2(targetDecIdPct) : null
     },
     goals,

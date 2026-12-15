@@ -17,7 +17,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261215-cascade" />
     <link rel="stylesheet" href="/css/mpp-scheduler.css?v=20261208-6" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
@@ -25,7 +25,7 @@
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
     <script type="module" src="/js/sidebar.mjs?v=1"></script>
-    <script type="module" src="/js/planning.js?v=20261214-1"></script>
+    <script type="module" src="/js/planning.js?v=20261215-cascade"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -105,7 +105,6 @@
               <div class="cascade-header-right">
                 <div class="cascade-legend" aria-label="Legenda do gráfico de cascata">
                   <span class="cascade-legend-item"><i class="cascade-swatch is-group"></i>Legenda Gantt (HDP/HDF)</span>
-                  <span class="cascade-legend-item"><i class="cascade-swatch is-planned"></i>Total Planejado</span>
                   <span class="cascade-legend-item"><i class="cascade-swatch is-delta"></i>Margem p/ Meta</span>
                   <span class="cascade-legend-item"><i class="cascade-swatch is-goal"></i><span id="cascade-legend-goals-label">Metas ID (BD)</span></span>
                   <span class="cascade-legend-item"><i class="cascade-swatch is-leaving"></i>Saindo da janela (5 anos)</span>
@@ -117,7 +116,7 @@
               </div>
             </div>
             <div class="cascade-stage">
-              <div class="cascade-ref-stack" id="cascade-ref-badges" aria-label="Índices de referência do banco de dados"></div>
+              <div class="cascade-ref-stack" id="cascade-ref-badges" role="group" aria-label="Índices de disponibilidade de referência"></div>
               <div class="cascade-chart" id="cascade-chart" role="img" aria-label="Gráfico de cascata de horas de indisponibilidade"></div>
               <div class="view-message cascade-status" id="cascade-status" hidden>Carregando gráfico de cascata...</div>
             </div>

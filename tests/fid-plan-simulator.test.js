@@ -210,7 +210,9 @@ test('Metas CTG projetam o plano oficial com acréscimos aplicados somente a HDP
 
   assert.deepEqual(metas.targets.map((target) => target.level), [120, 100, 80]);
   assert.deepEqual(metas.targets[0].monthly, official.monthlyMetrics.map((row) => row.id_verificado));
-  for (const [index, hdp] of [[1, 52.8], [2, 57.6]]) {
+  const december = metas.decembers.indexOf('2027-12');
+  assert.deepEqual(metas.targets.map((target) => Number(target.annualHours[december].toFixed(1))), [88, 136, 184]);
+  for (const [index, hdp] of [[1, 96], [2, 144]]) {
     const editions = construirEdicoesPlano(dados, codCeg, 26);
     editions['2027-02|1'].HDP = hdp;
     const { resultados } = projetar(dados, codCeg, 26, editions);
@@ -232,9 +234,32 @@ test('Metas CTG respeitam horas por UG e consolidam as UHEs pela potência', asy
   const selection = consolidateAvailabilityTargets([chv, jur]);
 
   assert.ok(Number.isFinite(chv.targets[2].monthly[1]));
-  assert.equal(chv.targets[2].monthly[1], chv.targets[0].monthly[1]);
+  const chvDec = chv.decembers.indexOf('2027-12');
+  assert.ok(Math.abs(chv.targets[1].annualHours[chvDec] - chv.targets[0].annualHours[chvDec] - 62.2) < 1e-6);
+  assert.ok(Math.abs(chv.targets[2].annualHours[chvDec] - chv.targets[0].annualHours[chvDec] - 124.4) < 1e-6);
+  assert.ok(chv.targets[0].annual[chvDec] > chv.targets[1].annual[chvDec]);
+  assert.ok(chv.targets[1].annual[chvDec] > chv.targets[2].annual[chvDec]);
   const expected = (chv.targets[1].monthly[1] * 414 + jur.targets[1].monthly[1] * 100.96) / 514.96;
   assert.ok(Math.abs(selection.targets[1].monthly[1] - expected) < 1e-12);
+  const december = selection.decembers.indexOf('2027-12');
+  for (const [index, target] of selection.targets.entries()) {
+    assert.equal(target.annualHours[december], chv.targets[index].annualHours[december] + jur.targets[index].annualHours[december]);
+  }
+});
+
+test('Piso anual de HDP cabe em outros meses e UGs quando a parada ocupa todo o mês', async () => {
+  const { evaluateAvailabilityTargets } = await planModelPromise;
+  const dados = await buildMultiPlantFixture();
+  const codCeg = 'UHE.CHV.001';
+  Object.assign(dados.manutencoes_mensal[0], {
+    hdp_programado: 384, hdf_forcado: 48, hrd_expurgado: 240
+  });
+  const { targets, decembers } = evaluateAvailabilityTargets(dados, { codCeg, year: 2027 });
+  const december = decembers.indexOf('2027-12');
+
+  assert.deepEqual(targets.map((target) => target.annualHours[december]), [432, 480, 528]);
+  assert.ok(targets[0].annual[december] > targets[1].annual[december]);
+  assert.ok(targets[1].annual[december] > targets[2].annual[december]);
 });
 
 test('Tempo para FID = 1 reproduz janela histórica do snapshot ONS (Dez/2024) com precisão', async () => {

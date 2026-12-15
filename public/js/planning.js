@@ -25,7 +25,7 @@ import {
   formatPartialScheduleBadge,
   validatePartialSchedule
 } from './partial-schedule.mjs?v=20261209-1';
-import { createPlanningCascadeController } from './planning-cascade.mjs?v=20261210-9';
+import { createPlanningCascadeController } from './planning-cascade.mjs?v=20261215-cascade';
 
 const currentYear = new Date().getFullYear();
 
