@@ -412,16 +412,17 @@ function buildEventDaySlices(ev, brutoEv) {
  * Resolve intervalos [startH, endH, prio] em um dia [0, 24h] com precedência
  * HDCE (3) > HRD (2) > HDP (1), preservando eventos adjacentes sem perda de horas.
  */
-function resolveDayPriorityIntervals(intervals) {
+function resolveDayPriorityIntervals(intervals, onHours) {
   if (!intervals || !intervals.length) {
     return { hdceD: 0, hrdD: 0, hdpD: 0, expD: 0, bloqD: 0 };
   }
   if (intervals.length === 1) {
-    const [s, e, prio] = intervals[0];
+    const [s, e, prio, event] = intervals[0];
     const len = Math.max(0, Math.min(24.0, e) - Math.max(0, s));
     const hdceD = prio === 3 ? len : 0;
     const hrdD = prio === 2 ? len : 0;
     const hdpD = prio === 1 ? len : 0;
+    if (len > 0) onHours?.(event, prio, len);
     return { hdceD, hrdD, hdpD, expD: hdceD + hrdD, bloqD: len };
   }
 
@@ -448,16 +449,19 @@ function resolveDayPriorityIntervals(intervals) {
     if (len <= 1e-9) continue;
     const mid = (a + b) * 0.5;
     let bestPrio = 0;
+    let winner;
     for (let j = 0; j < intervals.length; j += 1) {
       const iv = intervals[j];
       if (iv[0] <= mid && iv[1] >= mid && iv[2] > bestPrio) {
         bestPrio = iv[2];
+        winner = iv[3];
         if (bestPrio === 3) break;
       }
     }
     if (bestPrio === 3) hdceD += len;
     else if (bestPrio === 2) hrdD += len;
     else if (bestPrio === 1) hdpD += len;
+    if (bestPrio) onHours?.(winner, bestPrio, len);
   }
   const expD = hdceD + hrdD;
   return { hdceD, hrdD, hdpD, expD, bloqD: expD + hdpD };
@@ -560,6 +564,7 @@ function normalizarEventoSql(row) {
     destino_ons: destinoOns,
     campo_impacto: campoImpacto,
     tipo_manut: tipoManut,
+    legenda_grafico: String(row.LEGENDA_GRAFICO ?? row.legend ?? '').trim(),
     horas_brutas: horasBrutas,
     expurgo_planilha_horas: roundN(expurgoInformado, 6),
     expurgo_horas: regra.expurgo_horas,
@@ -587,8 +592,9 @@ function normalizarEventoSql(row) {
 /**
  * Rateia eventos dia-a-dia por UG/mês com consumo cronológico de expurgo (Item 5.2.4)
  * e precedência em sobreposições (Item 5.2.7: HDCE > HRD > HDP, teto 24h/dia).
+ * onHours recebe apenas as horas aceitas, com o evento responsável por cada parcela.
  */
-function agregarManutencoesMensal(eventos) {
+function agregarManutencoesMensal(eventos, { onHours } = {}) {
   const dayIntervals = new Map();
   const extraPorMes = new Map();
   const mesEventos = new Map();
@@ -632,10 +638,10 @@ function agregarManutencoesMensal(eventos) {
           dayIntervals.set(chaveDia, list);
         }
         if (expD > 1e-9) {
-          list.push([startH, startH + expD, expPrio]);
+          list.push([startH, startH + expD, expPrio, ev]);
         }
         if (indD > 1e-9) {
-          list.push([startH + expD, startH + expD + indD, 1]);
+          list.push([startH + expD, startH + expD + indD, 1, ev]);
         }
       } else {
         let exSlot = extraPorMes.get(chaveMes);
@@ -652,13 +658,21 @@ function agregarManutencoesMensal(eventos) {
             hdce: 0,
             bruto: 0,
             expurgo: 0,
-            diasSet: new Set()
+            diasSet: new Set(),
+            hoursByField: onHours ? new Map() : null
           };
           extraPorMes.set(chaveMes, exSlot);
         }
-        if (indD > 0) exSlot[campoImpacto.toLowerCase()] += indD;
+        const recordHours = (field, hours) => {
+          exSlot[field] += hours;
+          if (!exSlot.hoursByField) return;
+          if (!exSlot.hoursByField.has(field)) exSlot.hoursByField.set(field, new Map());
+          const byEvent = exSlot.hoursByField.get(field);
+          byEvent.set(ev, (byEvent.get(ev) || 0) + hours);
+        };
+        if (indD > 0) recordHours(campoImpacto.toLowerCase(), indD);
         if (expD > 0) {
-          exSlot[destExp === 'HDCE' ? 'hdce' : 'hrd'] += expD;
+          recordHours(destExp === 'HDCE' ? 'hdce' : 'hrd', expD);
           exSlot.expurgo += expD;
         }
         exSlot.bruto += expD + indD;
@@ -677,7 +691,10 @@ function agregarManutencoesMensal(eventos) {
   for (const [chaveDia, intervals] of dayIntervals.entries()) {
     const [plantKey, usina, ugStr, diaIso] = chaveDia.split('|');
     const mesIso = `${diaIso.slice(0, 7)}-01`;
-    const { hdceD, hrdD, hdpD, expD, bloqD } = resolveDayPriorityIntervals(intervals);
+    const dayHours = onHours
+      ? (event, priority, hours) => onHours(event, mesIso, ['hdp', 'hrd', 'hdce'][priority - 1], hours)
+      : undefined;
+    const { hdceD, hrdD, hdpD, expD, bloqD } = resolveDayPriorityIntervals(intervals, dayHours);
 
     const chaveMes = `${plantKey}|${usina}|${ugStr}|${mesIso}`;
     if (!agregado.has(chaveMes)) {
@@ -739,6 +756,13 @@ function agregarManutencoesMensal(eventos) {
       totalUsed += add;
       slot.bruto += add;
       if (isExp) slot.expurgo += add;
+      let remaining = add;
+      for (const [event, hours] of ex.hoursByField?.get(field) || []) {
+        const accepted = Math.min(hours, remaining);
+        if (accepted <= 0) break;
+        onHours(event, ex.mes, field, accepted);
+        remaining -= accepted;
+      }
     };
     addField('hdce', ex.hdce, true);
     addField('hrd', ex.hrd, true);

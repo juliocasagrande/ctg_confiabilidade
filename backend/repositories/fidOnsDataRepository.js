@@ -246,6 +246,7 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
       SELECT P.PLAN_ID, P.POLO, P.UHE_ID, P.UHE, P.UG_ID, P.UG,
         P.[UG PRINCIPAL] AS ugPrincipal,
         P.POTENCIA, P.CLASSIFICACAO, P.RETORNO_DIARIO, P.TIPO_ID, P.TIPO,
+        LTRIM(RTRIM(COALESCE(P.LEGENDA_GRAFICO, ''))) AS LEGENDA_GRAFICO,
         ${partialCols.plan ? 'PM.JORNADA_PARCIAL_JSON' : 'CAST(NULL AS nvarchar(500))'} AS JORNADA_PARCIAL_JSON,
         P.DESCRICAO, LEFT(ISNULL(P.DESCRICAO_COMPLETA, N''), 400) AS DESCRICAO_COMPLETA,
         P.STATUS, N'' AS OBSERVACAO,
@@ -269,6 +270,7 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
         LTRIM(RTRIM(COALESCE(U.NOME, U.NOME_CURTO))) AS fullName,
         LTRIM(RTRIM(COALESCE(U.SIGLA, ''))) AS acronym,
         LTRIM(RTRIM(COALESCE(U.POLO_NOME, ''))) AS complexName,
+        CAST(U.POTENCIA_ONS AS float) AS powerOns,
         A.ATIVO_UHE_ID AS unitId,
         LTRIM(RTRIM(A.NOME)) AS unitName,
         CAST(ISNULL(G.POTENCIA, 0) AS float) AS powerMw
@@ -304,6 +306,7 @@ async function loadSqlPlanningContext(allowedPlantIds = null, { includeEvents = 
         fullName: row.fullName,
         acronym: row.acronym,
         complexName: row.complexName,
+        powerOns: row.powerOns,
         cod_ceg: onsMeta ? onsMeta.cod_ceg : null,
         sigla: onsMeta ? onsMeta.sigla : row.acronym,
         units: []
@@ -338,6 +341,7 @@ function buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds) {
     return {
       ...u,
       plantId: sqlPlant ? sqlPlant.plantId : null,
+      powerOns: sqlPlant?.powerOns ?? null,
       sqlUnits: sqlPlant ? sqlPlant.units : []
     };
   });

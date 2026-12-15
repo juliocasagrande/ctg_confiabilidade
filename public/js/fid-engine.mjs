@@ -98,6 +98,13 @@ function getUgsAtMonthIndexed(horas, ceg, targetMes) {
   return monthMap.get(ceg) || [];
 }
 
+export function getProjectionUnits(dados, ceg, base = dados.mes_base) {
+  const units = getUgsAtMonthIndexed(dados.horas, ceg, base);
+  return units.length || base === dados.mes_base
+    ? units
+    : getUgsAtMonthIndexed(dados.horas, ceg, dados.mes_base);
+}
+
 function getMensalIndexed(mensal, ceg) {
   if (!Array.isArray(mensal)) return [];
   let entry = MENSAL_IDX.get(mensal);
@@ -205,10 +212,7 @@ export function projetar(dados, ceg, horizonte, edicoes = {}, idRef = undefined,
   const includeMargemFinal = opcoes.includeMargemFinal !== false;
   const periodos = normalizarPeriodosReferencia(periodosReferencia);
   const base = mesBase ? mesDe(mesBase) : dados.mes_base;
-  let ugs = getUgsAtMonthIndexed(dados.horas, ceg, base);
-  if (!ugs.length && base !== dados.mes_base) {
-    ugs = getUgsAtMonthIndexed(dados.horas, ceg, dados.mes_base);
-  }
+  const ugs = getProjectionUnits(dados, ceg, base);
   if (!ugs.length || ugs.some((u) => !Number.isFinite(u.potencia_mw) || u.potencia_mw <= 0)) {
     throw new Error('Potência das UGs incompleta.');
   }
@@ -365,12 +369,9 @@ export function construirEdicoesPlano(dados, ceg, horizonte, opcoes = {}) {
   const aplicarExpurgos = opcoes.aplicarExpurgos !== false;
   const base = opcoes.mesBase ? mesDe(opcoes.mesBase) : dados.mes_base;
   const lista = getManutMensalIndexed(dados.manutencoes_mensal, ceg);
-  const mesInicio = moverMes(base, 1);
-  const mesFim = moverMes(base, horizonte);
-  let ugsBase = getUgsAtMonthIndexed(dados.horas, ceg, base);
-  if (!ugsBase.length && base !== dados.mes_base) {
-    ugsBase = getUgsAtMonthIndexed(dados.horas, ceg, dados.mes_base);
-  }
+  const mesInicio = opcoes.inicioPlano ?? moverMes(base, 1);
+  const mesFim = opcoes.fimPlano ?? moverMes(base, horizonte);
+  const ugsBase = getProjectionUnits(dados, ceg, base);
   const ugsValidos = new Set(ugsBase.map((u) => u.ug));
   const edicoes = {};
   for (let idx = 0; idx < lista.length; idx += 1) {

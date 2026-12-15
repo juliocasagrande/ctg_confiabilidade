@@ -62,7 +62,11 @@ async function getOfficialMonthlyKpis({ startMonth = null, endMonth = null, refe
     }
 
     const { idReferenciaPadraoPct, projetarPlanoOficial } = await import('../../public/js/fid-engine.mjs');
-    const { computeHistoricalWindowMetrics } = await import('../../public/js/fid-plan-model.mjs');
+    const {
+      computeHistoricalWindowMetrics,
+      evaluateAvailabilityTargetsForPlants,
+      consolidateAvailabilityTargets
+    } = await import('../../public/js/fid-plan-model.mjs');
 
     const months = listMonthRange(start, end);
     if (!months.length) return null;
@@ -117,11 +121,20 @@ async function getOfficialMonthlyKpis({ startMonth = null, endMonth = null, refe
     }
 
     if (!byPlantMonth.size) return null;
+    let availabilityTargets;
     return {
       mesBase: data.mes_base,
       startMonth: start,
       endMonth: end,
-      byPlantMonth
+      byPlantMonth,
+      getAvailabilityTargets() {
+        availabilityTargets ??= evaluateAvailabilityTargetsForPlants(data, data.usinas, {
+          year: endYear,
+          chartStartYear: Number(start.slice(0, 4))
+        });
+        return availabilityTargets;
+      },
+      consolidateAvailabilityTargets
     };
   };
 
@@ -135,6 +148,18 @@ function getOfficialPlantMetric(official, plantId, ym) {
   if (!official || !official.byPlantMonth) return null;
   const map = official.byPlantMonth.get(Number(plantId));
   return map ? (map.get(ym) || null) : null;
+}
+
+/** Lê as metas de dezembro para uma usina ou para o conjunto selecionado. */
+function getOfficialAvailabilityGoals(official, plantIds, year) {
+  if (!official) return null;
+  const selected = new Set(plantIds.map(Number));
+  const entries = official.getAvailabilityTargets().filter((entry) => selected.has(Number(entry.plantId)));
+  if (!entries.length) return null;
+  const summary = entries.length > 1 ? official.consolidateAvailabilityTargets(entries) : entries[0];
+  const index = summary.decembers.indexOf(formatYm(year, 12));
+  if (index < 0) return null;
+  return summary.targets.map((target) => ({ level: target.level, id: target.annual[index], fid: target.fidAnnual[index] }));
 }
 
 /**
@@ -161,5 +186,6 @@ module.exports = {
   formatYm,
   getOfficialMonthlyKpis,
   getOfficialPlantMetric,
+  getOfficialAvailabilityGoals,
   computeOfficialWeightedMetric
 };

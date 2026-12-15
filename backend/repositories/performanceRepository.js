@@ -34,11 +34,18 @@ function applyOfficialAnnualRows(rows, official, officialKpi) {
   const year = Number(rows[0]?.year) || new Date().getFullYear();
   const cloned = rows.map((row) => ({ ...row }));
   const updatedMonths = new Set();
+  const plantRows = cloned.filter((row) => !isCtgRow(row) && Number(row.id) > 0);
+  const writeGoals = (row, plantIds) => {
+    for (const goal of officialKpi.getOfficialAvailabilityGoals(official, plantIds, year) || []) {
+      row[`goal${goal.level}`] = goal.id;
+      row[`fidGoal${goal.level}`] = goal.fid;
+    }
+  };
 
-  for (const row of cloned) {
-    if (isCtgRow(row)) continue;
+  for (const row of plantRows) {
     const plantId = Number(row.id);
     if (!Number.isInteger(plantId) || plantId <= 0) continue;
+    writeGoals(row, [plantId]);
     for (let month = 1; month <= 12; month += 1) {
       const ym = officialKpi.formatYm(year, month);
       const metric = officialKpi.getOfficialPlantMetric(official, plantId, ym);
@@ -55,8 +62,8 @@ function applyOfficialAnnualRows(rows, official, officialKpi) {
   }
 
   const ctgRow = cloned.find(isCtgRow);
+  if (ctgRow) writeGoals(ctgRow, plantRows.map((row) => row.id));
   if (ctgRow && updatedMonths.size) {
-    const plantRows = cloned.filter((row) => !isCtgRow(row) && Number(row.id) > 0);
     const weightedAvg = (field) => {
       let weightedSum = 0;
       let totalWeight = 0;
@@ -561,7 +568,7 @@ async function listExecutiveKpis(complexName = null) {
 
   if (official && officialKpi && Array.isArray(annualRows) && annualRows.length) {
     const alignedRows = applyOfficialAnnualRows(annualRows, official, officialKpi);
-    const annual = mapAnnualAvailability(alignedRows, complexName);
+    const annual = mapAnnualAvailability(alignedRows, complexName, official, officialKpi);
     const dispKpi = kpis.find((item) => item.featured || String(item.label || '').startsWith('DISPONIBILIDADE DEZ/'));
     const decId = annual.history?.values?.[11];
     const goal120 = annual.history?.goals?.goal120;
@@ -642,7 +649,7 @@ const ANNUAL_PROJECTION_SQL = `
       D.UHE
   `;
 
-function mapAnnualAvailability(rows, complexName = null) {
+function mapAnnualAvailability(rows, complexName = null, official = null, officialKpi = null) {
   const isCtg = (row) => Number(row.id) === 0
     || String(row.acronym || '').trim().toUpperCase() === 'CTG';
   const availabilityRows = rows.filter((row) => nullableNumber(row.decemberIndex) !== null);
@@ -675,7 +682,10 @@ function mapAnnualAvailability(rows, complexName = null) {
   const plantRows = rows.filter((row) => !isCtg(row)
     && nullableNumber(row.id) > 0
     && (!complexName || row.complexName === complexName));
-  const buildHistory = (aggregateRows, fields, goalFields, normalize) => {
+  const selectedGoals = complexName && official
+    ? officialKpi.getOfficialAvailabilityGoals(official, plantRows.map((row) => row.id), year)
+    : null;
+  const buildHistory = (aggregateRows, fields, goalFields, normalize, goalMetric) => {
     const ctgRow = aggregateRows.find(isCtg);
     const selectedRows = complexName
       ? aggregateRows.filter((row) => !isCtg(row) && row.complexName === complexName)
@@ -690,6 +700,9 @@ function mapAnnualAvailability(rows, complexName = null) {
     const valuesFor = (row) => fields.map(([, field]) => normalize(row?.[field]));
     const ctgGoals = goalsFor(ctgRow);
     const ctgValues = valuesFor(ctgRow);
+    const goals = selectedGoals
+      ? Object.fromEntries(selectedGoals.map((goal) => [`goal${goal.level}`, normalize(goal[goalMetric])]))
+      : Object.fromEntries(goalFields.map(([key, field]) => [key, weightedValue(field)]));
     return {
       year,
       label: complexName || 'CTG',
@@ -697,9 +710,7 @@ function mapAnnualAvailability(rows, complexName = null) {
       values: complexName
         ? fields.map(([, field]) => weightedValue(field))
         : ctgValues,
-      goals: complexName
-        ? Object.fromEntries(goalFields.map(([key, field]) => [key, weightedValue(field)]))
-        : ctgGoals,
+      goals: complexName ? goals : ctgGoals,
       ctgValues,
       ctgGoals,
       plants: plantRows.map((row) => ({
@@ -716,12 +727,13 @@ function mapAnnualAvailability(rows, complexName = null) {
   return {
     year,
     items,
-    history: buildHistory(availabilityRows, monthFields, goalFields, toPercentage),
+    history: buildHistory(availabilityRows, monthFields, goalFields, toPercentage, 'id'),
     fidHistory: buildHistory(
       rows,
       monthFields.map(([month, field]) => [month, field.replace('Index', 'Fid')]),
       goalFields.map(([key]) => [key, `fid${key[0].toUpperCase()}${key.slice(1)}`]),
-      nullableNumber
+      nullableNumber,
+      'fid'
     )
   };
 }
@@ -735,7 +747,7 @@ async function listCurrentYearAvailabilityProjection(complexName = null) {
     ? await officialKpi.getOfficialMonthlyKpis({ referenceYear: year }).catch(() => null)
     : null;
   const alignedRows = applyOfficialAnnualRows(rows, official, officialKpi);
-  return mapAnnualAvailability(alignedRows, complexName);
+  return mapAnnualAvailability(alignedRows, complexName, official, officialKpi);
 }
 
 const ANNUAL_TEIFA_TEIP_SQL = `

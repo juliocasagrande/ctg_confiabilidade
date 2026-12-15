@@ -31,14 +31,15 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
       numerador_teip: 0, denominador_teip: 100 * horasMes(mes)
     };
   }));
+  const manutencoes_eventos = [evento, {
+    ...evento, tipo_manut: 'MOD', campo_impacto: 'HDP',
+    data_inicio: '2026-11-12', data_fim: '2026-11-12', partial_schedule: null,
+    horas_brutas: 24, expurgo_horas: 4, destino_expurgo: 'HRD'
+  }];
   const dados = {
-    mes_base: base, sql_conectado: true, usinas, mensal,
+    mes_base: base, sql_conectado: true, usinas, mensal, manutencoes_eventos,
     horas: usinas.map(({ cod_ceg }) => ({ cod_ceg, data: base, ug: 1, potencia_ug_mw: 100 })),
-    manutencoes_mensal: agregarManutencoesMensal([evento, {
-      ...evento, tipo_manut: 'MOD', campo_impacto: 'HDP',
-      data_inicio: '2026-11-12', data_fim: '2026-11-12', partial_schedule: null,
-      horas_brutas: 24, expurgo_horas: 4, destino_expurgo: 'HRD'
-    }]),
+    manutencoes_mensal: agregarManutencoesMensal(manutencoes_eventos),
     sin_meses: ['2026-09']
   };
   assert.equal(dados.manutencoes_mensal[0].hdf_forcado, 12);
@@ -54,14 +55,19 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
         return this;
       },
       async query(statement) {
+        if (statement.includes('-- RS0: Usinas no escopo filtrado')) {
+          return { recordsets: [plants.map((plant) => ({
+            plantId: plant.UHE_ID, name: plant.UHE, acronym: plant.UHE_SIGLA
+          })), [], [], []] };
+        }
         assert.match(statement, /SELECT \[ORDEM\], \[UHE_ID\], \[UHE\], \[UHE_SIGLA\]/);
         const unrestricted = allowed === null;
         const rows = plants.filter((plant) => unrestricted || allowed.includes(plant.UHE_ID))
-          .map(({ ORDEM, UHE_ID, UHE, UHE_SIGLA }) => ({ ORDEM, UHE_ID, UHE, UHE_SIGLA, SET: 0.91, OUT: 0.92, NOV: 0.88, '100%': 0.79 }));
+          .map(({ ORDEM, UHE_ID, UHE, UHE_SIGLA }) => ({ ORDEM, UHE_ID, UHE, UHE_SIGLA, SET: 0.91, OUT: 0.92, NOV: 0.88 }));
         return {
           recordsets: [
             rows.filter((row) => row.UHE_ID === 1).map((row) => ({ ...row })), rows,
-            unrestricted ? ['FID', 'ID'].map((KPI) => ({ KPI, OUT: 0.93, '100%': 0.8 })) : [],
+            unrestricted ? ['FID', 'ID'].map((KPI) => ({ KPI, OUT: 0.93 })) : [],
             [{ ANO: 2026 }], [{ year, currentYear: 2026, canViewCtg: unrestricted ? 1 : 0 }], plants
           ]
         };
@@ -76,7 +82,9 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   });
   const { listForecast } = require('../backend/repositories/forecastRepository');
   const { getIdRefProjectionData } = require('../backend/repositories/idRefProjectionRepository');
+  const { getPlanningCascade } = require('../backend/repositories/planningCascadeRepository');
   const forecast = await listForecast(2026);
+  const cascade = await getPlanningCascade({ year: 2026 });
   const refData = await getIdRefProjectionData({ allowedPlantIds: [1] });
   assert.deepEqual(projectionRequests, [[1]]);
   assert.equal(refData.mes_base, base);
@@ -86,12 +94,14 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   assert.equal(forecast.id[0].SET, 0.91);
   assert.equal(forecast.id[0].OUT, historical.id_verificado);
   assert.equal(forecast.fid[0].OUT, historical.fid_bruto);
-  assert.equal(forecast.id[0]['100%'], 0.79);
+  assert.equal(forecast.id[0]['120%'], forecast.id[0].DEZ);
   assert.deepEqual(forecast.id.map((row) => row.UHE), ['Ilha Solteira', 'Jupiá']);
   assert.deepEqual(forecast.fid.map((row) => row.UHE), ['Ilha Solteira', 'Jupiá']);
   assert.equal(forecast.fid[1].OUT, historical.fid_bruto);
   assert.equal(forecast.ctg[0].OUT, historical.fid_bruto);
-  assert.equal(forecast.ctg[0]['100%'], 0.8);
+  assert.deepEqual(cascade.goals.map((goal) => goal.hours), [32, 128, 224]);
+  const ctgId = forecast.ctg.find((row) => row.KPI === 'ID');
+  for (const goal of cascade.goals) assert.equal(goal.idPct, ctgId[`${goal.key}%`] * 100);
   expected.forEach((row, index) => {
     assert.equal(forecast.id[index].NOV, row.id_verificado);
     assert.equal(forecast.fid[index].NOV, row.fid_bruto);
@@ -168,7 +178,7 @@ test('Forecast exibe quatro tabelas com expansão por UGs, plano oficial e card 
   }
 });
 
-test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos anos futuros', () => {
+test('Tabelas de ID e FID exibem as metas de dezembro entregues pela API', () => {
   const createElement = () => ({
     children: [],
     dataset: {},
@@ -181,21 +191,13 @@ test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos 
   const elements = { '#forecast-id-table': table, '#forecast-fid-table': table,
     '#forecast-id-status': status, '#forecast-fid-status': status };
   const uhe = { UHE_ID: 1, UHE: 'UHE A', DEZ: 0.97, '80%': 0.8, '100%': 0.9, '120%': 0.95 };
-  const targets = (codCeg, start) => ({
-    codCeg,
-    targets: [80, 100, 120].map((level, index) => ({
-      level,
-      monthly: [...Array(11).fill(0.1), start + index / 100],
-      fidMonthly: [...Array(11).fill(0.2), 1.05 + start + index / 100]
-    }))
-  });
   const context = vm.createContext({
+    MIN_AVAILABILITY_HDP_STEP_HOURS: 48,
     document: { createElement, querySelector: (selector) => elements[selector] || null },
     data: { year: 2026, currentYear: 2026, id: [uhe], fid: [uhe], ctg: [{ ...uhe, KPI: 'ID' }] },
     evaluations: [{ plantId: 1, cod_ceg: 'CEG-A', unitMetrics: [
       { unitName: 'UG 01', idMonths: Array(12).fill(0.98) }
-    ] }],
-    projected: [targets('CEG-A', 0), targets('', 0.9)]
+    ] }]
   });
   const source = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
   vm.runInContext(source.replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/void init\(\);\s*$/, ''), context);
@@ -205,25 +207,26 @@ test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos 
   vm.runInContext(`
     chartState.selectedYear = 2026;
     chartState.evaluations = evaluations;
-    chartState.availabilityTargets = projected;
     chartState.idExpandedPlants.add('1');
   `, context);
   render('id');
   assert.deepEqual(table.tHead.children[0].children.slice(-3).map((cell) => cell.textContent), ['Meta 80%', 'Meta 100%', 'Meta 120%']);
-  assert.deepEqual(goalsFor(0), ['80,0000%', '90,0000%', '95,0000%']);
+  assert.deepEqual(goalsFor(0), ['80,00%', '90,00%', '95,00%']);
   assert.deepEqual(goalsFor(1), ['—', '—', '—']);
   assert.deepEqual(goalsFor(2), goalsFor(0));
   render('fid');
   assert.deepEqual(goalsFor(0), ['0,800000', '0,900000', '0,950000']);
 
-  vm.runInContext('data.year = 2027;', context);
-  render('id');
-  assert.deepEqual(goalsFor(0), ['—', '—', '—']);
-  vm.runInContext('chartState.selectedYear = 2027;', context);
+  vm.runInContext(`
+    data.year = 2027;
+    data.id = [{ ...data.id[0], '80%': 0.96854, '100%': 0.96984, '120%': 0.97114 }];
+    data.fid = [{ ...data.fid[0], '80%': 1.05, '100%': 1.06, '120%': 1.07 }];
+    data.ctg = [{ ...data.ctg[0], '80%': 0.90, '100%': 0.91, '120%': 0.92 }];
+  `, context);
   render('id');
   assert.equal(table.tBodies[0].children[0].children.at(-4).textContent, '97,0000%');
-  assert.deepEqual(goalsFor(0), ['0,0000%', '1,0000%', '2,0000%']);
-  assert.deepEqual(goalsFor(2), ['90,0000%', '91,0000%', '92,0000%']);
+  assert.deepEqual(goalsFor(0), ['96,85%', '96,98%', '97,11%']);
+  assert.deepEqual(goalsFor(2), ['90,00%', '91,00%', '92,00%']);
   render('fid');
   assert.deepEqual(goalsFor(0), ['1,050000', '1,060000', '1,070000']);
   assert.equal(table.tBodies[0].children.length, 1);

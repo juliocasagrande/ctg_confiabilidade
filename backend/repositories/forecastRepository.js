@@ -2,7 +2,6 @@ const { sql, getPool } = require('../config/database');
 const { getFidSimulatorData } = require('./fidSimulatorRepository');
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
-const goals = ['80%', '100%', '120%'];
 
 async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPlantIds) {
   const data = await getFidSimulatorData({ allowedPlantIds, includeSager: false });
@@ -16,7 +15,11 @@ async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPla
   }
 
   const { idReferenciaPadraoPct, moverMes, projetarPlanoOficial } = await import('../../public/js/fid-engine.mjs');
-  const { computeHistoricalWindowMetrics } = await import('../../public/js/fid-plan-model.mjs');
+  const {
+    computeHistoricalWindowMetrics,
+    evaluateAvailabilityTargetsForPlants,
+    consolidateAvailabilityTargets
+  } = await import('../../public/js/fid-plan-model.mjs');
   const lastComparisonYear = Number(moverMes(data.mes_base, 24).slice(0, 4));
   const comparisonYears = Array.from({ length: lastComparisonYear - baseYear + 1 }, (_, offset) => baseYear + offset);
   forecast.years = [...new Set([...forecast.years, ...comparisonYears])].sort((a, b) => b - a);
@@ -94,9 +97,29 @@ async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPla
       return [row];
     });
   }
+
+  const targetPlants = data.usinas.filter((plant) => plants.has(plant.plantId));
+  const targetsByPlant = evaluateAvailabilityTargetsForPlants(data, targetPlants, {
+    year: forecast.year, chartStartYear: forecast.year
+  });
+  const targetsByCeg = new Map(targetsByPlant.map((entry) => [entry.codCeg, entry]));
+  const writeTargets = (row, entry, field) => {
+    if (!row || !entry) return;
+    const december = entry.decembers.indexOf(`${forecast.year}-12`);
+    for (const target of entry.targets) row[`${target.level}%`] = target[field][december];
+  };
+  for (const plant of targetPlants) {
+    const entry = targetsByCeg.get(plant.cod_ceg);
+    writeTargets(annualId.get(plant.plantId), entry, 'annual');
+    writeTargets(annualFid.get(plant.plantId), entry, 'fidAnnual');
+  }
+  if (canViewCtg && targetsByPlant.length) {
+    const entry = targetsByPlant.length > 1 ? consolidateAvailabilityTargets(targetsByPlant) : targetsByPlant[0];
+    for (const row of forecast.ctg) writeTargets(row, entry, row.KPI === 'ID' ? 'annual' : 'fidAnnual');
+  }
 }
 
-/** Usa a janela ONS e o plano oficial, com metas e histórico legado da view anual. */
+/** Usa a janela ONS e o plano oficial, com histórico legado da view anual. */
 async function listForecast(value, allowedPlantIds = null) {
   const supplied = value !== null && value !== undefined && value !== '';
   if (supplied && (!/^\d{4}$/.test(String(value)) || Number(value) < 1000 || Number(value) > 9999)) {
@@ -106,16 +129,14 @@ async function listForecast(value, allowedPlantIds = null) {
   }
   const pool = await getPool();
   const plantQuery = (kpi) => `SELECT [ORDEM], [UHE_ID], [UHE], [UHE_SIGLA],
-    ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
-    ${goals.map((goal) => `[${kpi} GOAL ${goal}] AS [${goal}]`).join(', ')}
+    ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')}
     FROM #Annual WHERE UHE_ID > 0
       AND (@allowedPlants IS NULL OR UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
     ORDER BY [ORDEM], [UHE_SIGLA], [UHE_ID];`;
   const canViewCtg = `(@allowedPlants IS NULL OR NOT EXISTS (SELECT 1 FROM #Annual other
     WHERE other.UHE_ID > 0 AND other.UHE_ID NOT IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants))))`;
   const ctgQuery = (kpi) => `SELECT '${kpi}' AS KPI,
-    ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
-    ${goals.map((goal) => `[${kpi} GOAL ${goal}] AS [${goal}]`).join(', ')}
+    ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')}
     FROM #Annual WHERE UHE_ID = 0 AND ${canViewCtg}`;
   const result = await pool.request()
     .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))

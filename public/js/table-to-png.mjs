@@ -67,7 +67,7 @@ export function computeTableLayout(rows, measureText, opts = {}) {
 
   const rowHeights = rows.map((row) => {
     const isHeader = row.some((c) => c.isHeader);
-    return isHeader ? headerHeight : rowHeight;
+    return Math.max(isHeader ? headerHeight : rowHeight, ...row.map((cell) => cell.bounds?.height ?? 0));
   });
 
   const tableWidth = colWidths.reduce((s, w) => s + w, 0);
@@ -95,7 +95,7 @@ export function extractCleanCellText(cellEl, omitSelectors = []) {
     .trim();
 }
 
-function extractTableMatrix(tableEl, omitSelectors = []) {
+function extractTableMatrix(tableEl, { omitSelectors, omitCellSelector, preserveCellStyles }) {
   const rows = [];
   const sections = [
     ...Array.from(tableEl.querySelectorAll(':scope > thead > tr')),
@@ -111,6 +111,7 @@ function extractTableMatrix(tableEl, omitSelectors = []) {
     const rowStyle = window.getComputedStyle(tr);
     const cells = [];
     for (const cellEl of tr.querySelectorAll(':scope > th, :scope > td')) {
+      if (omitCellSelector && cellEl.matches(omitCellSelector)) continue;
       const st = window.getComputedStyle(cellEl);
       if (st.display === 'none') continue;
       const isHeader = cellEl.tagName === 'TH';
@@ -118,6 +119,8 @@ function extractTableMatrix(tableEl, omitSelectors = []) {
         ? st.backgroundColor
         : (isOpaqueColor(rowStyle.backgroundColor) ? rowStyle.backgroundColor : null);
       cells.push({
+        element: cellEl,
+        bounds: preserveCellStyles && !isHeader ? cellEl.getBoundingClientRect() : null,
         text: extractCleanCellText(cellEl, omitSelectors),
         colSpan: Math.max(1, Number(cellEl.colSpan || 1)),
         isHeader,
@@ -147,6 +150,42 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function drawStyledContents(ctx, { element, bounds }, x, y, omitSelector) {
+  const originX = x - bounds.left;
+  const originY = y - bounds.top;
+  ctx.save();
+  for (const child of element.querySelectorAll('*')) {
+    if (child.closest(omitSelector)) continue;
+    const style = window.getComputedStyle(child);
+    if (!isOpaqueColor(style.backgroundColor)) continue;
+    const rect = child.getBoundingClientRect();
+    const radius = Math.min(parseFloat(style.borderTopLeftRadius) || 0, rect.width / 2, rect.height / 2);
+    ctx.fillStyle = style.backgroundColor;
+    drawRoundedRect(ctx, originX + rect.left, originY + rect.top, rect.width, rect.height, radius);
+    ctx.fill();
+  }
+
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.data.trim();
+    if (!text || node.parentElement.closest(omitSelector)) continue;
+    const start = node.data.indexOf(text);
+    range.setStart(node, start);
+    range.setEnd(node, start + text.length);
+    const rect = range.getBoundingClientRect();
+    if (!rect.width) continue;
+    const style = window.getComputedStyle(node.parentElement);
+    ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
+    ctx.fillStyle = style.color;
+    ctx.fillText(text.replace(/[ \t\r\n\f]+/g, ' '), originX + rect.left, originY + rect.top + rect.height / 2);
+  }
+  ctx.restore();
+}
+
 /**
  * Renderiza uma tabela HTML completa em PNG e dispara download no navegador.
  */
@@ -157,10 +196,12 @@ export async function exportTableToPng({
   badge = '',
   legendItems = [],
   omitSelectors = [],
+  omitCellSelector = '',
+  preserveCellStyles = false,
   filename = 'tabela.png'
 } = {}) {
   if (!tableEl) throw new Error('Tabela não encontrada para exportação.');
-  const rows = extractTableMatrix(tableEl, omitSelectors);
+  const rows = extractTableMatrix(tableEl, { omitSelectors, omitCellSelector, preserveCellStyles });
   if (!rows.length) throw new Error('Não há linhas visíveis na tabela.');
 
   const isDark = document.documentElement.dataset.theme === 'dark';
@@ -177,12 +218,13 @@ export async function exportTableToPng({
 
   const probeCanvas = document.createElement('canvas');
   const probeCtx = probeCanvas.getContext('2d');
+  const padX = 12;
   const measureText = (text, cell) => {
+    if (cell.bounds) return cell.bounds.width - padX * 2;
     probeCtx.font = `${cell.bold ? 700 : 500} ${cell.fontSize || 12}px ${DEFAULT_FONT_FAMILY}`;
     return probeCtx.measureText(text).width;
   };
 
-  const padX = 12;
   const layout = computeTableLayout(rows, measureText, {
     padX,
     minColWidth: 50,
@@ -273,6 +315,7 @@ export async function exportTableToPng({
   }
 
   // Tabela
+  const omitContentSelector = ['.ps-tree-btn', ...omitSelectors.filter(Boolean)].join(',');
   const tableX = outerPad;
   let y = cursorY;
   const colWidths = [...layout.colWidths];
@@ -315,21 +358,18 @@ export async function exportTableToPng({
       }
       ctx.stroke();
 
-      // Texto da célula
-      ctx.font = `${cell.bold ? 700 : 500} ${cell.fontSize}px ${DEFAULT_FONT_FAMILY}`;
-      ctx.fillStyle = cell.color || textMain;
-      ctx.textBaseline = 'middle';
-      let tx = x + padX;
-      if (cell.align === 'center') {
-        ctx.textAlign = 'center';
-        tx = x + cw / 2;
-      } else if (cell.align === 'right') {
-        ctx.textAlign = 'right';
-        tx = x + cw - padX;
+      if (cell.bounds) {
+        drawStyledContents(ctx, cell, x, y + (rh - cell.bounds.height) / 2, omitContentSelector);
       } else {
-        ctx.textAlign = 'left';
+        ctx.font = `${cell.bold ? 700 : 500} ${cell.fontSize}px ${DEFAULT_FONT_FAMILY}`;
+        ctx.fillStyle = cell.color || textMain;
+        ctx.textBaseline = 'middle';
+        let tx = x + padX;
+        if (cell.align === 'center') tx = x + cw / 2;
+        if (cell.align === 'right') tx = x + cw - padX;
+        ctx.textAlign = cell.align;
+        ctx.fillText(cell.text, tx, y + rh / 2, Math.max(10, cw - padX * 2));
       }
-      ctx.fillText(cell.text, tx, y + rh / 2, Math.max(10, cw - padX * 2));
 
       x += cw;
       colIdx += span;

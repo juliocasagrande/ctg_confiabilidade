@@ -953,7 +953,7 @@ async function parseWorkbook(buffer, {
   const preparedBuffer = await prepareWorkbookForImport(buffer);
   const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(preparedBuffer, { ignoreNodes: ['dataValidations', 'mergeCells'] });
+    await wb.xlsx.load(preparedBuffer, { ignoreNodes: ['dataValidations', 'mergeCells', 'sheetViews'] });
   } catch {
     throw Object.assign(new Error('Não foi possível ler a planilha XLSX.'), { statusCode: 400 });
   }

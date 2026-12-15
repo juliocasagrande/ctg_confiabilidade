@@ -1,8 +1,8 @@
 /**
  * Gráfico de Cascata de Indisponibilidade (Planejamento) em ECharts.
  * Replica o layout executivo CTG com acabamento moderno: barras acumuladas por Legenda Gantt
- * (HDP + HDF sem expurgo), Total Planejado, Metas 120% / 100% / 80% do banco com linhas
- * tracejadas de ID, barra cinza única referente às horas saindo (ano - 5) e exportação PNG HiDPI.
+ * (HDP + HDF sem expurgo), Metas 120% / 100% / 80% do Forecast com linhas tracejadas de ID,
+ * barra cinza referente às horas saindo (ano - 5) e exportação PNG HiDPI.
  */
 
 function formatHours(value) {
@@ -118,22 +118,21 @@ export function buildCascadeBars(data) {
   const connectorPairs = [];
   const groups = Array.isArray(data?.groups) ? data.groups : [];
   const goals = Array.isArray(data?.goals) ? data.goals : [];
-  const yearLabel = data.endYear && data.endYear !== data.year
-    ? `${data.year}–${data.endYear}`
-    : String(data.year);
 
-  let cumulative = 0;
+  let cumulativeTenths = 0;
 
   // 1. Barras azuis escuras: agrupadas por Legenda Gantt (HDP + HDF sem expurgo)
   for (const group of groups) {
-    const val = Math.max(0, Number(group.hours) || 0);
+    const tenths = Math.max(0, Math.round((Number(group.hours) || 0) * 10));
+    const val = tenths / 10;
+    const cumulative = cumulativeTenths / 10;
     const prevIdx = bars.length - 1;
     bars.push({
       kind: 'group',
       name: group.label,
       base: cumulative,
       value: val,
-      top: cumulative + val,
+      top: (cumulativeTenths + tenths) / 10,
       displayValue: val,
       hdp: Number(group.hdp) || 0,
       hdf: Number(group.hdf) || 0,
@@ -148,40 +147,16 @@ export function buildCascadeBars(data) {
     if (prevIdx >= 0) {
       connectorPairs.push({ fromIdx: prevIdx, toIdx: bars.length - 1, y: cumulative });
     }
-    cumulative += val;
+    cumulativeTenths += tenths;
   }
 
-  // 2. Barra de Total Planejado do período (azul CTG)
+  // 2. As metas de ID e horas são anuais e correspondem ao primeiro ano do filtro.
+  // A meta 120% já representa o total planejado do ano (sem barra azul redundante).
   const totalPlanned = Math.max(0, Number(data?.totalPlannedHours) || 0);
-  if (groups.length > 0 || totalPlanned > 0) {
-    const prevIdx = bars.length - 1;
-    bars.push({
-      kind: 'planned_total',
-      name: `Planejado ${yearLabel}`,
-      base: 0,
-      value: totalPlanned,
-      top: totalPlanned,
-      displayValue: totalPlanned,
-      hdp: Number(data?.totalPlannedHdp) || 0,
-      hdf: Number(data?.totalPlannedHdf) || 0,
-      eventCount: Number(data?.totalPlannedStats?.eventCount) || groups.reduce((s, g) => s + (Number(g.eventCount) || 0), 0),
-      groupCount: Number(data?.totalPlannedStats?.groupCount) || groups.length,
-      unitCount: Number(data?.totalPlannedStats?.unitCount) || 0,
-      plantCount: Number(data?.totalPlannedStats?.plantCount) || 0,
-      avgHours: Number(data?.totalPlannedStats?.avgHours) || 0,
-      maxHours: Number(data?.totalPlannedStats?.maxHours) || 0,
-      expurgoHours: Number(data?.totalPlannedStats?.expurgoHours) || 0,
-      idPct: data?.references?.targetDecIdPct ?? null
-    });
-    if (prevIdx >= 0) {
-      connectorPairs.push({ fromIdx: prevIdx, toIdx: bars.length - 1, y: totalPlanned });
-    }
-  }
-
-  // 3. Metas do banco (Goal 120%, Goal 100%, Goal 80%) com barras de margem intermediárias
-  let prevGoalHours = totalPlanned;
-  let prevGoalIdx = bars.length - 1;
-  let prevGoalLabel = `Planejado ${yearLabel}`;
+  const multiYear = data?.endYear && data.endYear !== data.year;
+  let prevGoalHours = multiYear ? (goals[0]?.hours ?? 0) : totalPlanned;
+  let prevGoalIdx = multiYear ? -1 : bars.length - 1;
+  let prevGoalLabel = `Planejado ${data.year}`;
 
   for (let i = 0; i < goals.length; i += 1) {
     const goal = goals[i];
@@ -218,7 +193,7 @@ export function buildCascadeBars(data) {
       displayValue: goalHours,
       idPct: goal.idPct
     });
-    if (prevGoalIdx >= 0 && delta > 0.05) {
+    if (prevGoalIdx >= 0 && delta >= -0.05) {
       connectorPairs.push({ fromIdx: prevGoalIdx, toIdx: goalBarIdx, y: goalHours });
     }
     prevGoalHours = goalHours;
@@ -298,7 +273,8 @@ export function computeGoalCallouts(bars, maxTop) {
 
 function getReferenceBadgeItems(data) {
   const refs = data?.references || {};
-  const prevShortYear = String(refs.prevDecYear ?? (data.year - 1)).slice(-2);
+  const prevYear = refs.prevDecYear ?? (data.year - 1);
+  const twoYearsBack = refs.twoYearsBackDecYear ?? (data.year - 2);
   const items = [
     {
       label: 'ONS Ref.',
@@ -308,11 +284,18 @@ function getReferenceBadgeItems(data) {
       title: 'ID de referência ONS registrado no banco de dados'
     },
     {
-      label: `Dez/${prevShortYear}`,
+      label: `Dez/${String(prevYear).slice(-2)}`,
       value: formatPct(refs.prevDecIdPct),
       tone: 'prev',
       accent: '#475569',
-      title: `ID verificado em Dezembro de ${refs.prevDecYear ?? (data.year - 1)} (banco de dados)`
+      title: `ID verificado em Dezembro de ${prevYear} (banco de dados)`
+    },
+    {
+      label: `Dez/${String(twoYearsBack).slice(-2)}`,
+      value: formatPct(refs.twoYearsBackDecIdPct),
+      tone: 'prev',
+      accent: '#475569',
+      title: `ID consolidado de dezembro de ${twoYearsBack}${refs.twoYearsBackDecProjected ? ' · projeção do Plano Oficial' : ''}`
     }
   ];
   return items;
@@ -326,7 +309,6 @@ export function createPlanningCascadeController({
   titleEl,
   subtitleEl,
   badgesEl,
-  goalsLegendEl,
   statusEl,
   downloadBtnEl
 }) {
@@ -401,11 +383,6 @@ export function createPlanningCascadeController({
         ? `${data.year}–${data.endYear}`
         : String(data?.year ?? '');
       subtitleEl.textContent = `Índice de Disponibilidade ${yr} · Horas impactando ID (HDP e HDF sem expurgo)`;
-    }
-    if (goalsLegendEl) {
-      goalsLegendEl.textContent = data?.goalsSource === 'forecast'
-        ? 'Metas ID (Forecast)'
-        : 'Metas ID (BD)';
     }
     renderBadges(data);
 
@@ -553,6 +530,7 @@ export function createPlanningCascadeController({
     const maxTop = bars.reduce((max, b) => Math.max(max, b.top), 0);
     const { callouts, yMax } = computeGoalCallouts(bars, maxTop);
     const totalPlannedRef = Math.max(0, Number(data?.totalPlannedHours) || 0);
+    const annualPlannedRef = data?.goals?.find((goal) => goal.key === '120')?.hours ?? totalPlannedRef;
 
     // Linhas tracejadas diagonais com badges deslocados acima e à esquerda das barras de meta (Goal 120%, Goal 100%, Goal 80%)
     const markLineData = callouts.map(({ idx, badgeIdx, bar, stemBottomY, badgeY }) => ([
@@ -684,16 +662,15 @@ export function createPlanningCascadeController({
             cells.push(kv('De', `${formatHours(bar.base)} h`));
             cells.push(kv('Até', `${formatHours(bar.top)} h`));
           } else if (bar.kind === 'goal') {
-            const origin = data?.goalsSource === 'forecast' ? 'Forecast' : 'BD';
             badge = formatPct(bar.idPct);
-            subtitle = `Meta ID (${origin})`;
+            subtitle = 'Meta ID (Plano Oficial)';
             cells.push(kv('Orçamento anual', `${formatHours(bar.displayValue)} h`));
-            if (totalPlannedRef > 0) {
-              const margin = bar.displayValue - totalPlannedRef;
+            if (annualPlannedRef > 0) {
+              const margin = bar.displayValue - annualPlannedRef;
               const sign = margin >= 0 ? '+' : '';
-              const usage = bar.displayValue > 0 ? (totalPlannedRef / bar.displayValue) * 100 : 0;
+              const usage = bar.displayValue > 0 ? (annualPlannedRef / bar.displayValue) * 100 : 0;
               cells.push(kv('Saldo vs. planejado', `${sign}${formatHours(margin)} h`));
-              cells.push(kv('Planejado', `${formatHours(totalPlannedRef)} h`));
+              cells.push(kv('Planejado', `${formatHours(annualPlannedRef)} h`));
               cells.push(kv('Consumo da meta', `${usage.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`));
             }
           } else if (bar.kind === 'leaving' || bar.kind === 'leaving_future') {
@@ -773,7 +750,7 @@ export function createPlanningCascadeController({
               fontFamily: 'Inter, sans-serif',
               fontSize: bar.kind === 'goal' || bar.kind === 'planned_total' ? 13 : 12,
               fontWeight: bar.kind === 'goal' || bar.kind === 'planned_total' ? 700 : 600,
-              formatter: () => (bar.kind === 'goal_delta' ? `+${formatHours(bar.displayValue)}` : formatHours(bar.displayValue))
+              formatter: () => `${bar.kind === 'goal_delta' ? '+' : ''}${formatHours(bar.displayValue)}`
             }
           })),
           markLine: markLineData.length
@@ -845,7 +822,12 @@ export function createPlanningCascadeController({
 
     const scale = 2;
     const padX = 28 * scale;
-    const headerH = 92 * scale;
+    const badges = getReferenceBadgeItems(lastData);
+    const cardW = 136 * scale;
+    const cardH = 46 * scale;
+    const cardGap = 10 * scale;
+    const cardTop = 24 * scale;
+    const headerH = cardTop + 2 * cardH + cardGap + 14 * scale;
     const footerH = 32 * scale;
     const width = Math.max(chartImg.width + padX * 2, 960 * scale);
     const height = headerH + chartImg.height + footerH;
@@ -884,15 +866,10 @@ export function createPlanningCascadeController({
     ctx.font = `500 ${12 * scale}px Inter, sans-serif`;
     ctx.fillText(`Índice de Disponibilidade ${yr} · Horas impactando ID (HDP e HDF sem expurgo)`, padX, 72 * scale);
 
-    // Cards de referência (ONS Ref., Dez/ano-1, Dez/ano BD) no canto superior direito do cabeçalho
-    const badges = getReferenceBadgeItems(lastData);
-    const cardW = 136 * scale;
-    const cardH = 46 * scale;
-    const cardGap = 10 * scale;
-    let bx = width - padX - (badges.length * cardW + (badges.length - 1) * cardGap);
-    const by = 24 * scale;
-
-    for (const badge of badges) {
+    const rightCardX = width - padX - cardW;
+    for (const [index, badge] of badges.entries()) {
+      const bx = index === 0 ? rightCardX - cardW - cardGap : rightCardX;
+      const by = index === 2 ? cardTop + cardH + cardGap : cardTop;
       drawRoundedRect(ctx, bx, by, cardW, cardH, 6 * scale);
       ctx.fillStyle = dark ? '#112236' : '#f8fafc';
       ctx.fill();
@@ -912,8 +889,6 @@ export function createPlanningCascadeController({
       ctx.fillStyle = textColor;
       ctx.font = `700 ${15 * scale}px Inter, sans-serif`;
       ctx.fillText(badge.value, bx + 12 * scale, by + 37 * scale);
-
-      bx += cardW + cardGap;
     }
 
     // Linha divisória sutil abaixo do cabeçalho

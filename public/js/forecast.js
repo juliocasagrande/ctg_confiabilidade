@@ -9,9 +9,11 @@ import {
   MONTH_LABELS,
   getPolosCatalog,
   evaluatePlanPlant,
-  evaluateAvailabilityTargets,
-  consolidateAvailabilityTargets
-} from './fid-plan-model.mjs?v=20261210-2';
+  evaluateAvailabilityTargetsForPlants,
+  consolidateAvailabilityTargets,
+  roundAvailabilityHours,
+  MIN_AVAILABILITY_HDP_STEP_HOURS
+} from './fid-plan-model.mjs?v=20261214-4';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const goals = ['80%', '100%', '120%'];
@@ -39,7 +41,11 @@ const TABLE_TABS = {
 };
 
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
-const TARGET_RULE_LABELS = { 120: 'Plano oficial', 100: 'HDP +10%', 80: 'HDP +20%' };
+const TARGET_RULE_LABELS = {
+  120: 'Plano oficial',
+  100: `HDP +10%, mínimo de ${MIN_AVAILABILITY_HDP_STEP_HOURS} h`,
+  80: `HDP +20%, mínimo de ${2 * MIN_AVAILABILITY_HDP_STEP_HOURS} h`
+};
 const chartEndYearSelect = document.querySelector('#ps-chart-end-year');
 const projectionEndYear = chartEndYearSelect
   ? Math.max(...Array.from(chartEndYearSelect.options, (option) => Number(option.value)))
@@ -107,10 +113,10 @@ function formatValue(value) {
   return Number.isFinite(number) ? formatter.format(number) : '—';
 }
 
-function formatAvailabilityValue(key, value) {
+function formatAvailabilityValue(key, value, decimals = 4) {
   if (key === 'id' && value != null && value !== '' && Number.isFinite(Number(value))) {
     const numeric = Number(value);
-    return fmtPct(Math.abs(numeric) > 1.5 ? numeric / 100 : numeric, 4);
+    return fmtPct(Math.abs(numeric) > 1.5 ? numeric / 100 : numeric, decimals);
   }
   return formatValue(value);
 }
@@ -234,17 +240,7 @@ function renderCard(key, data) {
   const table = document.querySelector(`#forecast-${key}-table`);
   if (!table) return;
   const expandedSet = key === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
-  const useProjectedGoals = Number(data.year) > Number(data.currentYear);
-  const projectedGoals = useProjectedGoals && chartState.selectedYear === Number(data.year)
-    ? new Map(getAvailabilityTargets().map((entry) => [entry.codCeg, entry.targets]))
-    : new Map();
-  const targetField = key === 'id' ? 'monthly' : 'fidMonthly';
-  const cellValue = (item, column, codCeg) => {
-    if (!useProjectedGoals || !goals.includes(column)) return item[column];
-    const level = Number.parseInt(column, 10);
-    const target = projectedGoals.get(codCeg)?.find((entry) => entry.level === level);
-    return target?.[targetField]?.[11];
-  };
+  const formatCell = (item, column) => formatAvailabilityValue(key, item[column], goals.includes(column) ? 2 : 4);
   const columns = ['UHE', ...months, ...goals];
   const head = document.createElement('tr');
   columns.forEach((column, index) => {
@@ -254,7 +250,7 @@ function renderCard(key, data) {
     const goalCls = getGoalClassName(column);
     if (goalCls) {
       cell.className = goalCls;
-      if (useProjectedGoals) cell.title = `Projeção de dezembro · ${TARGET_RULE_LABELS[Number.parseInt(column, 10)]}`;
+      cell.title = `Projeção de dezembro · ${TARGET_RULE_LABELS[Number.parseInt(column, 10)]}`;
     }
     head.append(cell);
   });
@@ -293,7 +289,7 @@ function renderCard(key, data) {
           cell.textContent = plantName;
         }
       } else {
-        cell.textContent = formatAvailabilityValue(key, cellValue(item, column, ev?.cod_ceg));
+        cell.textContent = formatCell(item, column);
       }
       const goalCls = getGoalClassName(column);
       if (goalCls) cell.className = goalCls;
@@ -332,7 +328,7 @@ function renderCard(key, data) {
     columns.forEach((column, index) => {
       const cell = document.createElement(index === 0 ? 'th' : 'td');
       if (index === 0) cell.scope = 'row';
-      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, cellValue(ctgRow, column, ''));
+      cell.textContent = index === 0 ? 'CTG Brasil' : formatCell(ctgRow, column);
       const goalCls = getGoalClassName(column);
       if (goalCls) cell.className = goalCls;
       row.append(cell);
@@ -628,14 +624,11 @@ function isWithinChartHorizon({ mes }) {
 function getAvailabilityTargets() {
   if (chartState.dados?.sql_aviso) return [];
   if (!chartState.availabilityTargets) {
-    const plants = chartState.evaluations.map((ev) => evaluateAvailabilityTargets(chartState.dados, {
-      codCeg: ev.cod_ceg,
+    const plants = chartState.dados.usinas.filter((plant) => plant.plantId != null);
+    chartState.availabilityTargets = evaluateAvailabilityTargetsForPlants(chartState.dados, plants, {
       year: chartState.selectedYear,
-      chartEndYear: projectionEndYear,
-      hdfMode: chartState.hdfMode,
-      aplicarExpurgosOfficial: chartState.aplicarExpurgosOfficial
-    }));
-    chartState.availabilityTargets = plants.length > 1 ? [consolidateAvailabilityTargets(plants), ...plants] : plants;
+      chartEndYear: projectionEndYear
+    });
   }
   return chartState.availabilityTargets;
 }
@@ -1130,13 +1123,11 @@ function renderChartTaxas(activeEvals, p, mob) {
   }, true);
 }
 
-function renderChartAvailabilityTargets(evals, p, mob) {
+function renderChartAvailabilityTargets(p, mob) {
   const rows = getAvailabilityTargets();
-  const cegs = new Set(evals.map((ev) => ev.cod_ceg));
-  const selected = rows.filter((entry) => cegs.has(entry.codCeg));
-  const row = selected.length > 1
-    ? (chartState.chartPlantCegs ? consolidateAvailabilityTargets(selected) : rows[0])
-    : selected[0];
+  const selection = chartState.chartPlantCegs;
+  const selected = selection ? rows.filter((entry) => selection.has(entry.codCeg)) : rows;
+  const row = selected.length > 1 ? consolidateAvailabilityTargets(selected) : selected[0];
   const annual = chartState.chartGranularity === 'annual';
   document.querySelector('#ps-chart-eyebrow').textContent = 'ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES';
   const scope = row?.codCeg ? row.name : `${selected.length} usinas`;
@@ -1185,11 +1176,18 @@ function renderChartAvailabilityTargets(evals, p, mob) {
         return renderTooltipCard({
           title: items[0].axisValueLabel,
           subtitle: row.name,
-          rows: items.map((item) => ({
-            label: `${item.seriesName} · ${TARGET_RULE_LABELS[row.targets[item.seriesIndex].level]}`,
-            value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
-            color: item.color
-          })),
+          rows: items.map((item) => {
+            const target = row.targets[item.seriesIndex];
+            const month = targetMonths[item.dataIndex];
+            const isDecember = month?.endsWith('-12');
+            const hours = isDecember ? target.annualHours[row.decembers.indexOf(month)] : null;
+            const idLabel = Number.isFinite(item.value) ? fmtPct(item.value) : '—';
+            return {
+              label: `${item.seriesName} · ${TARGET_RULE_LABELS[target.level]}`,
+              value: Number.isFinite(hours) ? `${idLabel} · ${fmtNum(roundAvailabilityHours(hours), 1)} h` : idLabel,
+              color: item.color
+            };
+          }),
           isDark: p.dark
         });
       }
@@ -1219,7 +1217,8 @@ function renderChartSection() {
   const container = document.querySelector('#ps-chart-fid1');
   if (!container || typeof window.echarts === 'undefined') return;
 
-  if (!chartState.evaluations.length) {
+  const showTargets = chartState.chartMode === 'targets' && chartState.dados;
+  if (!showTargets && !chartState.evaluations.length) {
     if (chartState.chartFid1) {
       chartState.chartFid1.clear();
     }
@@ -1233,6 +1232,10 @@ function renderChartSection() {
 
   const p = getPalette();
   const mob = window.innerWidth <= 860;
+  if (showTargets) {
+    renderChartAvailabilityTargets(p, mob);
+    return;
+  }
   const selection = chartState.chartPlantCegs;
   const evals = selection ? chartState.evaluations.filter((ev) => selection.has(ev.cod_ceg)) : chartState.evaluations;
 
@@ -1255,8 +1258,6 @@ function renderChartSection() {
     renderChartMetric(evals, metric, p, mob);
   } else if (chartState.chartMode === 'taxas') {
     renderChartTaxas(evals, p, mob);
-  } else if (chartState.chartMode === 'targets') {
-    renderChartAvailabilityTargets(evals, p, mob);
   } else {
     renderChartFid1(evals, p, mob);
   }

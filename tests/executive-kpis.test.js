@@ -363,9 +363,9 @@ test('Visão Geral exibe as referências de TEIFa e TEIP para Canoas 01 e Canoas
   }
 });
 
-test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do Simulador FID e Forecast', async (t) => {
+test('Visão Geral (CTG, Usina e UGs) usa os indicadores e metas do plano oficial', async (t) => {
   const { horasMes, moverMes, idReferenciaPadraoPct, projetarPlanoOficial } = await import('../public/js/fid-engine.mjs');
-  const { computeHistoricalWindowMetrics } = await import('../public/js/fid-plan-model.mjs');
+  const { computeHistoricalWindowMetrics, evaluateAvailabilityTargets } = await import('../public/js/fid-plan-model.mjs');
   const { normalizarEventoSql, agregarManutencoesMensal } = require('../backend/services/onsMaintenanceEngine');
   const { clearAllCaches } = require('../backend/services/readCache');
   const db = require('../backend/config/database');
@@ -386,7 +386,7 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
     { id: 2, name: 'Jupiá', acronym: 'JUP', complexName: 'Polo Jupiá', weight: 1551.2, onsWeight: 1551.2, cod_ceg: 'UHE.PH.SP.001279-3.01', id_referencia: 0.91078 }
   ];
   const usinas = catalog.map((p) => ({
-    plantId: p.id, cod_ceg: p.cod_ceg, usina: p.name, id_referencia: p.id_referencia
+    plantId: p.id, cod_ceg: p.cod_ceg, usina: p.name, id_referencia: p.id_referencia, powerOns: p.onsWeight
   }));
   const mensal = usinas.flatMap(({ cod_ceg }, idx) => Array.from({ length: 72 }, (_, i) => {
     const mes = moverMes(base, i - 71);
@@ -411,7 +411,8 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
     const idRef = idReferenciaPadraoPct(p.id_referencia) / 100;
     const nov = computeHistoricalWindowMetrics(dados, p.cod_ceg, base, idRef);
     const dec = projetarPlanoOficial(dados, p.cod_ceg, 1, { idRef }).resultados[0];
-    expectedByPlant.set(p.id, { nov, dec });
+    const { targets } = evaluateAvailabilityTargets(dados, { codCeg: p.cod_ceg, year, chartStartYear: year });
+    expectedByPlant.set(p.id, { nov, dec, targets });
   }
   const totalOnsWeight = catalog.reduce((sum, p) => sum + p.onsWeight, 0);
   const expectedCtgDecId = catalog.reduce((sum, p) => sum + expectedByPlant.get(p.id).dec.id_verificado * p.onsWeight, 0) / totalOnsWeight;
@@ -518,6 +519,10 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
     assert.ok(Math.abs(idPlant.values[11] - exp.dec.id_verificado * 100) < 1e-10, `ID DEZ divergente em ${p.acronym}`);
     assert.ok(Math.abs(fidPlant.values[10] - exp.nov.fid_bruto) < 1e-10, `FID NOV divergente em ${p.acronym}`);
     assert.ok(Math.abs(fidPlant.values[11] - exp.dec.fid_bruto) < 1e-10, `FID DEZ divergente em ${p.acronym}`);
+    for (const target of exp.targets) {
+      assert.equal(idPlant.goals[`goal${target.level}`], target.annual[0] * 100);
+      assert.equal(fidPlant.goals[`goal${target.level}`], target.fidAnnual[0]);
+    }
   }
   assert.ok(Math.abs(projection.history.values[11] - expectedCtgDecId * 100) < 1e-10);
   assert.ok(Math.abs(projection.fidHistory.values[11] - expectedCtgDecFid) < 1e-10);
@@ -526,6 +531,7 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
   const kpis = await listExecutiveKpis();
   const expectedKpiText = `${(expectedCtgDecId * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
   assert.equal(kpis[0].value, expectedKpiText);
+  assert.equal(kpis[0].note, `Meta: ${expectedKpiText}`);
 
   // 3. Visão CTG — TEIFa e TEIP
   const rates = await listCurrentYearTeifaTeipHistory();
@@ -541,6 +547,8 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
   assert.ok(Math.abs(plantDash.availability.plant[0] - expectedByPlant.get(1).nov.id_verificado * 100) < 1e-10);
   assert.ok(Math.abs(plantDash.availability.plant[1] - expectedByPlant.get(1).dec.id_verificado * 100) < 1e-10);
   assert.ok(Math.abs(plantDash.availability.company[1] - expectedCtgDecId * 100) < 1e-10);
+  const plantTarget = expectedByPlant.get(1).targets.find((target) => target.level === 100).annual[0] * 100;
+  assert.deepEqual(plantDash.availability.target, [plantTarget, plantTarget]);
 
   // 5. Unidades Geradoras (UG.html)
   const ugData = await getUgDynamicData({ referenceDate: `${decYm}-15` });
