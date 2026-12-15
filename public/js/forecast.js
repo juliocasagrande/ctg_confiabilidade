@@ -107,12 +107,16 @@ function formatValue(value) {
   return Number.isFinite(number) ? formatter.format(number) : '—';
 }
 
-function formatAvailabilityValue(key, value) {
-  if (key === 'id' && value != null && value !== '' && Number.isFinite(Number(value))) {
-    const numeric = Number(value);
-    return fmtPct(Math.abs(numeric) > 1.5 ? numeric / 100 : numeric, 4);
+function formatAvailabilityValue(key, value, { isGoal = false } = {}) {
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return '—';
+  const numeric = Number(value);
+  if (key === 'id') {
+    return fmtPct(Math.abs(numeric) > 1.5 ? numeric / 100 : numeric, isGoal ? 2 : 4);
   }
-  return formatValue(value);
+  if (isGoal) {
+    return fmtNum(numeric, 2);
+  }
+  return formatValue(numeric);
 }
 
 function syncTableCardView() {
@@ -293,7 +297,7 @@ function renderCard(key, data) {
           cell.textContent = plantName;
         }
       } else {
-        cell.textContent = formatAvailabilityValue(key, cellValue(item, column, ev?.cod_ceg));
+        cell.textContent = formatAvailabilityValue(key, cellValue(item, column, ev?.cod_ceg), { isGoal: goals.includes(column) });
       }
       const goalCls = getGoalClassName(column);
       if (goalCls) cell.className = goalCls;
@@ -332,7 +336,7 @@ function renderCard(key, data) {
     columns.forEach((column, index) => {
       const cell = document.createElement(index === 0 ? 'th' : 'td');
       if (index === 0) cell.scope = 'row';
-      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, cellValue(ctgRow, column, ''));
+      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, cellValue(ctgRow, column, ''), { isGoal: goals.includes(column) });
       const goalCls = getGoalClassName(column);
       if (goalCls) cell.className = goalCls;
       row.append(cell);

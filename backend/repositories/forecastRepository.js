@@ -96,6 +96,45 @@ async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPla
   }
 }
 
+function applySqlGoalsFallback(forecast, catalog, metaRows) {
+  if (!Array.isArray(metaRows) || !metaRows.length) return;
+  const byPlant = new Map(metaRows.map((row) => [Number(row.UHE_ID), row]));
+  const fillRow = (target, meta, prefix) => {
+    if (!target || !meta) return;
+    for (const goal of goals) {
+      const current = Number(target[goal]);
+      const fallback = Number(meta[`${prefix}_${goal}`]);
+      if ((!Number.isFinite(current) || current === 0) && Number.isFinite(fallback) && fallback > 0) {
+        target[goal] = fallback;
+      }
+    }
+  };
+  for (const row of forecast.id) fillRow(row, byPlant.get(Number(row.UHE_ID)), 'ID');
+  for (const row of forecast.fid) fillRow(row, byPlant.get(Number(row.UHE_ID)), 'FID');
+
+  const weightedPlants = (catalog || []).filter((plant) => Number(plant.power) > 0 && byPlant.has(Number(plant.UHE_ID)));
+  const totalPower = weightedPlants.reduce((sum, plant) => sum + Number(plant.power), 0);
+  if (totalPower > 0) {
+    for (const ctgRow of forecast.ctg) {
+      const prefix = ctgRow.KPI === 'FID' ? 'FID' : 'ID';
+      for (const goal of goals) {
+        const current = Number(ctgRow[goal]);
+        if (Number.isFinite(current) && current > 0) continue;
+        let weighted = 0;
+        let powerUsed = 0;
+        for (const plant of weightedPlants) {
+          const val = Number(byPlant.get(Number(plant.UHE_ID))?.[`${prefix}_${goal}`]);
+          if (Number.isFinite(val) && val > 0) {
+            weighted += val * Number(plant.power);
+            powerUsed += Number(plant.power);
+          }
+        }
+        if (powerUsed > 0) ctgRow[goal] = weighted / powerUsed;
+      }
+    }
+  }
+}
+
 /** Usa a janela ONS e o plano oficial, com metas e histórico legado da view anual. */
 async function listForecast(value, allowedPlantIds = null) {
   const supplied = value !== null && value !== undefined && value !== '';
@@ -133,6 +172,15 @@ async function listForecast(value, allowedPlantIds = null) {
       SELECT ORDEM, UP_COD AS UHE_ID, COALESCE(NOME_CURTO, NOME) AS UHE,
         SIGLA AS UHE_SIGLA, CAST(POTENCIA_ONS AS float) AS power
       FROM dbo.ENG_UHES WHERE ATIVO = 1 ORDER BY UP_COD;
+      SELECT M.UHE_ID,
+        CAST(M.[ID GOAL 80%] AS float) AS [ID_80%],
+        CAST(M.[ID GOAL 100%] AS float) AS [ID_100%],
+        CAST(M.[ID GOAL 120%] AS float) AS [ID_120%],
+        CAST(M.[FID GOAL 80%] AS float) AS [FID_80%],
+        CAST(M.[FID GOAL 100%] AS float) AS [FID_100%],
+        CAST(M.[FID GOAL 120%] AS float) AS [FID_120%]
+      FROM dbo.PERF_METAS_CTG AS M
+      WHERE M.ANO = @selectedYear AND M.UHE_ID IS NOT NULL;
       DROP TABLE #Annual;
     `);
   const { year, currentYear, canViewCtg: canViewAnnualCtg } = result.recordsets[4][0];
@@ -146,6 +194,7 @@ async function listForecast(value, allowedPlantIds = null) {
   };
   if (allowedPlantIds?.length !== 0) {
     await applyOfficialPlan(forecast, result.recordsets[5], canViewAnnualCtg, allowedPlantIds);
+    applySqlGoalsFallback(forecast, result.recordsets[5], result.recordsets[6]);
   }
   return forecast;
 }

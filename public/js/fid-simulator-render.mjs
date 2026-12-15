@@ -1,3 +1,5 @@
+import { mesDe } from './fid-engine.mjs?v=20261215-1';
+
 const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
 

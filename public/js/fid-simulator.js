@@ -4,7 +4,7 @@ import { bindChartEvents, bindHeaderMenus, closeAllHeaderMenus } from './fid-sim
 import {
   escapeHtml, fmtNum, fmtHours, fmtHoursMin, fmtTooltipNum, optionalHours, fmtPct, fmtMes, fmtDia, FMT_SHORT_DT,
   initEnhancedChart, limitesEixoYComRef, palette, resetChartPalette
-} from './fid-simulator-render.mjs';
+} from './fid-simulator-render.mjs?v=20261215-1';
 import {
   BulkSpreadsheet,
   createMaintenanceColumns,

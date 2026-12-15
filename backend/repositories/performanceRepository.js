@@ -144,10 +144,7 @@ const ANNUAL_FALLBACK_SQL = `
   FROM PLANTS
   CROSS JOIN POT
   HAVING COUNT(*) > 0
-  ORDER BY
-    CASE WHEN id = 0 OR UPPER(LTRIM(RTRIM(acronym))) = 'CTG' THEN 1 ELSE 0 END,
-    sortOrder,
-    name
+  ORDER BY sortOrder, name
 `;
 
 let lastValidAnnualSnapshot = { year: null, rows: null };

@@ -210,11 +210,11 @@ test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos 
   `, context);
   render('id');
   assert.deepEqual(table.tHead.children[0].children.slice(-3).map((cell) => cell.textContent), ['Meta 80%', 'Meta 100%', 'Meta 120%']);
-  assert.deepEqual(goalsFor(0), ['80,0000%', '90,0000%', '95,0000%']);
+  assert.deepEqual(goalsFor(0), ['80,00%', '90,00%', '95,00%']);
   assert.deepEqual(goalsFor(1), ['—', '—', '—']);
   assert.deepEqual(goalsFor(2), goalsFor(0));
   render('fid');
-  assert.deepEqual(goalsFor(0), ['0,800000', '0,900000', '0,950000']);
+  assert.deepEqual(goalsFor(0), ['0,80', '0,90', '0,95']);
 
   vm.runInContext('data.year = 2027;', context);
   render('id');
@@ -222,9 +222,9 @@ test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos 
   vm.runInContext('chartState.selectedYear = 2027;', context);
   render('id');
   assert.equal(table.tBodies[0].children[0].children.at(-4).textContent, '97,0000%');
-  assert.deepEqual(goalsFor(0), ['0,0000%', '1,0000%', '2,0000%']);
-  assert.deepEqual(goalsFor(2), ['90,0000%', '91,0000%', '92,0000%']);
+  assert.deepEqual(goalsFor(0), ['0,00%', '1,00%', '2,00%']);
+  assert.deepEqual(goalsFor(2), ['90,00%', '91,00%', '92,00%']);
   render('fid');
-  assert.deepEqual(goalsFor(0), ['1,050000', '1,060000', '1,070000']);
+  assert.deepEqual(goalsFor(0), ['1,05', '1,06', '1,07']);
   assert.equal(table.tBodies[0].children.length, 1);
 });
