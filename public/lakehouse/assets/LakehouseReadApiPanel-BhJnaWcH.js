@@ -1,4 +1,4 @@
-import{j as e}from"./index-j0RYD7f5.js";import{r as t,a8 as _,z as P,a9 as R,aa as y,G as I,ab as E}from"./icons-vendor-42F-ou7N.js";import"./react-vendor-DUu3lAW1.js";import"./charts-vendor-C-wvEFBZ.js";const T=`"""Consulta a última leitura de uma tag analógica e de uma tag digital."""\r
+import{j as e}from"./index-VgJ08MEn.js";import{r as t,a8 as _,z as P,a9 as R,aa as y,G as I,ab as E}from"./icons-vendor-42F-ou7N.js";import"./react-vendor-DUu3lAW1.js";import"./charts-vendor-C-wvEFBZ.js";const T=`"""Consulta a última leitura de uma tag analógica e de uma tag digital."""\r
 import argparse\r
 import getpass\r
 import json\r
