@@ -118,14 +118,14 @@ function resolvePeriodRange(periodRaw) {
     };
   }
 
-  if (/^\d{4}$/.test(period)) {
-    const year = Number(period);
+  if (period === 'current-year' || /^\d{4}$/.test(period)) {
+    const year = period === 'current-year' ? now.year : Number(period);
     if (year < 2016 || year > now.year) {
       throw Object.assign(new Error(`Ano fora da faixa disponível (2016–${now.year}).`), { statusCode: 400 });
     }
     const end = year === now.year ? tomorrowUtc : new Date(Date.UTC(year + 1, 0, 1));
     return {
-      period: String(year),
+      period,
       label: year === now.year ? `${year} (Ano Atual YTD)` : `Ano ${year}`,
       startDate: new Date(Date.UTC(year, 0, 1)),
       endDate: end,
@@ -134,12 +134,12 @@ function resolvePeriodRange(periodRaw) {
     };
   }
 
-  throw Object.assign(new Error('Período inválido. Use 60m, 12m, all ou um ano (2016–atual).'), { statusCode: 400 });
+  throw Object.assign(new Error('Período inválido. Use 60m, 12m, all, current-year ou um ano (2016–atual).'), { statusCode: 400 });
 }
 
 function parseFilters(raw = {}) {
   const periodInfo = resolvePeriodRange(raw.period);
-  const scope = String(raw.scope || 'all_forced').trim().toLowerCase();
+  const scope = String(raw.scope || 'intempestivas').trim().toLowerCase();
   if (!VALID_SCOPES.has(scope)) {
     throw Object.assign(new Error('Escopo inválido. Use all_forced, ctg, intempestivas ou gum.'), { statusCode: 400 });
   }
@@ -159,6 +159,16 @@ function parseFilters(raw = {}) {
     unitId,
     system
   };
+}
+
+function computeAvailabilityImpact(started, durationHours, powerMw, plant) {
+  if (!plant) return null;
+  const year = started.getUTCFullYear();
+  const month = started.getUTCMonth();
+  const referenceHours = (Date.UTC(year, month, 1) - Date.UTC(year - 5, month, 1)) / 3600000;
+  const usePower = plant.unitPowerSum > 0 && powerMw > 0;
+  const weight = usePower ? powerMw / plant.unitPowerSum : plant.nrUgsOns > 0 ? 1 / plant.nrUgsOns : null;
+  return weight === null ? null : round(100 * durationHours * weight / referenceHours, 8);
 }
 
 function percentile(sortedAsc, p) {
@@ -233,13 +243,17 @@ async function loadOnsBenchmarks() {
 /** Consulta completa de análise de falhas e confiabilidade das unidades geradoras. */
 async function getFailureAnalysisData(rawFilters = {}) {
   const filters = parseFilters(rawFilters);
+  filters.allowedPlantIds = rawFilters.allowedPlantIds ?? null;
+  filters.forBank = rawFilters.forBank === true;
   const cacheKey = `failure-analysis:${JSON.stringify({
     period: filters.period,
     scope: filters.scope,
     complex: filters.complex,
     plantId: filters.plantId,
     unitId: filters.unitId,
-    system: filters.system
+    system: filters.system,
+    allowedPlantIds: filters.allowedPlantIds,
+    forBank: filters.forBank
   })}`;
 
   return executiveCache.get(cacheKey, () => computeFailureAnalysis(filters));
@@ -263,10 +277,13 @@ async function computeFailureAnalysis(filters) {
   const predAnormRaw = sqlResult.recordsets[7] || [];
   const systemsCatalogRaw = sqlResult.recordsets[8] || [];
 
+  const allowedPlants = filters.allowedPlantIds && new Set(filters.allowedPlantIds);
+
   // Mapas de apoio de usinas e unidades
   const plantsById = new Map();
   for (const p of plantsRaw) {
     const id = Number(p.plantId);
+    if (allowedPlants && !allowedPlants.has(id)) continue;
     const metaOns = resolveCtgOnsMeta({
       sigla: p.acronym,
       shortName: p.shortName,
@@ -296,6 +313,7 @@ async function computeFailureAnalysis(filters) {
       sinBandTeifRef2022Pct: band?.teifRef2022Pct ?? null,
       teifa60mOnsPct: onsLatest?.teifa_pct != null ? Number(onsLatest.teifa_pct) : null,
       id60mOnsPct: onsLatest?.id_verificado_pct != null ? Number(onsLatest.id_verificado_pct) : null,
+      unitPowerSum: 0,
       units: []
     });
   }
@@ -320,6 +338,7 @@ async function computeFailureAnalysis(filters) {
     };
     unitsById.set(unitId, item);
     plant.units.push(item);
+    plant.unitPowerSum += item.powerMw;
   }
 
   // Metas CTG por UHE
@@ -512,6 +531,7 @@ async function computeFailureAnalysis(filters) {
     const stateCode = normalizeText(e.state).toUpperCase() || 'OUT';
     const originCode = normalizeText(e.origin).toUpperCase() || 'N/I';
     const plantId = Number(e.plantId);
+    if (allowedPlants && !allowedPlants.has(plantId)) continue;
     const unitId = Number(e.unitId);
     const unit = unitsById.get(unitId);
     const plant = plantsById.get(plantId);
@@ -644,6 +664,10 @@ async function computeFailureAnalysis(filters) {
       condition: normalizeText(e.condition) || '—',
       countedCTG,
       validated,
+      ...(filters.forBank ? {
+        defectTypeId: e.defectTypeId,
+        impactToAvailability: computeAvailabilityImpact(started, durationHours, powerMw, plant)
+      } : {}),
       system: systemName || UNCLASSIFIED_LABEL,
       equipment: equipmentName || '—',
       failureMode: failureModeName || '—',
@@ -963,6 +987,7 @@ async function computeFailureAnalysis(filters) {
         complex: p.complex,
         units: p.units.map((u) => ({ id: u.id, name: u.name, powerMw: u.powerMw, modernized: u.modernized }))
       })),
+      ...(filters.forBank ? { defectTypes: sqlResult.recordsets[9] || [] } : {}),
       systems: systemsCatalogRaw.map((r) => normalizeText(r.name)).filter((n) => n && !isPlaceholder(n))
     },
     kpis: {
@@ -1033,7 +1058,7 @@ async function computeFailureAnalysis(filters) {
         .map(([name, count]) => ({ name, count }))
     },
     unitRanking,
-    events: events.slice(0, 500),
+    events: filters.forBank ? events : events.slice(0, 500),
     totalEventsCount: events.length,
     dataAudit: {
       sagerCoverage: '2001–atual (353 mil eventos operacionais por UG)',
@@ -1084,7 +1109,8 @@ async function queryFailureDatabase(pool, filters) {
         ISNULL(SG.COMENTARIOS, '') AS comments,
         ISNULL(F.ROP_NUMERO, '') AS ropNumber,
         ISNULL(F.ROP_LINK, '') AS ropLink,
-        F.CHT_FALHA AS chtFalha
+        F.CHT_FALHA AS chtFalha,
+        F.TIPO_DEFEITO AS defectTypeId
       FROM dbo.PERF_DESLIG_FORCADO F
       INNER JOIN dbo.ENG_ATIVOS_UHE A ON A.ATIVO_UHE_ID = F.ATIVO_UHE_ID
       INNER JOIN dbo.ENG_UHES U ON U.UP_COD = A.UHE_ID AND U.ATIVO = 1
@@ -1187,7 +1213,8 @@ async function queryFailureDatabase(pool, filters) {
         ISNULL(SG.COMENTARIOS, '') AS comments,
         ISNULL(F.ROP_NUMERO, '') AS ropNumber,
         ISNULL(F.ROP_LINK, '') AS ropLink,
-        F.CHT_FALHA AS chtFalha
+        F.CHT_FALHA AS chtFalha,
+        F.TIPO_DEFEITO AS defectTypeId
       FROM InicioEvento SG
       LEFT JOIN dbo.ENG_UGS G ON G.UG_COD = SG.UG_ID
       LEFT JOIN dbo.PERF_ONS_SAGER_ORIGEM ORG ON ORG.ORIGEM_ID = SG.ORIGEM_ID
@@ -1209,6 +1236,7 @@ async function queryFailureDatabase(pool, filters) {
       ) LIG
       WHERE (@scope <> 'intempestivas' OR SG.stateCode IN ('DAU', 'DEM'))
         AND (@scope <> 'gum' OR RTRIM(ISNULL(ORG.ORIGEM, '')) = 'GUM')
+        ${filters.forBank ? '' : 'AND F.CONTABILIZADO_CTG = 1'}
       ORDER BY SG.DATA_INICIO_VERIFICADA DESC
       OPTION (RECOMPILE);
     `;
@@ -1337,6 +1365,8 @@ async function queryFailureDatabase(pool, filters) {
     FROM dbo.PERF_DESLIG_FORCADO_SISTEMAS
     WHERE NULLIF(LTRIM(RTRIM(SISTEMA_PT)), '') IS NOT NULL
     ORDER BY name;
+
+    ${filters.forBank ? 'SELECT ID AS id, DESCRICAO AS name FROM dbo.PERF_DESLIG_FORCADO_TIPOS_DEFEITOS ORDER BY ID;' : ''}
   `);
 }
 

@@ -285,8 +285,8 @@ export function createStoppageCharts() {
           });
         }
       }),
-      legend: { top: 2, left: 10, right: 10, type: 'scroll', textStyle: { color: colors.text, fontSize: 10 }, pageTextStyle: { color: colors.text } },
-      grid: { top: 44, left: 12, right: 16, bottom: labels.length > 14 ? 42 : 12, containLabel: true },
+      legend: { top: 8, left: 'center', type: 'scroll', textStyle: { color: colors.text, fontSize: 10 }, pageTextStyle: { color: colors.text } },
+      grid: { top: 58, left: 12, right: 16, bottom: labels.length > 14 ? 42 : 12, containLabel: true },
       xAxis: {
         type: 'category',
         data: labels,
@@ -297,6 +297,7 @@ export function createStoppageCharts() {
       yAxis: {
         type: 'value',
         name: unitSuffix,
+        nameGap: 12,
         nameTextStyle: { color: colors.text, fontSize: 10 },
         axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compactFmt.format(v) },
         splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -348,7 +349,7 @@ export function createStoppageCharts() {
           });
         }
       }),
-      grid: { top: 28, left: 12, right: 16, bottom: labels.length > 14 ? 44 : 14, containLabel: true },
+      grid: { top: 38, left: 12, right: 16, bottom: labels.length > 14 ? 44 : 14, containLabel: true },
       xAxis: {
         type: 'category',
         data: labels,
@@ -359,6 +360,7 @@ export function createStoppageCharts() {
       yAxis: {
         type: 'value',
         name: 'Horas (h)',
+        nameGap: 12,
         nameTextStyle: { color: colors.text, fontSize: 10 },
         axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compactFmt.format(v) },
         splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -490,8 +492,8 @@ export function createStoppageCharts() {
           });
         }
       }),
-      legend: { top: 2, left: 10, right: 10, type: 'scroll', textStyle: { color: colors.text, fontSize: 10 } },
-      grid: { top: 40, left: 12, right: 20, bottom: 10, containLabel: true },
+      legend: { top: 8, left: 'center', type: 'scroll', textStyle: { color: colors.text, fontSize: 10 }, pageTextStyle: { color: colors.text } },
+      grid: { top: 46, left: 12, right: 20, bottom: 10, containLabel: true },
       xAxis: {
         type: 'value',
         name: unit,
@@ -539,8 +541,8 @@ export function createStoppageCharts() {
             });
           }
         }),
-        legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
-        grid: { top: 40, left: 12, right: 16, bottom: 18, containLabel: true },
+        legend: { top: 8, left: 'center', textStyle: { color: colors.text, fontSize: 10 } },
+        grid: { top: 58, left: 12, right: 16, bottom: 18, containLabel: true },
         xAxis: {
           type: 'category',
           data: rows.map((r) => r.acronym || r.usina),
@@ -552,6 +554,7 @@ export function createStoppageCharts() {
           type: 'value',
           max: 100,
           name: '%',
+          nameGap: 12,
           nameTextStyle: { color: colors.text, fontSize: 10 },
           axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => `${v}%` },
           splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -586,8 +589,8 @@ export function createStoppageCharts() {
           });
         }
       }),
-      legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
-      grid: { top: 40, left: 12, right: 16, bottom: rows.length > 14 ? 42 : 14, containLabel: true },
+      legend: { top: 8, left: 'center', textStyle: { color: colors.text, fontSize: 10 } },
+      grid: { top: 58, left: 12, right: 16, bottom: rows.length > 14 ? 42 : 14, containLabel: true },
       xAxis: {
         type: 'category',
         data: rows.map((r) => r.label),
@@ -598,6 +601,7 @@ export function createStoppageCharts() {
       yAxis: {
         type: 'value',
         name: '%',
+        nameGap: 12,
         nameTextStyle: { color: colors.text, fontSize: 10 },
         axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => `${v}%` },
         splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -664,8 +668,8 @@ export function createStoppageCharts() {
           });
         }
       }),
-      legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
-      grid: { top: 40, left: 12, right: 16, bottom: 16, containLabel: true },
+      legend: { top: 8, left: 'center', textStyle: { color: colors.text, fontSize: 10 } },
+      grid: { top: 58, left: 12, right: 16, bottom: 16, containLabel: true },
       xAxis: {
         type: 'category',
         data: rows.map((r) => r.label),
@@ -676,6 +680,7 @@ export function createStoppageCharts() {
       yAxis: {
         type: 'value',
         name: 'Dias',
+        nameGap: 12,
         nameTextStyle: { color: colors.text, fontSize: 10 },
         axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compactFmt.format(v) },
         splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -717,8 +722,8 @@ export function createStoppageCharts() {
             });
           }
         }),
-        legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
-        grid: { top: 40, left: 12, right: 16, bottom: rows.length > 14 ? 42 : 14, containLabel: true },
+        legend: { top: 8, left: 'center', textStyle: { color: colors.text, fontSize: 10 } },
+        grid: { top: 58, left: 12, right: 16, bottom: rows.length > 14 ? 42 : 14, containLabel: true },
         xAxis: {
           type: 'category',
           data: rows.map((r) => r.label),
@@ -730,6 +735,7 @@ export function createStoppageCharts() {
           {
             type: 'value',
             name: 'MW',
+            nameGap: 12,
             nameTextStyle: { color: colors.text, fontSize: 10 },
             axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compactFmt.format(v) },
             splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -737,6 +743,7 @@ export function createStoppageCharts() {
           {
             type: 'value',
             name: 'UGs',
+            nameGap: 12,
             minInterval: 1,
             nameTextStyle: { color: colors.text, fontSize: 10 },
             axisLabel: { color: colors.text, fontSize: 10 },
@@ -785,8 +792,8 @@ export function createStoppageCharts() {
           });
         }
       }),
-      legend: { top: 2, left: 10, right: 10, textStyle: { color: colors.text, fontSize: 10 } },
-      grid: { top: 40, left: 12, right: 16, bottom: 14, containLabel: true },
+      legend: { top: 8, left: 'center', textStyle: { color: colors.text, fontSize: 10 } },
+      grid: { top: 58, left: 12, right: 16, bottom: 14, containLabel: true },
       xAxis: {
         type: 'category',
         data: rows.map((r) => r.code),
@@ -798,6 +805,7 @@ export function createStoppageCharts() {
         {
           type: 'value',
           name: 'Horas (h)',
+          nameGap: 12,
           nameTextStyle: { color: colors.text, fontSize: 10 },
           axisLabel: { color: colors.text, fontSize: 10, formatter: (v) => compactFmt.format(v) },
           splitLine: { lineStyle: { color: colors.grid, type: 'dashed' } }
@@ -805,6 +813,7 @@ export function createStoppageCharts() {
         {
           type: 'value',
           name: 'Eventos',
+          nameGap: 12,
           minInterval: 1,
           nameTextStyle: { color: colors.text, fontSize: 10 },
           axisLabel: { color: colors.text, fontSize: 10 },

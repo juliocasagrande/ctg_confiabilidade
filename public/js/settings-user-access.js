@@ -55,7 +55,7 @@ export async function openUserAccess(employeeId) {
     uheScope = "",
     inherited = null,
     accountDraft;
-  const collapsed = new Set();
+  const expanded = new Set();
   function moduleGrants(appId, modId) {
     const result = new Map();
     data.grants
@@ -122,11 +122,6 @@ export async function openUserAccess(employeeId) {
       blocked: Boolean(data.user.blocked),
       login: data.user.login || (data.user.email?.length <= 50 ? data.user.email : '') || '',
     };
-    applicationId = data.applications[0]?.id || "";
-    moduleId =
-      data.modules.find((module) => same(module.applicationId, applicationId))
-        ?.id || "";
-    if (moduleId && data.uhes.some((uhe) => uhe.active)) chooseUhe("all");
     if (dialog.isConnected) render();
   }
   function render() {
@@ -170,14 +165,14 @@ export async function openUserAccess(employeeId) {
           .map(
             (
               app,
-            ) => `<li><details data-access-branch="app-${escape(app.id)}" ${collapsed.has(`app-${app.id}`) ? "" : "open"}><summary><button type="button" data-access-app="${escape(app.id)}" class="user-access-node ${same(app.id, applicationId) && !moduleId ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="app-window"></i><span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? "" : "<small>Aplicação inativa</small>"}</span></button></summary>
+            ) => `<li><details data-access-branch="app-${escape(app.id)}" ${expanded.has(`app-${app.id}`) ? "open" : ""}><summary><button type="button" data-access-app="${escape(app.id)}" class="user-access-node ${same(app.id, applicationId) && !moduleId ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="app-window"></i><span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? "" : "<small>Aplicação inativa</small>"}</span></button></summary>
         <ul>${
           data.modules
             .filter((module) => same(module.applicationId, app.id))
             .map(
               (
                 module,
-              ) => `<li><details data-access-branch="module-${escape(module.id)}" ${collapsed.has(`module-${module.id}`) ? "" : "open"}><summary><button type="button" data-access-module="${escape(module.id)}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="combine"></i><span class="user-access-node-text">${escape(module.name)}${module.active ? "" : "<small>Módulo inativo</small>"}</span></button></summary>
+              ) => `<li><details data-access-branch="module-${escape(module.id)}" ${expanded.has(`module-${module.id}`) ? "open" : ""}><summary><button type="button" data-access-module="${escape(module.id)}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="combine"></i><span class="user-access-node-text">${escape(module.name)}${module.active ? "" : "<small>Módulo inativo</small>"}</span></button></summary>
           <ul>${
             moduleGrants(app.id, module.id)
               .map(
@@ -314,14 +309,17 @@ export async function openUserAccess(employeeId) {
     };
     dialog.querySelectorAll("[data-access-branch]").forEach((branch) => {
       branch.ontoggle = () => {
-        if (branch.open) collapsed.delete(branch.dataset.accessBranch);
-        else collapsed.add(branch.dataset.accessBranch);
+        if (branch.open) expanded.add(branch.dataset.accessBranch);
+        else expanded.delete(branch.dataset.accessBranch);
       };
     });
     dialog.querySelectorAll("[data-access-app]").forEach((button) => {
       button.onclick = () => {
         if (!busy) {
           applicationId = button.dataset.accessApp;
+          const branchKey = `app-${applicationId}`;
+          if (expanded.has(branchKey)) expanded.delete(branchKey);
+          else expanded.add(branchKey);
           moduleId = "";
           chooseUhe("");
           render();
@@ -332,6 +330,9 @@ export async function openUserAccess(employeeId) {
       button.onclick = () => {
         if (!busy) {
           moduleId = button.dataset.accessModule;
+          const branchKey = `module-${moduleId}`;
+          if (expanded.has(branchKey)) expanded.delete(branchKey);
+          else expanded.add(branchKey);
           applicationId = data.modules.find((module) =>
             same(module.id, moduleId),
           ).applicationId;

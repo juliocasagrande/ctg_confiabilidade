@@ -1,7 +1,7 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261216-outages';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-failure-bank';
 import { replaceLocalIcons } from './icons.js';
-import { bindOutages, loadOutages } from './failure-analysis-outages.js?v=20261216-event-row';
+import { bindFilters, buildFilterParams, createFilterState, esc, fmt, showBanner, syncFilterCatalogs } from './failure-filters.js?v=20261217-unified';
 import {
   tooltipChrome,
   renderTooltipCard,
@@ -10,12 +10,7 @@ import {
 
 const state = {
   data: null,
-  period: '60m',
-  scope: 'all_forced',
-  complex: '',
-  plant: '',
-  unit: '',
-  system: '',
+  ...createFilterState(),
   paretoMode: 'failures',
   trendMode: 'mtbf_mttr',
   plantMode: 'teifa',
@@ -27,48 +22,7 @@ const state = {
   unitSortKey: 'failures',
   unitSortDir: 'desc',
   unitSearch: '',
-  eventsSearch: '',
-  eventsClassFilter: '',
-  catalogsLoaded: false,
-  charts: {},
-  editingEventId: null,
-  editingEventEndpoint: null,
-  currentSuggestion: null
-};
-
-const SCOPE_LABELS = {
-  all_forced: 'Todos Forçados (DAU/DEM/DUR)',
-  intempestivas: 'Intempestivas (DAU + DEM)',
-  gum: 'Responsabilidade Usina (GUM)',
-  ctg: 'Contabilizado CTG'
-};
-
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-));
-
-const fmt = (v, d = 0) => (v !== null && v !== undefined && Number.isFinite(Number(v))
-  ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
-  : '—');
-
-const fmtDateTime = (iso) => {
-  if (!iso) return '—';
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return '—';
-  return new Intl.DateTimeFormat('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC'
-  }).format(dt).replace(',', '');
-};
-
-const fmtDate = (iso) => {
-  if (!iso) return '—';
-  const [y, m, d] = String(iso).slice(0, 10).split('-');
-  return d && m && y ? `${d}/${m}/${y}` : iso;
+  charts: {}
 };
 
 function fmtEnergy(mwh) {
@@ -84,25 +38,6 @@ function fmtCurrency(brl) {
   if (Math.abs(val) >= 1_000_000) return `R$ ${fmt(val / 1_000_000, 2)} mi`;
   if (Math.abs(val) >= 10_000) return `R$ ${fmt(val / 1_000, 1)} mil`;
   return `R$ ${fmt(val, 0)}`;
-}
-
-async function sendJsonRequest(endpoint, method, payload = {}) {
-  const response = await fetch(endpoint, {
-    method,
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify(payload)
-  });
-  const data = await response.json().catch(() => ({}));
-  if (response.status === 401) {
-    const returnTo = `${window.location.pathname}${window.location.search}`;
-    window.location.replace(`/login.html?returnTo=${encodeURIComponent(returnTo)}`);
-    throw new Error('Sessão ausente ou expirada.');
-  }
-  if (!response.ok) {
-    throw Object.assign(new Error(data.error || `Falha HTTP ${response.status}`), { statusCode: response.status });
-  }
-  return data;
 }
 
 function getThemeColors() {
@@ -147,91 +82,6 @@ function getChart(key, elId) {
     chartResizeObserver?.observe(el);
   }
   return inst;
-}
-
-function showBanner(msg = '') {
-  const el = document.getElementById('fa-banner');
-  el.hidden = !msg;
-  el.textContent = msg;
-}
-
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.classList.add('visible');
-  clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => toast.classList.remove('visible'), 2600);
-}
-
-function populateSelect(select, options, selectedValue, defaultLabel) {
-  const frag = document.createDocumentFragment();
-  if (defaultLabel !== null) {
-    const opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = defaultLabel;
-    frag.appendChild(opt);
-  }
-  for (const item of options) {
-    const opt = document.createElement('option');
-    opt.value = String(item.value);
-    opt.textContent = item.label;
-    frag.appendChild(opt);
-  }
-  select.replaceChildren(frag);
-  select.value = selectedValue && [...select.options].some((o) => o.value === String(selectedValue))
-    ? String(selectedValue)
-    : '';
-}
-
-function syncFilterCatalogs(catalogs) {
-  const periodSel = document.getElementById('fa-period');
-  if (!state.catalogsLoaded) {
-    const periodOptions = [
-      { value: '60m', label: 'Últimos 60 meses (ONS)' },
-      { value: '12m', label: 'Últimos 12 meses' },
-      ...(catalogs.years || []).map((y) => ({ value: String(y), label: `Ano ${y}` })),
-      { value: 'all', label: 'Histórico Completo (2016–Atual)' }
-    ];
-    populateSelect(periodSel, periodOptions, state.period, null);
-    periodSel.value = state.period;
-
-    populateSelect(
-      document.getElementById('fa-complex'),
-      (catalogs.complexes || []).map((c) => ({ value: c, label: c })),
-      state.complex,
-      'Todos'
-    );
-
-    populateSelect(
-      document.getElementById('fa-system'),
-      (catalogs.systems || []).map((s) => ({ value: s, label: s })),
-      state.system,
-      'Todos'
-    );
-    state.catalogsLoaded = true;
-  }
-
-  const visiblePlants = (catalogs.plants || []).filter((p) => !state.complex || p.complex === state.complex);
-  const plantSel = document.getElementById('fa-plant');
-  populateSelect(
-    plantSel,
-    visiblePlants.map((p) => ({ value: String(p.id), label: `${p.name} (${p.acronym})` })),
-    state.plant,
-    'Todas'
-  );
-  state.plant = plantSel.value;
-
-  const selectedPlantObj = visiblePlants.find((p) => String(p.id) === state.plant);
-  const unitSel = document.getElementById('fa-unit');
-  const unitOptions = selectedPlantObj
-    ? selectedPlantObj.units.map((u) => ({ value: String(u.id), label: `${u.name}${u.modernized ? ' (MOD)' : ''}` }))
-    : [];
-  populateSelect(unitSel, unitOptions, state.unit, 'Todas');
-  unitSel.disabled = !selectedPlantObj;
-  state.unit = unitSel.value;
-
-  document.getElementById('fa-system').value = state.system;
 }
 
 function renderSidebarMeta(data) {
@@ -1611,142 +1461,9 @@ function renderUnitsTable() {
   }).join('');
 }
 
-function getFilteredEvents() {
-  if (!state.data) return [];
-  const q = state.eventsSearch.trim().toLowerCase();
-  return (state.data.events || []).filter((e) => {
-    if (state.eventsClassFilter === 'classified' && e.system === 'Não classificado') return false;
-    if (state.eventsClassFilter === 'unclassified' && e.system !== 'Não classificado') return false;
-    if (state.eventsClassFilter === 'ctg' && !e.countedCTG) return false;
-    if (!q) return true;
-    return `${e.plantShortName} ${e.plantAcronym} ${e.unitName} ${e.sagerNumber} ${e.system} ${e.equipment} ${e.failureMode} ${e.rootCauseType} ${e.occurrence} ${e.comments} ${e.ropNumber}`
-      .toLowerCase()
-      .includes(q);
-  });
-}
-
-function renderEventsTable() {
-  const rows = getFilteredEvents();
-  const tbody = document.getElementById('events-body');
-  const foot = document.getElementById('events-foot');
-
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="12" class="fa-empty">Nenhum evento de falha corresponde aos filtros selecionados.</td></tr>';
-    foot.textContent = '';
-    return;
-  }
-
-  const visible = rows.slice(0, 150);
-  tbody.innerHTML = visible.map((e) => {
-    const stateCls = e.state === 'DAU' ? 'dau' : e.state === 'DEM' ? 'dem' : 'dur';
-    const desc = e.occurrence || e.comments || '—';
-    const safeUrl = /^https?:\/\//i.test(e.ropLink) ? e.ropLink : '';
-    const ropHtml = e.ropNumber
-      ? (safeUrl
-        ? `<a class="fa-rop-link" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">ROP ${esc(e.ropNumber)} ↗</a>`
-        : `<span class="fa-mini-tag">ROP ${esc(e.ropNumber)}</span>`)
-      : '';
-    const equipMode = [e.equipment !== '—' ? e.equipment : '', e.failureMode !== '—' ? e.failureMode : ''].filter(Boolean).join(' · ') || '—';
-    const canView = e.sagerId && canAccess('ENGENHARIA', 'VISUALIZAR', e.plantId, 'ANALISE_FALHAS');
-    const canEdit = canView && canAccess('ENGENHARIA', 'EDITAR', e.plantId, 'ANALISE_FALHAS');
-    const canClassify = canEdit && e.system === 'Não classificado';
-    const actionLabel = canClassify ? 'Classificar' : canEdit ? 'Editar' : 'Visualizar';
-    const actionHtml = canView
-      ? `<button type="button" class="fa-row-action${canClassify ? ' is-pending' : ''}" data-open-event="${e.sagerId}">${actionLabel}</button>`
-      : '<span class="fa-mini-tag">—</span>';
-    const impactTitle = e.pldBrlMwh != null
-      ? `Despachado: ${fmt(e.dispatchedMwh, 1)} MWh${e.dispatchFactor != null ? ` (${fmt(e.dispatchFactor, 0)}% pot.)` : ''} × PLD R$ ${fmt(e.pldBrlMwh, 2)}/MWh`
-      : 'Sincronize ONS/CCEE para calcular';
-    const rowAttrs = canView
-      ? `class="fa-event-row" data-open-event="${e.sagerId}" title="${actionLabel} evento"`
-      : '';
-    return `<tr ${rowAttrs}>
-      <td>${esc(fmtDateTime(e.started))}</td>
-      <td><strong>${esc(e.plantAcronym)}</strong> · ${esc(e.unitName)}</td>
-      <td><span class="fa-mini-tag ${stateCls}">${esc(e.state)}</span></td>
-      <td>${esc(e.origin)}</td>
-      <td class="num">${fmt(e.durationHours, 2)}</td>
-      <td class="num" title="${esc(impactTitle)}">${e.financialImpactBrl != null ? fmtCurrency(e.financialImpactBrl) : '—'}</td>
-      <td>${esc(e.system)}</td>
-      <td>${esc(equipMode)}</td>
-      <td>${esc(e.rootCauseType)}</td>
-      <td>${e.countedCTG ? '<span class="fa-pill fa-pill-ok">Sim</span>' : '<span class="fa-mini-tag">Não</span>'}</td>
-      <td class="fa-desc-cell">
-        <div class="fa-desc-clamp" title="${esc(desc)}">${esc(desc)}</div>
-        ${ropHtml}
-      </td>
-      <td>${actionHtml}</td>
-    </tr>`;
-  }).join('');
-
-  const totalServer = state.data.totalEventsCount || rows.length;
-  foot.textContent = rows.length > visible.length
-    ? `Exibindo ${fmt(visible.length)} de ${fmt(rows.length)} eventos filtrados (total no recorte: ${fmt(totalServer)}). Use a busca ou exporte em CSV.`
-    : `Exibindo ${fmt(rows.length)} evento(s) filtrado(s) (total no recorte: ${fmt(totalServer)}).`;
-}
-
-function renderActiveSources(data) {
-  const a = data.dataAudit;
-  const list = document.getElementById('fa-active-sources');
-  list.innerHTML = [
-    ['PERF_ONS_SAGER & PERF_ONS_SAGER_PARAMETROS', a.sagerCoverage],
-    ['PERF_DESLIG_FORCADO (+ Sistemas, Equipamentos, Modos, Causas)', a.desligForcadoCoverage],
-    ['ONS Open Data Snapshot (TEIFa 60m + 5 Faixas SIN)', `Base oficial ONS sincronizada até ${a.onsBaseMonth || '—'}`],
-    ['PERF_SAP_NOTAS_MANUT (H1 Defeitos & H2 Falhas)', a.sapCoverage],
-    ['PERF_CONTROLE_RISCO & PRED_ANORMALIDADES_RELATORIOS', `${a.risksCoverage} · Cruzamento de riscos abertos e preditiva`]
-  ].map(([title, desc]) => `<li><strong>${esc(title)}</strong><span>${esc(desc)}</span></li>`).join('');
-}
-
-function exportEventsCsv() {
-  const rows = getFilteredEvents();
-  if (!rows.length) {
-    showToast('Nenhum evento disponível para exportar.');
-    return;
-  }
-  const headers = [
-    'Inicio', 'Termino', 'Duracao_h', 'Energia_Nominal_MWh', 'Energia_Desp_ONS_MWh', 'PLD_CCEE_BRL_MWh', 'Impacto_Est_BRL',
-    'UHE', 'UG', 'Tipo', 'Origem', 'Contabilizado_CTG', 'Sistema', 'Equipamento', 'Modo_Falha', 'Causa_Raiz', 'Numero_ONS', 'ROP', 'Ocorrencia'
-  ];
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [
-    headers.join(';'),
-    ...rows.map((e) => [
-      fmtDateTime(e.started),
-      fmtDateTime(e.finished),
-      e.durationHours ?? '',
-      e.energyMwh ?? '',
-      e.dispatchedMwh ?? '',
-      e.pldBrlMwh ?? '',
-      e.financialImpactBrl ?? '',
-      e.plantShortName,
-      e.unitName,
-      e.state,
-      e.origin,
-      e.countedCTG ? 'Sim' : 'Não',
-      e.system,
-      e.equipment,
-      e.failureMode,
-      e.rootCauseType,
-      e.sagerNumber,
-      e.ropNumber,
-      e.occurrence || e.comments
-    ].map(cell).join(';'))
-  ];
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `analise-falhas-${state.period}-${state.scope}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  showToast(`CSV exportado (${fmt(rows.length)} eventos).`);
-}
-
 function renderAll() {
   if (!state.data) return;
-  syncFilterCatalogs(state.data.catalogs);
+  syncFilterCatalogs(state, state.data.catalogs);
   renderSidebarMeta(state.data);
   renderKpis(state.data);
   renderParetoChart();
@@ -1757,22 +1474,6 @@ function renderAll() {
   renderInsightCard();
   renderUnitsScatterChart();
   renderUnitsTable();
-  renderEventsTable();
-}
-
-function setEventsView(view) {
-  const currentYear = view === 'current-year';
-  document.getElementById('events-view').value = view;
-  for (const id of ['events-class-filter', 'events-search', 'fa-export-csv', 'events-history-columns', 'events-body', 'events-foot']) {
-    document.getElementById(id).hidden = currentYear;
-  }
-  for (const id of ['outages-filters', 'outages-refresh', 'outages-export', 'outages-columns', 'outages-body', 'outages-summary']) {
-    document.getElementById(id).hidden = !currentYear;
-  }
-  document.getElementById('outages-results').scrollTo(0, 0);
-  document.getElementById('events-title').textContent = currentYear ? 'Paradas Forçadas do Ano' : 'Histórico Detalhado de Falhas';
-  if (currentYear) return loadOutages();
-  renderEventsTable();
 }
 
 let activeRequestId = 0;
@@ -1780,13 +1481,7 @@ let activeRequestId = 0;
 async function loadData() {
   const reqId = ++activeRequestId;
   showBanner('');
-  const params = new URLSearchParams();
-  params.set('period', state.period);
-  params.set('scope', state.scope);
-  if (state.complex) params.set('complex', state.complex);
-  if (state.plant) params.set('plant', state.plant);
-  if (state.unit) params.set('unit', state.unit);
-  if (state.system) params.set('system', state.system);
+  const params = buildFilterParams(state);
 
   const page = document.getElementById('fa-page');
   page.setAttribute('aria-busy', 'true');
@@ -1828,48 +1523,6 @@ function bindSegmented(containerId, onSelect) {
 }
 
 function bindEvents() {
-  document.getElementById('fa-period').addEventListener('change', (e) => {
-    state.period = e.target.value;
-    loadData();
-  });
-  document.getElementById('fa-scope').addEventListener('change', (e) => {
-    state.scope = e.target.value;
-    loadData();
-  });
-  document.getElementById('fa-complex').addEventListener('change', (e) => {
-    state.complex = e.target.value;
-    state.plant = '';
-    state.unit = '';
-    loadData();
-  });
-  document.getElementById('fa-plant').addEventListener('change', (e) => {
-    state.plant = e.target.value;
-    state.unit = '';
-    loadData();
-  });
-  document.getElementById('fa-unit').addEventListener('change', (e) => {
-    state.unit = e.target.value;
-    loadData();
-  });
-  document.getElementById('fa-system').addEventListener('change', (e) => {
-    state.system = e.target.value;
-    loadData();
-  });
-  document.getElementById('fa-clear').addEventListener('click', () => {
-    state.period = '60m';
-    state.scope = 'all_forced';
-    state.complex = '';
-    state.plant = '';
-    state.unit = '';
-    state.system = '';
-    document.getElementById('fa-period').value = '60m';
-    document.getElementById('fa-scope').value = 'all_forced';
-    document.getElementById('fa-complex').value = '';
-    document.getElementById('fa-plant').value = '';
-    document.getElementById('fa-unit').value = '';
-    document.getElementById('fa-system').value = '';
-    loadData();
-  });
   bindSegmented('pareto-mode', (mode) => {
     state.paretoMode = mode;
     renderParetoChart();
@@ -1946,32 +1599,6 @@ function bindEvents() {
     renderUnitsScatterChart();
     renderUnitsTable();
   });
-  document.getElementById('events-search').addEventListener('input', (e) => {
-    state.eventsSearch = e.target.value;
-    renderEventsTable();
-  });
-  document.getElementById('events-class-filter').addEventListener('change', (e) => {
-    state.eventsClassFilter = e.target.value;
-    renderEventsTable();
-  });
-  document.getElementById('fa-export-csv').addEventListener('click', exportEventsCsv);
-
-  document.getElementById('events-body').addEventListener('click', (event) => {
-    if (event.target.closest('a[href]')) return;
-    const trigger = event.target.closest('[data-open-event]');
-    if (!trigger) return;
-    openEventDialog(trigger.dataset.openEvent);
-  });
-
-  const dialog = document.getElementById('fa-edit-dialog');
-  dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
-  });
-  document.getElementById('fa-edit-close').addEventListener('click', () => dialog.close());
-  document.getElementById('fa-edit-cancel').addEventListener('click', () => dialog.close());
-  document.getElementById('fa-apply-suggestion').addEventListener('click', applyCurrentSuggestion);
-  document.getElementById('fa-edit-form').addEventListener('submit', handleSaveClassification);
-
   window.addEventListener('themechange', () => {
     if (!state.data) return;
     renderParetoChart();
@@ -1987,234 +1614,18 @@ function bindEvents() {
   });
 }
 
-async function handleSyncMarket() {
-  const btn = document.getElementById('fa-sync-market');
-  if (!btn || btn.disabled) return;
-  const labelSpan = btn.querySelector('span');
-  const prevText = labelSpan ? labelSpan.textContent : '';
-  btn.disabled = true;
-  if (labelSpan) labelSpan.textContent = 'Sincronizando...';
-  try {
-    const res = await sendJsonRequest('/api/failure-analysis/sync-market', 'POST', {});
-    const s = res.summary || {};
-    showToast(`ONS/CCEE atualizado (PLD até ${fmtDate(s.cceeLatestDailyDate)} · ONS ${s.onsLatestMonth || '—'}).`);
-    await loadData();
-  } catch (error) {
-    showBanner(error.message || 'Falha ao sincronizar ONS/CCEE.');
-  } finally {
-    btn.disabled = false;
-    if (labelSpan) labelSpan.textContent = prevText || 'Sincronizar ONS/CCEE';
-  }
-}
-
-function fillDialogSelect(selectEl, items, selectedVal, emptyLabel = 'Selecione...') {
-  const frag = document.createDocumentFragment();
-  if (emptyLabel !== null) {
-    const opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = emptyLabel;
-    frag.appendChild(opt);
-  }
-  for (const item of items || []) {
-    const opt = document.createElement('option');
-    opt.value = String(item.id);
-    opt.textContent = item.name;
-    frag.appendChild(opt);
-  }
-  selectEl.replaceChildren(frag);
-  const strVal = selectedVal === null || selectedVal === undefined ? '' : String(selectedVal);
-  selectEl.value = [...selectEl.options].some((o) => o.value === strVal) ? strVal : '';
-}
-
-function setClassificationEditable(editable) {
-  document.getElementById('fa-classification-fields').disabled = !editable;
-  document.getElementById('fa-edit-cancel').textContent = editable ? 'Cancelar' : 'Fechar';
-  const saveBtn = document.getElementById('fa-edit-save');
-  saveBtn.hidden = !editable;
-  saveBtn.disabled = !editable;
-}
-
-let activeDetailRequestId = 0;
-
-async function openEventDialog(sagerId, outage = null) {
-  const requestId = ++activeDetailRequestId;
-  const dialog = document.getElementById('fa-edit-dialog');
-  const form = document.getElementById('fa-edit-form');
-  const fields = document.getElementById('fa-classification-fields');
-  const statusEl = document.getElementById('fa-edit-status');
-  const title = document.getElementById('fa-edit-title');
-  const summary = document.getElementById('fa-edit-summary');
-
-  state.editingEventId = null;
-  state.editingEventEndpoint = null;
-  state.currentSuggestion = null;
-  setClassificationEditable(false);
-  fields.hidden = true;
-  title.textContent = 'Detalhes do evento de falha';
-  summary.textContent = outage ? `${outage.plantShortName} · ${outage.unitName} · ${fmtDateTime(outage.started)} a ${fmtDateTime(outage.finished)}` : '';
-  statusEl.textContent = outage ? 'Carregando dados do evento...' : 'Carregando evento, comentários SAGER e notas SAP...';
-  document.getElementById('fa-sager-box').hidden = true;
-  document.getElementById('fa-sap-box').hidden = true;
-  document.getElementById('fa-suggest-box').hidden = true;
-  dialog.showModal();
-
-  const endpoint = `/api/failure-analysis/${outage ? 'current-year/' : ''}event/${encodeURIComponent(sagerId)}`;
-  try {
-    const detail = await getJson(endpoint, { dedupe: false });
-    if (!dialog.open || requestId !== activeDetailRequestId) return;
-    const { item, catalogs, sagerContext, relatedSapNotes, suggestion } = detail;
-    const context = outage || sagerContext;
-    const editable = detail.canEdit === true;
-
-    title.textContent = `${item.plantShortName} · ${item.unitName}`;
-    summary.textContent =
-      `Estado SAGER: ${context?.state || '—'} · Origem: ${context?.origin || '—'} · Condição: ${context?.condition || '—'}`;
-
-    const sagerBox = document.getElementById('fa-sager-box');
-    if (context?.comments) {
-      document.getElementById('fa-sager-comments').textContent = context.comments;
-      sagerBox.hidden = false;
-    }
-
-    const sapBox = document.getElementById('fa-sap-box');
-    if (relatedSapNotes?.length) {
-      document.getElementById('fa-sap-list').innerHTML = relatedSapNotes.map((n) => `
-        <li>
-          <span class="fa-mini-tag ${n.type === 'H2' ? 'dau' : 'dur'}">${esc(n.type)}</span>
-          <strong>${esc(n.noteNumber)}</strong>
-          <span>${esc(n.description)}</span>
-          <small>(${esc(fmtDate(n.createdAt))}${n.object ? ` · ${esc(n.object)}` : ''})</small>
-        </li>
-      `).join('');
-      sapBox.hidden = false;
-    }
-
-    const suggestBox = document.getElementById('fa-suggest-box');
-    if (editable && suggestion) {
-      state.currentSuggestion = suggestion;
-      const parts = [
-        suggestion.systemName ? `Sistema: ${suggestion.systemName}` : '',
-        suggestion.equipmentName ? `Equip.: ${suggestion.equipmentName}` : '',
-        suggestion.failureModeName ? `Modo: ${suggestion.failureModeName}` : '',
-        suggestion.rootCauseTypeName ? `Causa: ${suggestion.rootCauseTypeName}` : ''
-      ].filter(Boolean);
-      document.getElementById('fa-suggest-conf').textContent = `Confiança ${suggestion.confidence}`;
-      document.getElementById('fa-suggest-text').textContent = parts.join(' · ');
-      document.getElementById('fa-suggest-reasons').textContent = (suggestion.reasons || []).join(' · ');
-      suggestBox.hidden = false;
-    }
-
-    form.elements.started.value = fmtDateTime(item.started);
-    form.elements.finished.value = fmtDateTime(item.finished);
-    form.elements.sagerNumber.value = item.sagerNumber || '—';
-    form.elements.CONTABILIZADO_CTG.value = item.CONTABILIZADO_CTG ? '1' : '0';
-    fillDialogSelect(form.elements.ESTADO_ID, catalogs.states, item.ESTADO_ID, 'Não informado');
-    fillDialogSelect(form.elements.SISTEMA_ID, catalogs.systems, item.SISTEMA_ID, 'Selecione o sistema...');
-    fillDialogSelect(form.elements.CAUSA_RAIZ_TIPO_ID, catalogs.causes, item.CAUSA_RAIZ_TIPO_ID, 'Selecione a causa raiz...');
-    fillDialogSelect(form.elements.EQUIPAMENTO_ID, catalogs.equipment, item.EQUIPAMENTO_ID, 'Não informado');
-    fillDialogSelect(form.elements.MODO_FALHA_ID, catalogs.failureModes, item.MODO_FALHA_ID, 'Não informado');
-    const defectTypes = catalogs.defectTypes.map(entry => ({ ...entry, name: `${entry.id} - ${entry.name}` }));
-    fillDialogSelect(form.elements.TIPO_DEFEITO, defectTypes, item.TIPO_DEFEITO, 'Não informado');
-
-    form.elements.CHT_FALHA.value = item.CHT_FALHA ?? '';
-    form.elements.ROP_NUMERO.value = item.ROP_NUMERO || '';
-    form.elements.ROP_LINK.value = item.ROP_LINK || '';
-    form.elements.OCORRENCIA.value = item.OCORRENCIA || sagerContext?.comments || '';
-    form.elements.CAUSA_RAIZ.value = item.CAUSA_RAIZ || '';
-    form.elements.FATOR_CONTRIBUINTE.value = item.FATOR_CONTRIBUINTE || '';
-
-    fields.hidden = false;
-    state.editingEventId = editable ? sagerId : null;
-    state.editingEventEndpoint = editable ? endpoint : null;
-    setClassificationEditable(editable);
-    statusEl.textContent = !editable ? 'Somente visualização.' : outage && !item.ID
-      ? 'Preencha a classificação para cadastrar a análise deste evento.' : '';
-  } catch (error) {
-    if (!dialog.open || requestId !== activeDetailRequestId) return;
-    statusEl.textContent = error.message || 'Não foi possível carregar os dados do evento.';
-  }
-}
-
-function applyCurrentSuggestion() {
-  const s = state.currentSuggestion;
-  if (!state.editingEventId || !s) return;
-  const form = document.getElementById('fa-edit-form');
-  if (s.systemId != null) form.elements.SISTEMA_ID.value = String(s.systemId);
-  if (s.rootCauseTypeId != null) form.elements.CAUSA_RAIZ_TIPO_ID.value = String(s.rootCauseTypeId);
-  if (s.equipmentId != null) form.elements.EQUIPAMENTO_ID.value = String(s.equipmentId);
-  if (s.failureModeId != null) form.elements.MODO_FALHA_ID.value = String(s.failureModeId);
-  document.getElementById('fa-edit-status').textContent = 'Sugestão aplicada aos campos. Revise e clique em Salvar.';
-}
-
-async function handleSaveClassification(event) {
-  event.preventDefault();
-  const sagerId = state.editingEventId;
-  const dialog = document.getElementById('fa-edit-dialog');
-  const saveBtn = document.getElementById('fa-edit-save');
-  if (!dialog.open || !sagerId || saveBtn.disabled) return;
-
-  const requestId = activeDetailRequestId;
-  const form = event.currentTarget;
-  const statusEl = document.getElementById('fa-edit-status');
-
-  const payload = {
-    ESTADO_ID: form.elements.ESTADO_ID.value || null,
-    CONTABILIZADO_CTG: form.elements.CONTABILIZADO_CTG.value,
-    CAUSA_RAIZ_TIPO_ID: form.elements.CAUSA_RAIZ_TIPO_ID.value,
-    SISTEMA_ID: form.elements.SISTEMA_ID.value,
-    EQUIPAMENTO_ID: form.elements.EQUIPAMENTO_ID.value || null,
-    MODO_FALHA_ID: form.elements.MODO_FALHA_ID.value || null,
-    TIPO_DEFEITO: form.elements.TIPO_DEFEITO.value || null,
-    CHT_FALHA: form.elements.CHT_FALHA.value,
-    ROP_NUMERO: form.elements.ROP_NUMERO.value,
-    ROP_LINK: form.elements.ROP_LINK.value,
-    OCORRENCIA: form.elements.OCORRENCIA.value,
-    CAUSA_RAIZ: form.elements.CAUSA_RAIZ.value,
-    FATOR_CONTRIBUINTE: form.elements.FATOR_CONTRIBUINTE.value
-  };
-
-  saveBtn.disabled = true;
-  statusEl.textContent = 'Salvando classificação...';
-  try {
-    await sendJsonRequest(state.editingEventEndpoint, 'PUT', payload);
-    if (dialog.open && requestId === activeDetailRequestId) dialog.close();
-    showToast('Classificação salva com sucesso.');
-    await refreshResults();
-  } catch (error) {
-    if (!dialog.open || requestId !== activeDetailRequestId) return;
-    if (error.statusCode === 403) {
-      state.editingEventId = null;
-      setClassificationEditable(false);
-      document.getElementById('fa-suggest-box').hidden = true;
-    }
-    statusEl.textContent = error.message || 'Falha ao salvar a classificação.';
-  } finally {
-    if (dialog.open && requestId === activeDetailRequestId && state.editingEventId) saveBtn.disabled = false;
-  }
-}
-
-async function refreshResults() {
-  const queries = [];
-  if (canAccess('ENGENHARIA', 'VISUALIZAR', null, 'ANALISE_FALHAS')) queries.push(loadData());
-  if (document.getElementById('events-view').value === 'current-year') queries.push(loadOutages());
-  await Promise.all(queries);
-}
-
 async function init() {
   replaceLocalIcons();
   await initializeAuthenticatedPage();
-  const hasHistory = canAccess('ENGENHARIA', 'VISUALIZAR', null, 'ANALISE_FALHAS');
-  for (const id of ['fa-filters', 'fa-dashboard', 'fa-dashboard-description', 'fa-ons-meta', 'events-view']) {
-    document.getElementById(id).hidden = !hasHistory;
+  if (!canAccess('ENGENHARIA', 'VISUALIZAR', null, 'ANALISE_FALHAS') && canAccess('FORCED_OUTAGES')) {
+    window.location.replace('/failure-bank.html?view=current-year');
+    return;
   }
-  const view = document.getElementById('events-view');
-  view.addEventListener('change', () => setEventsView(view.value));
-  document.getElementById('fa-refresh').addEventListener('click', refreshResults);
-  bindOutages(item => openEventDialog(item.Id, item));
+  for (const id of ['fa-filters', 'fa-dashboard']) document.getElementById(id).hidden = false;
+  document.getElementById('fa-refresh').addEventListener('click', loadData);
+  bindFilters(state, loadData);
   bindEvents();
-  const showOutages = new URLSearchParams(window.location.search).get('view') === 'current-year';
-  await Promise.all([setEventsView(!hasHistory || showOutages ? 'current-year' : 'history'), hasHistory && loadData()]);
-  if (showOutages) document.getElementById('events-panel').scrollIntoView();
+  await loadData();
 }
 
 init().catch((err) => {

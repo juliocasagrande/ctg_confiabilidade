@@ -4,13 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const tableSource = fs.readFileSync(path.join(__dirname, '../public/js/failure-analysis-outages.js'), 'utf8')
-  .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
+const tableSource = fs.readFileSync(path.join(__dirname, '../public/js/failure-bank.js'), 'utf8')
+  .replace(/^import .*;\r?\n/gm, '').replace(/^init\(\)[\s\S]*$/m, '');
 
 test('CSV preserva acentos, casas decimais, aspas, ponto e vírgula e quebras de linha', () => {
-  const context = { document: { querySelector: () => ({}) } };
+  const context = { createFilterState: () => ({}) };
   vm.runInNewContext(tableSource, context);
-  const csv = context.buildOutagesCsv(['UHE', 'Comentários', 'Impacto'], [
+  const csv = context.buildEventsCsv(['UHE', 'Comentários', 'Impacto'], [
     ['Jupiá', 'Relé; "falha"\r\nSegunda linha', '0,00001234'],
     ['Ilha Solteira', null, '0,00']
   ]);
@@ -18,78 +18,44 @@ test('CSV preserva acentos, casas decimais, aspas, ponto e vírgula e quebras de
 });
 
 test('CSV trata textos iniciados com fórmulas como texto de planilha', () => {
-  const context = { document: { querySelector: () => ({}) } };
+  const context = { createFilterState: () => ({}) };
   vm.runInNewContext(tableSource, context);
-  const csv = context.buildOutagesCsv(['Texto'], [['=1+1'], ['  @SUM(1)'], ['+123'], ['-cmd'], ['\tcomando']]);
+  const csv = context.buildEventsCsv(['Texto'], [['=1+1'], ['  @SUM(1)'], ['+123'], ['-cmd'], ['\tcomando']]);
   assert.equal(csv, '\uFEFF"Texto"\r\n"\'=1+1"\r\n"\'  @SUM(1)"\r\n"\'+123"\r\n"\'-cmd"\r\n"\'\tcomando"\r\n');
 });
 
-test('tabela anual usa os componentes do histórico e preserva os campos no CSV', () => {
-  function element() {
-    return { children: [], listeners: {}, append(...items) { this.children.push(...items); },
-      replaceChildren(...items) { this.children = items[0]?.fragment ? items[0].children : items; }, setAttribute() {},
-      addEventListener(type, listener) { this.listeners[type] = listener; } };
-  }
+test('tabela unificada exibe os dois impactos, filtra por tipo e pagina todos os eventos', () => {
   const nodes = {};
   const context = {
-    canAccess: (application, permission, plantId) => application === 'FORCED_OUTAGES' && permission === 'EDITAR' && plantId === 1,
-    URL, window: { location: { href: 'https://dashboard.example/failure-analysis.html' } },
-    document: { querySelector: selector => nodes[selector] ||= element(), createElement: element,
-      createDocumentFragment: () => ({ ...element(), fragment: true }) }
+    createFilterState: () => ({}),
+    esc: value => String(value ?? ''),
+    fmt: (value, decimals = 0) => value == null ? '—' : Number(value).toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
+    canAccess: (_app, permission, plantId) => permission === 'VISUALIZAR' || plantId === 1,
+    document: { getElementById: id => nodes[id] ||= { value: '' } }
   };
-  vm.runInNewContext(tableSource, context);
-  const opened = [];
-  context.bindOutages(event => opened.push(event));
-  const item = { plantId: 1, complexName: 'Complexo oculto', plantShortName: 'Jupiá', unitName: 'UG01', state: 'DUR', countedCTG: true,
-    validated: false, occurrence: 'Ocorrência registrada', comments: 'Comentário antigo', rootCause: 'Causa registrada',
-    equipment: 'Turbina', defectTypeId: 2, unavailabilit: 0, impactToAvailability: 0.00001234,
-    ropNumber: 'ROP-123', ropLink: 'https://example.com/rop/123' };
-  context.render({ year: 2026, items: [item, { ...item, ropLink: '' }, { ...item, ropLink: 'javascript:alert(1)' }, { plantId: 2 }] });
-  const rows = nodes['#outages-body'].children;
-  const cells = rows[0].children;
-  assert.equal(cells.length, 13);
-  assert.equal(cells[1].children[0].textContent, item.plantShortName);
-  assert.equal(cells[1].children[1], ' · UG01');
-  assert.equal(cells[2].children[0].className, 'fa-mini-tag dur');
-  assert(!cells.some(cell => cell.textContent === item.complexName));
-  assert.equal(cells[4].className, 'num');
-  assert.equal(cells[4].textContent, '0,00');
-  assert.equal(cells[5].className, 'num');
-  assert.equal(cells[5].textContent, '0,00001234');
-  assert.equal(cells[6].textContent, item.equipment);
-  assert.equal(cells[7].textContent, item.defectTypeId);
-  assert.equal(cells[8].textContent, item.rootCause);
-  assert.equal(cells[9].children[0].className, 'fa-pill fa-pill-ok');
-  assert.equal(cells[10].children[0].className, 'fa-mini-tag');
-  assert.equal(cells[11].className, 'fa-desc-cell');
-  assert.equal(cells[11].children[0].textContent, item.occurrence);
-  assert.equal(cells[11].children[0].title, item.occurrence);
-  assert.equal(cells[11].children[1].className, 'fa-rop-link');
-  assert.equal(cells[11].children[1].href, item.ropLink);
-  assert.equal(cells[11].children[1].rel, 'noopener noreferrer');
-  assert.equal(cells[12].children[0].textContent, 'Editar');
-  assert.equal(rows[0].className, 'fa-event-row');
-  assert.equal(cells[12].children[0].listeners.click, undefined);
-  rows[0].listeners.click({ target: { closest: () => cells[11].children[1] } });
-  assert.deepEqual(opened, []);
-  rows[0].listeners.click({ target: { closest: () => null } });
-  assert.deepEqual(opened, [item]);
-  assert.equal(rows[3].listeners.click, undefined);
-  assert.equal(rows[3].children[12].children[0].textContent, '—');
-  for (const row of rows.slice(1, 3)) {
-    assert.equal(row.children[11].children[1].textContent, item.ropNumber);
-    assert.equal(row.children[11].children[1].href, undefined);
-  }
-  assert.equal(rows[3].children[4].textContent, '—');
-  assert.equal(rows[3].children[7].textContent, '—');
-  assert.equal(rows[3].children[11].children[0].textContent, '—');
-
-  const [header, record] = context.serializeOutagesCsv([item]).trim().split('\r\n');
-  assert.match(header, /^"UHE";"UG";"Início";"Término"/u);
-  assert.match(header, /"Tipo de defeito";"ROP"$/u);
-  assert.match(record, /^"Jupiá";"UG01";/u);
-  assert.match(record, /"0,00";"0,00001234";"DUR";"Sim";"Não";/u);
-  assert.match(record, /"Ocorrência registrada";"Causa registrada";"Turbina";"2";"ROP-123"$/u);
+  vm.createContext(context);
+  vm.runInContext(tableSource + `\nstate.data = { events: Array.from({ length: 151 }, (_, i) => ({
+    sagerId: i + 1, plantId: i === 0 ? 1 : 2, plantAcronym: 'JUP', unitName: 'UG-01',
+    state: i === 150 ? 'DUR' : 'DAU', system: 'Sistema', rootCauseType: 'Causa',
+    impactToAvailability: 0.00001234, financialImpactBrl: 100, validated: i === 150, defectTypeId: 2,
+    ropLink: i === 0 ? 'https://example.com/rop/123' : 'javascript:alert(1)', ropNumber: '123'
+  })) }; state.defectTypes.set(2, '2 - Defeito');`, context);
+  context.renderEventsTable();
+  assert.equal((nodes['events-body'].innerHTML.match(/<tr /g) || []).length, 150);
+  assert.match(nodes['events-body'].innerHTML, /0,00001234/);
+  assert.match(nodes['events-body'].innerHTML, /R\$ 100/);
+  assert.match(nodes['events-body'].innerHTML, /2 - Defeito/);
+  assert.match(nodes['events-body'].innerHTML, /Editar<\/button>/);
+  assert.match(nodes['events-body'].innerHTML, /Visualizar<\/button>/);
+  assert.doesNotMatch(nodes['events-body'].innerHTML, /javascript:alert/);
+  assert.equal(nodes['events-next'].disabled, false);
+  vm.runInContext('state.page = 2; renderEventsTable();', context);
+  assert.equal((nodes['events-body'].innerHTML.match(/<tr /g) || []).length, 1);
+  assert.match(nodes['events-body'].innerHTML, />DUR</);
+  vm.runInContext("state.columnFilters.set('fa-event-type', new Set(['DUR', 'DEM'])); state.columnFilters.set('fa-validated', new Set(['Sim']));", context);
+  context.renderEventsTable();
+  assert.equal(nodes['events-pagination'].hidden, true);
+  assert.match(nodes['events-foot'].textContent, /de 1 eventos/);
 });
 
 function repository(result, error, filename = 'forcedOutageEditRepository.js') {
@@ -191,7 +157,7 @@ test('formulário aceita evento sem número ONS e carrega o catálogo de tipos d
   assert.match(repo.calls[0].query, /E2\.ESTADO IN \('LIG', 'DCO'\)/);
 });
 
-test('edição anual abre formulário compartilhado, consulta o evento e carrega classificações salvas', async () => {
+test('Banco de Falhas carrega a classificação no modal e só permite salvar com acesso de edição', async () => {
   const controls = {};
   const names = ['started', 'finished', 'sagerNumber', 'TIPO_DEFEITO', 'CONTABILIZADO_CTG', 'ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID', 'CHT_FALHA', 'OCORRENCIA', 'CAUSA_RAIZ', 'FATOR_CONTRIBUINTE', 'ROP_NUMERO', 'ROP_LINK'];
   for (const name of names) controls[name] = { value: '', replaceChildren(...options) { this.options = options; } };
@@ -201,23 +167,21 @@ test('edição anual abre formulário compartilhado, consulta o evento e carrega
   let resolve;
   const context = {
     canAccess: () => true,
+    createFilterState: () => ({}),
     document: {
       getElementById: id => nodes[id] ||= {},
       createElement: () => ({}),
       createDocumentFragment() { return { options: [], appendChild(option) { this.options.push(option); } }; }
     },
     getJson: (url) => {
-      assert.equal(url, '/api/failure-analysis/current-year/event/123');
+      assert.equal(url, '/api/failure-bank/event/123');
       return new Promise(done => { resolve = done; });
     }
   };
   for (const control of Object.values(controls)) control.replaceChildren = function (fragment) { this.options = fragment.options; };
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/failure-analysis.js'), 'utf8')
-    .replace(/^import [\s\S]*?;\r?\n/gm, '').replace(/^init\(\)[\s\S]*$/m, '');
-  vm.runInNewContext(source, context);
+  vm.runInNewContext(tableSource, context);
   const event = { Id: 123, started: '2026-01-02T03:04:05Z', finished: '2026-01-02T06:07:08Z', sagerNumber: 'ONS-123', countedCTG: true, plantShortName: 'UHE', unitName: 'UG01' };
-  const pending = context.openEventDialog(event.Id, event);
-  assert.match(nodes['fa-edit-summary'].textContent, /UHE · UG01 · 02\/01\/2026/);
+  const pending = context.openEventDialog(event.Id);
   assert.equal(nodes['fa-edit-save'].disabled, true);
   const catalogs = Object.fromEntries(['states', 'causes', 'systems', 'equipment', 'failureModes', 'defectTypes'].map(key => [key, [{ id: 7, name: 'Opção salva' }]]));
   resolve({ item: { ...event, ID: 42, ESTADO_ID: 7, CAUSA_RAIZ_TIPO_ID: 7, SISTEMA_ID: 7, EQUIPAMENTO_ID: 7, MODO_FALHA_ID: 7, TIPO_DEFEITO: 7, CONTABILIZADO_CTG: false }, catalogs, canEdit: true });
@@ -231,6 +195,18 @@ test('edição anual abre formulário compartilhado, consulta o evento e carrega
   }
   assert.equal(controls.CONTABILIZADO_CTG.value, '0');
   assert.equal(nodes['fa-edit-save'].disabled, false);
+  assert.equal(nodes['fa-edit-save'].hidden, false);
+
+  dialog.open = false;
+  const readOnly = context.openEventDialog(event.Id);
+  resolve({ item: { ...event, ID: 42, SISTEMA_ID: 7 }, catalogs, canEdit: false });
+  await readOnly;
+  assert.equal(dialog.open, true);
+  assert.equal(controls.SISTEMA_ID.value, '7');
+  assert.equal(nodes['fa-classification-fields'].disabled, true);
+  assert.equal(nodes['fa-edit-save'].hidden, true);
+  assert.equal(nodes['fa-edit-save'].disabled, true);
+  assert.equal(nodes['fa-edit-cancel'].textContent, 'Fechar');
 });
 
 test('grava tipo de defeito na inclusão/edição e permite limpar a classificação', async () => {

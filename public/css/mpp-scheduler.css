@@ -24,9 +24,9 @@
 
 /* MPP Scheduler Modal */
 dialog.mpp-dialog {
-  width: min(1680px, 96vw);
+  width: min(1680px, 96%);
   height: min(94vh, 1020px);
-  max-width: 96vw;
+  max-width: 96%;
   max-height: 96vh;
   margin: auto;
   padding: 0;

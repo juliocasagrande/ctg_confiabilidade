@@ -18,14 +18,14 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261216-ap" />
     <link rel="stylesheet" href="/css/index.css?v=20261216-ap" />
     <link rel="stylesheet" href="/css/planning.css?v=20261216-ap" />
-    <link rel="stylesheet" href="/css/availability.css?v=20261216-ap" />
+    <link rel="stylesheet" href="/css/availability.css?v=20261217-ap2" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=20261216-ap" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
     <script type="module" src="/js/sidebar.mjs?v=20261216-ap"></script>
-    <script type="module" src="/js/availability.js?v=20261216-ap"></script>
+    <script type="module" src="/js/availability.js?v=20261217-ap2"></script>
   </head>
   <body class="planning-body ap-body">
     <div class="app-shell">
@@ -61,22 +61,6 @@
         </header>
 
         <section class="planning-page ap-page" id="availability-overview">
-          <!-- Barra secundária de fonte de dados, escopo e atalhos -->
-          <div class="ap-toolbar">
-            <div class="ap-source-group" role="group" aria-label="Fonte de dados das paradas" id="ap-source-toggle">
-              <button type="button" class="ap-seg is-active" data-source="integrated" aria-pressed="true" title="Usa Realizado SAGER nos meses encerrados e Planejado nos meses futuros">Integrado (SAGER + Plano)</button>
-              <button type="button" class="ap-seg" data-source="sager" aria-pressed="false" title="Somente eventos realizados registrados no SAGER / ONS">Realizado SAGER</button>
-              <button type="button" class="ap-seg" data-source="planned" aria-pressed="false" title="Somente cronograma de paradas programadas">Planejado (Cronograma)</button>
-            </div>
-            <div class="ap-toolbar-right">
-              <span class="ap-scope-chip" id="ap-scope-summary">Carregando recorte...</span>
-              <button type="button" class="ap-btn-ghost" id="ap-clear-filters" title="Limpar filtros selecionados">Limpar filtros</button>
-              <a class="ap-btn-link" href="/failure-analysis.html" title="Abrir análise aprofundada de confiabilidade e causas raiz">
-                <i data-local-icon="triangle-alert"></i><span>Análise de Falhas</span>
-              </a>
-            </div>
-          </div>
-
           <div class="ap-banner" id="ap-banner" hidden role="alert"></div>
 
           <!-- BLOCO SUPERIOR: Card Destaque Emergência/Urgência + 6 KPIs Executivos -->

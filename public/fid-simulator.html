@@ -18,14 +18,14 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261217-1" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
     <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
-    <script type="module" src="/js/fid-simulator.js?v=20261215-1"></script>
+    <script type="module" src="/js/fid-simulator.js?v=20261217-1"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -102,7 +102,7 @@
 
             <div class="sim-split-menu" id="sim-menu-save" hidden>
               <button type="button" class="sim-btn sim-btn-soft-primary sim-split-main" id="btn-open-save" title="Salvar cenário atual">Salvar</button>
-              <button type="button" class="sim-btn sim-btn-soft-primary sim-split-caret" id="btn-toggle-save-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-save" aria-label="Opções de salvamento e compartilhamento">
+              <button type="button" class="sim-btn sim-btn-soft-primary sim-split-caret" id="btn-toggle-save-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-save" aria-label="Opções de salvamento, compartilhamento e planejamento">
                 <i data-local-icon="chevron-down"></i>
               </button>
               <div class="sim-dropdown-menu" id="menu-save" role="menu" hidden>
@@ -139,12 +139,16 @@
                     <small id="menu-share-active-sub">Escolha quem pode estudar este cenário</small>
                   </span>
                 </button>
+                <div class="sim-dropdown-divider" id="sim-commit-divider" role="separator" hidden></div>
+                <button type="button" class="sim-dropdown-item" id="btn-open-commit" role="menuitem" hidden disabled>
+                  <i data-local-icon="upload"></i>
+                  <span class="sim-dropdown-copy">
+                    <strong>Gravar no Planejamento</strong>
+                    <small id="menu-commit-sub">Promover eventos simulados para o planejamento oficial</small>
+                  </span>
+                </button>
               </div>
             </div>
-
-            <span class="sim-header-divider" id="sim-commit-divider" aria-hidden="true" hidden></span>
-
-            <button type="button" class="sim-btn sim-btn-accent" id="btn-open-commit" hidden disabled>Gravar no Planejamento</button>
           </div>
         </header>
         <details class="page-filters sim-filters-panel" open>

@@ -53,6 +53,9 @@ const markup = `
         <a hidden class="sim-submenu-link" href="/failure-analysis.html" data-access-application="ENGENHARIA" data-access-module="ANALISE_FALHAS" title="Análise de falhas das unidades geradoras"
           ><i data-local-icon="triangle-alert"></i><span>Análise de Falhas</span></a
         >
+        <a hidden class="sim-submenu-link" href="/failure-bank.html" data-access-application="ENGENHARIA" data-access-module="BANCO_FALHAS"
+          ><i data-local-icon="folder-kanban"></i><span>Banco de Falhas</span></a
+        >
       </div>
     </div>
     <a hidden class="nav-item" href="/forecast.html" title="Índices de disponibilidade"

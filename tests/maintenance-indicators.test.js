@@ -19,7 +19,7 @@ test('aggregateMpps contabiliza Programadas, Executadas e Em andamento por MPP0,
     { planId: 2, plantId: 1, plantName: 'Jupiá', plantAcronym: 'JUP', unitName: 'UG-02', type: 'MPP0', description: 'MPP0 UG02', status: 'Em andamento', startDate: '2026-03-01', endDate: '2026-03-12', durationDays: 12 },
     { planId: 3, plantId: 2, plantName: 'Ilha Solteira', plantAcronym: 'ILS', unitName: 'UG-03', type: 'MPP1', description: 'MPP1 UG03', status: 'Programado', startDate: '2026-06-01', endDate: '2026-06-20', durationDays: 20 },
     { planId: 4, plantId: 2, plantName: 'Ilha Solteira', plantAcronym: 'ILS', unitName: 'UG-04', type: 'MPP1', description: 'MPP1 UG04', status: 'Cancelado', startDate: '2026-07-01', endDate: '2026-07-15', durationDays: 15 },
-    { planId: 5, plantId: 7, plantName: 'Chavantes', plantAcronym: 'CHV', unitName: 'UG-01', type: 'MPP2', description: 'MPP2 UG01', status: 'Executado', startDate: '2026-04-01', endDate: '2026-05-01', durationDays: 31 }
+    { planId: 5, plantId: 7, plantName: 'Chavantes', plantAcronym: 'CHV', unitName: 'UG-01', type: 'MPP2', description: 'MPP2 UG01', status: 'Executado', startDate: '2026-04-01', endDate: '2026-05-01', baselineStartDate: '2026-03-01', baselineEndDate: '2026-03-31', durationDays: 31, fromBaseline: true }
   ]);
 
   assert.equal(result.summary.programmed, 4);
@@ -28,6 +28,7 @@ test('aggregateMpps contabiliza Programadas, Executadas e Em andamento por MPP0,
   assert.equal(result.summary.pending, 1);
   assert.equal(result.summary.canceled, 1);
   assert.equal(result.summary.executionRatePct, 50);
+  assert.equal(result.summary.usesBaseline, true);
 
   const byType = Object.fromEntries(result.byType.map((t) => [t.type, t]));
   assert.deepEqual(
@@ -132,6 +133,7 @@ test('combina polos e UHEs autorizadas e agrega os meses de todos os anos do per
             return { recordsets: [catalog, [{ yr: 2024 }, { yr: 2025 }, { yr: 2027 }], [{ maxConfDate: '2026-12-15' }]] };
           }
           requests.push(params);
+          assert.match(statement, /vPLAN_MANUTENCAO_UGS_BASELINE/);
           assert.match(statement, /P\.INICIO < @yearEnd AND P\.TERMINO >= @yearStart/);
           assert.match(statement, /H\.DATA_FIM_EXEC >= @yearStart AND H\.DATA_FIM_EXEC < @yearEnd/);
           assert.match(statement, /O\.DATA_CRIACAO >= @yearStart AND O\.DATA_CRIACAO < @yearEnd/);

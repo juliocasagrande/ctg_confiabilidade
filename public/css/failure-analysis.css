@@ -1093,3 +1093,210 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.failure-bank .planning-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(12rem, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  min-height: 32rem;
+}
+
+.failure-bank .planning-header {
+  display: flex;
+  align-items: center;
+}
+
+.failure-bank .planning-heading {
+  flex: none;
+}
+
+.failure-bank .fa-filters {
+  flex: 1 1 48rem;
+  min-inline-size: 0;
+  margin-inline-start: 0;
+  justify-content: flex-start;
+}
+
+.failure-bank .fa-filters label {
+  flex: 1 1 94px;
+  min-inline-size: 0;
+  max-inline-size: 130px;
+}
+
+.failure-bank .fa-filters label:has(#fa-period) {
+  flex-basis: 148px;
+  max-inline-size: 190px;
+}
+
+.failure-bank .fa-filters label:has(#fa-scope),
+.failure-bank .fa-filters .failure-bank-search {
+  flex-basis: 208px;
+  max-inline-size: 240px;
+}
+
+html[data-theme] .failure-bank .fa-filters select {
+  appearance: auto;
+  background-image: none;
+  padding-inline: 10px 8px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.failure-bank .fa-filters :is(select, input[type="search"]) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.failure-bank-column-filters,
+.failure-bank-column-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.failure-bank-column-filters {
+  gap: 12px;
+}
+
+.failure-bank-filter-button {
+  display: grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  flex: none;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 4px;
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container-lowest);
+  cursor: pointer;
+}
+
+.failure-bank-filter-button::before {
+  content: "";
+  inline-size: 8px;
+  block-size: 5px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.failure-bank-filter-button:is(:hover, [aria-expanded="true"], .is-filtered) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-surface-container);
+}
+
+.failure-bank-filter-button.is-filtered::before {
+  block-size: 8px;
+  clip-path: polygon(0 0, 100% 0, 63% 48%, 63% 83%, 38% 100%, 38% 48%);
+}
+
+.failure-bank-filter-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  inline-size: min(320px, calc(100vw - 12px));
+  padding: 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
+  font: 400 12px/1.4 Inter, sans-serif;
+}
+
+.failure-bank-filter-menu form {
+  display: grid;
+  gap: 8px;
+}
+
+.failure-bank-filter-menu .fa-search {
+  width: 100%;
+}
+
+.failure-bank-filter-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 27px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
+.failure-bank-filter-menu input[type="checkbox"] {
+  flex: none;
+}
+
+.failure-bank-filter-values {
+  max-block-size: 180px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+}
+
+.failure-bank-filter-values label:hover {
+  background: var(--color-surface-container);
+}
+
+.failure-bank-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.failure-bank-filter-actions #bank-column-clear {
+  margin-inline-end: auto;
+}
+
+.failure-bank .fa-page {
+  min-height: 0;
+}
+
+.failure-bank .fa-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.failure-bank .fa-table-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.failure-bank .fa-table tbody td:not(.fa-empty) {
+  padding-block: 4px;
+}
+
+.failure-bank .fa-desc-clamp {
+  -webkit-line-clamp: 1;
+}
+
+.failure-bank .fa-panel-header,
+.failure-bank-footer {
+  flex: none;
+}
+
+.failure-bank-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .failure-bank .fa-filters {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-height: 480px) {
+  .failure-bank .planning-main {
+    min-height: 40rem;
+  }
+}

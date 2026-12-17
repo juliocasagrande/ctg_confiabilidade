@@ -1391,8 +1391,8 @@ async function getStoppageAnalysis(rawFilters = {}) {
 
   // Finalizar monthlySeries
   const monthlySeries = [...monthlyMap.values()].map((m) => {
-    const eu = emergencyUrgency.monthlyMap.get(m.ym);
-    const sim = simultaneity.byMonth.get(m.ym);
+    const eu = emergencyUrgency.monthlyMap.get(m.mes);
+    const sim = simultaneity.byMonth.get(m.mes);
     return {
       ...m,
       dpr: round(m.dpr, 2),

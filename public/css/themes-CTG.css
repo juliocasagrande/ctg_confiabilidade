@@ -531,6 +531,13 @@ html[data-theme] select option {
     transform: none;
 }
 
+/* Mantém os diálogos centralizados mesmo nas páginas com reset de margens. */
+dialog[open] {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+}
+
 .ctg-confirm {
     box-sizing: border-box;
     width: min(460px, calc(100vw - 32px));

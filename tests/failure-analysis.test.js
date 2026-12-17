@@ -29,6 +29,8 @@ test('authorizationService controla /failure-analysis.html via RBAC ENGENHARIA/A
   const userWithView = { id: '1808', admin: false };
 
   await authorizePage(admin, '/failure-analysis.html');
+  await authorizePage(admin, '/failure-bank.html');
+  await assert.rejects(() => authorizePage(userWithoutGrant, '/failure-bank.html'), { statusCode: 403 });
   await assert.rejects(() => authorizePage(userWithoutGrant, '/failure-analysis.html'), { statusCode: 403 });
 
   permissions = [{ application: 'FORCED_OUTAGES', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' }];
@@ -42,12 +44,16 @@ test('authorizationService controla /failure-analysis.html via RBAC ENGENHARIA/A
 
   permissions.push({ application: 'ENGENHARIA', module: 'ANALISE_FALHAS', plantId: 1, permission: 'EDITAR' });
   assert.equal(can({ admin: false, permissions }, 'ENGENHARIA', 'EDITAR', null, 'ANALISE_FALHAS'), true);
+  await assert.rejects(() => authorizePage(userWithView, '/failure-bank.html'), { statusCode: 403 });
+  permissions.push({ application: 'ENGENHARIA', module: 'BANCO_FALHAS', plantId: 1, permission: 'VISUALIZAR' });
+  await authorizePage(userWithView, '/failure-bank.html');
   assert.equal(can({ admin: false, permissions }, 'ENGENHARIA', 'SINCRONIZAR_MERCADO', null, 'ANALISE_FALHAS'), false);
 });
 
 test('consulta anual usa os filtros originais e preserva as permissões por usina de cada módulo', async () => {
   const legacy = (plantId, permission) => ({ application: 'FORCED_OUTAGES', module: 'GERAL', plantId, permission });
   const history = (plantId, permission) => ({ application: 'ENGENHARIA', module: 'ANALISE_FALHAS', plantId, permission });
+  const bank = (plantId, permission) => ({ application: 'ENGENHARIA', module: 'BANCO_FALHAS', plantId, permission });
   const permissions = [legacy(1, 'VISUALIZAR'), legacy(1, 'EDITAR'), history(2, 'VISUALIZAR'), history(3, 'EDITAR'), legacy(3, 'VISUALIZAR')];
   const access = loadModule('backend/services/authorizationService.js', () => ({
     listUserPermissions: async () => permissions,
@@ -57,6 +63,10 @@ test('consulta anual usa os filtros originais e preserva as permissões por usin
   const saves = [];
   const dependencies = {
     '../services/authorizationService': access,
+    '../repositories/failureAnalysisRepository': {
+      getFailureAnalysisData: async (filters) => { queries.push(filters); return { catalogs: {}, events: [], totalEventsCount: 0 }; },
+      getFailureEventDetail: async (id) => ({ item: { plantId: Number(id) } })
+    },
     '../repositories/forcedOutagesRepository': { listForcedOutages: async (filters) => { queries.push(filters); return { items: [] }; } },
     '../repositories/forcedOutageEditRepository': {
       getForcedOutageForm: async (id) => ({ item: { plantId: Number(id) } }),
@@ -88,6 +98,30 @@ test('consulta anual usa os filtros originais e preserva as permissões por usin
   permissions.splice(0, permissions.length, legacy(1, 'VISUALIZAR'));
   await request('GET', '?plant=1');
   await assert.rejects(request('GET', '', '/api/failure-analysis'), { statusCode: 403 });
+
+  await assert.rejects(request('GET', '', '/api/failure-bank/current-year'), { statusCode: 403 });
+  permissions.push(bank(2, 'VISUALIZAR'), bank(3, 'VISUALIZAR'), bank(3, 'EDITAR'));
+  await request('GET', '?scope=intempestivas', '/api/failure-bank');
+  assert.deepEqual([...queries.at(-1).allowedPlantIds], [2, 3]);
+  assert.equal(queries.at(-1).scope, 'intempestivas');
+  assert.equal(queries.at(-1).forBank, true);
+
+  const annual = '/api/failure-bank/current-year';
+  await request('GET', '', annual);
+  assert.deepEqual([...queries.at(-1).allowedPlantIds], [2, 3]);
+  assert.equal((await request('GET', '/event/2', annual)).canEdit, false);
+  await assert.rejects(request('PUT', '/event/2', annual), { statusCode: 403 });
+  await assert.rejects(request('GET', '/event/1', annual), { statusCode: 403 });
+  assert.equal((await request('GET', '/event/3', annual)).canEdit, true);
+  await request('PUT', '/event/3', annual);
+  assert.deepEqual(saves.at(-1), [3]);
+
+  const bankApi = '/api/failure-bank';
+  assert.equal((await request('GET', '/event/2', bankApi)).canEdit, false);
+  await assert.rejects(request('PUT', '/event/2', bankApi), { statusCode: 403 });
+  assert.equal((await request('GET', '/event/3', bankApi)).canEdit, true);
+  await request('PUT', '/event/3', bankApi);
+  assert.deepEqual(saves.at(-1), [3]);
 });
 
 test('API de eventos autoriza a classificação pela UHE do evento e reflete mudanças de perfil', async () => {
@@ -142,8 +176,13 @@ test('API de eventos autoriza a classificação pela UHE do evento e reflete mud
 test('failureAnalysisRepository.parseFilters valida períodos, escopos e IDs', () => {
   const def = parseFilters({});
   assert.equal(def.period, '60m');
-  assert.equal(def.scope, 'all_forced');
+  assert.equal(def.scope, 'intempestivas');
   assert.equal(def.granularity, 'month');
+
+  const current = parseFilters({ period: 'current-year' });
+  assert.equal(current.period, 'current-year');
+  assert.equal(current.startDate.toISOString().slice(5, 10), '01-01');
+  assert.equal(current.startDate.getUTCFullYear(), current.goalYear);
 
   const all = parseFilters({ period: 'all', scope: 'ctg', plant: '2', unit: '45' });
   assert.equal(all.period, 'all');
@@ -158,8 +197,73 @@ test('failureAnalysisRepository.parseFilters valida períodos, escopos e IDs', (
   assert.throws(() => parseFilters({ plant: '-5' }), { statusCode: 400 });
 });
 
+test('Análise de Falhas agrega somente eventos CTG em todos os escopos; Banco de Falhas conserva os demais', async () => {
+  const plant = { plantId: 1, shortName: 'Jupiá', acronym: 'JUP', powerMw: 100 };
+  const unit = { plantId: 1, unitId: 11, unitName: 'UG-01', powerMw: 100 };
+  const candidate = { plantId: 1, unitId: 11, started: '2026-02-02T09:00:00Z', state: 'DAU', origin: 'GUM' };
+  const events = [
+    { ...candidate, sagerId: 1, durationHours: 2, countedCTG: true, systemName: 'Turbina' },
+    { ...candidate, sagerId: 2, durationHours: 10, countedCTG: false, systemName: 'Gerador' },
+    { ...candidate, sagerId: 3, durationHours: 15, countedCTG: false },
+  ];
+  const queries = [];
+  const request = {
+    input() { return this; },
+    async query(sqlText) {
+      queries.push(sqlText);
+      const ctgOnly = /(?:WHERE|AND) F\.CONTABILIZADO_CTG = 1/.test(sqlText);
+      return { recordsets: [[plant], [unit], [], ctgOnly ? events.filter(event => event.countedCTG) : events] };
+    }
+  };
+  const dependencies = {
+    '../config/database': {
+      sql: { NVarChar() {}, VarChar() {} },
+      getPool: async () => ({ request: () => request })
+    },
+    '../services/onsCatalog': { resolveCtgOnsMeta: () => null },
+    '../services/marketDataService': {
+      getMarketSnapshot: async () => null,
+      evaluateEventMarketImpact: (_snapshot, { durationHours }) => ({
+        nominalMwh: durationHours * 100, dispatchedMwh: null, financialImpactBrl: null, pldBrlMwh: null, dispatchFactor: null
+      })
+    },
+    '../services/readCache': { executiveCache: { get: (_key, load) => load() } }
+  };
+  const { getFailureAnalysisData } = loadModule('backend/repositories/failureAnalysisRepository.js', name => dependencies[name] || {});
+  for (const scope of ['all_forced', 'intempestivas', 'gum', 'ctg']) {
+    const analysis = await getFailureAnalysisData({ period: 'all', scope });
+    assert.match(queries.at(-1), /(?:WHERE|AND) F\.CONTABILIZADO_CTG = 1/);
+    assert.equal(analysis.kpis.totalFailures, 1);
+    assert.equal(analysis.kpis.eventDurationHours, 2);
+    assert.equal(analysis.kpis.energyNotAvailableMwh, 200);
+    assert.deepEqual(Array.from(analysis.pareto.byFailures, row => row.name), ['Turbina']);
+  }
+  const bank = await getFailureAnalysisData({ period: 'all', scope: 'all_forced', forBank: true });
+  assert.doesNotMatch(queries.at(-1), /(?:WHERE|AND) F\.CONTABILIZADO_CTG = 1/);
+  assert.deepEqual(Array.from(bank.events, event => event.countedCTG), [true, false, false]);
+});
+
 test('failure-analysis.html, sidebar e auth-session seguem CSP, ícones locais e restrição owner-only', () => {
   const html = fs.readFileSync(path.join(root, 'public/failure-analysis.html'), 'utf8');
+  const bank = fs.readFileSync(path.join(root, 'public/failure-bank.html'), 'utf8');
+  assert.doesNotMatch(html, /id="(?:events-panel|fa-edit-dialog)"/);
+  assert.match(html, /<option value="intempestivas" selected>/);
+  assert.match(bank, /id="events-body"/);
+  assert.equal((bank.match(/<tbody\b/g) || []).length, 1);
+  const titleBar = bank.match(/<header[^>]+>[\s\S]+?<\/header>/)[0];
+  const columnHeaders = bank.match(/<thead>[\s\S]+?<\/thead>/)[0];
+  assert.doesNotMatch(columnHeaders, /<select\b/);
+  assert.equal((columnHeaders.match(/data-column-filter/g) || []).length, 7);
+  assert.match(bank, /id="bank-column-filter" popover/);
+  for (const id of ['fa-plant', 'fa-unit', 'fa-event-type', 'fa-system', 'fa-defect-type', 'fa-counted-ctg', 'fa-validated']) {
+    assert.ok(columnHeaders.includes(`id="${id}"`));
+    assert.ok(!titleBar.includes(`id="${id}"`));
+  }
+  for (const id of ['fa-period', 'fa-scope', 'fa-complex', 'fa-classification', 'events-search']) {
+    assert.ok(titleBar.includes(`id="${id}"`));
+  }
+  assert.match(bank, /<option value="current-year">/);
+  assert.match(bank, /id="fa-edit-dialog"/);
   const sidebar = fs.readFileSync(path.join(root, 'public/js/sidebar.mjs'), 'utf8');
   const authSession = fs.readFileSync(path.join(root, 'public/js/auth-session.js'), 'utf8');
   const icons = new Set(
@@ -173,7 +277,7 @@ test('failure-analysis.html, sidebar e auth-session seguem CSP, ícones locais e
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'HTML não deve conter script inline (CSP)');
   assert.ok(!/\son[a-z]+\s*=/i.test(html), 'HTML não deve conter handlers inline (CSP)');
 
-  for (const m of html.matchAll(/data-local-icon="([^"]+)"/g)) {
+  for (const m of (html + bank).matchAll(/data-local-icon="([^"]+)"/g)) {
     assert.ok(icons.has(m[1]), `Ícone local inexistente no HTML: ${m[1]}`);
   }
 
@@ -186,6 +290,7 @@ test('failure-analysis.html, sidebar e auth-session seguem CSP, ícones locais e
     'auth-session.js deve controlar visibilidade de Análise de Falhas via ENGENHARIA/ANALISE_FALHAS'
   );
 
+  assert.match(sidebar, /href="\/failure-bank\.html" data-access-application="ENGENHARIA" data-access-module="BANCO_FALHAS"/);
   const upSql = fs.readFileSync(path.join(root, 'backend/migrations/027_add_failure_analysis_access.up.sql'), 'utf8');
   const downSql = fs.readFileSync(path.join(root, 'backend/migrations/027_add_failure_analysis_access.down.sql'), 'utf8');
   assert.ok(upSql.includes("'ANALISE_FALHAS'") && upSql.includes("N'Análise de Falhas'"));

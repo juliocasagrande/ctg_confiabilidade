@@ -224,19 +224,21 @@ async function handleApiRequest(request, response, url, sendJson) {
   const isFidRoute = /^\/api\/fid-simulator(?:\/|$)/.test(url.pathname);
   const isFatorUgRoute = /^\/api\/ug-realtime(?:\/|$)/.test(url.pathname);
   const isFailureAnalysisRoute = /^\/api\/failure-analysis(?:\/|$)/.test(url.pathname);
-  const isCurrentYearOutages = /^\/api\/failure-analysis\/current-year(?:\/|$)/.test(url.pathname);
+  const isFailureBankRoute = /^\/api\/failure-bank(?:\/|$)/.test(url.pathname);
+  const isCurrentYearOutages = /^\/api\/(?:failure-analysis|failure-bank)\/current-year(?:\/|$)/.test(url.pathname);
+  const isLegacyAnnualRoute = isCurrentYearOutages && !isFailureBankRoute;
   const application = isFidRoute ? FID_APP
     : isFatorUgRoute ? FATOR_UG_APP
-      : isFailureAnalysisRoute ? 'ENGENHARIA'
+      : (isFailureAnalysisRoute || isFailureBankRoute) ? 'ENGENHARIA'
         : /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)|^\/api\/maintenance-indicators(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
           : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
             : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
               : (url.pathname === '/api/forecast' || url.pathname === '/api/forecast/chart-data' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
-  const moduleCode = isFidRoute ? FID_MODULE : isFatorUgRoute ? FATOR_UG_MODULE : isFailureAnalysisRoute ? 'ANALISE_FALHAS' : 'GERAL';
+  const moduleCode = isFidRoute ? FID_MODULE : isFatorUgRoute ? FATOR_UG_MODULE : isFailureBankRoute ? 'BANCO_FALHAS' : isFailureAnalysisRoute ? 'ANALISE_FALHAS' : 'GERAL';
   let access = null;
   if (application) {
     access = await loadAuthorization(request.auth);
-    if (isCurrentYearOutages) access = withForcedOutageAccess(access);
+    if (isLegacyAnnualRoute) access = withForcedOutageAccess(access);
     assertPermission(access, application, 'VISUALIZAR', null, moduleCode);
     if (url.searchParams.get('plant')) assertPermission(access, application, 'VISUALIZAR', url.searchParams.get('plant'), moduleCode);
   }
@@ -273,13 +275,14 @@ async function handleApiRequest(request, response, url, sendJson) {
     return true;
   }
 
-  const failureEventMatch = url.pathname.match(/^\/api\/failure-analysis\/(?:current-year\/)?event\/(\d+)$/);
+  const failureEventMatch = url.pathname.match(/^\/api\/(?:failure-analysis|failure-bank)\/(?:current-year\/)?event\/(\d+)$/);
   if (failureEventMatch) {
     const eventId = failureEventMatch[1];
     if (request.method === 'GET') {
-      if (isCurrentYearOutages) await assertRecord(access, application, 'EDITAR', 'outage', eventId, moduleCode);
+      const permission = isLegacyAnnualRoute ? 'EDITAR' : 'VISUALIZAR';
+      if (isCurrentYearOutages || isFailureBankRoute) await assertRecord(access, application, permission, 'outage', eventId, moduleCode);
       const detail = isCurrentYearOutages ? await getForcedOutageForm(eventId) : await getFailureEventDetail(eventId);
-      assertPermission(access, application, isCurrentYearOutages ? 'EDITAR' : 'VISUALIZAR', detail.item.plantId, moduleCode);
+      assertPermission(access, application, permission, detail.item.plantId, moduleCode);
       const canEdit = can(access, application, 'EDITAR', detail.item.plantId, moduleCode);
       sendJson(response, 200, { ...detail, canEdit });
       return true;
@@ -310,6 +313,14 @@ async function handleApiRequest(request, response, url, sendJson) {
     defectType: url.searchParams.get('defectType'),
     validated: url.searchParams.get('validated'),
     countedCTG: url.searchParams.get('countedCTG')
+  });
+  const failureFilters = () => ({
+    period: url.searchParams.get('period'),
+    scope: url.searchParams.get('scope'),
+    complex: url.searchParams.get('complex'),
+    plant: url.searchParams.get('plant'),
+    unit: url.searchParams.get('unit'),
+    system: url.searchParams.get('system')
   });
   const routes = {
     '/api/ug-realtime': () => getRealtimeStatus(allowedPlants(access, application, 'VISUALIZAR', FATOR_UG_MODULE)),
@@ -342,14 +353,16 @@ async function handleApiRequest(request, response, url, sendJson) {
     '/api/availability/schedules': () => listAvailabilitySchedules({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/forced-outages': getOutages,
     '/api/failure-analysis/current-year': getOutages,
-    '/api/failure-analysis': () => getFailureAnalysisData({
-      period: url.searchParams.get('period'),
-      scope: url.searchParams.get('scope'),
-      complex: url.searchParams.get('complex'),
-      plant: url.searchParams.get('plant'),
-      unit: url.searchParams.get('unit'),
-      system: url.searchParams.get('system')
-    }),
+    '/api/failure-bank/current-year': getOutages,
+    '/api/failure-bank': async () => {
+      const { catalogs, events, totalEventsCount } = await getFailureAnalysisData({
+        ...failureFilters(),
+        forBank: true,
+        allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode)
+      });
+      return { catalogs, events, totalEventsCount };
+    },
+    '/api/failure-analysis': () => getFailureAnalysisData(failureFilters()),
     '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true', includeUnits: url.searchParams.get('includeUnits') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': async () => {

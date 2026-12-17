@@ -21,6 +21,7 @@ const NAV_APPLICATIONS = [
   ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],a[href^="/fid-stochastic.html"],a[href^="/fid-calendar-optimizer.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
   ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
   ['a[href^="/failure-analysis.html"],[data-access-application="ENGENHARIA"][data-access-module="ANALISE_FALHAS"]', 'ENGENHARIA', 'ANALISE_FALHAS', 'VISUALIZAR', 'FORCED_OUTAGES'],
+  ['a[href^="/failure-bank.html"],[data-access-application="ENGENHARIA"][data-access-module="BANCO_FALHAS"]', 'ENGENHARIA', 'BANCO_FALHAS', 'VISUALIZAR'],
   ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]', 'KPIS', null, 'VISUALIZAR'],
   ['a[href^="/risks.html"]', 'CONTROLE_RISCOS', null, 'VISUALIZAR'],
   ['a[title="Rotas MDM"],a[data-access-application="ROTEWEB"]', 'ROTEWEB', null, 'VISUALIZAR'],

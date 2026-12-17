@@ -28,7 +28,7 @@
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
     <script type="module" src="/js/sidebar.mjs?v=20261216-mi"></script>
-    <script type="module" src="/js/maintenance-indicators.js?v=20261216-4"></script>
+    <script type="module" src="/js/maintenance-indicators.js?v=20261217-1"></script>
   </head>
   <body class="planning-body mi-body">
     <div class="app-shell">
@@ -123,49 +123,8 @@
               </div>
             </section>
 
-            <section class="mi-section" aria-label="Perfil de Manutenção">
-              <div class="mi-section-head">
-                <h2>Perfil de Manutenção</h2>
-              </div>
-
-              <!-- Card Índice de Manutenção (Horas Trabalhadas Proativas vs Corretivas) -->
-              <article class="mi-card mi-index-card">
-                <div class="mi-card-head">
-                  <div>
-                    <span class="mi-card-kicker">ÍNDICE DE MANUTENÇÃO · HORAS APONTADAS SAP (EXCLUI ADMINISTRATIVO)</span>
-                    <h3>Proativas vs. Corretivas</h3>
-                  </div>
-                  <span class="mi-card-meta" id="mi-index-hours-total">— h em manutenção</span>
-                </div>
-
-                <div class="mi-index-split-row">
-                  <div class="mi-index-side is-proactive">
-                    <span class="mi-index-side-label">Proativas</span>
-                    <strong id="mi-proactive-pct">—</strong>
-                    <small id="mi-proactive-ref">Ref. CTG Brasil ≥ 80%</small>
-                  </div>
-
-                  <div class="mi-index-bar-wrap">
-                    <div class="mi-index-bar" role="img" aria-label="Proporção de horas proativas e corretivas">
-                      <div class="mi-index-seg is-proactive" id="mi-bar-proactive" style="width: 50%"></div>
-                      <div class="mi-index-seg is-corrective" id="mi-bar-corrective" style="width: 50%"></div>
-                      <span class="mi-index-target-line" style="left: 80%" title="Meta CTG Brasil: 80% Proativas"><em>80%</em></span>
-                    </div>
-                  </div>
-
-                  <div class="mi-index-side is-corrective">
-                    <span class="mi-index-side-label">Corretivas</span>
-                    <strong id="mi-corrective-pct">—</strong>
-                    <small id="mi-corrective-ref">Ref. CTG Brasil ≤ 20%</small>
-                  </div>
-                </div>
-
-                <div class="mi-breakdown-grid" id="mi-breakdown-grid"></div>
-              </article>
-            </section>
-
             <!-- =============================================================== -->
-            <!-- BLOCO 3: EXECUÇÃO DO PLANO, GATEKEEPER/PPMC, ORDENS E HORAS     -->
+            <!-- BLOCO 2: EXECUÇÃO DO PLANO, GATEKEEPER/PPMC E PRODUTIVIDADE     -->
             <!-- =============================================================== -->
             <section class="mi-section" aria-label="Execução do Plano, Fluxo de Notas e Ordens SAP">
               <div class="mi-section-head">
@@ -175,7 +134,7 @@
                 </div>
               </div>
 
-              <!-- Linha 3A: Auxiliares + Gatekeeper/PPMC + Encerramento/Horas -->
+              <!-- Linha 2A: Auxiliares + Gatekeeper/PPMC + Encerramento/Horas -->
               <div class="mi-workflow-grid">
                 <article class="mi-card mi-aux-card">
                   <div class="mi-card-head">
@@ -270,6 +229,50 @@
                   </div>
                 </article>
               </div>
+            </section>
+
+            <!-- =============================================================== -->
+            <!-- BLOCO 3: PERFIL DE MANUTENÇÃO, CARTEIRA E ALOCAÇÃO              -->
+            <!-- =============================================================== -->
+            <section class="mi-section" aria-label="Perfil de Manutenção">
+              <div class="mi-section-head">
+                <h2>Perfil de Manutenção</h2>
+              </div>
+
+              <!-- Card Índice de Manutenção (Horas Trabalhadas Proativas vs Corretivas) -->
+              <article class="mi-card mi-index-card">
+                <div class="mi-card-head">
+                  <div>
+                    <span class="mi-card-kicker">ÍNDICE DE MANUTENÇÃO · HORAS APONTADAS SAP (EXCLUI ADMINISTRATIVO)</span>
+                    <h3>Proativas vs. Corretivas</h3>
+                  </div>
+                  <span class="mi-card-meta" id="mi-index-hours-total">— h em manutenção</span>
+                </div>
+
+                <div class="mi-index-split-row">
+                  <div class="mi-index-side is-proactive">
+                    <span class="mi-index-side-label">Proativas</span>
+                    <strong id="mi-proactive-pct">—</strong>
+                    <small id="mi-proactive-ref">Ref. CTG Brasil ≥ 80%</small>
+                  </div>
+
+                  <div class="mi-index-bar-wrap">
+                    <div class="mi-index-bar" role="img" aria-label="Proporção de horas proativas e corretivas">
+                      <div class="mi-index-seg is-proactive" id="mi-bar-proactive" style="width: 50%"></div>
+                      <div class="mi-index-seg is-corrective" id="mi-bar-corrective" style="width: 50%"></div>
+                      <span class="mi-index-target-line" style="left: 80%" title="Meta CTG Brasil: 80% Proativas"><em>80%</em></span>
+                    </div>
+                  </div>
+
+                  <div class="mi-index-side is-corrective">
+                    <span class="mi-index-side-label">Corretivas</span>
+                    <strong id="mi-corrective-pct">—</strong>
+                    <small id="mi-corrective-ref">Ref. CTG Brasil ≤ 20%</small>
+                  </div>
+                </div>
+
+                <div class="mi-breakdown-grid" id="mi-breakdown-grid"></div>
+              </article>
 
               <!-- Linha 3B: Ordens por Tipo + Horas por Equipamento / Evolução Mensal -->
               <div class="mi-charts-2col">

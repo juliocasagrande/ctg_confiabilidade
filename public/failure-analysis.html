@@ -27,8 +27,8 @@
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261216-outages"></script>
-    <script type="module" src="/js/failure-analysis.js?v=20261216-quadrants"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-failure-bank"></script>
+    <script type="module" src="/js/failure-analysis.js?v=20261217-unified"></script>
   </head>
   <body class="planning-body fa-body">
     <div class="app-shell">
@@ -45,7 +45,7 @@
           <div class="planning-heading">
             <span>ENGENHARIA DE CONFIABILIDADE · SAGER + ONS + SAP + RISCOS</span>
             <h1>Análise de Falhas das Unidades</h1>
-            <p id="fa-dashboard-description">MTBF, MTTR, taxa de falhas, Pareto e criticidade das UGs</p>
+            <p id="fa-dashboard-description">Ocorrências contabilizadas para a CTG</p>
           </div>
           <form class="fa-filters" id="fa-filters" hidden>
             <label>
@@ -59,8 +59,8 @@
             <label>
               <span>Escopo</span>
               <select id="fa-scope" aria-label="Filtrar escopo de eventos">
-                <option value="all_forced" selected>Todos Forçados (DAU/DEM/DUR)</option>
-                <option value="intempestivas">Intempestivas (DAU + DEM)</option>
+                <option value="all_forced">Todos Forçados (DAU/DEM/DUR)</option>
+                <option value="intempestivas" selected>Intempestivas (DAU + DEM)</option>
                 <option value="gum">Responsabilidade Usina (GUM)</option>
                 <option value="ctg">Contabilizado CTG</option>
               </select>
@@ -94,7 +94,7 @@
             <article class="fa-kpi-card">
               <div class="fa-kpi-head">
                 <span>OCORRÊNCIAS FORÇADAS</span>
-                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de Ocorrências Forçadas" data-tip="Sequências distintas de parada forçada (DAU, DEM, DUR) no recorte. Transições consecutivas dentro da mesma parada contam como 1 evento.">?</button>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de Ocorrências Forçadas" data-tip="Sequências distintas de parada forçada contabilizadas para a CTG, conforme o escopo selecionado. Transições consecutivas dentro da mesma parada contam como 1 evento.">?</button>
               </div>
               <strong id="kpi-failures">—</strong>
               <div class="fa-kpi-pills" id="kpi-failures-pills"></div>
@@ -308,147 +308,9 @@
 
           </div>
 
-          <section class="planning-panel fa-panel" id="events-panel" aria-labelledby="events-title">
-            <div class="planning-panel-header fa-panel-header">
-              <div>
-                <span>RASTREABILIDADE DOS EVENTOS</span>
-                <h2 id="events-title">Histórico Detalhado de Falhas</h2>
-              </div>
-              <form class="fa-table-controls fa-outage-filters" id="outages-filters" hidden>
-                <label>Complexo<select class="fa-mini-select" id="outages-complex"><option value="">Todos</option></select></label>
-                <label>UHE<select class="fa-mini-select" id="outages-plant"><option value="">Todas</option></select></label>
-                <label>UG<select class="fa-mini-select" id="outages-unit"><option value="">Todas</option></select></label>
-                <label>Estado<select class="fa-mini-select" id="outages-state"><option value="">Todos</option><option value="DEM">DEM</option><option value="DAU">DAU</option><option value="DUR">DUR</option></select></label>
-                <label>Tipo de defeito<select class="fa-mini-select" id="outages-defect-type"><option value="">Todos</option></select></label>
-                <label>Validado<select class="fa-mini-select" id="outages-validated"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
-                <label>Contabilizado CTG<select class="fa-mini-select" id="outages-counted-ctg"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
-              </form>
-              <div class="fa-table-controls">
-                <select id="events-view" class="fa-mini-select" aria-label="Visualização da tabela de eventos" hidden>
-                  <option value="history">Histórico de falhas</option>
-                  <option value="current-year">Paradas forçadas do ano</option>
-                </select>
-                <select id="events-class-filter" class="fa-mini-select" aria-label="Filtrar classificação dos eventos">
-                  <option value="">Todos os eventos</option>
-                  <option value="classified">Somente classificados</option>
-                  <option value="unclassified">Pendentes de classificação</option>
-                  <option value="ctg">Contabilizado CTG</option>
-                </select>
-                <input type="search" id="events-search" class="fa-search" placeholder="Buscar ocorrência, sistema, nº ONS ou ROP..." aria-label="Buscar eventos de falha" />
-                <button type="button" class="fa-btn" id="fa-export-csv" title="Exportar eventos filtrados em CSV">
-                  <i data-local-icon="download"></i><span>Exportar CSV</span>
-                </button>
-                <button type="button" class="fa-btn" id="outages-refresh" hidden><i data-local-icon="refresh-cw"></i><span>Atualizar</span></button>
-                <button type="button" class="fa-btn" id="outages-export" hidden disabled><i data-local-icon="download"></i><span>Exportar CSV</span></button>
-              </div>
-            </div>
-            <div class="fa-table-wrap fa-table-scroll" id="outages-results" tabindex="0" aria-labelledby="events-title">
-              <table class="fa-table" id="events-table">
-                <thead>
-                  <tr id="events-history-columns">
-                    <th>Início</th>
-                    <th>UHE / UG</th>
-                    <th>Tipo</th>
-                    <th>Origem</th>
-                    <th class="num">Duração (h)</th>
-                    <th class="num">Impacto Est.</th>
-                    <th>Sistema</th>
-                    <th>Equipamento / Modo de Falha</th>
-                    <th>Causa Raiz</th>
-                    <th>CTG</th>
-                    <th>Descrição / ROP</th>
-                    <th>Ações</th>
-                  </tr>
-                  <tr id="outages-columns" hidden>
-                    <th scope="col">Início</th>
-                    <th scope="col">UHE / UG</th>
-                    <th scope="col">Tipo</th>
-                    <th scope="col">Término</th>
-                    <th class="num" scope="col" title="Indisponibilidade em horas">Duração (h)</th>
-                    <th class="num" scope="col" title="Impacto na disponibilidade (%)">Impacto na disp. (%)</th>
-                    <th scope="col">Equipamento</th>
-                    <th scope="col">Tipo de defeito</th>
-                    <th scope="col">Causa Raiz</th>
-                    <th scope="col" title="Contabilizado CTG">CTG</th>
-                    <th scope="col">Validado</th>
-                    <th scope="col">Descrição / ROP</th>
-                    <th scope="col">Ações</th>
-                  </tr>
-                </thead>
-                <tbody id="events-body"></tbody>
-                <tbody id="outages-body" hidden></tbody>
-              </table>
-            </div>
-            <p class="fa-panel-foot" id="events-foot"></p>
-            <div class="fa-panel-foot fa-outage-status" id="outages-summary" hidden role="status">
-              <span id="outages-status"></span><span id="outages-count"></span><span id="outages-update"></span>
-            </div>
-          </section>
         </section>
       </main>
     </div>
 
-    <dialog class="planning-dialog fa-dialog" id="fa-edit-dialog" aria-labelledby="fa-edit-title">
-      <form id="fa-edit-form">
-        <header class="dialog-header">
-          <div>
-            <span>CLASSIFICAÇÃO DE FALHA · PERF_DESLIG_FORCADO</span>
-            <h2 id="fa-edit-title">Detalhes do evento de falha</h2>
-          </div>
-          <button class="dialog-close" id="fa-edit-close" type="button" aria-label="Fechar">×</button>
-        </header>
-        <div class="planning-dialog-body fa-dialog-body">
-          <p class="fa-dialog-summary" id="fa-edit-summary"></p>
-
-          <div class="fa-context-box" id="fa-sager-box" hidden>
-            <strong>Comentário SAGER</strong>
-            <p id="fa-sager-comments"></p>
-          </div>
-
-          <div class="fa-context-box" id="fa-sap-box" hidden>
-            <strong>Notas SAP próximas (±3 dias nesta UHE)</strong>
-            <ul class="fa-sap-list" id="fa-sap-list"></ul>
-          </div>
-
-          <div class="fa-suggest-box" id="fa-suggest-box" hidden>
-            <div class="fa-suggest-copy">
-              <div class="fa-suggest-head">
-                <strong>Sugestão automática</strong>
-                <span class="fa-pill fa-pill-info" id="fa-suggest-conf"></span>
-              </div>
-              <p id="fa-suggest-text"></p>
-              <small id="fa-suggest-reasons"></small>
-            </div>
-            <button type="button" class="fa-btn fa-btn-primary" id="fa-apply-suggestion">Aplicar sugestão</button>
-          </div>
-
-          <fieldset class="form-grid fa-classification-fields" id="fa-classification-fields" hidden disabled>
-            <label>Início<input name="started" readonly /></label>
-            <label>Término<input name="finished" readonly /></label>
-            <label>Número ONS<input name="sagerNumber" readonly /></label>
-            <label>Tipo de defeito<select name="TIPO_DEFEITO"><option value="">Não informado</option></select></label>
-            <label>Contabilizado CTG<select name="CONTABILIZADO_CTG"><option value="0">Não</option><option value="1">Sim</option></select></label>
-            <label>Estado da análise<select name="ESTADO_ID"></select></label>
-            <label>Sistema *<select name="SISTEMA_ID" required></select></label>
-            <label>Tipo de causa raiz *<select name="CAUSA_RAIZ_TIPO_ID" required></select></label>
-            <label>Equipamento<select name="EQUIPAMENTO_ID"></select></label>
-            <label>Modo de falha<select name="MODO_FALHA_ID"></select></label>
-            <label>CHT de falha<input name="CHT_FALHA" type="number" min="0" step="any" /></label>
-            <label>Número ROP<input name="ROP_NUMERO" maxlength="50" /></label>
-            <label class="span-2">Link ROP<input name="ROP_LINK" maxlength="500" placeholder="https://..." /></label>
-            <label class="span-2">Ocorrência<textarea name="OCORRENCIA" rows="2" maxlength="20000"></textarea></label>
-            <label class="span-2">Causa raiz (descrição)<textarea name="CAUSA_RAIZ" rows="2" maxlength="20000"></textarea></label>
-            <label class="span-2">Fator contribuinte<textarea name="FATOR_CONTRIBUINTE" rows="2" maxlength="20000"></textarea></label>
-          </fieldset>
-          <p class="form-status" id="fa-edit-status" role="status" aria-live="polite"></p>
-        </div>
-        <footer class="dialog-actions">
-          <button class="secondary-action" id="fa-edit-cancel" type="button">Fechar</button>
-          <button class="primary-action" id="fa-edit-save" type="submit" hidden disabled>Salvar classificação</button>
-        </footer>
-      </form>
-    </dialog>
-
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

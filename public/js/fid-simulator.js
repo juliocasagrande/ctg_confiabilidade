@@ -2320,6 +2320,7 @@ function updateButtonsState() {
   const usina = getSelectedUsina();
   const canSavePlant = state.canSaveScenario && (!usina?.plantId || canAccess('ENGENHARIA', 'SALVAR_CENARIO', usina.plantId, 'SIMULADOR_FID'));
   const canCommitPlant = state.canCommitProduction && (!usina?.plantId || canAccess('ENGENHARIA', 'GRAVAR_PRODUCAO', usina.plantId, 'SIMULADOR_FID'));
+  const canShowCommit = canCommitPlant && Boolean(state.dados?.sql_conectado);
 
   const saveMenuWrap = document.querySelector('#sim-menu-save');
   const saveBtn = document.querySelector('#btn-open-save');
@@ -2328,9 +2329,10 @@ function updateButtonsState() {
     exportBtn.hidden = !state.canExportScenario;
     exportBtn.disabled = !state.lastProjection || state.lastProjection.usina.cod_ceg !== state.ceg;
   }
-  if (saveMenuWrap) saveMenuWrap.hidden = !canSavePlant && !state.canExportScenario;
+  const hasAnySaveMenuAction = canSavePlant || state.canExportScenario || canShowCommit;
+  if (saveMenuWrap) saveMenuWrap.hidden = !hasAnySaveMenuAction;
   if (saveBtn) {
-    saveBtn.hidden = !canSavePlant && !state.canExportScenario;
+    saveBtn.hidden = !hasAnySaveMenuAction;
     saveBtn.disabled = !canSavePlant || state.savingScenario;
     const sc = state.cenarioAtivo;
     const isOwnedActive = isScenarioOwner(sc);
@@ -2400,13 +2402,19 @@ function updateButtonsState() {
 
   const commitBtn = document.querySelector('#btn-open-commit');
   const commitDivider = document.querySelector('#sim-commit-divider');
+  const commitSub = document.querySelector('#menu-commit-sub');
   if (commitBtn) {
-    commitBtn.hidden = !canCommitPlant || !state.dados?.sql_conectado;
+    commitBtn.hidden = !canShowCommit;
     const plantEvents = state.eventosSimulados.filter((ev) => !ev.cod_ceg || ev.cod_ceg === state.ceg);
     commitBtn.disabled = plantEvents.length === 0;
+    if (commitSub) {
+      commitSub.textContent = plantEvents.length === 0
+        ? 'Adicione eventos simulados para gravar no planejamento oficial'
+        : `Promover ${plantEvents.length} ${plantEvents.length === 1 ? 'evento simulado' : 'eventos simulados'} para o planejamento oficial`;
+    }
   }
-  if (commitDivider && commitBtn) {
-    commitDivider.hidden = commitBtn.hidden;
+  if (commitDivider) {
+    commitDivider.hidden = !canShowCommit || (!canSavePlant && !state.canExportScenario);
   }
 
   updateActiveScenarioPill();
@@ -5903,7 +5911,7 @@ function bindEvents() {
     }
   });
 
-  document.querySelector('#btn-open-commit').addEventListener('click', () => {
+  document.querySelector('#btn-open-commit')?.addEventListener('click', () => {
     closeAllHeaderMenus();
     openCommitModal();
   });

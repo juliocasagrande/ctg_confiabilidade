@@ -1,8 +1,8 @@
 import { getJson } from './api.js';
 import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { replaceLocalIcons } from './icons.js';
-import { createMultiSelectFilter, formatYearRange } from './gantt-controls.mjs?v=20261208-5';
-import { createStoppageCharts } from './availability-charts.js?v=20261216-ap';
+import { createMultiSelectFilter } from './gantt-controls.mjs?v=20261208-5';
+import { createStoppageCharts } from './availability-charts.js?v=20261217-ap';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const currentYear = new Date().getFullYear();
@@ -26,7 +26,6 @@ let typesInitialized = false;
 let overviewPosition = { x: 0, y: 0, focus: null };
 
 const uiState = {
-  source: 'integrated',
   matrixLayer: 'total',
   catalogTab: 'forced'
 };
@@ -198,14 +197,6 @@ function syncFilterOptions(filters) {
   }
 
   setText('#availability-update', fmtIsoDay(filters.lastSagerDate));
-  const rangeLabel = formatYearRange(filters.startYear, filters.endYear);
-  const plantLabel = filters.selectedPlantIds?.length
-    ? `${filters.selectedPlantIds.length} UHE(s)`
-    : `${visiblePlants.length} UHEs`;
-  const unitLabel = filters.selectedUnitIds?.length
-    ? `${filters.selectedUnitIds.length} UG(s)`
-    : `${visibleUnits.length} UGs`;
-  setText('#ap-scope-summary', `Período ${rangeLabel} · ${plantLabel} · ${unitLabel}`);
 }
 
 /** Renderiza o card destaque de Emergência/Urgência e os 6 KPIs executivos. */
@@ -605,7 +596,7 @@ function buildQueryParams() {
   const params = new URLSearchParams();
   if (startYearSelect.value) params.set('startYear', startYearSelect.value);
   if (endYearSelect.value) params.set('endYear', endYearSelect.value);
-  params.set('source', uiState.source);
+  params.set('source', 'integrated');
   for (const c of poloFilter.values()) params.append('complex', c);
   for (const p of plantFilter.values()) params.append('plant', p);
   for (const u of unitFilter.values()) params.append('unit', u);
@@ -717,32 +708,6 @@ async function init() {
     searchTimer = setTimeout(() => void loadAnalysis(), 260);
   });
 
-  document.querySelector('#ap-clear-filters')?.addEventListener('click', () => {
-    poloFilter.clear();
-    plantFilter.clear();
-    unitFilter.clear();
-    if (latestData?.filters?.types) {
-      typeFilter.render(
-        latestData.filters.types.map((t) => ({ id: t.id, label: t.label })),
-        latestData.filters.types.map((t) => t.id)
-      );
-    }
-    startYearSelect.value = String(currentYear);
-    endYearSelect.value = String(currentYear);
-    searchInput.value = '';
-    uiState.source = 'integrated';
-    document.querySelectorAll('#ap-source-toggle [data-source]').forEach((b) => {
-      const active = b.dataset.source === 'integrated';
-      b.classList.toggle('is-active', active);
-      b.setAttribute('aria-pressed', String(active));
-    });
-    void loadAnalysis();
-  });
-
-  bindSegmented('#ap-source-toggle', 'data-source', (val) => {
-    uiState.source = val;
-    void loadAnalysis();
-  });
   bindSegmented('#ap-monthly-mode', 'data-mode', (val) => charts.setMode('monthly', val));
   bindSegmented('#ap-waterfall-mode', 'data-mode', (val) => charts.setMode('waterfall', val));
   bindSegmented('#ap-plant-mode', 'data-mode', (val) => charts.setMode('plant', val));

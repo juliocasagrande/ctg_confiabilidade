@@ -12,6 +12,7 @@ const PAGE_APPLICATIONS = Object.freeze({
   '/fid-plan-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-stochastic.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-calendar-optimizer.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
+  '/failure-bank.html': { application: 'ENGENHARIA', module: 'BANCO_FALHAS' },
   '/failure-analysis.html': { application: 'ENGENHARIA', module: 'ANALISE_FALHAS' },
   '/forecast.html': 'KPIS',
   '/id-ref-projection.html': 'KPIS',

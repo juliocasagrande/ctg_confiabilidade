@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Banco de Falhas — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/index.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/failure-analysis.css?v=20261217-compact-rows" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=20261215-fa" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-failure-bank"></script>
+    <script type="module" src="/js/failure-bank.js?v=20261217-excel-filters"></script>
+  </head>
+  <body class="planning-body fa-body failure-bank">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header fa-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>ANÁLISE DE EVENTOS</span>
+            <h1>Banco de Falhas</h1>
+          </div>
+          <form class="fa-filters" id="fa-filters">
+            <label>
+              <span>Período</span>
+              <select id="fa-period" aria-label="Filtrar por período">
+                <option value="current-year">Ano atual</option>
+                <option value="60m" selected>Últimos 60 meses (ONS)</option>
+                <option value="12m">Últimos 12 meses</option>
+                <option value="all">Histórico (2016–Atual)</option>
+              </select>
+            </label>
+            <label>
+              <span>Escopo</span>
+              <select id="fa-scope" aria-label="Filtrar escopo de eventos">
+                <option value="all_forced" selected>Todos Forçados (DAU/DEM/DUR)</option>
+                <option value="intempestivas">Intempestivas (DAU + DEM)</option>
+                <option value="gum">Responsabilidade Usina (GUM)</option>
+                <option value="ctg">Contabilizado CTG</option>
+              </select>
+            </label>
+            <label>
+              <span>Complexo</span>
+              <select id="fa-complex" aria-label="Filtrar por complexo"><option value="">Todos</option></select>
+            </label>
+            <label>Classificação<select id="fa-classification"><option value="">Todas</option><option value="classified">Classificados</option><option value="unclassified">Pendentes</option></select></label>
+            <label class="failure-bank-search">Busca<input type="search" id="events-search" class="fa-search" placeholder="Ocorrência, sistema, nº ONS ou ROP" /></label>
+            <button type="button" class="fa-btn fa-btn-ghost" id="fa-clear" title="Restaurar filtros padrão">Limpar</button>
+          </form>
+        </header>
+
+        <section class="planning-page fa-page" id="fa-page">
+          <div class="fa-banner" id="fa-banner" hidden role="alert"></div>
+          <section class="planning-panel fa-panel" id="events-panel" aria-labelledby="events-title">
+            <div class="planning-panel-header fa-panel-header">
+              <h2 id="events-title">Eventos de falha</h2>
+              <div class="fa-table-controls">
+                <button type="button" class="fa-btn" id="fa-refresh"><i data-local-icon="refresh-cw"></i><span>Atualizar</span></button>
+                <button type="button" class="fa-btn" id="fa-export-csv" disabled><i data-local-icon="download"></i><span>Exportar CSV</span></button>
+              </div>
+            </div>
+            <div class="fa-table-wrap fa-table-scroll" id="events-results" tabindex="0" aria-labelledby="events-title">
+              <table class="fa-table" id="events-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Início</th>
+                    <th scope="col" aria-label="UHE / UG">
+                      <div class="failure-bank-column-filters">
+                        <span class="failure-bank-column-filter">
+                          <span>UHE</span>
+                          <button id="fa-plant" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por UHE" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por UHE"></button>
+                        </span>
+                        <span class="failure-bank-column-filter">
+                          <span>UG</span>
+                          <button id="fa-unit" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por UG" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por UG"></button>
+                        </span>
+                      </div>
+                    </th>
+                    <th scope="col">
+                      <div class="failure-bank-column-filters">
+                        <span class="failure-bank-column-filter">
+                          <span>Tipo</span>
+                          <button id="fa-event-type" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por Tipo" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por Tipo"></button>
+                        </span>
+                      </div>
+                    </th>
+                    <th scope="col">Origem</th>
+                    <th scope="col">Término</th>
+                    <th scope="col" class="num">Duração (h)</th>
+                    <th scope="col" class="num">Impacto est.</th>
+                    <th scope="col" class="num" title="Impacto sobre as horas do período de referência de 60 meses">Impacto na disp. (%)</th>
+                    <th scope="col">
+                      <div class="failure-bank-column-filters">
+                        <span class="failure-bank-column-filter">
+                          <span>Sistema</span>
+                          <button id="fa-system" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por Sistema" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por Sistema"></button>
+                        </span>
+                      </div>
+                    </th>
+                    <th scope="col">Equipamento / Modo de falha</th>
+                    <th scope="col">
+                      <div class="failure-bank-column-filters">
+                        <span class="failure-bank-column-filter">
+                          <span>Tipo de defeito</span>
+                          <button id="fa-defect-type" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por Tipo de defeito" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por Tipo de defeito"></button>
+                        </span>
+                      </div>
+                    </th>
+                    <th scope="col">Causa raiz</th>
+                    <th scope="col">
+                      <div class="failure-bank-column-filters">
+                        <span class="failure-bank-column-filter">
+                          <span>CTG</span>
+                          <button id="fa-counted-ctg" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por CTG" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por CTG"></button>
+                        </span>
+                      </div>
+                    </th>
+                    <th scope="col">
+                      <div class="failure-bank-column-filters">
+                        <span class="failure-bank-column-filter">
+                          <span>Validado</span>
+                          <button id="fa-validated" class="failure-bank-filter-button" type="button" data-column-filter aria-label="Filtrar por Validado" aria-haspopup="dialog" aria-controls="bank-column-filter" aria-expanded="false" title="Filtrar por Validado"></button>
+                        </span>
+                      </div>
+                    </th>
+                    <th scope="col">Descrição / ROP</th>
+                    <th scope="col">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="events-body"></tbody>
+              </table>
+            </div>
+            <footer class="fa-panel-foot failure-bank-footer">
+              <p id="events-foot" role="status"></p>
+              <nav class="fa-table-controls" id="events-pagination" aria-label="Páginas de eventos" hidden>
+                <button type="button" class="fa-btn fa-btn-sm" id="events-prev">Anterior</button>
+                <button type="button" class="fa-btn fa-btn-sm" id="events-next">Próxima</button>
+              </nav>
+            </footer>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div class="failure-bank-filter-menu" id="bank-column-filter" popover role="dialog" aria-labelledby="bank-column-filter-title">
+      <form id="bank-column-filter-form">
+        <strong id="bank-column-filter-title"></strong>
+        <input class="fa-search" id="bank-column-search" type="search" placeholder="Pesquisar valores" aria-label="Pesquisar valores do filtro" />
+        <label class="failure-bank-filter-all"><input id="bank-column-select-all" type="checkbox" /> <span>Selecionar todos</span></label>
+        <div id="bank-column-values" class="failure-bank-filter-values" role="group" aria-labelledby="bank-column-filter-title"></div>
+        <div class="failure-bank-filter-actions">
+          <button class="fa-btn fa-btn-sm fa-btn-ghost" id="bank-column-clear" type="button">Limpar filtro</button>
+          <button class="fa-btn fa-btn-sm fa-btn-ghost" id="bank-column-cancel" type="button">Cancelar</button>
+          <button class="fa-btn fa-btn-sm fa-btn-primary" id="bank-column-apply" type="submit">Aplicar</button>
+        </div>
+      </form>
+    </div>
+
+    <dialog class="planning-dialog fa-dialog" id="fa-edit-dialog" aria-labelledby="fa-edit-title">
+      <form id="fa-edit-form">
+        <header class="dialog-header">
+          <div>
+            <span>CLASSIFICAÇÃO DE FALHA · PERF_DESLIG_FORCADO</span>
+            <h2 id="fa-edit-title">Detalhes do evento de falha</h2>
+          </div>
+          <button class="dialog-close" id="fa-edit-close" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="planning-dialog-body fa-dialog-body">
+          <p class="fa-dialog-summary" id="fa-edit-summary"></p>
+
+          <div class="fa-context-box" id="fa-sager-box" hidden>
+            <strong>Comentário SAGER</strong>
+            <p id="fa-sager-comments"></p>
+          </div>
+
+          <div class="fa-context-box" id="fa-sap-box" hidden>
+            <strong>Notas SAP próximas (±3 dias nesta UHE)</strong>
+            <ul class="fa-sap-list" id="fa-sap-list"></ul>
+          </div>
+
+          <div class="fa-suggest-box" id="fa-suggest-box" hidden>
+            <div class="fa-suggest-copy">
+              <div class="fa-suggest-head">
+                <strong>Sugestão automática</strong>
+                <span class="fa-pill fa-pill-info" id="fa-suggest-conf"></span>
+              </div>
+              <p id="fa-suggest-text"></p>
+              <small id="fa-suggest-reasons"></small>
+            </div>
+            <button type="button" class="fa-btn fa-btn-primary" id="fa-apply-suggestion">Aplicar sugestão</button>
+          </div>
+
+          <fieldset class="form-grid fa-classification-fields" id="fa-classification-fields" hidden disabled>
+            <label>Início<input name="started" readonly /></label>
+            <label>Término<input name="finished" readonly /></label>
+            <label>Número ONS<input name="sagerNumber" readonly /></label>
+            <label>Tipo de defeito<select name="TIPO_DEFEITO"><option value="">Não informado</option></select></label>
+            <label>Contabilizado CTG<select name="CONTABILIZADO_CTG"><option value="0">Não</option><option value="1">Sim</option></select></label>
+            <label>Estado da análise<select name="ESTADO_ID"></select></label>
+            <label>Sistema *<select name="SISTEMA_ID" required></select></label>
+            <label>Tipo de causa raiz *<select name="CAUSA_RAIZ_TIPO_ID" required></select></label>
+            <label>Equipamento<select name="EQUIPAMENTO_ID"></select></label>
+            <label>Modo de falha<select name="MODO_FALHA_ID"></select></label>
+            <label>CHT de falha<input name="CHT_FALHA" type="number" min="0" step="any" /></label>
+            <label>Número ROP<input name="ROP_NUMERO" maxlength="50" /></label>
+            <label class="span-2">Link ROP<input name="ROP_LINK" maxlength="500" placeholder="https://..." /></label>
+            <label class="span-2">Ocorrência<textarea name="OCORRENCIA" rows="2" maxlength="20000"></textarea></label>
+            <label class="span-2">Causa raiz (descrição)<textarea name="CAUSA_RAIZ" rows="2" maxlength="20000"></textarea></label>
+            <label class="span-2">Fator contribuinte<textarea name="FATOR_CONTRIBUINTE" rows="2" maxlength="20000"></textarea></label>
+          </fieldset>
+          <p class="form-status" id="fa-edit-status" role="status" aria-live="polite"></p>
+        </div>
+        <footer class="dialog-actions">
+          <button class="secondary-action" id="fa-edit-cancel" type="button">Fechar</button>
+          <button class="primary-action" id="fa-edit-save" type="submit" hidden disabled>Salvar classificação</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

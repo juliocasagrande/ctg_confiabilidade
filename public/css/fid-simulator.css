@@ -328,6 +328,9 @@
   background: var(--color-outline-variant);
   opacity: 0.7;
 }
+.sim-dropdown-divider[hidden] {
+  display: none;
+}
 .sim-btn {
   padding: 9px 14px;
   border-radius: 8px;
@@ -1446,8 +1449,8 @@
   width: min(880px, 95vw);
 }
 .sim-dialog-xl {
-  width: 98vw;
-  max-width: 98vw;
+  width: 98%;
+  max-width: 98%;
   height: 94vh;
   max-height: 96vh;
 }
@@ -1903,8 +1906,8 @@
 
 /* ===== BIBLIOTECA DE CENÁRIOS E COMPARTILHAMENTO ===== */
 #modal-load-scenarios {
-  width: min(1440px, 96vw);
-  max-width: 96vw;
+  width: min(1440px, 96%);
+  max-width: 96%;
 }
 .sim-scenarios-table th,
 .sim-scenarios-table td {

@@ -136,13 +136,15 @@ function aggregateMpps(rows) {
     canceled: 0,
     totalDays: 0,
     executedDays: 0,
-    executionRatePct: null
+    executionRatePct: null,
+    usesBaseline: false
   };
   const items = [];
 
   for (const row of rows || []) {
     const type = String(row.type || '').trim().toUpperCase();
     if (!byTypeMap.has(type)) continue;
+    if (row.fromBaseline) summary.usesBaseline = true;
     const bucket = byTypeMap.get(type);
     const statusNorm = normalizeText(row.status);
     const days = Number(row.durationDays) || 0;
@@ -186,6 +188,8 @@ function aggregateMpps(rows) {
       status: String(row.status || '').trim(),
       start: toIsoDate(row.startDate),
       end: toIsoDate(row.endDate),
+      baselineStart: toIsoDate(row.baselineStartDate),
+      baselineEnd: toIsoDate(row.baselineEndDate),
       durationDays: round(days, 1) || 0
     });
   }
@@ -363,7 +367,7 @@ async function getMaintenanceIndicators({
 
   if (!targetPlantIds.length) return { filters, ...buildEmptyPayload() };
 
-  const cacheKey = `maint-ind:v2:${selectedStartYear}:${selectedEndYear}:${referenceDate}:${selectedTeam}:${targetPlantIds.join(',')}`;
+  const cacheKey = `maint-ind:v3:${selectedStartYear}:${selectedEndYear}:${referenceDate}:${selectedTeam}:${targetPlantIds.join(',')}`;
   const payload = await executiveCache.get(cacheKey, async () => {
     const req = pool.request()
       .input('yearStart', sql.DateTime, yearStart)
@@ -372,25 +376,72 @@ async function getMaintenanceIndicators({
       .input('plantIdsJson', sql.NVarChar(sql.MAX), JSON.stringify(targetPlantIds));
 
     const queryResult = await req.query(`
-      -- MPPs que intersectam o período (fonte oficial do Cronograma Manutenção)
-      SELECT
-        P.PLAN_ID AS planId,
-        P.UHE_ID AS plantId,
-        LTRIM(RTRIM(COALESCE(U.NOME_CURTO, P.UHE))) AS plantName,
-        LTRIM(RTRIM(COALESCE(U.SIGLA, P.UHE))) AS plantAcronym,
-        LTRIM(RTRIM(P.UG)) AS unitName,
-        LTRIM(RTRIM(P.TIPO)) AS type,
-        LTRIM(RTRIM(COALESCE(P.DESCRICAO, P.TIPO))) AS description,
-        LTRIM(RTRIM(P.STATUS)) AS status,
-        P.INICIO AS startDate,
-        P.TERMINO AS endDate,
-        ISNULL(P.DURACAO_DIAS, DATEDIFF(DAY, P.INICIO, P.TERMINO) + 1) AS durationDays
-      FROM dbo.vPLAN_MANUTENCAO_UGS P
-      INNER JOIN dbo.ENG_UHES U ON U.UP_COD = P.UHE_ID
-      INNER JOIN OPENJSON(@plantIdsJson) TP ON CONVERT(int, TP.value) = P.UHE_ID
-      WHERE P.PLANO = 'Sim'
-        AND LTRIM(RTRIM(P.TIPO)) IN (N'MPP0', N'MPP1', N'MPP2')
-        AND P.INICIO < @yearEnd AND P.TERMINO >= @yearStart;
+      -- MPPs do período: usa a baseline anual (vPLAN_MANUTENCAO_UGS_BASELINE) cruzada com o cronograma vivo
+      -- (vPLAN_MANUTENCAO_UGS) para medir aderência real ao planejado inicialmente; para anos sem baseline,
+      -- faz fallback para o cronograma vivo.
+      ;WITH TargetPlants AS (
+        SELECT CONVERT(int, value) AS UP_COD FROM OPENJSON(@plantIdsJson)
+      ),
+      BaselineYears AS (
+        SELECT DISTINCT YEAR(B.INICIO) AS yr
+        FROM dbo.vPLAN_MANUTENCAO_UGS_BASELINE B
+        WHERE B.PLANO = 'Sim'
+          AND LTRIM(RTRIM(B.TIPO)) IN (N'MPP0', N'MPP1', N'MPP2')
+      ),
+      BaselineMpps AS (
+        SELECT
+          B.PLAN_ID AS planId,
+          B.UHE_ID AS plantId,
+          LTRIM(RTRIM(COALESCE(U.NOME_CURTO, B.UHE))) AS plantName,
+          LTRIM(RTRIM(COALESCE(U.SIGLA, B.UHE))) AS plantAcronym,
+          LTRIM(RTRIM(B.UG)) AS unitName,
+          LTRIM(RTRIM(B.TIPO)) AS type,
+          LTRIM(RTRIM(COALESCE(A.DESCRICAO, B.DESCRICAO, B.TIPO))) AS description,
+          LTRIM(RTRIM(COALESCE(A.STATUS, B.STATUS))) AS status,
+          COALESCE(A.INICIO, B.INICIO) AS startDate,
+          COALESCE(A.TERMINO, B.TERMINO) AS endDate,
+          B.INICIO AS baselineStartDate,
+          B.TERMINO AS baselineEndDate,
+          ISNULL(
+            COALESCE(A.DURACAO_DIAS, B.DURACAO_DIAS),
+            DATEDIFF(DAY, COALESCE(A.INICIO, B.INICIO), COALESCE(A.TERMINO, B.TERMINO)) + 1
+          ) AS durationDays,
+          CAST(1 AS bit) AS fromBaseline
+        FROM dbo.vPLAN_MANUTENCAO_UGS_BASELINE B
+        INNER JOIN dbo.ENG_UHES U ON U.UP_COD = B.UHE_ID
+        INNER JOIN TargetPlants TP ON TP.UP_COD = B.UHE_ID
+        LEFT JOIN dbo.vPLAN_MANUTENCAO_UGS A ON A.PLAN_ID = B.PLAN_ID
+        WHERE B.PLANO = 'Sim'
+          AND LTRIM(RTRIM(B.TIPO)) IN (N'MPP0', N'MPP1', N'MPP2')
+          AND B.INICIO >= @yearStart AND B.INICIO < @yearEnd
+      ),
+      LiveMpps AS (
+        SELECT
+          P.PLAN_ID AS planId,
+          P.UHE_ID AS plantId,
+          LTRIM(RTRIM(COALESCE(U.NOME_CURTO, P.UHE))) AS plantName,
+          LTRIM(RTRIM(COALESCE(U.SIGLA, P.UHE))) AS plantAcronym,
+          LTRIM(RTRIM(P.UG)) AS unitName,
+          LTRIM(RTRIM(P.TIPO)) AS type,
+          LTRIM(RTRIM(COALESCE(P.DESCRICAO, P.TIPO))) AS description,
+          LTRIM(RTRIM(P.STATUS)) AS status,
+          P.INICIO AS startDate,
+          P.TERMINO AS endDate,
+          CAST(NULL AS datetime) AS baselineStartDate,
+          CAST(NULL AS datetime) AS baselineEndDate,
+          ISNULL(P.DURACAO_DIAS, DATEDIFF(DAY, P.INICIO, P.TERMINO) + 1) AS durationDays,
+          CAST(0 AS bit) AS fromBaseline
+        FROM dbo.vPLAN_MANUTENCAO_UGS P
+        INNER JOIN dbo.ENG_UHES U ON U.UP_COD = P.UHE_ID
+        INNER JOIN TargetPlants TP ON TP.UP_COD = P.UHE_ID
+        WHERE P.PLANO = 'Sim'
+          AND LTRIM(RTRIM(P.TIPO)) IN (N'MPP0', N'MPP1', N'MPP2')
+          AND P.INICIO < @yearEnd AND P.TERMINO >= @yearStart
+          AND NOT EXISTS (SELECT 1 FROM BaselineYears BYr WHERE BYr.yr = YEAR(P.INICIO))
+      )
+      SELECT * FROM BaselineMpps
+      UNION ALL
+      SELECT * FROM LiveMpps;
 
       -- Horas apontadas no período (incluindo o ano para a evolução mensal)
       ;WITH TargetPlants AS (

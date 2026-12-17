@@ -412,7 +412,7 @@
   place-items: center;
 }
 .gantt-expanded-dialog {
-  width: 98vw;
+  width: 98%;
   height: 98vh;
   height: 98dvh;
   max-width: none;

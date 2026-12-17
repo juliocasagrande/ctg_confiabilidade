@@ -242,6 +242,7 @@ function renderMpps(mpps, palette) {
   }
 
   const footParts = [];
+  if (s.usesBaseline) footParts.push('Referência: Baseline anual');
   if (s.rescheduled) footParts.push(`${fmtInt(s.rescheduled)} reprogramada(s)`);
   if (s.canceled) footParts.push(`${fmtInt(s.canceled)} cancelada(s) fora do total ativo`);
   if (!footParts.length) footParts.push('Todas as MPPs ativas do plano oficial de UGs contabilizadas.');
@@ -764,18 +765,23 @@ function renderMppDialogTable() {
     return 'is-planned';
   };
 
-  tbody.innerHTML = items.map((i) => `
+  tbody.innerHTML = items.map((i) => {
+    const baseTip = i.baselineStart && (i.baselineStart !== i.start || i.baselineEnd !== i.end)
+      ? ` title="Baseline: ${fmtDatePtBr(i.baselineStart)} – ${fmtDatePtBr(i.baselineEnd)}"`
+      : '';
+    return `
     <tr>
       <td><strong>${escapeHtml(i.plantName)}</strong></td>
       <td>${escapeHtml(i.unitName)}</td>
       <td><span class="mi-mpp-type-badge">${escapeHtml(i.type)}</span></td>
       <td>${escapeHtml(i.description)}</td>
-      <td>${fmtDatePtBr(i.start)}</td>
-      <td>${fmtDatePtBr(i.end)}</td>
+      <td${baseTip}>${fmtDatePtBr(i.start)}</td>
+      <td${baseTip}>${fmtDatePtBr(i.end)}</td>
       <td class="num">${fmtDec(i.durationDays, 1)}</td>
       <td><span class="mi-badge ${badgeClass(i.status)}">${escapeHtml(i.status)}</span></td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function openMppDialog(mppType = '') {
