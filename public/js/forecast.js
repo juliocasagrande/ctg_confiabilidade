@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';

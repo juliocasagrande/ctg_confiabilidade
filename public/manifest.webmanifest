@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Dashboard de Confiabilidade — CTG Brasil",
-  "short_name": "CTG Confiabilidade",
+  "name": "Portal da Confiabilidade",
+  "short_name": "Portal da Confiabilidade",
   "description": "Painel operacional de Engenharia de Confiabilidade, Disponibilidade e Performance da CTG Brasil.",
   "lang": "pt-BR",
   "dir": "ltr",
@@ -41,15 +41,15 @@
   ],
   "shortcuts": [
     {
-      "name": "Painel Executivo",
-      "short_name": "Executivo",
-      "description": "Abrir visão geral da operação CTG Brasil",
+      "name": "Portal da Confiabilidade",
+      "short_name": "Visão Geral",
+      "description": "Abrir visão geral — CTG Brasil",
       "url": "/index.html",
       "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Planejamento",
-      "short_name": "Planejamento",
+      "name": "Cronograma de Manutenções",
+      "short_name": "Cronograma",
       "description": "Abrir cronograma de manutenção e paradas",
       "url": "/planning.html",
       "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
@@ -62,16 +62,16 @@
       "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Paradas Forçadas",
-      "short_name": "Forçadas",
-      "description": "Consultar ocorrências de paradas forçadas",
-      "url": "/forced-outages.html",
+      "name": "Análise de Falhas",
+      "short_name": "Falhas",
+      "description": "Consultar as paradas forçadas do ano em Análise de Falhas",
+      "url": "/failure-analysis.html?view=current-year#events-title",
       "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Simulador FID",
-      "short_name": "FID",
-      "description": "Abrir simulador de FID em 60 meses",
+      "name": "Simulador ID",
+      "short_name": "Simulador ID",
+      "description": "Abrir simulador de ID em 60 meses",
       "url": "/fid-simulator.html",
       "icons": [{ "src": "/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },

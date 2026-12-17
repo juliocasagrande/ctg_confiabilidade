@@ -99,6 +99,7 @@ function chartContext(imports = {}) {
       echarts: {
         init: () => ({
           setOption: option => options.push(option),
+          resize() {},
           dispose() {}
         })
       }
@@ -170,6 +171,37 @@ test('título da projeção usa hífen em DEZ/ANO e gauges classificam faixas 80
   assert.match(html, /120%/);
   assert.match(html, /Média das Usinas:/);
   assert.match(html, /2 Usinas Monitoradas/);
+});
+
+test('barras de disponibilidade alinham cada usina às suas próprias metas e mantêm o ID no rótulo', () => {
+  const { context, options } = chartContext();
+  const plant = (acronym, goal80, goal100, goal120, isCtg = false) => ({
+    acronym, name: acronym, value: 95, goals: { goal80, goal100, goal120 }, isCtg
+  });
+  context.renderAvailabilityProjection({ year: 2026, items: [
+    plant('CTG', 92, 94, 96, true),
+    plant('ACIMA', 90, 91, 93),
+    plant('META100', 92, 94, 96),
+    plant('SEM', null, 95, 96),
+    plant('ABAIXO', 96, 97, 98),
+    plant('META80', 94, 96, 98)
+  ] });
+
+  const { xAxis, yAxis, series: [bars], tooltip } = options[0];
+  assert.deepEqual(Array.from(xAxis.data), ['ABAIXO', 'META80', 'META100', 'ACIMA', 'SEM', 'CTG']);
+  assert.deepEqual(Array.from(bars.data, ({ value }) => value), [0.5, 1.5, 2.5, 3.5, null, 2.5]);
+  assert.equal(yAxis.max, 4);
+  assert.deepEqual(Array.from(bars.markArea.data, ([start, end]) => [start.yAxis, end.yAxis]), [[0, 1], [1, 2], [2, 3], [3, 4]]);
+  assert.equal(bars.label.formatter({ dataIndex: 0 }), '95,00%');
+  assert.match(tooltip.formatter([{ dataIndex: 0 }]), /Abaixo de 80%/);
+  assert.match(tooltip.formatter([{ dataIndex: 3 }]), /120% ou mais/);
+  assert.match(tooltip.formatter([{ dataIndex: 4 }]), /Faixa da meta indisponível/);
+
+  assert.equal(context.getProjectionGoalPosition(plant('LIMITE80', 95, 96, 97)), 1);
+  assert.equal(context.getProjectionGoalPosition(plant('LIMITE100', 94, 95, 96)), 2);
+  assert.equal(context.getProjectionGoalPosition(plant('LIMITE120', 93, 94, 95)), 3);
+  assert.equal(context.getProjectionGoalPosition(plant('METAS_IGUAIS', 95, 95, 95)), 3);
+  assert.equal(context.getProjectionGoalPosition(plant('METAS_INVÁLIDAS', 98, 95, 96)), null);
 });
 
 test('toggle de evolução alterna entre ID e FID no mesmo card', async () => {
@@ -548,4 +580,45 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
     const row = ugData.availabilityByPlant.find((item) => item.name === p.name);
     assert.ok(Math.abs(row.value - expectedByPlant.get(p.id).dec.id_verificado * 100) < 1e-10);
   }
+});
+
+test('gráfico Tempo para FID = 1 alterna entre visão Anual (entre anos) e Mensal (dentro de um ano)', () => {
+  const { context, options, elements } = chartContext({
+    evaluatePlanPlant: (_data, { year }) => ({
+      decemberSeries: [2024, 2025, 2026].map((y, idx) => ({
+        year: y,
+        mes: `${y}-12`,
+        label: `Dez/${String(y).slice(-2)}`,
+        isHistorical: y < 2026,
+        id_verificado: 0.96,
+        fid_bruto: 1.01,
+        tempo_fid1_meses: 2 + idx,
+      })),
+      monthlyMetrics: Array.from({ length: 12 }, (_, monthIndex) => ({
+        mes: `${year}-${String(monthIndex + 1).padStart(2, '0')}`,
+        monthIndex,
+        isHistorical: monthIndex < 5,
+        id_verificado: 0.97,
+        fid_bruto: 1.015,
+        tempo_fid1_meses: 1 + monthIndex * 0.5,
+      })),
+    }),
+  });
+
+  elements['#fid-time-plant'] = { value: 'CEG-1', disabled: false };
+  vm.runInNewContext('fidTimeData = { mes_base: "2026-06" };', context);
+
+  context.renderFidTime();
+  assert.deepEqual(Array.from(options[0].xAxis.data), ['Dez/24', 'Dez/25', 'Dez/26']);
+  assert.match(options[0].tooltip.formatter([{ dataIndex: 2 }]), /Dezembro de 2026/);
+  assert.equal(elements['#fid-time-year-wrap'].hidden, true);
+
+  vm.runInNewContext('activeFidTimeMode = "monthly";', context);
+  elements['#fid-time-year'].value = '2027';
+  context.renderFidTime();
+  assert.equal(options[1].xAxis.data.length, 12);
+  assert.equal(options[1].xAxis.data[0], 'Jan/27');
+  assert.equal(options[1].xAxis.data[11], 'Dez/27');
+  assert.match(options[1].tooltip.formatter([{ dataIndex: 2 }]), /Março de 2027/);
+  assert.equal(elements['#fid-time-year-wrap'].hidden, false);
 });

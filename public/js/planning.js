@@ -3,7 +3,7 @@ import {
 } from './planning-partial-schedule-form.mjs';
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js?v=20261216-fa';
 import { openMppSchedulerModal } from './mpp-scheduler-modal.js?v=20261208-8';
 import { createToast } from './ui-feedback.mjs?v=20261210-1';
 import { attachGanttClipboard, attachGanttDrag, assignGanttLanes, diffIsoDays, formatDatePtBr } from './gantt-drag.mjs?v=20261210-1';
@@ -51,8 +51,9 @@ let cascadeDirty = true;
 
 const statusColors = {
   planejado: '#3eb4e4', programado: '#005bac', reprogramado: '#f59721',
-  executado: '#6ebe44', cancelado: '#ec4023'
+  'em andamento': '#8b5cf6', executado: '#6ebe44', cancelado: '#ec4023'
 };
+const EDITABLE_STATE_ORDER = ['planejado', 'programado', 'reprogramado', 'em andamento', 'executado', 'cancelado'];
 const fallbackColors = ['#94600b', '#7b61a8', '#247d78', '#626366'];
 
 /** Normaliza textos para comparações de estado independentes de acentos e caixa. */
@@ -588,7 +589,7 @@ function getPlanningRowTarget(rowEl) {
 /** Agrupa planejamentos por UHE/UG e desenha uma faixa por máquina. */
 function renderGantt(items) {
   const container = document.querySelector('#gantt-container');
-  document.querySelector('#gantt-title').textContent = `Planejamento ${formatYearRange(state.year, state.endYear)}`;
+  document.querySelector('#gantt-title').textContent = `Cronograma de Manutenções ${formatYearRange(state.year, state.endYear)}`;
   const ganttItems = items.filter((item) => normalize(item.status) !== 'cancelado');
   updateGanttScale(ganttItems.length > 0 && state.year < state.endYear);
   renderMaintenanceLegend(document.querySelector('#type-legend'), ganttItems.map((item) => item.typeCode));
@@ -952,7 +953,8 @@ function setFormOptions(currentClassification = '') {
   }
   form.elements.namedItem('classification').innerHTML = classOptions.join('');
   form.elements.namedItem('stateId').innerHTML = state.states
-    .filter((item) => ['planejado', 'programado', 'reprogramado', 'executado', 'cancelado'].includes(normalize(item.name)))
+    .filter((item) => EDITABLE_STATE_ORDER.includes(normalize(item.name)))
+    .sort((a, b) => EDITABLE_STATE_ORDER.indexOf(normalize(a.name)) - EDITABLE_STATE_ORDER.indexOf(normalize(b.name)))
     .map((item) => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join('');
   renderDialogUnits();
 }
@@ -1509,7 +1511,7 @@ function openGanttRescheduleDialog(dropInfo) {
   const targetUnitId = target?.unitId || item.unitId;
   populateRescheduleUnits(targetUnitId);
 
-  const allowedStates = state.states.filter((entry) => ['planejado', 'programado', 'reprogramado'].includes(normalize(entry.name)));
+  const allowedStates = state.states.filter((entry) => ['planejado', 'programado', 'reprogramado', 'em andamento'].includes(normalize(entry.name)));
   const stateSelect = form.elements.namedItem('stateId');
   stateSelect.replaceChildren(...allowedStates.map((entry) => new Option(entry.name, String(entry.id))));
   const reprogramado = allowedStates.find((entry) => normalize(entry.name) === 'reprogramado') || allowedStates[0];

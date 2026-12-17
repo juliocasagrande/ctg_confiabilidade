@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { initializeCalendarPicker } from './fid-calendar-handoff.mjs?v=20261211-2';
 import { normalizeScenario } from './fid-scenario-model.mjs';
 import { readScenarioDraft, scenarioPage } from './fid-scenario-navigation.mjs';
@@ -396,7 +396,7 @@ async function init() {
     state.canExport = canExportFidScenario(await initializeAuthenticatedPage());
     if (!window.echarts) throw new Error('Biblioteca de gráficos indisponível.');
     state.data = await getJson('/api/fid-simulator/stochastic-data', { dedupe: false });
-    if (!state.data.usinas.length) throw new Error('Nenhuma usina com acesso ao Simulador FID.');
+    if (!state.data.usinas.length) throw new Error('Nenhuma usina com acesso ao Simulador ID.');
     const months = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
     field('cut').replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(months.format(Date.UTC(2026, i, 1)), i + 1)));
     field('controls').addEventListener('submit', (event) => event.preventDefault());

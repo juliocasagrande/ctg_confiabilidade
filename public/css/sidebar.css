@@ -94,7 +94,8 @@
   flex-direction: column;
 }
 
-#sidebar .plants-menu-toggle {
+#sidebar .plants-menu-toggle,
+#sidebar .nav-group-toggle {
   width: 100%;
   border: 0;
   background: transparent;
@@ -102,7 +103,8 @@
   cursor: pointer;
 }
 
-#sidebar .plants-menu-chevron {
+#sidebar .plants-menu-chevron,
+#sidebar .nav-group-chevron {
   display: inline-block;
   width: 14px !important;
   height: 14px !important;
@@ -110,14 +112,15 @@
   transition: transform 0.18s ease;
 }
 
-#sidebar .plants-menu-toggle[aria-expanded="true"] .plants-menu-chevron {
+#sidebar .plants-menu-toggle[aria-expanded="true"] .plants-menu-chevron,
+#sidebar .nav-group-toggle[aria-expanded="true"] .nav-group-chevron {
   transform: rotate(180deg);
 }
 
 #sidebar .plants-submenu {
   display: block;
   position: static;
-  padding: 2px 4px 4px 22px;
+  padding: 2px 2px 4px 12px;
 }
 
 #sidebar .plants-submenu[hidden] {
@@ -126,14 +129,14 @@
 
 #sidebar .plants-submenu-link,
 #sidebar .plants-submenu-status {
-  min-height: 26px;
+  min-height: 28px;
   display: flex;
   align-items: center;
   padding: 3px 8px;
   border-left: 1px solid var(--color-outline-variant);
   border-radius: 0 5px 5px 0;
   color: var(--color-on-surface-variant);
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 1.25;
   text-decoration: none;
 }
@@ -211,29 +214,29 @@
   position: static;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 4px 4px 20px;
+  padding: 2px 2px 4px 12px;
 }
 
 #sidebar .sim-submenu-link {
-  min-height: 28px;
+  min-height: 30px;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 4px 8px;
   border-left: 1px solid var(--color-outline-variant);
   border-radius: 0 6px 6px 0;
   color: var(--color-on-surface-variant);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.25;
   text-decoration: none;
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 #sidebar .sim-submenu-link .local-icon {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
   flex: none;
-  opacity: 0.8;
+  opacity: 0.84;
 }
 
 #sidebar .sim-submenu-link:hover,

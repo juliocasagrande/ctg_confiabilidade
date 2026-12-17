@@ -7,8 +7,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
-    <title>Planejamento de Paradas — CTG Brasil</title>
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Cronograma de Manutenções — CTG Brasil</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
@@ -24,8 +24,8 @@
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/sidebar.mjs?v=1"></script>
-    <script type="module" src="/js/planning.js?v=20261215-cascade"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
+    <script type="module" src="/js/planning.js?v=20261216-em-andamento"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -39,7 +39,7 @@
       <main class="planning-main">
         <header class="planning-header">
           <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
-          <div class="planning-heading"><span>GESTÃO DE ATIVOS</span><h1>Planejamento de Paradas</h1><p>Programação anual de manutenções das unidades geradoras</p></div>
+          <div class="planning-heading"><span>GESTÃO DE ATIVOS</span><h1>Cronograma de Manutenções</h1><p>Programação anual de manutenções das unidades geradoras</p></div>
           <form class="planning-filters" id="planning-filters">
             <div id="planning-polo-filter"></div>
             <div id="planning-plant-filter"></div>
@@ -73,7 +73,7 @@
 
           <section class="planning-panel gantt-panel" id="gantt-view" aria-label="Cronograma de paradas">
             <div class="planning-panel-header">
-              <div><span>CRONOGRAMA DE PARADAS</span><h2 id="gantt-title">Planejamento</h2></div>
+              <div><span>CRONOGRAMA DE PARADAS</span><h2 id="gantt-title">Cronograma de Manutenções</h2></div>
               <div class="gantt-header-actions">
                 <button class="secondary-action" id="planning-gantt-scale" type="button" aria-controls="gantt-container" hidden>Mostrar meses</button>
                 <button class="secondary-action gantt-expand" id="planning-gantt-expand" type="button" aria-label="Expandir Gantt" title="Expandir Gantt" aria-haspopup="dialog" aria-controls="gantt-expanded-dialog">⛶</button>
@@ -138,7 +138,7 @@
             <label><span data-start-label>Início *</span><input name="start" type="date" required /></label>
             <label><span data-end-label>Término *</span><input name="end" type="date" required /></label>
             <p class="span-2 execution-time-hint" id="planning-execution-hint" hidden>Informe a data e hora real de início e término da execução para registrar o tempo efetivo.</p>
-            <label class="span-2 edit-only"><span>Novo estado *</span><select name="stateId"></select><small>Selecione Planejado, Programado, Reprogramado, Executado ou Cancelado.</small></label>
+            <label class="span-2 edit-only"><span>Novo estado *</span><select name="stateId"></select><small>Selecione Planejado, Programado, Reprogramado, Em andamento, Executado ou Cancelado.</small></label>
             <label class="span-2 planning-check-line" id="planning-partial-day-wrap">
               <input name="partialDayEnabled" type="checkbox" />
               <span>Atividade não indisponibiliza a UG por todo o dia (horário parcial)</span>

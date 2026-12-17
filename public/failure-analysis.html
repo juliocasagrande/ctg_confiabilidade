@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Análise de Falhas das Unidades — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/index.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/failure-analysis.css?v=20261216-scatter-fit" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=20261215-fa" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
+    <script src="/vendor/echarts/echarts.min.js" defer></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-outages"></script>
+    <script type="module" src="/js/failure-analysis.js?v=20261216-quadrants"></script>
+  </head>
+  <body class="planning-body fa-body">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS / SAGER">
+          <span class="sidebar-meta-copy" id="fa-ons-meta"><span class="sidebar-meta-label">Base ONS</span><strong id="fa-ons-base">—</strong></span>
+          <button class="sidebar-icon-btn" id="fa-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
+        </div>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header fa-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>ENGENHARIA DE CONFIABILIDADE · SAGER + ONS + SAP + RISCOS</span>
+            <h1>Análise de Falhas das Unidades</h1>
+            <p id="fa-dashboard-description">MTBF, MTTR, taxa de falhas, Pareto e criticidade das UGs</p>
+          </div>
+          <form class="fa-filters" id="fa-filters" hidden>
+            <label>
+              <span>Período</span>
+              <select id="fa-period" aria-label="Filtrar por período">
+                <option value="60m" selected>Últimos 60 meses (ONS)</option>
+                <option value="12m">Últimos 12 meses</option>
+                <option value="all">Histórico (2016–Atual)</option>
+              </select>
+            </label>
+            <label>
+              <span>Escopo</span>
+              <select id="fa-scope" aria-label="Filtrar escopo de eventos">
+                <option value="all_forced" selected>Todos Forçados (DAU/DEM/DUR)</option>
+                <option value="intempestivas">Intempestivas (DAU + DEM)</option>
+                <option value="gum">Responsabilidade Usina (GUM)</option>
+                <option value="ctg">Contabilizado CTG</option>
+              </select>
+            </label>
+            <label>
+              <span>Complexo</span>
+              <select id="fa-complex" aria-label="Filtrar por complexo"><option value="">Todos</option></select>
+            </label>
+            <label>
+              <span>UHE</span>
+              <select id="fa-plant" aria-label="Filtrar por usina"><option value="">Todas</option></select>
+            </label>
+            <label>
+              <span>UG</span>
+              <select id="fa-unit" aria-label="Filtrar por unidade geradora"><option value="">Todas</option></select>
+            </label>
+            <label>
+              <span>Sistema</span>
+              <select id="fa-system" aria-label="Filtrar por sistema"><option value="">Todos</option></select>
+            </label>
+            <button type="button" class="fa-btn fa-btn-ghost" id="fa-clear" title="Restaurar filtros padrão">Limpar</button>
+          </form>
+        </header>
+
+        <section class="planning-page fa-page" id="fa-page">
+          <div class="fa-banner" id="fa-banner" hidden role="alert"></div>
+
+          <div id="fa-dashboard" class="fa-dashboard" hidden>
+          <!-- KPI Strip -->
+          <section class="fa-kpi-grid" aria-label="Indicadores principais de confiabilidade">
+            <article class="fa-kpi-card">
+              <div class="fa-kpi-head">
+                <span>OCORRÊNCIAS FORÇADAS</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de Ocorrências Forçadas" data-tip="Sequências distintas de parada forçada (DAU, DEM, DUR) no recorte. Transições consecutivas dentro da mesma parada contam como 1 evento.">?</button>
+              </div>
+              <strong id="kpi-failures">—</strong>
+              <div class="fa-kpi-pills" id="kpi-failures-pills"></div>
+            </article>
+
+            <article class="fa-kpi-card fa-kpi-primary">
+              <div class="fa-kpi-head">
+                <span>MTBF (OPERAÇÃO)</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de MTBF" data-tip="Mean Time Between Failures = Horas em Serviço (HS) ÷ Nº de Falhas. O subtítulo exibe o MTBF Calendário (HP ÷ N) e a Confiabilidade em 30 dias R(720h) = exp(-720/MTBF).">?</button>
+              </div>
+              <strong id="kpi-mtbf">—</strong>
+              <small id="kpi-mtbf-sub">—</small>
+            </article>
+
+            <article class="fa-kpi-card">
+              <div class="fa-kpi-head">
+                <span>MTTR (REPARO MÉDIO)</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de MTTR" data-tip="Mean Time To Repair = Soma da duração real dos eventos ÷ Nº de Falhas. A mediana (P50) e o P90 separam falhas rápidas de paradas longas.">?</button>
+              </div>
+              <strong id="kpi-mttr">—</strong>
+              <small id="kpi-mttr-sub">—</small>
+            </article>
+
+            <article class="fa-kpi-card">
+              <div class="fa-kpi-head">
+                <span>TAXA DE FALHAS (<span class="fa-no-upper">λ</span>)</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula da Taxa de Falhas" data-tip="Frequência anualizada por máquina: Falhas ÷ (HP ÷ 8.760 h). Também exibida como taxa operacional λ por 1.000 h em serviço (HS).">?</button>
+              </div>
+              <strong id="kpi-rate">—</strong>
+              <small id="kpi-rate-sub">—</small>
+            </article>
+
+            <article class="fa-kpi-card" id="kpi-teifa-card">
+              <div class="fa-kpi-head">
+                <span>TEIFa DO RECORTE</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de TEIFa" data-tip="Taxa Equivalente de Indisponibilidade Forçada ponderada pela potência: Σ[P×(HDF+HEDF)] ÷ Σ[P×(HDF+HEDF+HS+HDCE+HRD)], comparada ao benchmark SIN das faixas ONS.">?</button>
+              </div>
+              <strong id="kpi-teifa">—</strong>
+              <small id="kpi-teifa-sub">—</small>
+            </article>
+
+            <article class="fa-kpi-card">
+              <div class="fa-kpi-head">
+                <span id="kpi-energy-label">IMPACTO FINANCEIRO (EST.)</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Cálculo de Energia e Impacto Financeiro" data-tip="Energia ajustada pelo fator de despacho real da usina no ONS (geracao_usina_2_ho) multiplicada pelo PLD diário/mensal do submercado na CCEE (SE/CO ou Sul).">?</button>
+              </div>
+              <strong id="kpi-energy">—</strong>
+              <small id="kpi-energy-sub">—</small>
+            </article>
+          </section>
+
+          <!-- Row 1: Pareto + Jack-Knife -->
+          <section class="fa-grid-2" aria-label="Sistemas ofensores e matriz de criticidade">
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>ANÁLISE 80/20 · CLIQUE NA BARRA PARA FILTRAR</span>
+                  <h2>Pareto de Sistemas que Mais Falham</h2>
+                </div>
+                <div class="fa-segmented" id="pareto-mode" role="group" aria-label="Métrica do Pareto">
+                  <button type="button" class="fa-seg is-active" data-mode="failures" aria-pressed="true">Por Falhas</button>
+                  <button type="button" class="fa-seg" data-mode="hours" aria-pressed="false">Por Horas</button>
+                </div>
+              </div>
+              <div class="fa-chart" id="chart-pareto" role="img" aria-label="Gráfico de Pareto dos sistemas que mais falham"></div>
+            </article>
+
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>FREQUÊNCIA × SEVERIDADE (MTTR) · TAMANHO = HORAS</span>
+                  <h2>Matriz Jack-Knife de Criticidade</h2>
+                </div>
+                <button type="button" class="fa-tip-trigger" aria-label="Como ler a Matriz Jack-Knife" data-tip="Quadrante superior direito (Crítico): sistemas que falham com alta frequência E exigem reparos longos. Inferior direito (Crônico): muitas paradas curtas. Superior esquerdo (Agudo): falhas raras porém severas.">?</button>
+              </div>
+              <div class="fa-chart" id="chart-jackknife" role="img" aria-label="Matriz Jack-Knife de criticidade de sistemas"></div>
+              <p class="fa-panel-foot" id="jackknife-foot"></p>
+            </article>
+          </section>
+
+          <!-- Row 2: Temporal Trend + Plant Comparison -->
+          <section class="fa-grid-2" aria-label="Evolução temporal e comparativo por usina">
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>EVOLUÇÃO DE CONFIABILIDADE</span>
+                  <h2 id="trend-title">Tendência de MTBF e MTTR</h2>
+                </div>
+                <div class="fa-segmented" id="trend-mode" role="group" aria-label="Série temporal">
+                  <button type="button" class="fa-seg is-active" data-mode="mtbf_mttr" aria-pressed="true">MTBF &amp; MTTR</button>
+                  <button type="button" class="fa-seg" data-mode="failures_hours" aria-pressed="false">Falhas &amp; Horas</button>
+                  <button type="button" class="fa-seg" data-mode="rate_teifa" aria-pressed="false">Taxa λ &amp; TEIFa</button>
+                </div>
+              </div>
+              <div class="fa-chart" id="chart-trend" role="img" aria-label="Evolução temporal de MTBF, MTTR e falhas"></div>
+            </article>
+
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>BENCHMARKING FROTA CTG × SIN (ONS)</span>
+                  <h2 id="plant-chart-title">TEIFa por Usina vs. Referência SIN</h2>
+                </div>
+                <div class="fa-segmented" id="plant-mode" role="group" aria-label="Indicador por usina">
+                  <button type="button" class="fa-seg is-active" data-mode="teifa" aria-pressed="true">TEIFa vs SIN</button>
+                  <button type="button" class="fa-seg" data-mode="rate" aria-pressed="false">Taxa λ</button>
+                  <button type="button" class="fa-seg" data-mode="mtbf" aria-pressed="false">MTBF</button>
+                </div>
+              </div>
+              <div class="fa-chart" id="chart-plants" role="img" aria-label="Comparativo de desempenho entre usinas"></div>
+            </article>
+          </section>
+
+          <!-- Row 3: Root Causes + Equipment/Failure Modes + Operational Insights -->
+          <section class="fa-grid-3" aria-label="Causas raiz, modos de falha e inteligência integrada">
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>DIAGNÓSTICO DE ENGENHARIA</span>
+                  <h2>Principais Causas Raiz</h2>
+                </div>
+              </div>
+              <div class="fa-chart fa-chart-compact" id="chart-causes" role="img" aria-label="Principais causas raiz de falhas"></div>
+            </article>
+
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>DETALHAMENTO TÉCNICO</span>
+                  <h2 id="detail-chart-title">Top Equipamentos Ofensores</h2>
+                </div>
+                <div class="fa-segmented" id="detail-mode" role="group" aria-label="Detalhe técnico">
+                  <button type="button" class="fa-seg is-active" data-mode="equipment" aria-pressed="true">Equipamentos</button>
+                  <button type="button" class="fa-seg" data-mode="mode" aria-pressed="false">Modos Falha</button>
+                </div>
+              </div>
+              <div class="fa-chart fa-chart-compact" id="chart-detail" role="img" aria-label="Top equipamentos e modos de falha"></div>
+            </article>
+
+            <article class="planning-panel fa-panel">
+              <div class="planning-panel-header fa-panel-header">
+                <div>
+                  <span>CRUZAMENTO DO BANCO</span>
+                  <h2 id="insight-title">Origem, Modernização &amp; Pirâmide</h2>
+                </div>
+                <div class="fa-segmented" id="insight-mode" role="group" aria-label="Visão integrada">
+                  <button type="button" class="fa-seg is-active" data-mode="pyramid" aria-pressed="true">Pirâmide</button>
+                  <button type="button" class="fa-seg" data-mode="modernization" aria-pressed="false">Moderniz.</button>
+                  <button type="button" class="fa-seg" data-mode="origin" aria-pressed="false">Origens</button>
+                </div>
+              </div>
+              <div class="fa-insight-body" id="fa-insight-body"></div>
+            </article>
+          </section>
+
+          <!-- Row 4: Bad Actors Unit Ranking (Scatter / Lista) -->
+          <section class="planning-panel fa-panel" id="units-ranking-panel" aria-labelledby="units-ranking-title">
+            <div class="planning-panel-header fa-panel-header">
+              <div>
+                <span>RANKING DE BAD ACTORS · CLIQUE NA UG PARA FILTRAR</span>
+                <h2 id="units-ranking-title">Desempenho de Confiabilidade por Unidade Geradora</h2>
+              </div>
+              <div class="fa-table-controls">
+                <input type="search" id="units-search" class="fa-search" placeholder="Filtrar usina, UG ou sistema..." aria-label="Filtrar unidades geradoras" />
+                <span class="fa-count-pill" id="units-count">—</span>
+                <button type="button" class="fa-btn fa-brush-toggle" id="units-brush-toggle" aria-pressed="false" title="Ativar seletor de área no gráfico Scatter para analisar um grupo de UGs">
+                  <i data-local-icon="combine"></i><span>Selecionar área</span>
+                </button>
+                <div class="fa-segmented" id="units-view-mode" role="group" aria-label="Alternar visualização entre Scatter e Lista">
+                  <button type="button" class="fa-seg is-active" data-mode="scatter" aria-pressed="true">Scatter</button>
+                  <button type="button" class="fa-seg" data-mode="list" aria-pressed="false">Lista</button>
+                </div>
+              </div>
+            </div>
+            <div class="fa-units-stage">
+              <div class="fa-units-brush-bar" id="units-brush-bar" hidden aria-live="polite">
+                <div class="fa-brush-metrics" id="units-brush-metrics"></div>
+                <div class="fa-brush-actions">
+                  <button type="button" class="fa-btn fa-btn-sm" id="units-brush-to-list">Ver na Lista</button>
+                  <button type="button" class="fa-btn fa-btn-ghost fa-btn-sm" id="units-brush-clear">Limpar área</button>
+                </div>
+              </div>
+              <div class="fa-units-scatter-wrap" id="units-scatter-wrap">
+                <div class="fa-units-scatter-chart" id="chart-units-scatter" role="img" aria-label="Gráfico de dispersão de confiabilidade das unidades geradoras (Taxa de falhas vs TEIFa, tamanho por horas paradas)"></div>
+                <p class="fa-panel-foot fa-units-scatter-foot" id="units-scatter-foot">Eixo X: Taxa de Falhas λ (/ano) · Eixo Y: TEIFa (%) · Tamanho da bolha: Horas Paradas (h) · Arraste uma caixa no gráfico para aplicar zoom por área.</p>
+              </div>
+              <div class="fa-table-wrap fa-units-list-wrap" id="units-list-wrap" hidden>
+                <table class="fa-table fa-table-sortable" id="units-table">
+                  <thead>
+                    <tr>
+                      <th data-sort="plantShortName">Usina</th>
+                      <th data-sort="unitName">UG</th>
+                      <th data-sort="turbine">Turbina</th>
+                      <th class="num" data-sort="powerMw">Pot. (MW)</th>
+                      <th class="num is-sorted-desc" data-sort="failures">Falhas</th>
+                      <th class="num" data-sort="dau">DAU / DEM / DUR</th>
+                      <th class="num" data-sort="eventHours">Horas Paradas</th>
+                      <th class="num" data-sort="mtbf">MTBF (h)</th>
+                      <th class="num" data-sort="mttr">MTTR (h)</th>
+                      <th class="num" data-sort="failureRateYear">Taxa λ (/ano)</th>
+                      <th class="num" data-sort="teifaPct">TEIFa (%)</th>
+                      <th class="num" data-sort="chtAtual">CHT Atual (h)</th>
+                      <th data-sort="topSystem">Principal Sistema</th>
+                    </tr>
+                  </thead>
+                  <tbody id="units-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          </div>
+
+          <section class="planning-panel fa-panel" id="events-panel" aria-labelledby="events-title">
+            <div class="planning-panel-header fa-panel-header">
+              <div>
+                <span>RASTREABILIDADE DOS EVENTOS</span>
+                <h2 id="events-title">Histórico Detalhado de Falhas</h2>
+              </div>
+              <form class="fa-table-controls fa-outage-filters" id="outages-filters" hidden>
+                <label>Complexo<select class="fa-mini-select" id="outages-complex"><option value="">Todos</option></select></label>
+                <label>UHE<select class="fa-mini-select" id="outages-plant"><option value="">Todas</option></select></label>
+                <label>UG<select class="fa-mini-select" id="outages-unit"><option value="">Todas</option></select></label>
+                <label>Estado<select class="fa-mini-select" id="outages-state"><option value="">Todos</option><option value="DEM">DEM</option><option value="DAU">DAU</option><option value="DUR">DUR</option></select></label>
+                <label>Tipo de defeito<select class="fa-mini-select" id="outages-defect-type"><option value="">Todos</option></select></label>
+                <label>Validado<select class="fa-mini-select" id="outages-validated"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
+                <label>Contabilizado CTG<select class="fa-mini-select" id="outages-counted-ctg"><option value="">Todos</option><option value="1">Sim</option><option value="0">Não</option></select></label>
+              </form>
+              <div class="fa-table-controls">
+                <select id="events-view" class="fa-mini-select" aria-label="Visualização da tabela de eventos" hidden>
+                  <option value="history">Histórico de falhas</option>
+                  <option value="current-year">Paradas forçadas do ano</option>
+                </select>
+                <select id="events-class-filter" class="fa-mini-select" aria-label="Filtrar classificação dos eventos">
+                  <option value="">Todos os eventos</option>
+                  <option value="classified">Somente classificados</option>
+                  <option value="unclassified">Pendentes de classificação</option>
+                  <option value="ctg">Contabilizado CTG</option>
+                </select>
+                <input type="search" id="events-search" class="fa-search" placeholder="Buscar ocorrência, sistema, nº ONS ou ROP..." aria-label="Buscar eventos de falha" />
+                <button type="button" class="fa-btn" id="fa-export-csv" title="Exportar eventos filtrados em CSV">
+                  <i data-local-icon="download"></i><span>Exportar CSV</span>
+                </button>
+                <button type="button" class="fa-btn" id="outages-refresh" hidden><i data-local-icon="refresh-cw"></i><span>Atualizar</span></button>
+                <button type="button" class="fa-btn" id="outages-export" hidden disabled><i data-local-icon="download"></i><span>Exportar CSV</span></button>
+              </div>
+            </div>
+            <div class="fa-table-wrap fa-table-scroll" id="outages-results" tabindex="0" aria-labelledby="events-title">
+              <table class="fa-table" id="events-table">
+                <thead>
+                  <tr id="events-history-columns">
+                    <th>Início</th>
+                    <th>UHE / UG</th>
+                    <th>Tipo</th>
+                    <th>Origem</th>
+                    <th class="num">Duração (h)</th>
+                    <th class="num">Impacto Est.</th>
+                    <th>Sistema</th>
+                    <th>Equipamento / Modo de Falha</th>
+                    <th>Causa Raiz</th>
+                    <th>CTG</th>
+                    <th>Descrição / ROP</th>
+                    <th>Ações</th>
+                  </tr>
+                  <tr id="outages-columns" hidden>
+                    <th scope="col">Início</th>
+                    <th scope="col">UHE / UG</th>
+                    <th scope="col">Tipo</th>
+                    <th scope="col">Término</th>
+                    <th class="num" scope="col" title="Indisponibilidade em horas">Duração (h)</th>
+                    <th class="num" scope="col" title="Impacto na disponibilidade (%)">Impacto na disp. (%)</th>
+                    <th scope="col">Equipamento</th>
+                    <th scope="col">Tipo de defeito</th>
+                    <th scope="col">Causa Raiz</th>
+                    <th scope="col" title="Contabilizado CTG">CTG</th>
+                    <th scope="col">Validado</th>
+                    <th scope="col">Descrição / ROP</th>
+                    <th scope="col">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="events-body"></tbody>
+                <tbody id="outages-body" hidden></tbody>
+              </table>
+            </div>
+            <p class="fa-panel-foot" id="events-foot"></p>
+            <div class="fa-panel-foot fa-outage-status" id="outages-summary" hidden role="status">
+              <span id="outages-status"></span><span id="outages-count"></span><span id="outages-update"></span>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <dialog class="planning-dialog fa-dialog" id="fa-edit-dialog" aria-labelledby="fa-edit-title">
+      <form id="fa-edit-form">
+        <header class="dialog-header">
+          <div>
+            <span>CLASSIFICAÇÃO DE FALHA · PERF_DESLIG_FORCADO</span>
+            <h2 id="fa-edit-title">Detalhes do evento de falha</h2>
+          </div>
+          <button class="dialog-close" id="fa-edit-close" type="button" aria-label="Fechar">×</button>
+        </header>
+        <div class="planning-dialog-body fa-dialog-body">
+          <p class="fa-dialog-summary" id="fa-edit-summary"></p>
+
+          <div class="fa-context-box" id="fa-sager-box" hidden>
+            <strong>Comentário SAGER</strong>
+            <p id="fa-sager-comments"></p>
+          </div>
+
+          <div class="fa-context-box" id="fa-sap-box" hidden>
+            <strong>Notas SAP próximas (±3 dias nesta UHE)</strong>
+            <ul class="fa-sap-list" id="fa-sap-list"></ul>
+          </div>
+
+          <div class="fa-suggest-box" id="fa-suggest-box" hidden>
+            <div class="fa-suggest-copy">
+              <div class="fa-suggest-head">
+                <strong>Sugestão automática</strong>
+                <span class="fa-pill fa-pill-info" id="fa-suggest-conf"></span>
+              </div>
+              <p id="fa-suggest-text"></p>
+              <small id="fa-suggest-reasons"></small>
+            </div>
+            <button type="button" class="fa-btn fa-btn-primary" id="fa-apply-suggestion">Aplicar sugestão</button>
+          </div>
+
+          <fieldset class="form-grid fa-classification-fields" id="fa-classification-fields" hidden disabled>
+            <label>Início<input name="started" readonly /></label>
+            <label>Término<input name="finished" readonly /></label>
+            <label>Número ONS<input name="sagerNumber" readonly /></label>
+            <label>Tipo de defeito<select name="TIPO_DEFEITO"><option value="">Não informado</option></select></label>
+            <label>Contabilizado CTG<select name="CONTABILIZADO_CTG"><option value="0">Não</option><option value="1">Sim</option></select></label>
+            <label>Estado da análise<select name="ESTADO_ID"></select></label>
+            <label>Sistema *<select name="SISTEMA_ID" required></select></label>
+            <label>Tipo de causa raiz *<select name="CAUSA_RAIZ_TIPO_ID" required></select></label>
+            <label>Equipamento<select name="EQUIPAMENTO_ID"></select></label>
+            <label>Modo de falha<select name="MODO_FALHA_ID"></select></label>
+            <label>CHT de falha<input name="CHT_FALHA" type="number" min="0" step="any" /></label>
+            <label>Número ROP<input name="ROP_NUMERO" maxlength="50" /></label>
+            <label class="span-2">Link ROP<input name="ROP_LINK" maxlength="500" placeholder="https://..." /></label>
+            <label class="span-2">Ocorrência<textarea name="OCORRENCIA" rows="2" maxlength="20000"></textarea></label>
+            <label class="span-2">Causa raiz (descrição)<textarea name="CAUSA_RAIZ" rows="2" maxlength="20000"></textarea></label>
+            <label class="span-2">Fator contribuinte<textarea name="FATOR_CONTRIBUINTE" rows="2" maxlength="20000"></textarea></label>
+          </fieldset>
+          <p class="form-status" id="fa-edit-status" role="status" aria-live="polite"></p>
+        </div>
+        <footer class="dialog-actions">
+          <button class="secondary-action" id="fa-edit-cancel" type="button">Fechar</button>
+          <button class="primary-action" id="fa-edit-save" type="submit" hidden disabled>Salvar classificação</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

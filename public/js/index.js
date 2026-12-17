@@ -1,11 +1,23 @@
-import { fetchExecutiveDashboard, fetchActiveUhes } from "./api.js";
+import { fetchExecutiveDashboard, fetchActiveUhes, getJson } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
 import { renderSidebarPlants } from "./sidebar.mjs?v=1";
-import { initializeAuthenticatedPage } from "./auth-session.js?v=20261210-sidebar";
+import { initializeAuthenticatedPage } from "./auth-session.js?v=20261216-fa";
 import { createToast } from "./ui-feedback.mjs?v=20261207-3";
 import { buildPlantRateReferenceSeries } from "./plant-rate-references.mjs?v=20261211-canoas-2";
+import { evaluatePlanPlant } from "./fid-plan-model.mjs?v=20261215-1";
 
 const charts = [];
+let projectionChart = null;
+let activeProjectionMode = "bars";
+let fidTimeChart = null;
+let fidTimeData = null;
+let fidTimeRequestId = 0;
+let activeFidTimeMode = "annual";
+const fidTimeSeries = new Map();
+const fidTimeMonthlySeries = new Map();
+const fidTimeNumber = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const FID_TIME_MONTH_SHORT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const FID_TIME_MONTH_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 let evolutionChart = null;
 let activeEvolutionMode = "id";
 let selectedEvolutionPlantId = "";
@@ -50,6 +62,8 @@ function renderHeader(meta) {
 /** Destrói gráficos anteriores antes de uma atualização completa da tela. */
 function disposeCharts() {
   charts.splice(0).forEach((chart) => chart.dispose());
+  projectionChart = null;
+  fidTimeChart = null;
   evolutionChart = null;
   outagesChart = null;
 }
@@ -205,6 +219,7 @@ function formatPower(value) {
 /** Preenche o filtro com os valores distintos de POLO_NOME. */
 function renderComplexFilter(complexes) {
   const select = document.querySelector("#complex-filter");
+  if (!select) return;
   const previousValue = select.value;
   select.innerHTML = `<option value="">Todos (${uheData.items.length})</option>${complexes
     .map((name) => {
@@ -220,9 +235,9 @@ function renderComplexFilter(complexes) {
 /** Reconsulta todos os dados compatíveis e aplica o complexo selecionado. */
 async function applyComplexFilter() {
   const select = document.querySelector("#complex-filter");
-  const complexName = select.value;
+  const complexName = select ? select.value : "";
   const requestId = ++executiveRequestId;
-  select.disabled = true;
+  if (select) select.disabled = true;
   try {
     const data = await fetchExecutiveDashboard(complexName);
     if (requestId !== executiveRequestId) return;
@@ -231,7 +246,7 @@ async function applyComplexFilter() {
   } catch (error) {
     if (requestId === executiveRequestId) showToast(error.message, "error");
   } finally {
-    if (requestId === executiveRequestId) select.disabled = false;
+    if (requestId === executiveRequestId && select) select.disabled = false;
   }
 }
 
@@ -249,12 +264,40 @@ function formatPercentage(value) {
     : "—";
 }
 
-/** Monta em ECharts a projeção de dezembro e os três goals de cada UHE. */
+/** Alinha as metas de cada usina às divisões do gráfico, nas posições 1, 2 e 3. */
+function getProjectionGoalPosition(item) {
+  const { value, goals } = item;
+  const { goal80, goal100, goal120 } = goals || {};
+  if (![value, goal80, goal100, goal120].every(Number.isFinite) || goal80 > goal100 || goal100 > goal120) {
+    return null;
+  }
+
+  const lowerStep = goal100 - goal80;
+  const upperStep = goal120 - goal100;
+  // As faixas externas preservam a ordem mesmo quando há uma projeção muito distante das metas.
+  if (value < goal80) return 1 / (1 + (goal80 - value) / (lowerStep || upperStep || 0.05));
+  if (value < goal100) return 1 + (value - goal80) / lowerStep;
+  if (value < goal120) return 2 + (value - goal100) / upperStep;
+  return 4 - 1 / (1 + (value - goal120) / (upperStep || lowerStep || 0.05));
+}
+
+function getIdGoalColors() {
+  const isLight = document.documentElement.dataset.theme === "light";
+  return {
+    below: isLight ? "#d9483b" : "#ef6c60",
+    goal80: isLight ? "#e09124" : "#f2b350",
+    goal100: isLight ? "#1b75bc" : "#3b9ae8",
+    goal120: isLight ? "#3f9e42" : "#5cc964",
+  };
+}
+
+/** Monta a projeção de dezembro nas quatro faixas de meta. */
 function renderAvailabilityProjection(projection) {
   const items = projection?.items || [];
   const title = document.querySelector("#availability-projection-title");
   const container = document.querySelector("#ranking-list");
   title.textContent = `PROJEÇÃO DA DISPONIBILIDADE (%) - DEZ/${projection?.year || new Date().getFullYear()}${projection?.activeComplex ? ` — ${projection.activeComplex} + CTG` : ""}`;
+  title.title = title.textContent;
 
   if (!items.length) {
     container.innerHTML =
@@ -263,143 +306,271 @@ function renderAvailabilityProjection(projection) {
   }
 
   container.innerHTML = "";
+  const isLight = document.documentElement.dataset.theme === "light";
   const theme = getChartTheme();
-  const values = items
-    .flatMap((item) => [
-      item.value,
-      item.goals.goal80,
-      item.goals.goal100,
-      item.goals.goal120,
-    ])
-    .filter(Number.isFinite);
-  let scaleMin = Math.max(0, Math.floor(Math.min(...values)) - 1);
-  let scaleMax = Math.min(100, Math.ceil(Math.max(...values)) + 1);
-  if (scaleMax - scaleMin < 2) {
-    scaleMin = Math.max(0, scaleMin - 1);
-    scaleMax = Math.min(100, scaleMax + 1);
-  }
-  const categories = items.map((item) =>
-    String(item.acronym || item.name || "—")
-      .trim()
-      .toUpperCase(),
-  );
+  const colors = getIdGoalColors();
+  const bands = [
+    {
+      label: "Abaixo de 80%",
+      axisLabel: "< 80%",
+      color: colors.below,
+      barTop: isLight ? "#e05246" : "#f27468",
+      barBottom: isLight ? "#c6372c" : "#cf4b3f",
+      areaStart: isLight ? "rgba(217, 72, 59, 0.11)" : "rgba(239, 108, 96, 0.14)",
+      areaEnd: isLight ? "rgba(217, 72, 59, 0.025)" : "rgba(239, 108, 96, 0.035)",
+      pillBg: isLight ? "rgba(217, 72, 59, 0.10)" : "rgba(239, 108, 96, 0.16)",
+      pillBorder: isLight ? "rgba(217, 72, 59, 0.28)" : "rgba(239, 108, 96, 0.34)",
+      pillText: isLight ? "#b42318" : "#ff9b92",
+    },
+    {
+      label: "80% a 100%",
+      axisLabel: "80–100%",
+      color: colors.goal80,
+      barTop: isLight ? "#eaa032" : "#f6be62",
+      barBottom: isLight ? "#cc7d14" : "#d89228",
+      areaStart: isLight ? "rgba(224, 145, 36, 0.11)" : "rgba(242, 179, 80, 0.14)",
+      areaEnd: isLight ? "rgba(224, 145, 36, 0.025)" : "rgba(242, 179, 80, 0.035)",
+      pillBg: isLight ? "rgba(224, 145, 36, 0.11)" : "rgba(242, 179, 80, 0.16)",
+      pillBorder: isLight ? "rgba(224, 145, 36, 0.30)" : "rgba(242, 179, 80, 0.34)",
+      pillText: isLight ? "#9a5d07" : "#ffd082",
+    },
+    {
+      label: "100% a 120%",
+      axisLabel: "100–120%",
+      color: colors.goal100,
+      barTop: isLight ? "#2486d1" : "#4ea9f2",
+      barBottom: isLight ? "#145fa0" : "#1f78c4",
+      areaStart: isLight ? "rgba(27, 117, 188, 0.10)" : "rgba(59, 154, 232, 0.14)",
+      areaEnd: isLight ? "rgba(27, 117, 188, 0.02)" : "rgba(59, 154, 232, 0.035)",
+      pillBg: isLight ? "rgba(27, 117, 188, 0.10)" : "rgba(59, 154, 232, 0.16)",
+      pillBorder: isLight ? "rgba(27, 117, 188, 0.28)" : "rgba(59, 154, 232, 0.34)",
+      pillText: isLight ? "#0f5a97" : "#7ec4ff",
+    },
+    {
+      label: "120% ou mais",
+      axisLabel: "≥ 120%",
+      color: colors.goal120,
+      barTop: isLight ? "#38ad54" : "#5bd170",
+      barBottom: isLight ? "#227f3c" : "#349c48",
+      areaStart: isLight ? "rgba(56, 173, 84, 0.10)" : "rgba(92, 201, 100, 0.14)",
+      areaEnd: isLight ? "rgba(56, 173, 84, 0.025)" : "rgba(92, 201, 100, 0.035)",
+      pillBg: isLight ? "rgba(56, 173, 84, 0.11)" : "rgba(92, 201, 100, 0.16)",
+      pillBorder: isLight ? "rgba(56, 173, 84, 0.30)" : "rgba(92, 201, 100, 0.34)",
+      pillText: isLight ? "#1e7434" : "#80e28c",
+    },
+  ];
+  const points = items.map((item) => {
+    const position = getProjectionGoalPosition(item);
+    return { item, position, band: position === null ? null : bands[Math.min(Math.floor(position), bands.length - 1)] };
+  });
+  points.sort((a, b) => Number(Boolean(a.item.isCtg)) - Number(Boolean(b.item.isCtg))
+    || (a.position ?? bands.length) - (b.position ?? bands.length));
+  const categories = points.map(({ item }) => String(item.acronym || item.name || "—").trim().toUpperCase());
+  const ctgAccent = isLight ? "#005bac" : "#58b4ff";
+  const ctgBarTop = isLight ? "#1a78c2" : "#4ea9f2";
+  const ctgBarBottom = isLight ? "#00529b" : "#1674be";
+  const ctgPillBg = isLight ? "rgba(0, 91, 172, 0.10)" : "rgba(88, 180, 255, 0.18)";
   const chart = window.echarts.init(container, null, {
     renderer: "canvas",
     devicePixelRatio: window.devicePixelRatio || 1,
   });
-  const goalSeries = (name, goalKey, color) => ({
-    name,
-    type: "scatter",
-    data: items.map((item, index) => [categories[index], item.goals[goalKey]]),
-    symbol: "circle",
-    symbolSize: 8,
-    itemStyle: { color, borderColor: theme.panel, borderWidth: 1 },
-    emphasis: { scale: 1.25 },
-    z: 5,
-  });
-
   chart.setOption({
-    animation: false,
+    animation: true,
+    animationDuration: 420,
+    animationEasing: "cubicOut",
     tooltip: execTooltipOptions(theme, {
-      axisPointer: { type: "shadow" },
+      axisPointer: {
+        type: "shadow",
+        shadowStyle: {
+          color: isLight ? "rgba(0, 91, 172, 0.06)" : "rgba(88, 180, 255, 0.09)",
+        },
+      },
       formatter: (params) => {
-        const item = items[params[0]?.dataIndex];
-        if (!item) return "";
+        const point = points[params[0]?.dataIndex];
+        if (!point) return "";
+        const { item, band } = point;
         return renderExecTooltipCard(theme, {
-          title: item.name,
-          subtitle: "Projeção de disponibilidade vs metas",
+          title: item.name || item.acronym,
+          subtitle: band?.label || "Faixa da meta indisponível",
           rows: [
-            { label: "ID_DEZ", value: formatPercentage(item.value), color: theme.blue },
-            { label: "Goal 80", value: formatPercentage(item.goals.goal80), color: theme.attention },
-            { label: "Goal 100", value: formatPercentage(item.goals.goal100), color: theme.green },
-            { label: "Goal 120", value: formatPercentage(item.goals.goal120), color: theme.target }
+            { label: "ID projetado", value: formatPercentage(item.value), color: band?.color },
+            { label: "Meta 80%", value: formatPercentage(item.goals?.goal80), color: colors.goal80 },
+            { label: "Meta 100%", value: formatPercentage(item.goals?.goal100), color: colors.goal100 },
+            { label: "Meta 120%", value: formatPercentage(item.goals?.goal120), color: colors.goal120 },
           ]
         });
       },
     }),
-    legend: {
-      top: 3,
-      left: "center",
-      itemWidth: 14,
-      itemHeight: 7,
-      itemGap: 16,
-      textStyle: {
-        color: theme.text,
-        fontFamily: "Inter, sans-serif",
-        fontSize: 12,
-      },
-      data: ["ID_DEZ", "Goal 80", "Goal 100", "Goal 120"],
-    },
-    grid: { top: 48, left: 50, right: 24, bottom: 46 },
+    grid: { top: 40, left: 86, right: 18, bottom: 38 },
     xAxis: {
       type: "category",
       data: categories,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: theme.axis } },
+      axisLine: { lineStyle: { color: isLight ? "#cfdce7" : "#254358", width: 1 } },
       axisLabel: {
         interval: 0,
+        margin: 10,
         color: theme.text,
-        fontSize: 12,
-        formatter: (value) => (value === "CTG" ? `{ctg|${value}}` : value),
-        rich: { ctg: { color: theme.blue, fontSize: 12, fontWeight: 700 } },
+        fontFamily: "Inter, sans-serif",
+        fontSize: 11.5,
+        fontWeight: 600,
+        formatter: (value, index) => {
+          const point = points[index];
+          const label = point.item.isCtg ? `{ctg|${value}}` : value;
+          return point.position === null ? `${label}\n{unavailable|sem faixa}` : label;
+        },
+        rich: {
+          ctg: {
+            color: ctgAccent,
+            backgroundColor: ctgPillBg,
+            borderRadius: 4,
+            padding: [3, 7],
+            fontFamily: "Inter, sans-serif",
+            fontSize: 11.5,
+            fontWeight: 700,
+          },
+          unavailable: { color: theme.muted, fontSize: 10, lineHeight: 13 },
+        },
       },
     },
     yAxis: {
       type: "value",
-      min: scaleMin,
-      max: scaleMax,
-      interval: 1,
-      axisLabel: {
+      name: "Faixas da meta",
+      nameGap: 14,
+      nameTextStyle: {
         color: theme.muted,
-        fontSize: 12,
-        formatter: "{value}%",
-        margin: 10,
+        fontFamily: "Inter, sans-serif",
+        fontSize: 10.5,
+        fontWeight: 600,
+        align: "left",
+        padding: [0, 0, 0, -76],
       },
-      splitLine: { lineStyle: { color: theme.grid } },
+      min: 0,
+      max: bands.length,
+      interval: 1,
+      axisLabel: { show: false },
+      splitLine: {
+        lineStyle: {
+          color: isLight ? "rgba(18, 52, 86, 0.09)" : "rgba(186, 214, 236, 0.11)",
+          type: "dashed",
+          width: 1,
+        },
+      },
     },
     series: [
       {
         name: "ID_DEZ",
         type: "bar",
-        barMaxWidth: 18,
-        data: items.map((item, index) => ({
-          value: item.value,
+        barWidth: "50%",
+        barMaxWidth: 26,
+        barMinWidth: 12,
+        data: points.map(({ item, position, band }) => ({
+          value: position,
           itemStyle: {
-            color: item.isCtg ? theme.tooltipText : theme.blue,
-            borderColor: item.isCtg ? theme.label : theme.blue,
-            borderWidth: item.isCtg ? 2 : 0,
-            borderRadius: [3, 3, 0, 0],
+            color: band
+              ? {
+                  type: "linear",
+                  x: 0,
+                  y: 0,
+                  x2: 0,
+                  y2: 1,
+                  colorStops: [
+                    { offset: 0, color: item.isCtg ? ctgBarTop : band.barTop },
+                    { offset: 1, color: item.isCtg ? ctgBarBottom : band.barBottom },
+                  ],
+                }
+              : "transparent",
+            borderWidth: 0,
+            borderRadius: [6, 6, 0, 0],
+            shadowBlur: item.isCtg ? 10 : 6,
+            shadowOffsetY: 2,
+            shadowColor: item.isCtg
+              ? (isLight ? "rgba(0, 91, 172, 0.24)" : "rgba(88, 180, 255, 0.28)")
+              : (isLight ? "rgba(15, 35, 58, 0.10)" : "rgba(0, 0, 0, 0.26)"),
           },
-          label: {
-            color: item.isCtg ? theme.tooltipText : theme.label,
-            fontWeight: item.isCtg ? 700 : 600,
-            offset: [0, index % 2 === 0 ? 0 : -14],
-          },
+          label: item.isCtg
+            ? {
+                color: ctgAccent,
+                backgroundColor: ctgPillBg,
+                borderRadius: 4,
+                padding: [2, 5],
+                fontWeight: 700,
+              }
+            : {
+                color: isLight ? "#1b3a54" : "#e6eff7",
+                fontWeight: 600,
+              },
         })),
+        emphasis: {
+          itemStyle: {
+            shadowBlur: 14,
+            shadowOffsetY: 3,
+            shadowColor: isLight ? "rgba(15, 35, 58, 0.22)" : "rgba(0, 0, 0, 0.42)",
+          },
+        },
         label: {
           show: true,
           position: "top",
-          distance: 7,
+          distance: 6,
           fontFamily: "Inter, sans-serif",
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: 600,
-          formatter: ({ value }) =>
-            `${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`,
+          formatter: ({ dataIndex }) => formatPercentage(points[dataIndex].item.value),
+        },
+        labelLayout: { moveOverlap: "shiftY" },
+        markArea: {
+          silent: true,
+          data: bands.map((band, index) => [
+            {
+              name: band.axisLabel,
+              yAxis: index,
+              itemStyle: {
+                color: {
+                  type: "linear",
+                  x: 0,
+                  y: 0,
+                  x2: 1,
+                  y2: 0,
+                  colorStops: [
+                    { offset: 0, color: band.areaStart },
+                    { offset: 0.22, color: band.areaEnd },
+                    { offset: 1, color: band.areaEnd },
+                  ],
+                },
+              },
+              label: {
+                show: true,
+                position: "left",
+                distance: 8,
+                color: band.pillText,
+                backgroundColor: band.pillBg,
+                borderColor: band.pillBorder,
+                borderWidth: 1,
+                borderRadius: 4,
+                padding: [3, 6],
+                fontFamily: "Inter, sans-serif",
+                fontSize: 10.5,
+                fontWeight: 600,
+              },
+            },
+            { yAxis: index + 1 },
+          ]),
         },
         z: 2,
       },
-      goalSeries("Goal 80", "goal80", theme.attention),
-      goalSeries("Goal 100", "goal100", theme.blue),
-      goalSeries("Goal 120", "goal120", theme.green),
     ],
   });
   charts.push(chart);
+  return chart;
 }
 
 /** Monta a tabela compacta e o período atual do resumo. */
 function renderSummary(summary) {
+  const periodEl = document.querySelector("#summary-period");
+  const tableEl = document.querySelector("#summary-table");
+  if (!periodEl || !tableEl) return;
   const items = Array.isArray(summary?.items) ? summary.items : [];
-  document.querySelector("#summary-period").textContent = summary?.periodCurrent
+  periodEl.textContent = summary?.periodCurrent
     ? `(${summary.periodCurrent})`
     : "";
   const rows = items
@@ -408,7 +579,7 @@ function renderSummary(summary) {
         `<div class="summary-row"><span>${escapeHtml(item.indicator)}</span><span class="value">${escapeHtml(item.value)}</span><span class="${escapeHtml(item.tone)}">${escapeHtml(item.variation)}</span></div>`,
     )
     .join("");
-  document.querySelector("#summary-table").innerHTML =
+  tableEl.innerHTML =
     `<div class="summary-row header"><span>Indicador</span><span>Valor</span><span>vs. Ano Anterior</span></div>${rows}`;
 }
 
@@ -422,8 +593,10 @@ function formatFleetNumber(value, options = {}) {
 
 /** Monta a tabela operacional; cada linha abre a visão detalhada da usina. */
 function renderFleet(plants) {
+  const body = document.querySelector("#fleet-body");
+  if (!body) return;
   const rows = Array.isArray(plants) ? plants : [];
-  document.querySelector("#fleet-body").innerHTML = rows.length
+  body.innerHTML = rows.length
     ? rows
       .map(
         (plant) => `<tr>
@@ -721,10 +894,7 @@ function buildIdGaugeSvg(item, { hero = false } = {}) {
     : "—";
 
   const colors = {
-    below: isLight ? "#d9483b" : "#ef6c60",
-    goal80: isLight ? "#e09124" : "#f2b350",
-    goal100: isLight ? "#1b75bc" : "#3b9ae8",
-    goal120: isLight ? "#3f9e42" : "#5cc964",
+    ...getIdGoalColors(),
     rim: isLight ? "#1c3b57" : "#6c8ba3",
     tick: isLight ? "#b4c5d4" : "#3e576b",
     divider: isLight ? "#ffffff" : "#0b0f12",
@@ -851,6 +1021,7 @@ function renderIdGauges(projection) {
     titleEl.textContent = projection?.activeComplex
       ? `SITUAÇÃO DO ID (%) — ${projection.activeComplex.toUpperCase()} E CTG (DEZ/${year})`
       : `SITUAÇÃO DO ID (%) — CTG BRASIL E USINAS (DEZ/${year})`;
+    titleEl.title = titleEl.textContent;
   }
 
   const items = Array.isArray(projection?.items) ? projection.items : [];
@@ -869,11 +1040,11 @@ function renderIdGauges(projection) {
     ? finitePlantValues.reduce((sum, val) => sum + val, 0) / finitePlantValues.length
     : null;
   const heroStatus = evaluateIdGoalStatus(heroItem);
-  const isLight = document.documentElement.dataset.theme === "light";
+  const colors = getIdGoalColors();
   const legendColors = {
-    g80: isLight ? "#e09124" : "#f2b350",
-    g100: isLight ? "#1b75bc" : "#3b9ae8",
-    g120: isLight ? "#3f9e42" : "#5cc964",
+    g80: colors.goal80,
+    g100: colors.goal100,
+    g120: colors.goal120,
   };
 
   const gridColsClass =
@@ -952,6 +1123,232 @@ function renderIdGauges(projection) {
     node.addEventListener("mousemove", (event) => showGaugeTooltip(event, item));
     node.addEventListener("mouseleave", hideGaugeTooltip);
   });
+}
+
+function renderProjectionPanel(projection) {
+  const showGauges = activeProjectionMode === "gauges";
+  document.querySelector("#ranking-list").hidden = showGauges;
+  document.querySelector("#availability-projection-title").hidden = showGauges;
+  document.querySelector("#id-gauges-body").hidden = !showGauges;
+  document.querySelector("#id-gauges-title").hidden = !showGauges;
+  document.querySelectorAll("#availability-projection-toggle [data-projection-mode]").forEach((button) => {
+    const active = button.dataset.projectionMode === activeProjectionMode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  const tooltip = document.querySelector("#id-gauge-tooltip");
+  if (tooltip) tooltip.hidden = true;
+  if (showGauges) {
+    if (projectionChart) {
+      charts.splice(charts.indexOf(projectionChart), 1);
+      projectionChart.dispose();
+      projectionChart = null;
+    }
+    renderIdGauges(projection);
+  } else {
+    projectionChart = renderAvailabilityProjection(projection);
+  }
+}
+
+function showFidTimeStatus(message = "") {
+  const status = document.querySelector("#fid-time-status");
+  status.textContent = message;
+  status.hidden = !message;
+  document.querySelector("#fid-time-chart").hidden = Boolean(message);
+}
+
+function syncFidTimeModeUi() {
+  const isMonthly = activeFidTimeMode === "monthly";
+  document.querySelectorAll("#fid-time-mode-toggle [data-fid-time-mode]").forEach((button) => {
+    const active = button.dataset.fidTimeMode === activeFidTimeMode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  document.querySelectorAll("[data-fid-time-annual]").forEach((el) => {
+    el.hidden = isMonthly;
+  });
+  const yearWrap = document.querySelector("#fid-time-year-wrap");
+  if (yearWrap) yearWrap.hidden = !isMonthly;
+}
+
+function syncFidTimeYears() {
+  const startSelect = document.querySelector("#fid-time-start");
+  const endSelect = document.querySelector("#fid-time-end");
+  const yearSelect = document.querySelector("#fid-time-year");
+  const baseYear = Number(fidTimeData.mes_base.slice(0, 4));
+  const firstYear = Math.min(2024, baseYear - 1);
+  const lastYear = Math.max(2036, baseYear);
+  const endYear = Math.max(firstYear, Math.min(lastYear, Number(endSelect.value) || Math.max(2032, baseYear)));
+  const startYear = Math.max(firstYear, Math.min(endYear, Number(startSelect.value) || firstYear));
+  const selectedYear = Math.max(firstYear, Math.min(lastYear, Number(yearSelect?.value) || baseYear));
+
+  const selects = [
+    [startSelect, firstYear, endYear, startYear],
+    [endSelect, startYear, lastYear, endYear],
+  ];
+  if (yearSelect) selects.push([yearSelect, firstYear, lastYear, selectedYear]);
+
+  for (const [select, min, max, value] of selects) {
+    select.innerHTML = Array.from({ length: max - min + 1 }, (_, i) => `<option>${min + i}</option>`).join("");
+    select.value = String(value);
+    select.disabled = false;
+  }
+  return { baseYear, lastYear, startYear, endYear, selectedYear };
+}
+
+function renderFidTime() {
+  syncFidTimeModeUi();
+  if (!fidTimeData) return;
+  const { baseYear, lastYear, startYear, endYear, selectedYear } = syncFidTimeYears();
+  const codCeg = document.querySelector("#fid-time-plant").value;
+  const isMonthly = activeFidTimeMode === "monthly";
+  let points = [];
+
+  if (isMonthly) {
+    const monthlyKey = `${codCeg}:${selectedYear}`;
+    if (!fidTimeMonthlySeries.has(monthlyKey)) {
+      try {
+        const evaluation = evaluatePlanPlant(fidTimeData, {
+          codCeg,
+          year: selectedYear,
+          chartEndYear: Math.max(lastYear, selectedYear),
+          hdfMode: "scenario_only",
+        });
+        const shortYear = String(selectedYear).slice(-2);
+        fidTimeMonthlySeries.set(
+          monthlyKey,
+          (evaluation.monthlyMetrics || []).map((row) => ({
+            ...row,
+            year: selectedYear,
+            label: `${FID_TIME_MONTH_SHORT[row.monthIndex]}/${shortYear}`,
+            tooltipTitle: `${FID_TIME_MONTH_FULL[row.monthIndex]} de ${selectedYear}`,
+          })),
+        );
+      } catch {
+        fidTimeMonthlySeries.set(monthlyKey, []);
+      }
+    }
+    points = fidTimeMonthlySeries.get(monthlyKey);
+  } else {
+    if (!fidTimeSeries.has(codCeg)) {
+      try {
+        const evaluation = evaluatePlanPlant(fidTimeData, {
+          codCeg,
+          year: baseYear,
+          chartEndYear: lastYear,
+          hdfMode: "scenario_only",
+        });
+        fidTimeSeries.set(codCeg, evaluation.decemberSeries);
+      } catch {
+        fidTimeSeries.set(codCeg, []);
+      }
+    }
+    points = fidTimeSeries
+      .get(codCeg)
+      .filter(({ year }) => year >= startYear && year <= endYear)
+      .map((point) => ({ ...point, tooltipTitle: `Dezembro de ${point.year}` }));
+  }
+
+  if (!points.some((point) => Number.isFinite(point.tempo_fid1_meses))) {
+    showFidTimeStatus("Sem projeção para esta usina no período selecionado.");
+    return;
+  }
+
+  showFidTimeStatus();
+  const container = document.querySelector("#fid-time-chart");
+  if (!fidTimeChart) {
+    fidTimeChart = window.echarts.init(container);
+    charts.push(fidTimeChart);
+  } else {
+    fidTimeChart.resize();
+  }
+  const theme = getChartTheme();
+  const format = (value) => fidTimeNumber.format(value);
+  fidTimeChart.setOption({
+    animation: false,
+    grid: { top: 44, left: 54, right: 22, bottom: 40 },
+    tooltip: execTooltipOptions(theme, {
+      formatter: (params) => {
+        const point = points[params[0]?.dataIndex];
+        if (!point) return "";
+        return renderExecTooltipCard(theme, {
+          title: point.tooltipTitle,
+          subtitle: point.isHistorical ? "Histórico" : "Projeção do plano oficial",
+          rows: [
+            { label: "Tempo para FID = 1", value: Number.isFinite(point.tempo_fid1_meses) ? `${format(point.tempo_fid1_meses)} meses de uma UG média` : "—" },
+            { label: "ID", value: formatPercentage(Number.isFinite(point.id_verificado) ? point.id_verificado * 100 : null) },
+            { label: "FID", value: Number.isFinite(point.fid_bruto) ? point.fid_bruto.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : "—" },
+          ],
+        });
+      },
+    }),
+    xAxis: {
+      type: "category",
+      data: points.map(({ label }) => label),
+      axisLabel: { color: theme.text, fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: theme.axis } },
+    },
+    yAxis: {
+      type: "value",
+      name: "Meses",
+      nameTextStyle: { color: theme.text },
+      axisLabel: { color: theme.text, formatter: format },
+      splitLine: { lineStyle: { color: theme.grid } },
+    },
+    series: [{
+      type: "line",
+      data: points.map((point) => point.tempo_fid1_meses),
+      smooth: 0.22,
+      smoothMonotone: "x",
+      symbol: "circle",
+      symbolSize: 6,
+      itemStyle: { color: theme.blue },
+      lineStyle: { width: 2.5, color: theme.blue },
+      areaStyle: { color: theme.blueArea, opacity: 1, origin: 0 },
+      markLine: {
+        silent: true,
+        symbol: "none",
+        lineStyle: { color: theme.danger, type: "dashed" },
+        label: { formatter: "FID = 1", color: theme.danger, position: "insideEndTop" },
+        data: [{ yAxis: 0 }],
+      },
+    }],
+  }, true);
+}
+
+async function loadFidTime() {
+  const requestId = ++fidTimeRequestId;
+  const plantSelect = document.querySelector("#fid-time-plant");
+  try {
+    const data = await getJson("/api/forecast/chart-data", { dedupe: false });
+    if (requestId !== fidTimeRequestId) return;
+    if (!data.sql_conectado || !/^\d{4}-\d{2}$/.test(data.mes_base)) {
+      throw new Error("Plano de manutenção indisponível.");
+    }
+    const plants = (data.usinas || []).filter((plant) => plant.cod_ceg);
+    if (!plants.length) throw new Error("Nenhuma usina disponível para esta projeção.");
+
+    const selectedPlant = plants.find(({ cod_ceg }) => cod_ceg === plantSelect.value)
+      || plants.find(({ sigla }) => sigla === "ILS")
+      || plants[0];
+    plantSelect.innerHTML = plants.map(({ cod_ceg, sigla, usina }) => (
+      `<option value="${escapeHtml(cod_ceg)}">${escapeHtml(sigla && sigla !== usina ? `${sigla} — ${usina}` : usina)}</option>`
+    )).join("");
+    plantSelect.value = selectedPlant.cod_ceg;
+    plantSelect.disabled = false;
+    fidTimeData = data;
+    fidTimeSeries.clear();
+    fidTimeMonthlySeries.clear();
+    renderFidTime();
+  } catch (error) {
+    if (requestId !== fidTimeRequestId) return;
+    fidTimeData = null;
+    fidTimeSeries.clear();
+    fidTimeMonthlySeries.clear();
+    document.querySelectorAll(".fid-time-controls select").forEach((select) => { select.disabled = true; });
+    showFidTimeStatus(error.message || "Não foi possível carregar a projeção.");
+  }
 }
 
 /** Compara as paradas por usina e mantém o consolidado CTG após o filtro. */
@@ -1565,11 +1962,11 @@ function renderDashboard(data) {
   disposeCharts();
   renderHeader(data.meta);
   renderKpis(data.kpis);
-  renderAvailabilityProjection(data.availabilityProjection);
+  renderProjectionPanel(data.availabilityProjection);
   renderSummary(data.summary);
   renderFleet(data.plants);
   renderEvolutionChart(data);
-  renderIdGauges(data.availabilityProjection);
+  renderFidTime();
   renderOutagesPanel(data);
   replaceLocalIcons();
 }
@@ -1582,7 +1979,8 @@ function bindInteractions() {
       const button = document.querySelector("#executive-refresh");
       button.style.animation = "spin .7s linear infinite";
       try {
-        const complexName = document.querySelector("#complex-filter").value;
+        const complexName = document.querySelector("#complex-filter")?.value || "";
+        void loadFidTime();
         const [freshExecutive] = await Promise.all([
           fetchExecutiveDashboard(complexName),
           loadUhes(),
@@ -1597,7 +1995,8 @@ function bindInteractions() {
       }
     });
   document.querySelector("#clear-filters")?.addEventListener("click", async () => {
-    document.querySelector("#complex-filter").value = "";
+    const complexFilter = document.querySelector("#complex-filter");
+    if (complexFilter) complexFilter.value = "";
     await applyComplexFilter();
     showToast("Filtros restaurados para o período padrão.");
   });
@@ -1606,7 +2005,26 @@ function bindInteractions() {
     .addEventListener("click", () => window.location.assign("/settings.html"));
   document
     .querySelector("#complex-filter")
-    .addEventListener("change", () => void applyComplexFilter());
+    ?.addEventListener("change", () => void applyComplexFilter());
+
+  document.querySelector("#availability-projection-toggle").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-projection-mode]");
+    if (!button || button.dataset.projectionMode === activeProjectionMode) return;
+    activeProjectionMode = button.dataset.projectionMode;
+    if (executiveData) renderProjectionPanel(executiveData.availabilityProjection);
+  });
+  document.querySelectorAll(".fid-time-controls select").forEach((select) => {
+    select.addEventListener("change", renderFidTime);
+  });
+  document.querySelector("#fid-time-mode-toggle")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-fid-time-mode]");
+    if (!button) return;
+    const nextMode = button.dataset.fidTimeMode;
+    if (nextMode !== "annual" && nextMode !== "monthly") return;
+    if (nextMode === activeFidTimeMode) return;
+    activeFidTimeMode = nextMode;
+    renderFidTime();
+  });
 
   document
     .querySelector("#evolution-chart-toggle")
@@ -1736,6 +2154,7 @@ async function init() {
     executiveData = fetchedExecutive;
     renderDashboard(executiveData);
     bindInteractions();
+    void loadFidTime();
   } catch (error) {
     console.error(error);
     showToast(error.message || "Não foi possível carregar o painel executivo.", "error");

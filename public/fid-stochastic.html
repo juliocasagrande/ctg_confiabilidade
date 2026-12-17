@@ -7,8 +7,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
-    <title>Análise Estocástica — Simulador FID — CTG Brasil</title>
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Análise Estocástica — Simulador ID — CTG Brasil</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
@@ -25,7 +25,7 @@
     <link rel="stylesheet" href="/css/fid-stochastic.css?v=20261211-2" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261211-3"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
     <script type="module" src="/js/fid-stochastic.js?v=20261214-1"></script>
   </head>
   <body class="planning-body">
@@ -40,7 +40,7 @@
         <header class="planning-header fid-nav-header">
           <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
-            <span>SIMULADOR FID · MODELAGEM MONTE CARLO · JANELA MÓVEL 60 MESES</span>
+            <span>SIMULADOR ID · MODELAGEM MONTE CARLO · JANELA MÓVEL 60 MESES</span>
             <div class="sim-heading-row">
               <h1>Análise Estocástica</h1>
               <span class="sim-pill stoc-catalog-pill" title="Catálogo de intervenções ativo">
@@ -50,8 +50,8 @@
             </div>
           </div>
           <div class="sim-header-actions">
-            <nav class="sim-scenario-links" aria-label="Páginas do Simulador FID">
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+            <nav class="sim-scenario-links" aria-label="Páginas do Simulador ID">
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador ID</span></a>
               <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
               <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-calendar-optimizer.html"><i data-local-icon="calendar-clock"></i><span>Otimizador Manut</span></a>
               <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
@@ -66,7 +66,7 @@
               <span>Filtros, estratégias e premissas</span>
             </span>
             <span class="stoc-summary-right">
-              <span id="stoc-status" class="stoc-status-inline" role="status" aria-live="polite">Carregando base ONS e catálogo do Simulador FID…</span>
+              <span id="stoc-status" class="stoc-status-inline" role="status" aria-live="polite">Carregando base ONS e catálogo do Simulador ID…</span>
               <i class="sim-filters-chevron" data-local-icon="chevron-down"></i>
             </span>
           </summary>

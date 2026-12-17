@@ -2,7 +2,7 @@ import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
 
 let dashboardData = null;

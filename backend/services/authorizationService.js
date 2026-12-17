@@ -3,6 +3,8 @@ const LAKEHOUSE_OWNER_ID = '1806'; // Júlio Lima Casagrande, identificado pelo 
 const PAGE_APPLICATIONS = Object.freeze({
   '/ug-status.html': { application: 'ENGENHARIA', module: 'FATOR_UTILIZACAO_UGS' },
   '/planning.html': 'PLANEJAMENTO',
+  '/maintenance-indicators.html': 'PLANEJAMENTO',
+  '/maintenance-backlog.html': 'PLANEJAMENTO',
   '/availability.html': 'PLANEJAMENTO',
   '/fid-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-compare.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
@@ -10,7 +12,7 @@ const PAGE_APPLICATIONS = Object.freeze({
   '/fid-plan-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-stochastic.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-calendar-optimizer.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
-  '/forced-outages.html': 'FORCED_OUTAGES',
+  '/failure-analysis.html': { application: 'ENGENHARIA', module: 'ANALISE_FALHAS' },
   '/forecast.html': 'KPIS',
   '/id-ref-projection.html': 'KPIS',
   '/risks.html': 'CONTROLE_RISCOS',
@@ -60,17 +62,32 @@ async function assertRecord(access, application, permission, kind, id, module = 
   assertPermission(access, application, permission, plant, module);
   return plant;
 }
+function isOwnerUser(user) {
+  return String(user?.id ?? '') === LAKEHOUSE_OWNER_ID;
+}
+function withForcedOutageAccess(access) {
+  const permissions = access.permissions.filter(row => (
+    (row.application === 'FORCED_OUTAGES' && row.module === 'GERAL') ||
+    (row.application === 'ENGENHARIA' && row.module === 'ANALISE_FALHAS')
+  ) && ['VISUALIZAR', 'EDITAR'].includes(row.permission) && can(access, row.application, row.permission, row.plantId, row.module));
+  return { ...access, permissions: permissions.map(row => ({ ...row, application: 'ENGENHARIA', module: 'ANALISE_FALHAS' })) };
+}
 async function authorizePage(user, pathname) {
   const path = pathname.toLowerCase();
   const rule = PAGE_APPLICATIONS[path];
+  if (rule?.ownerOnly) {
+    if (!isOwnerUser(user)) throw forbidden();
+    return;
+  }
   if (user.admin && !isLakehouseModule(rule?.application, rule?.module)) return;
   if (path === '/settings.html') throw forbidden();
   if (!rule) return;
   const access = await loadAuthorization(user);
+  if (path === '/failure-analysis.html' && can(access, 'FORCED_OUTAGES')) return;
   if (typeof rule === 'string') {
     assertPermission(access, rule);
     return;
   }
   assertPermission(access, rule.application, rule.permission || 'VISUALIZAR', null, rule.module ?? 'GERAL');
 }
-module.exports = { loadAuthorization, can, allowedPlants, assertPermission, assertRecord, authorizePage, PAGE_APPLICATIONS };
+module.exports = { loadAuthorization, can, allowedPlants, assertPermission, assertRecord, authorizePage, isOwnerUser, PAGE_APPLICATIONS, withForcedOutageAccess };

@@ -15,7 +15,7 @@ import {
 import { getJson } from './api.js';
 import { bindScenarioDraftLinks, readScenarioDraft, replaceScenarioUrl, scenarioContext, updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261216-fa';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction, createToast } from './ui-feedback.mjs?v=20261207-3';
 import { fidChartFilename } from './fid-chart-filename.mjs';
@@ -1192,7 +1192,7 @@ function getCachedFlowSeries(simProj) {
 }
 
 function chartImageName() {
-  return fidChartFilename('Simulador FID', CHART_TITLES[state.metricaSim], state.cenarioAtivo?.nome);
+  return fidChartFilename('Simulador ID', CHART_TITLES[state.metricaSim], state.cenarioAtivo?.nome);
 }
 
 function renderCharts() {
@@ -6019,7 +6019,7 @@ async function init() {
       await loadData(null, { prefetchedScenarios, prefetchedUrlScenario });
     }
   } catch (error) {
-    showBanner(error.message || 'Não foi possível carregar o Simulador FID.', 'error');
+    showBanner(error.message || 'Não foi possível carregar o Simulador ID.', 'error');
   }
 }
 

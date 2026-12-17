@@ -1,6 +1,6 @@
 import { getJson } from './api.js';
 import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { replaceLocalIcons } from './icons.js';
 import { normalizeScenario, formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';

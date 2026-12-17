@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { canAccess } from './auth-session.js?v=20261210-sidebar';
+import { canAccess } from './auth-session.js?v=20261216-fa';
 import { classifyRisk } from './risk-classification.mjs';
 
 const fields = [

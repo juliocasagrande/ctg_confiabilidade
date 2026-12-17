@@ -1,11 +1,11 @@
-/* Service Worker do Dashboard de Confiabilidade — CTG Brasil.
+/* Service Worker do Portal da Confiabilidade — CTG Brasil.
  * Política de segurança:
  * - Nunca intercepta ou armazena rotas /api/*, /lakehouse-api/*, /blank.html ou requisições de outros domínios.
  * - Nunca armazena documentos HTML autenticados em cache (sempre rede, com fallback /offline.html).
  * - Armazena apenas assets estáticos públicos (CSS, JS, ícones, vendor e página offline).
  */
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v4';
 const STATIC_CACHE = `ctg-pwa-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `ctg-pwa-runtime-${CACHE_VERSION}`;
 const ACTIVE_CACHES = new Set([STATIC_CACHE, RUNTIME_CACHE]);

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#06131f" />
-    <title>Otimizador de Calendário — Simulador FID — CTG Brasil</title>
+    <title>Otimizador de Calendário — Simulador ID — CTG Brasil</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
@@ -22,7 +22,7 @@
     <link rel="stylesheet" href="/css/fid-calendar-optimizer.css?v=20261211-1" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261211-3"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
     <script type="module" src="/js/fid-calendar-optimizer.js?v=20261211-5"></script>
   </head>
   <body class="planning-body">
@@ -36,7 +36,7 @@
         <header class="planning-header fid-nav-header">
           <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
-            <span>SIMULADOR FID</span>
+            <span>SIMULADOR ID</span>
             <div class="sim-heading-row">
               <h1>Otimizador de Calendário</h1>
               <span class="sim-pill stoc-catalog-pill" title="Catálogo de intervenções ativo">
@@ -46,8 +46,8 @@
             </div>
           </div>
           <div class="sim-header-actions">
-            <nav class="sim-scenario-links" aria-label="Páginas do Simulador FID">
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador FID</span></a>
+            <nav class="sim-scenario-links" aria-label="Páginas do Simulador ID">
+              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador ID</span></a>
               <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
               <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
               <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-stochastic.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
@@ -199,7 +199,7 @@
         <p id="milp-save-feedback" class="sim-feedback" role="status"></p>
         <div class="sim-dialog-footer">
           <button id="milp-save-cancel" type="button" class="sim-btn">Cancelar</button>
-          <button id="milp-save-submit" type="submit" class="sim-btn sim-btn-primary">Salvar e abrir no Simulador FID</button>
+          <button id="milp-save-submit" type="submit" class="sim-btn sim-btn-primary">Salvar e abrir no Simulador ID</button>
         </div>
       </form>
     </dialog>

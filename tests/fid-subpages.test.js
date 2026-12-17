@@ -485,7 +485,7 @@ test('HTML subpages and updated sidebars comply with CSP and reference only exis
     'index.html',
     'planning.html',
     'availability.html',
-    'forced-outages.html',
+    'failure-analysis.html',
     'forecast.html',
     'id-ref-projection.html'
   ];

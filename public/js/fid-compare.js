@@ -1,6 +1,6 @@
 import { getJson } from './api.js';
 import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { downloadComparisonChartPng } from './fid-compare-chart-export.mjs';
@@ -417,7 +417,7 @@ function renderKpiTable(slicedItems, baselineItem) {
     const actionsHtml = sc.isOfficialBaseline
       ? `<a class="cmp-row-link" href="/planning.html">Planejamento</a>`
       : `<div class="cmp-row-actions">
-          <a class="cmp-row-link" href="/fid-simulator.html?scenario=${sc.id}" title="Abrir no Simulador FID">Simulador</a>
+          <a class="cmp-row-link" href="/fid-simulator.html?scenario=${sc.id}" title="Abrir no Simulador ID">Simulador</a>
           <a class="cmp-row-link" href="/fid-scenario-planning.html?scenario=${sc.id}" title="Abrir Planejamento do Cenário">Gantt</a>
         </div>`;
 

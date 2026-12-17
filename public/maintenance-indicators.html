@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Indicadores de Manutenção — CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261215-fa" />
+    <link rel="stylesheet" href="/css/index.css?v=20261216-1vh" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261215-cascade" />
+    <link rel="stylesheet" href="/css/maintenance-indicators.css?v=20261216-3" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=20261215-fa" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
+    <script src="/vendor/echarts/echarts.min.js" defer></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-mi"></script>
+    <script type="module" src="/js/maintenance-indicators.js?v=20261216-4"></script>
+  </head>
+  <body class="planning-body mi-body">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Última atualização da base SAP">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base SAP</span><strong id="mi-last-update">—</strong></span>
+          <button class="sidebar-icon-btn" id="mi-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
+        </div>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header mi-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+          <div class="planning-heading">
+            <span>SAP PM · PLANO DE MANUTENÇÃO</span>
+            <h1>Indicadores de Manutenção</h1>
+            <p>Execução de MPPs, perfil proativo/corretivo e fluxo operacional SAP</p>
+          </div>
+          <form class="mi-filters" id="mi-filters">
+            <label class="mi-filter-field">
+              <span>Ano inicial</span>
+              <select id="mi-start-year"></select>
+            </label>
+            <label class="mi-filter-field">
+              <span>Ano final</span>
+              <select id="mi-end-year"></select>
+            </label>
+            <div class="mi-filter-field mi-multi-field" id="mi-complex"></div>
+            <div class="mi-filter-field mi-multi-field" id="mi-plant"></div>
+            <label class="mi-filter-field">
+              <span>Equipe</span>
+              <select id="mi-team" aria-label="Filtrar por equipe"><option value="">Todas</option></select>
+            </label>
+            <button type="button" class="mi-btn mi-btn-ghost" id="mi-clear" title="Limpar filtros">Limpar</button>
+          </form>
+        </header>
+
+        <section class="planning-page mi-page" id="mi-page" data-mi-view="indicators">
+          <div class="mi-banner" id="mi-banner" hidden role="alert"></div>
+
+          <div class="mi-panel" id="mi-indicators-panel">
+            <!-- =============================================================== -->
+            <!-- BLOCO 1 (TOPO): MPPs — PROGRAMADAS / EXECUTADAS / EM ANDAMENTO -->
+            <!-- =============================================================== -->
+            <section class="mi-section" aria-label="Execução de MPPs das Unidades Geradoras">
+              <div class="mi-section-head">
+                <div>
+                  <span class="mi-kicker">PLANO DE MANUTENÇÃO · UNIDADES GERADORAS</span>
+                  <h2>Acompanhamento de MPPs (MPP0 / MPP1 / MPP2)</h2>
+                </div>
+                <div class="mi-section-actions">
+                  <span class="mi-scope-chip" id="mi-mpp-period-chip">—</span>
+                  <button type="button" class="mi-btn mi-btn-sm" id="mi-open-mpp-modal">
+                    <i data-local-icon="clipboard-list"></i>
+                    <span>Detalhar MPPs</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="mi-mpp-hero-grid">
+                <!-- Card Consolidado -->
+                <article class="mi-card mi-mpp-summary-card">
+                  <div class="mi-mpp-gauge-wrap">
+                    <div class="mi-gauge-chart" id="mi-mpp-gauge" role="img" aria-label="Percentual de execução de MPPs"></div>
+                    <span class="mi-gauge-caption">Execução do Plano</span>
+                  </div>
+                  <div class="mi-mpp-summary-body">
+                    <div class="mi-mpp-counters">
+                      <div class="mi-mpp-stat is-programmed">
+                        <span>Programadas</span>
+                        <strong id="mpp-total-programmed">—</strong>
+                        <small id="mpp-total-days">— dias</small>
+                      </div>
+                      <div class="mi-mpp-stat is-executed">
+                        <span>Executadas</span>
+                        <strong id="mpp-total-executed">—</strong>
+                        <small id="mpp-executed-days">— dias</small>
+                      </div>
+                      <div class="mi-mpp-stat is-progress">
+                        <span><i class="mi-pulse-dot" id="mpp-progress-dot" aria-hidden="true"></i>Em andamento</span>
+                        <strong id="mpp-total-progress">—</strong>
+                        <small id="mpp-pending-meta">A executar: —</small>
+                      </div>
+                    </div>
+                    <div class="mi-mpp-summary-bar" id="mpp-summary-bar" aria-label="Proporção de execução de MPPs"></div>
+                    <div class="mi-mpp-summary-foot" id="mpp-summary-foot">—</div>
+                  </div>
+                </article>
+
+                <!-- 3 Sub-cards MPP0 / MPP1 / MPP2 -->
+                <div class="mi-mpp-types-grid" id="mi-mpp-types-grid"></div>
+              </div>
+            </section>
+
+            <section class="mi-section" aria-label="Perfil de Manutenção">
+              <div class="mi-section-head">
+                <h2>Perfil de Manutenção</h2>
+              </div>
+
+              <!-- Card Índice de Manutenção (Horas Trabalhadas Proativas vs Corretivas) -->
+              <article class="mi-card mi-index-card">
+                <div class="mi-card-head">
+                  <div>
+                    <span class="mi-card-kicker">ÍNDICE DE MANUTENÇÃO · HORAS APONTADAS SAP (EXCLUI ADMINISTRATIVO)</span>
+                    <h3>Proativas vs. Corretivas</h3>
+                  </div>
+                  <span class="mi-card-meta" id="mi-index-hours-total">— h em manutenção</span>
+                </div>
+
+                <div class="mi-index-split-row">
+                  <div class="mi-index-side is-proactive">
+                    <span class="mi-index-side-label">Proativas</span>
+                    <strong id="mi-proactive-pct">—</strong>
+                    <small id="mi-proactive-ref">Ref. CTG Brasil ≥ 80%</small>
+                  </div>
+
+                  <div class="mi-index-bar-wrap">
+                    <div class="mi-index-bar" role="img" aria-label="Proporção de horas proativas e corretivas">
+                      <div class="mi-index-seg is-proactive" id="mi-bar-proactive" style="width: 50%"></div>
+                      <div class="mi-index-seg is-corrective" id="mi-bar-corrective" style="width: 50%"></div>
+                      <span class="mi-index-target-line" style="left: 80%" title="Meta CTG Brasil: 80% Proativas"><em>80%</em></span>
+                    </div>
+                  </div>
+
+                  <div class="mi-index-side is-corrective">
+                    <span class="mi-index-side-label">Corretivas</span>
+                    <strong id="mi-corrective-pct">—</strong>
+                    <small id="mi-corrective-ref">Ref. CTG Brasil ≤ 20%</small>
+                  </div>
+                </div>
+
+                <div class="mi-breakdown-grid" id="mi-breakdown-grid"></div>
+              </article>
+            </section>
+
+            <!-- =============================================================== -->
+            <!-- BLOCO 3: EXECUÇÃO DO PLANO, GATEKEEPER/PPMC, ORDENS E HORAS     -->
+            <!-- =============================================================== -->
+            <section class="mi-section" aria-label="Execução do Plano, Fluxo de Notas e Ordens SAP">
+              <div class="mi-section-head">
+                <div>
+                  <span class="mi-kicker">FLUXO OPERACIONAL SAP · NOTAS, ORDENS &amp; APONTAMENTOS</span>
+                  <h2>Execução do Plano, Gatekeeper / PPMC e Produtividade</h2>
+                </div>
+              </div>
+
+              <!-- Linha 3A: Auxiliares + Gatekeeper/PPMC + Encerramento/Horas -->
+              <div class="mi-workflow-grid">
+                <article class="mi-card mi-aux-card">
+                  <div class="mi-card-head">
+                    <div>
+                      <span class="mi-card-kicker">PREVENTIVAS HPPA · EQUIPAMENTOS AUXILIARES</span>
+                      <h3>Plano de Manutenção — Auxiliares (h)</h3>
+                    </div>
+                    <span class="mi-card-meta" id="mi-aux-orders">— ordens</span>
+                  </div>
+                  <div class="mi-aux-body">
+                    <div class="mi-aux-gauge-wrap">
+                      <div class="mi-gauge-chart mi-gauge-sm" id="mi-aux-gauge" role="img" aria-label="Execução do plano de auxiliares"></div>
+                      <span class="mi-gauge-caption">Execução</span>
+                    </div>
+                    <div class="mi-aux-bars">
+                      <div class="mi-aux-row">
+                        <div class="mi-aux-row-head">
+                          <span>Planejado (HPPA)</span>
+                          <strong id="mi-aux-planned">— h</strong>
+                        </div>
+                        <div class="mi-progress-track"><div class="mi-progress-fill is-planned" id="mi-aux-bar-planned" style="width: 0%"></div></div>
+                      </div>
+                      <div class="mi-aux-row">
+                        <div class="mi-aux-row-head">
+                          <span>Executado / Apontado</span>
+                          <strong id="mi-aux-executed">— h</strong>
+                        </div>
+                        <div class="mi-progress-track"><div class="mi-progress-fill is-executed" id="mi-aux-bar-executed" style="width: 0%"></div></div>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="mi-card mi-notes-card">
+                  <div class="mi-card-head">
+                    <div>
+                      <span class="mi-card-kicker">TRIAGEM E CONVERSÃO DE NOTAS SAP</span>
+                      <h3>Desempenho Gatekeeper &amp; PPMC</h3>
+                    </div>
+                  </div>
+                  <div class="mi-dual-metric">
+                    <div class="mi-metric-block">
+                      <div class="mi-metric-top">
+                        <span>Gatekeeper <small>(Notas tratadas / emitidas)</small></span>
+                        <strong id="mi-gk-pct">—</strong>
+                      </div>
+                      <div class="mi-progress-track"><div class="mi-progress-fill is-primary" id="mi-gk-bar" style="width: 0%"></div></div>
+                      <div class="mi-metric-foot">
+                        <span id="mi-gk-detail">—</span>
+                        <span class="mi-pill-warn" id="mi-gk-pending" hidden>— pendentes</span>
+                      </div>
+                    </div>
+                    <div class="mi-metric-block">
+                      <div class="mi-metric-top">
+                        <span>PPMC <small>(Notas c/ ordem / elegíveis)</small></span>
+                        <strong id="mi-ppmc-pct">—</strong>
+                      </div>
+                      <div class="mi-progress-track"><div class="mi-progress-fill is-success" id="mi-ppmc-bar" style="width: 0%"></div></div>
+                      <div class="mi-metric-foot">
+                        <span id="mi-ppmc-detail">—</span>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="mi-card mi-closure-card">
+                  <div class="mi-card-head">
+                    <div>
+                      <span class="mi-card-kicker">EFETIVIDADE E APONTAMENTO</span>
+                      <h3>Encerramento &amp; Horas Apontadas</h3>
+                    </div>
+                  </div>
+                  <div class="mi-dual-metric">
+                    <div class="mi-metric-block">
+                      <div class="mi-metric-top">
+                        <span>Taxa de encerramento <small>(Ref. DARDO ≥ 90%)</small></span>
+                        <strong id="mi-closure-pct">—</strong>
+                      </div>
+                      <div class="mi-progress-track"><div class="mi-progress-fill is-info" id="mi-closure-bar" style="width: 0%"></div></div>
+                      <div class="mi-metric-foot">
+                        <span id="mi-closure-detail">—</span>
+                      </div>
+                    </div>
+                    <div class="mi-hours-total-box">
+                      <span class="mi-hours-total-label">Total de horas apontadas</span>
+                      <strong id="mi-total-hours">—</strong>
+                      <div class="mi-hours-split">
+                        <span><i class="mi-dot is-maint"></i>Manutenções: <b id="mi-hours-maint-pct">—</b></span>
+                        <span><i class="mi-dot is-admin"></i>Administrativo: <b id="mi-hours-admin-pct">—</b></span>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              </div>
+
+              <!-- Linha 3B: Ordens por Tipo + Horas por Equipamento / Evolução Mensal -->
+              <div class="mi-charts-2col">
+                <article class="mi-card">
+                  <div class="mi-card-head">
+                    <div>
+                      <span class="mi-card-kicker">DISTRIBUIÇÃO DE CARTEIRA</span>
+                      <h3>Ordens de Manutenção por Tipo</h3>
+                    </div>
+                    <span class="mi-card-meta" id="mi-orders-type-total">— ordens</span>
+                  </div>
+                  <div class="mi-chart" id="mi-orders-type-chart" role="img" aria-label="Ordens de manutenção por tipo"></div>
+                </article>
+
+                <article class="mi-card">
+                  <div class="mi-card-head">
+                    <div>
+                      <span class="mi-card-kicker">ALOCAÇÃO DE MÃO DE OBRA</span>
+                      <h3 id="mi-hours-panel-title">Horas Apontadas por Equipamento</h3>
+                    </div>
+                    <div class="mi-segmented" id="mi-hours-mode-toggle" role="group" aria-label="Alternar visão de horas apontadas">
+                      <button type="button" class="mi-seg is-active" data-hours-mode="equipment" aria-pressed="true">Equipamento</button>
+                      <button type="button" class="mi-seg" data-hours-mode="monthly" aria-pressed="false">Mensal</button>
+                    </div>
+                  </div>
+                  <div class="mi-chart" id="mi-hours-chart" role="img" aria-label="Horas apontadas por equipamento ou mês"></div>
+                </article>
+              </div>
+            </section>
+
+            <!-- =============================================================== -->
+            <!-- COMPARATIVO POR USINA (CLIQUE PARA FILTRAR)            -->
+            <!-- =============================================================== -->
+            <section class="mi-section" id="mi-fleet-section" aria-label="Comparativo de Manutenção por Usina">
+              <article class="mi-card">
+                <div class="mi-card-head">
+                  <div>
+                    <span class="mi-card-kicker">VISÃO CONSOLIDADA DA FROTA · CLIQUE NA USINA PARA FILTRAR</span>
+                    <h3>Desempenho de Manutenção por Usina</h3>
+                  </div>
+                  <span class="mi-card-meta" id="mi-fleet-count">— usinas</span>
+                </div>
+                <div class="mi-table-wrap mi-fleet-table-wrap">
+                  <table class="mi-table mi-fleet-table">
+                    <thead>
+                      <tr>
+                        <th>Usina</th>
+                        <th>Polo</th>
+                        <th class="num">MPPs (Exec / Prog)</th>
+                        <th class="num">MPPs Andam.</th>
+                        <th class="num">% Proativas</th>
+                        <th class="num">Encerram.</th>
+                        <th class="num">Gatekeeper</th>
+                        <th class="num">Horas Apont.</th>
+                        <th class="num">Backlog (Ordens / h)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mi-fleet-tbody"></tbody>
+                  </table>
+                </div>
+              </article>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Modal: Detalhamento das MPPs (MPP0 / MPP1 / MPP2) -->
+    <dialog class="mi-dialog" id="mi-mpp-dialog" aria-labelledby="mi-mpp-dialog-title">
+      <div class="mi-dialog-shell">
+        <header class="mi-dialog-header">
+          <div>
+            <span class="mi-card-kicker">PLANO DE MANUTENÇÃO · UNIDADES GERADORAS</span>
+            <h2 id="mi-mpp-dialog-title">Detalhamento de MPPs</h2>
+          </div>
+          <div class="mi-dialog-actions">
+            <div class="mi-segmented" id="mi-mpp-dialog-filter" role="group" aria-label="Filtrar tipo de MPP">
+              <button type="button" class="mi-seg is-active" data-mpp-type="">Todas</button>
+              <button type="button" class="mi-seg" data-mpp-type="MPP0">MPP0</button>
+              <button type="button" class="mi-seg" data-mpp-type="MPP1">MPP1</button>
+              <button type="button" class="mi-seg" data-mpp-type="MPP2">MPP2</button>
+            </div>
+            <button type="button" class="mi-dialog-close" data-close-dialog aria-label="Fechar">×</button>
+          </div>
+        </header>
+        <div class="mi-dialog-body">
+          <div class="mi-table-wrap">
+            <table class="mi-table">
+              <thead>
+                <tr>
+                  <th>UHE</th>
+                  <th>UG</th>
+                  <th>Tipo</th>
+                  <th>Descrição</th>
+                  <th>Início</th>
+                  <th>Término</th>
+                  <th class="num">Dias</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody id="mi-mpp-dialog-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

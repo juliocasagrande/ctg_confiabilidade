@@ -7,126 +7,287 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
-    <title>Planejamento de Paradas — CTG Brasil</title>
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Análise de Paradas — CTG Brasil</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/availability.css" />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261216-ap" />
+    <link rel="stylesheet" href="/css/index.css?v=20261216-ap" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261216-ap" />
+    <link rel="stylesheet" href="/css/availability.css?v=20261216-ap" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
-    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=20261216-ap" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/sidebar.mjs?v=1"></script>
-    <script type="module" src="/js/availability.js?v=20261210-sidebar"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-ap"></script>
+    <script type="module" src="/js/availability.js?v=20261216-ap"></script>
   </head>
-  <body class="planning-body">
+  <body class="planning-body ap-body">
     <div class="app-shell">
       <aside class="sidebar" id="sidebar" data-ctg-sidebar>
-        <div class="sidebar-meta-row" title="Última atualização">
-          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="availability-update">—</strong></span>
+        <div class="sidebar-meta-row" title="Última atualização da base SAGER">
+          <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base SAGER</span><strong id="availability-update">—</strong></span>
           <button class="sidebar-icon-btn" id="availability-refresh" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
         </div>
       </aside>
 
       <main class="planning-main">
-        <header class="planning-header" id="availability-header">
+        <header class="planning-header ap-header" id="availability-header">
           <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
-          <div class="planning-heading"><span>INDICADORES OPERACIONAIS</span><h1>Paradas Programadas</h1><p>Consolidado das horas de paradas programadas das unidades geradoras</p></div>
-          <form class="planning-filters" id="availability-filters">
-            <label id="availability-unit-toggle" hidden><input id="availability-by-unit" type="checkbox" disabled />Listar por UG</label>
-            <label>UHE<select id="availability-plant"><option value="">Todas</option></select></label>
-            <label>Ano<select id="availability-year"><option value="">Todos</option></select></label>
+          <div class="planning-heading">
+            <span>ANÁLISE DE EVENTOS · SAGER + ONS + CRONOGRAMA</span>
+            <h1>Análise de Paradas</h1>
+            <p>Consolidado de paradas programadas, forçadas, urgências, aderência e impacto regulatório das UGs</p>
+          </div>
+          <form class="planning-filters ap-filters" id="availability-filters">
+            <div id="ap-polo-filter"></div>
+            <div id="ap-plant-filter"></div>
+            <div id="ap-unit-filter"></div>
+            <div id="ap-type-filter"></div>
+            <fieldset id="ap-year-filter" class="ap-year-fieldset">
+              <legend>Período de análise</legend>
+              <div class="planning-year-selects">
+                <label>Ano de início<select id="ap-start-year" aria-label="Ano de início"></select></label>
+                <label>Ano de término<select id="ap-end-year" aria-label="Ano de término"></select></label>
+              </div>
+            </fieldset>
+            <label class="planning-search">Pesquisar<input type="search" id="ap-search" placeholder="UG, tipo, descrição…" autocomplete="off" /></label>
           </form>
         </header>
-        <section class="planning-page" id="availability-overview">
-          <section class="availability-kpi-grid" id="availability-ons-kpis" aria-label="Resumo regulatório ONS de paradas programadas">
-            <article class="availability-kpi-card">
-              <span>EVENTOS PROGRAMADOS</span>
-              <strong id="kpi-ons-eventos">—</strong>
-              <small>Intervenções ativas no filtro</small>
+
+        <section class="planning-page ap-page" id="availability-overview">
+          <!-- Barra secundária de fonte de dados, escopo e atalhos -->
+          <div class="ap-toolbar">
+            <div class="ap-source-group" role="group" aria-label="Fonte de dados das paradas" id="ap-source-toggle">
+              <button type="button" class="ap-seg is-active" data-source="integrated" aria-pressed="true" title="Usa Realizado SAGER nos meses encerrados e Planejado nos meses futuros">Integrado (SAGER + Plano)</button>
+              <button type="button" class="ap-seg" data-source="sager" aria-pressed="false" title="Somente eventos realizados registrados no SAGER / ONS">Realizado SAGER</button>
+              <button type="button" class="ap-seg" data-source="planned" aria-pressed="false" title="Somente cronograma de paradas programadas">Planejado (Cronograma)</button>
+            </div>
+            <div class="ap-toolbar-right">
+              <span class="ap-scope-chip" id="ap-scope-summary">Carregando recorte...</span>
+              <button type="button" class="ap-btn-ghost" id="ap-clear-filters" title="Limpar filtros selecionados">Limpar filtros</button>
+              <a class="ap-btn-link" href="/failure-analysis.html" title="Abrir análise aprofundada de confiabilidade e causas raiz">
+                <i data-local-icon="triangle-alert"></i><span>Análise de Falhas</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="ap-banner" id="ap-banner" hidden role="alert"></div>
+
+          <!-- BLOCO SUPERIOR: Card Destaque Emergência/Urgência + 6 KPIs Executivos -->
+          <section class="ap-hero-grid" id="availability-ons-kpis" aria-label="Indicadores principais de paradas">
+            <!-- Card Especial: Desligamentos Emergência e Urgência / Total de Desligamentos -->
+            <article class="availability-kpi-card ap-emurg-card" id="kpi-emurg-card">
+              <div class="ap-emurg-fraction" title="(DEM + DUR) dividido pelo total de desligamentos (DPR + DUR + DEM + DAU + DCA)">
+                <span class="ap-emurg-num">Desligamentos emergência e urgência</span>
+                <span class="ap-emurg-bar" aria-hidden="true"></span>
+                <span class="ap-emurg-den">total de desligamentos</span>
+              </div>
+              <div class="ap-emurg-metrics">
+                <div class="ap-emurg-col">
+                  <strong id="kpi-emurg-duration">—</strong>
+                  <em>Em duração (h)</em>
+                </div>
+                <div class="ap-emurg-col">
+                  <strong id="kpi-emurg-count">—</strong>
+                  <em>Em quantidade</em>
+                </div>
+              </div>
+              <div class="ap-emurg-ref">(Ref. Menor valor possível)</div>
+              <div class="ap-emurg-detail" id="kpi-emurg-detail">—</div>
             </article>
-            <article class="availability-kpi-card">
-              <span>HORAS BRUTAS</span>
-              <strong id="kpi-ons-brutas">—</strong>
-              <small>Com precedência 24h/dia e retorno diário</small>
-            </article>
-            <article class="availability-kpi-card availability-kpi-accent">
-              <span>EXPURGO ONS (HRD / HDCE)</span>
-              <strong id="kpi-ons-expurgo">—</strong>
-              <small id="kpi-ons-expurgo-pct">Desconsiderado nas taxas TEIFa/TEIP</small>
-            </article>
-            <article class="availability-kpi-card availability-kpi-primary">
-              <span>HDP LÍQUIDO (IMPACTO TEIP)</span>
-              <strong id="kpi-ons-hdp">—</strong>
-              <small>Horas computadas na disponibilidade</small>
-            </article>
+
+            <!-- 6 KPIs Executivos -->
+            <div class="ap-kpi-subgrid">
+              <article class="availability-kpi-card availability-kpi-primary">
+                <span>INDISPONIBILIDADE TOTAL (LÍQUIDA)</span>
+                <strong id="kpi-total-unavail">—</strong>
+                <small id="kpi-total-unavail-sub">Disponibilidade: —</small>
+              </article>
+
+              <article class="availability-kpi-card">
+                <span>PARADAS PROGRAMADAS (HDP + HEDP)</span>
+                <strong id="kpi-scheduled-hours">—</strong>
+                <small id="kpi-scheduled-sub">DPR vs DUR (Urgência)</small>
+              </article>
+
+              <article class="availability-kpi-card availability-kpi-danger">
+                <span>PARADAS FORÇADAS (HDF + HEDF)</span>
+                <strong id="kpi-forced-hours">—</strong>
+                <small id="kpi-forced-sub">DAU / DEM + Restrição HEDF</small>
+              </article>
+
+              <article class="availability-kpi-card availability-kpi-accent">
+                <span>EXPURGO ONS DE PARADAS (HRD / HDCE)</span>
+                <strong id="kpi-ons-expurgo">—</strong>
+                <small id="kpi-ons-expurgo-pct">GIM / GIS / GMT / GRB</small>
+              </article>
+
+              <article class="availability-kpi-card availability-kpi-warn">
+                <span>ADERÊNCIA AO PLANEJADO (DURAÇÃO)</span>
+                <strong id="kpi-adherence-dev">—</strong>
+                <small id="kpi-adherence-sub">Baseline inicial vs. Executado</small>
+              </article>
+
+              <article class="availability-kpi-card">
+                <span>IMPACTO PONDERADO &amp; SIMULTANEIDADE</span>
+                <strong id="kpi-weighted-mwh">—</strong>
+                <small id="kpi-weighted-sub">Pico simultâneo: —</small>
+              </article>
+            </div>
           </section>
-          <section class="availability-charts" aria-label="Gráficos de horas de paradas programadas" aria-busy="true">
-            <article class="planning-panel availability-chart-panel" aria-labelledby="availability-bars-title">
-              <div class="planning-panel-header"><div><span>HORAS DE PARADAS PROGRAMADAS</span><h2 id="availability-bars-title">Horas por UHE e mês</h2></div></div>
-              <div id="availability-bars" class="availability-chart" role="img" aria-label="Carregando gráfico de barras"></div>
+
+          <!-- ROW 1: Evolução Mensal Integrada + Cascata -->
+          <section class="availability-charts" aria-label="Evolução mensal e cascata de indisponibilidade" aria-busy="true">
+            <article class="planning-panel availability-chart-panel" aria-labelledby="ap-monthly-title">
+              <div class="planning-panel-header">
+                <div>
+                  <span>EVOLUÇÃO INTEGRADA · PROGRAMADAS × FORÇADAS × EXPURGOS</span>
+                  <h2 id="ap-monthly-title">Indisponibilidade mensal por natureza</h2>
+                </div>
+                <div class="ap-segmented" id="ap-monthly-mode" role="group" aria-label="Unidade do gráfico mensal">
+                  <button type="button" class="ap-seg is-active" data-mode="hours" aria-pressed="true">Horas (h)</button>
+                  <button type="button" class="ap-seg" data-mode="mwh" aria-pressed="false">MW·h</button>
+                </div>
+              </div>
+              <div id="ap-monthly-chart" class="availability-chart" role="img" aria-label="Carregando evolução mensal"></div>
             </article>
+
             <article class="planning-panel availability-chart-panel" aria-labelledby="availability-waterfall-title">
-              <div class="planning-panel-header"><div><span>COMPOSIÇÃO DO TOTAL · CASCATA</span><h2 id="availability-waterfall-title">Composição mensal do ano</h2></div><strong id="availability-charts-total" class="availability-charts-total"></strong></div>
+              <div class="planning-panel-header">
+                <div>
+                  <span>COMPOSIÇÃO DO TOTAL LÍQUIDO · CASCATA</span>
+                  <h2 id="availability-waterfall-title">Composição mensal</h2>
+                </div>
+                <div class="ap-panel-tools">
+                  <div class="ap-segmented" id="ap-waterfall-mode" role="group" aria-label="Agrupamento da cascata">
+                    <button type="button" class="ap-seg is-active" data-mode="month" aria-pressed="true">Mês</button>
+                    <button type="button" class="ap-seg" data-mode="nature" aria-pressed="false">Natureza</button>
+                    <button type="button" class="ap-seg" data-mode="plant" aria-pressed="false">Usina</button>
+                  </div>
+                  <strong id="availability-charts-total" class="availability-charts-total"></strong>
+                </div>
+              </div>
               <div id="availability-waterfall" class="availability-chart" role="img" aria-label="Carregando gráfico de cascata"></div>
             </article>
           </section>
-          <section class="availability-charts availability-ons-charts" aria-label="Análise regulatória ONS por tipo e por usina" aria-busy="true">
-            <article class="planning-panel availability-chart-panel" aria-labelledby="availability-by-type-title">
-              <div class="planning-panel-header"><div><span>REGULAÇÃO ONS · RO-AO.BR.04 REV. 47</span><h2 id="availability-by-type-title">Horas programadas por mês e tipo</h2></div></div>
-              <div id="availability-by-type" class="availability-chart" role="img" aria-label="Carregando gráfico por mês e tipo"></div>
-            </article>
+
+          <!-- ROW 2: Comparativo por Usina/UG + Emergência/Urgência -->
+          <section class="availability-charts availability-ons-charts" aria-label="Impacto por usina e indicador de emergência e urgência" aria-busy="true">
             <article class="planning-panel availability-chart-panel" aria-labelledby="availability-by-plant-title">
-              <div class="planning-panel-header"><div><span>IMPACTO REGULATÓRIO POR USINA</span><h2 id="availability-by-plant-title">HDP líquido vs Expurgo ONS</h2></div></div>
+              <div class="planning-panel-header">
+                <div>
+                  <span>IMPACTO REGULATÓRIO · PROGRAMADAS × FORÇADAS × EXPURGO</span>
+                  <h2 id="availability-by-plant-title">Indisponibilidade por usina</h2>
+                </div>
+                <div class="ap-segmented" id="ap-plant-mode" role="group" aria-label="Métrica por usina">
+                  <button type="button" class="ap-seg is-active" data-mode="hours" aria-pressed="true">Horas (h)</button>
+                  <button type="button" class="ap-seg" data-mode="mwh" aria-pressed="false">MW·h</button>
+                  <button type="button" class="ap-seg" data-mode="pct" aria-pressed="false">% Indisp.</button>
+                </div>
+              </div>
               <div id="availability-by-plant" class="availability-chart" role="img" aria-label="Carregando gráfico por usina"></div>
             </article>
+
+            <article class="planning-panel availability-chart-panel" aria-labelledby="ap-emurg-chart-title">
+              <div class="planning-panel-header">
+                <div>
+                  <span>DESLIGAMENTOS EMERGÊNCIA + URGÊNCIA / TOTAL</span>
+                  <h2 id="ap-emurg-chart-title">Evolução de Emergência &amp; Urgência (%)</h2>
+                </div>
+                <div class="ap-segmented" id="ap-emurg-mode" role="group" aria-label="Visão de Emergência e Urgência">
+                  <button type="button" class="ap-seg is-active" data-mode="monthly" aria-pressed="true">Mensal</button>
+                  <button type="button" class="ap-seg" data-mode="plant" aria-pressed="false">Por Usina</button>
+                </div>
+              </div>
+              <div id="ap-emurg-chart" class="availability-chart" role="img" aria-label="Carregando gráfico de emergência e urgência"></div>
+            </article>
           </section>
-          <section class="planning-panel" aria-labelledby="availability-title">
-            <div class="planning-panel-header"><div><span>DISPONIBILIDADE ANUAL</span><h2 id="availability-title">Consolidado por UHE</h2></div><span id="availability-count" aria-live="polite"></span></div>
-            <p class="availability-note">Selecione uma UHE e marque Listar por UG para consultar suas unidades. Valores mensais e indisponibilidade em horas; disponibilidade em %.</p>
+
+          <!-- ROW 3: Aderência ao Planejado + Perfil por Estado / Simultaneidade -->
+          <section class="availability-charts ap-extra-charts" aria-label="Aderência do cronograma, estados SAGER e simultaneidade" aria-busy="true">
+            <article class="planning-panel availability-chart-panel" aria-labelledby="ap-adherence-title">
+              <div class="planning-panel-header">
+                <div>
+                  <span>ADERÊNCIA AO CRONOGRAMA · BASELINE INICIAL (IDX 1) VS. EXECUTADO</span>
+                  <h2 id="ap-adherence-title">Dias planejados vs. executados por tipo</h2>
+                </div>
+                <div class="ap-segmented" id="ap-adherence-mode" role="group" aria-label="Agrupamento da aderência">
+                  <button type="button" class="ap-seg is-active" data-mode="type" aria-pressed="true">Por Tipo</button>
+                  <button type="button" class="ap-seg" data-mode="plant" aria-pressed="false">Por Usina</button>
+                </div>
+              </div>
+              <div id="ap-adherence-chart" class="availability-chart" role="img" aria-label="Carregando gráfico de aderência"></div>
+            </article>
+
+            <article class="planning-panel availability-chart-panel" aria-labelledby="ap-profile-title">
+              <div class="planning-panel-header">
+                <div>
+                  <span>DIAGNÓSTICO DE PARADAS · DURAÇÃO &amp; SOBREPOSIÇÃO</span>
+                  <h2 id="ap-profile-title">Distribuição por estado SAGER</h2>
+                </div>
+                <div class="ap-segmented" id="ap-profile-mode" role="group" aria-label="Visão de perfil e simultaneidade">
+                  <button type="button" class="ap-seg is-active" data-mode="state" aria-pressed="true">Por Estado</button>
+                  <button type="button" class="ap-seg" data-mode="simultaneity" aria-pressed="false">Simultaneidade</button>
+                </div>
+              </div>
+              <div id="ap-profile-chart" class="availability-chart" role="img" aria-label="Carregando perfil de paradas"></div>
+            </article>
+          </section>
+
+          <!-- MATRIZ MENSAL DE DISPONIBILIDADE -->
+          <section class="planning-panel ap-matrix-panel" aria-labelledby="availability-title">
+            <div class="planning-panel-header">
+              <div>
+                <span>MATRIZ DE DISPONIBILIDADE · CLIQUE NA LINHA PARA VER PROGRAMAÇÕES</span>
+                <h2 id="availability-title">Consolidado por UHE</h2>
+              </div>
+              <div class="ap-panel-tools">
+                <div class="ap-segmented" id="ap-matrix-layer" role="group" aria-label="Camada da matriz de indisponibilidade">
+                  <button type="button" class="ap-seg is-active" data-layer="total" aria-pressed="true">Total</button>
+                  <button type="button" class="ap-seg" data-layer="scheduled" aria-pressed="false">Programadas</button>
+                  <button type="button" class="ap-seg" data-layer="forced" aria-pressed="false">Forçadas</button>
+                </div>
+                <span id="availability-count" class="ap-count-pill" aria-live="polite"></span>
+              </div>
+            </div>
+            <p class="availability-note">Valores mensais e indisponibilidade em horas líquidas; disponibilidade em %. Selecione uma única UHE ou UG no filtro superior para detalhar por unidade.</p>
             <p id="availability-status" role="status" aria-live="polite">Carregando dados...</p>
             <div class="availability-table-wrap"><table class="availability-data-table availability-table"><thead id="availability-head"></thead><tbody id="availability-body"></tbody></table></div>
           </section>
+
+          <!-- CATÁLOGO UNIFICADO DE PARADAS (SAGER/FORÇADAS + PROGRAMADAS DO PLANO) -->
           <section class="planning-panel availability-catalog-panel" id="availability-catalog-panel" aria-labelledby="availability-catalog-title">
             <div class="planning-panel-header">
               <div>
-                <span>BASE ONS RO-AO.BR.04 · PROJEÇÃO FID</span>
-                <h2 id="availability-catalog-title">Catálogo de Intervenções Programadas</h2>
+                <span>DETALHAMENTO DE EVENTOS · SAGER &amp; CRONOGRAMA ONS</span>
+                <h2 id="availability-catalog-title">Catálogo Unificado de Paradas</h2>
                 <p id="availability-catalog-count" class="availability-note"></p>
               </div>
               <div class="availability-catalog-filters">
-                <select id="catalog-filter-type" aria-label="Filtrar por tipo"><option value="">Todos os tipos</option></select>
-                <select id="catalog-filter-cls" aria-label="Filtrar por classificador ONS"><option value="">Todos classificadores</option></select>
-                <select id="catalog-filter-status" aria-label="Filtrar por situação">
-                  <option value="plano">Ativas no Plano (c/ Expurgos)</option>
-                  <option value="ativas">Somente c/ HDP &gt; 0</option>
-                  <option value="expurgadas">Com Expurgo ONS</option>
-                  <option value="todas">Todas</option>
-                </select>
-                <input id="catalog-search" type="search" placeholder="Buscar usina, UG, descrição..." />
+                <div class="ap-segmented" id="ap-catalog-tab" role="group" aria-label="Tipo de catálogo">
+                  <button type="button" class="ap-seg is-active" data-tab="forced" aria-pressed="true">SAGER / Desligamentos</button>
+                  <button type="button" class="ap-seg" data-tab="scheduled" aria-pressed="false">Cronograma Programado</button>
+                </div>
+                <select id="catalog-filter-sub" aria-label="Filtrar subtipo do catálogo"><option value="">Todos</option></select>
+                <select id="catalog-filter-cls" aria-label="Filtrar por origem ou classificador"><option value="">Todas origens/classif.</option></select>
+                <input id="catalog-search" type="search" placeholder="Filtrar na tabela..." />
               </div>
             </div>
             <div class="availability-table-wrap availability-catalog-scroll">
               <table class="availability-data-table availability-catalog-table">
-                <thead>
-                  <tr>
-                    <th>Usina</th><th>UG</th><th>Tipo</th><th>Classif.</th><th>Estágio</th>
-                    <th>Início</th><th>Término</th><th>Dias</th><th>Ret. Diário</th>
-                    <th>Bruto (h)</th><th>Expurgo (h)</th><th>HDP Líq. (h)</th><th>Destino ONS</th><th>Descrição</th>
-                  </tr>
-                </thead>
+                <thead id="availability-catalog-head"></thead>
                 <tbody id="availability-catalog-body"></tbody>
               </table>
             </div>
           </section>
+
+          <!-- AUDITORIA DE FRANQUIAS ONS -->
           <details class="planning-panel availability-franchise-panel" id="availability-franchise-panel">
             <summary class="planning-panel-header availability-franchise-summary">
               <div><span>AUDITORIA REGULATÓRIA ONS (SAGER + PLANEJAMENTO)</span><h2>Controle de Franquias GIM (8.760 h/UG), GMT (360 h × UGs) e Expurgo GIS</h2></div>
@@ -145,10 +306,12 @@
             </div>
           </details>
         </section>
+
+        <!-- TELA DE DRILL-DOWN DE PROGRAMAÇÕES -->
         <section class="planning-page" id="availability-schedules-page" hidden aria-labelledby="availability-schedules-title">
           <section class="planning-panel">
             <div class="planning-panel-header">
-              <div><span>PARADAS PROGRAMADAS</span><h1 id="availability-schedules-title" tabindex="-1">Programações</h1></div>
+              <div><span>ANÁLISE DE PARADAS · DETALHAMENTO</span><h1 id="availability-schedules-title" tabindex="-1">Programações</h1></div>
               <button id="availability-schedules-back" type="button" class="availability-back">← Voltar</button>
             </div>
             <p id="availability-schedules-status" role="status" aria-live="polite"></p>

@@ -17,10 +17,10 @@ export function canAccess(application, permission = 'VISUALIZAR', plantId = null
     (row.application !== 'ENGENHARIA' || row.module !== 'LAKEHOUSE' || currentUser.access.lakehouseOwner));
 }
 const NAV_APPLICATIONS = [
-  ['a[href^="/planning.html"],a[href^="/availability.html"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
+  ['a[href^="/planning.html"],a[href^="/maintenance-indicators.html"],a[href^="/maintenance-backlog.html"],a[href^="/availability.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
   ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],a[href^="/fid-stochastic.html"],a[href^="/fid-calendar-optimizer.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
   ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
-  ['a[href^="/forced-outages.html"]', 'FORCED_OUTAGES', null, 'VISUALIZAR'],
+  ['a[href^="/failure-analysis.html"],[data-access-application="ENGENHARIA"][data-access-module="ANALISE_FALHAS"]', 'ENGENHARIA', 'ANALISE_FALHAS', 'VISUALIZAR', 'FORCED_OUTAGES'],
   ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]', 'KPIS', null, 'VISUALIZAR'],
   ['a[href^="/risks.html"]', 'CONTROLE_RISCOS', null, 'VISUALIZAR'],
   ['a[title="Rotas MDM"],a[data-access-application="ROTEWEB"]', 'ROTEWEB', null, 'VISUALIZAR'],
@@ -30,6 +30,10 @@ const NAV_APPLICATIONS = [
   ['a[href^="/lakehouse-data.html"],a[href^="/lakehouse-api.html"],[data-access-application="ENGENHARIA"][data-access-permission="LAKEHOUSE_DADOS"]', 'ENGENHARIA', 'LAKEHOUSE', 'LAKEHOUSE_DADOS']
 ];
 function syncNavSectionsVisibility() {
+  document.querySelectorAll('.sim-nav-group[data-nav-group-auto-hide]').forEach((group) => {
+    const links = group.querySelectorAll('.sim-submenu-link');
+    group.hidden = [...links].every((link) => link.hidden);
+  });
   document.querySelectorAll('.nav-section').forEach((section) => {
     const items = section.querySelectorAll('.nav-item');
     section.hidden = [...items].every((item) => item.hidden || item.closest('.sim-nav-group[hidden]'));
@@ -37,13 +41,18 @@ function syncNavSectionsVisibility() {
 }
 
 export function applyAccessVisibility() {
-  NAV_APPLICATIONS.forEach(([selector, application, moduleCode, permission = 'VISUALIZAR']) => {
+  NAV_APPLICATIONS.forEach(([selector, application, moduleCode, permission = 'VISUALIZAR', fallbackApplication]) => {
+    const visible = canAccess(application, permission, null, moduleCode) ||
+      (fallbackApplication && canAccess(fallbackApplication, permission));
     document.querySelectorAll(selector).forEach(element => {
-      element.hidden = !canAccess(application, permission, null, moduleCode);
+      element.hidden = !visible;
     });
   });
   document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element => {
     element.hidden = !currentUser?.admin;
+  });
+  document.querySelectorAll('[data-owner-only]').forEach(element => {
+    element.hidden = !Boolean(currentUser?.access?.lakehouseOwner);
   });
   syncNavSectionsVisibility();
 }
@@ -101,7 +110,7 @@ async function updateUserPhoto(user) {
 /** Consulta a sessão HttpOnly e atualiza os elementos de usuário presentes na tela. */
 export async function initializeAuthenticatedPage(user = null) {
   NAV_APPLICATIONS.forEach(([selector]) => document.querySelectorAll(selector).forEach(element => { element.hidden = true; }));
-  document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only]').forEach(element => { element.hidden = true; });
+  document.querySelectorAll('#system-settings-button,a[href^="/settings.html"],[data-admin-only],[data-owner-only]').forEach(element => { element.hidden = true; });
   syncNavSectionsVisibility();
   bindGlobalModalEnterConfirm();
   if (!user) {

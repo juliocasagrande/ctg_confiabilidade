@@ -28,6 +28,7 @@ const {
   URL_REFERENCIA_MME
 } = require('./onsCatalog');
 const { syncOnsDataToSqlServer } = require('../repositories/onsSyncRepository');
+const { syncMarketData } = require('./marketDataService');
 
 const ONS_BASE_URL = 'https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/';
 const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', '..', 'data', 'ons');
@@ -1190,6 +1191,11 @@ function startAutoUpdate(intervalHoursOverride = undefined) {
       });
     } catch {
       // Ignora se já houver execução em andamento.
+    }
+    if (typeof syncMarketData === 'function') {
+      void syncMarketData({ monthsBack: 24 }).catch((error) => {
+        console.error('Aviso na sincronização automática ONS/CCEE:', error.message);
+      });
     }
   };
 

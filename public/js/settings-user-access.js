@@ -143,7 +143,9 @@ export async function openUserAccess(employeeId) {
           ? "O Lakehouse é restrito à conta de Júlio Lima Casagrande."
           : currentApp?.code === "ENGENHARIA" && currentModule?.code === "FATOR_UTILIZACAO_UGS"
             ? "Padrão ativo para todos os usuários em todas as UHEs: Supervisão (somente visualização). A opção Configuração (ajuste manual de horas) é delegada manualmente abaixo."
-            : "";
+            : currentApp?.code === "ENGENHARIA" && currentModule?.code === "ANALISE_FALHAS"
+              ? "Acesso por delegação manual. Atribua Visualização, Editor ou Administrador abaixo."
+              : "";
     dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">USUÁRIO E ACESSOS</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div>
       <button type="button" class="secondary-button" data-access-close>Fechar</button></header>
       <form class="user-account-form" aria-label="Conta de usuário">

@@ -13,7 +13,7 @@ const LAKEHOUSE_PROXY_PREFIX = '/lakehouse-api';
 
 const { executiveCache, catalogCache, clearFidCaches } = require('./backend/services/readCache');
 const SERIALIZED_PAYLOAD_CACHE = new WeakMap();
-const FID_INVALIDATING_ROUTE_PATTERN = /^\/api\/(?:planning|forced-outages|fid-simulator\/commit-planning|mpp-scheduler\/apply-planning|settings\/(?:uhes|ons-sync))/;
+const FID_INVALIDATING_ROUTE_PATTERN = /^\/api\/(?:planning|forced-outages|failure-analysis\/(?:current-year\/)?event\/|fid-simulator\/commit-planning|mpp-scheduler\/apply-planning|settings\/(?:uhes|ons-sync))/;
 
 const PORT = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
 const HOST = String(process.env.HOST || '0.0.0.0');
@@ -482,6 +482,11 @@ async function handleRequest(request, response) {
   }
 
   const lowerPathname = url.pathname.toLowerCase();
+  if (lowerPathname === '/forced-outages.html') {
+    response.writeHead(302, { Location: '/failure-analysis.html?view=current-year#events-title', 'Cache-Control': 'no-store' });
+    response.end();
+    return;
+  }
   if (LAKEHOUSE_SPA_PAGES.has(lowerPathname) || lowerPathname.startsWith('/lakehouse/')) {
     response.setHeader('Content-Security-Policy', LAKEHOUSE_CSP_POLICY);
   }

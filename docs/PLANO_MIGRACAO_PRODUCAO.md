@@ -203,7 +203,7 @@ Execute os testes abaixo antes de liberar o acesso geral:
 - [ ] **Forecast & Projeção ID Ref 2028:** abrir `/forecast.html` e `/id-ref-projection.html`, confirmar valores ponderados ONS/MME 2026 e tabela das 5 faixas do SIN.
 - [ ] **Planejamento & Agendador Automático de MPP:** abrir `/planning.html`, confirmar Gantt/tabela, abrir o modal de cálculo automático de MPP (pré-visualização).
 - [ ] **Paradas Programadas & Simulador FID:** abrir `/availability.html` (incluindo análise regulatória e franquias GIM/GMT/GIS) e `/fid-simulator.html` (simular cenário, testar exportação/importação XLSX e salvamento de cenário de teste — excluir o cenário de teste após validar).
-- [ ] **Paradas Forçadas & Controle de Riscos:** abrir `/forced-outages.html` e `/risks.html`, validar filtros e listagens.
+- [ ] Abrir `/failure-analysis.html?view=current-year` e `/risks.html` e validar filtros e listagens.
 - [ ] **Configurações (ADMIN):** abrir `/settings.html`, conferir abas de **Parâmetros MPP**, **Sincronização ONS** (verificar resumo SQL `2014-10` a `2026-10` em `PERF_ONS_PARAMETROS` com `9.662` linhas totais = `4.086` pré-2020 + `5.576` de 2020–2026), **Perfis RBAC** (verificar `SALVAR_CENARIO`, `GRAVAR_PRODUCAO`, `SIMULADOR`, `PUBLICADOR_FID`) e **Usuários**.
 - [ ] **PWA:** verificar `/manifest.webmanifest` (`200 OK`) e registro ativo do Service Worker `/sw.js` em DevTools → Application.
 - [ ] **Consulta de integridade RBAC (opcional):** `node scripts/checkAuthorizationRead.js` (somente leitura).

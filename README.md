@@ -37,7 +37,7 @@ funcionário ativo. Consulte `docs/AUTENTICACAO_SSO.md` para registrar
 - `/UG.html`: visão de confiabilidade das unidades geradoras.
 - `/planning.html`: planejamento de manutenções em Gantt e tabela.
 - `/availability.html`: disponibilidade anual, acessível pelo botão Disponibilidade do menu lateral.
-- `/forced-outages.html`: paradas forçadas do ano atual, com filtros por complexo, UHE e UG.
+- `/failure-analysis.html` reúne o histórico de falhas e a consulta das paradas forçadas do ano atual.
 
 Para desenvolvimento com reinício automático:
 
@@ -132,11 +132,11 @@ Os dados da área em `dbo.ENG_AREAS` e as relações em `dbo.ENG_AREA_UHE`
 Consulte [o contrato da API](docs/API.md#configuração-de-áreas-e-vínculos-com-uhes)
 e [as funções do cadastro](docs/FUNCOES.md#cadastro-de-áreas-e-vínculos-com-uhes).
 
-A lista de Paradas Forçadas oferece filtros independentes **Validado** e **Contabilizado CTG**, com opções Todos, Sim e Não. Eles podem ser combinados entre si e com complexo, UHE e UG, e permanecem selecionados após editar um evento.
+A visualização **Paradas forçadas do ano**, na tabela de **Análise de Falhas**, oferece filtros por complexo, UHE, UG, estado e tipo de defeito. Os filtros **Validado** e **Contabilizado CTG** têm opções Todos, Sim e Não. Os filtros permanecem selecionados após editar um evento.
 
 Na lista de Paradas Forçadas, o botão **Editar** abre o formulário de análise em `PERF_DESLIG_FORCADO`. Início, fim e número ONS são somente leitura; ao salvar, o servidor copia as datas do evento e vincula `SAGER_ID` ao seu `ID`. O formulário permite alterar contabilização CTG, estado da análise, causa raiz, sistema, equipamento, modo de falha, CHT de falha, ocorrência, fator contribuinte e referências ROP. Eventos ainda sem análise recebem um novo registro ao salvar.
 
-Em `forced-outages.html`, o botão **Paradas Forçadas** abre a listagem de eventos `DEM` e `DAU` do ano atual, consultados por `GET /api/forced-outages`. Os filtros de complexo, UHE e UG são encadeados. A tabela apresenta complexo, UHE, UG, início, término, origem, condição, estado, contabilização CTG, validação e comentários, sem IDs. A consulta agrupa sequencias DEM/DAU e calcula o termino no proximo LIG da UG; sem LIG posterior, usa o primeiro dia do mes seguinte.
+`GET /api/failure-analysis/current-year` retorna as paradas `DEM`, `DAU` e `DUR` do ano, agrupadas em sequências consecutivas. O término corresponde ao próximo `LIG` ou `DCO` da UG ou, na ausência desses estados, ao primeiro dia do mês seguinte. O CSV inclui todos os registros selecionados pelos filtros. O endereço `/forced-outages.html` redireciona para a visualização anual.
 
 - Layout escuro fiel à composição da referência, com sidebar recolhível em telas pequenas.
 - Tema claro baseado na paleta institucional, com preferência persistida e gráficos sincronizados.

@@ -69,3 +69,15 @@ export function fetchUgDashboard(filters = {}) {
   const suffix = query.size ? `?${query}` : '';
   return getJson(`/api/ug-dashboard${suffix}`);
 }
+
+/** Retorna os indicadores de manutenção (MPPs, SAP e backlog). */
+export function fetchMaintenanceIndicators(filters = {}) {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([name, value]) => {
+    for (const option of Array.isArray(value) ? value : [value]) {
+      if (option !== null && option !== undefined && option !== '') query.append(name, option);
+    }
+  });
+  const suffix = query.size ? `?${query}` : '';
+  return getJson(`/api/maintenance-indicators${suffix}`);
+}

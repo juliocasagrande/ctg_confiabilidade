@@ -7,8 +7,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="CTG Confiabilidade" />
-    <title>Painel Executivo — CTG Brasil</title>
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Portal da Confiabilidade — CTG Brasil</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
@@ -19,14 +19,14 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
-    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261216-fid-time" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=1"></script>
-    <script type="module" src="/js/index.js?v=20261211-rate-references-3"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261216-nav"></script>
+    <script type="module" src="/js/index.js?v=20261216-fid-time-mode"></script>
   </head>
   <body class="executive-body">
     <div class="app-shell">
@@ -43,17 +43,9 @@
             <i data-local-icon="menu"></i>
           </button>
           <div class="executive-title">
-            <h1 id="executive-title">Painel Executivo</h1>
-            <p id="executive-subtitle">Visão Geral da Operação</p>
+            <h1 id="executive-title">Portal da Confiabilidade</h1>
+            <p id="executive-subtitle">Visão Geral - CTG Brasil</p>
           </div>
-          <div class="executive-filters">
-            <label
-              >Complexo<select id="complex-filter" class="filter-select complex-select" aria-label="Filtrar usinas por complexo">
-                <option value="">Todos</option>
-              </select></label
-            >
-          </div>
-
         </header>
 
         <section class="executive-page">
@@ -61,8 +53,18 @@
 
           <div class="executive-charts-grid">
             <article class="panel ranking-panel">
-              <h2 id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) - DEZ</h2>
+              <header class="executive-panel-header panel-header-with-action">
+                <h2>
+                  <span id="availability-projection-title">PROJEÇÃO DA DISPONIBILIDADE (%) - DEZ</span>
+                  <span id="id-gauges-title" hidden>SITUAÇÃO DO ID (%) — CTG BRASIL E USINAS</span>
+                </h2>
+                <div class="exec-segmented" id="availability-projection-toggle" role="group" aria-label="Barras / Velocímetro">
+                  <button type="button" class="exec-seg is-active" data-projection-mode="bars" aria-pressed="true" aria-controls="ranking-list">Barras</button>
+                  <button type="button" class="exec-seg" data-projection-mode="gauges" aria-pressed="false" aria-controls="id-gauges-body">Velocímetro</button>
+                </div>
+              </header>
               <div class="ranking-list" id="ranking-list"></div>
+              <div class="id-gauges-body" id="id-gauges-body" hidden></div>
             </article>
 
             <article class="panel executive-chart-panel outage-chart-panel" id="outages">
@@ -124,95 +126,44 @@
               ></div>
             </article>
 
-            <article class="panel id-gauges-panel" id="id-gauges">
-              <h2 id="id-gauges-title">SITUAÇÃO DO ID (%) — CTG BRASIL E USINAS</h2>
-              <div class="id-gauges-body" id="id-gauges-body"></div>
-            </article>
-          </div>
-
-          <div class="executive-bottom-row" id="performance">
-            <article class="panel fleet-panel">
-              <h2 class="panel-header-with-action">
-                <span>DESEMPENHO POR USINA</span>
-                <button
-                  type="button"
-                  class="panel-expand-btn"
-                  data-expand-table="fleet"
-                  title="Expandir tabela"
-                  aria-label="Expandir tabela Desempenho por Usina"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 3 21 3 21 9"></polyline>
-                    <polyline points="9 21 3 21 3 15"></polyline>
-                    <line x1="21" y1="3" x2="14" y2="10"></line>
-                    <line x1="3" y1="21" x2="10" y2="14"></line>
-                  </svg>
-                </button>
-              </h2>
-              <div class="executive-table-wrap">
-                <table class="executive-table">
-                  <thead>
-                    <tr>
-                      <th rowspan = "2">Usina</th>
-                      <th rowspan = "2">Tipo</th>
-                      <th rowspan = "2">Potência<br />Instalada (MW)</th>
-                      <th rowspan = "2">Disp. (%)</th>
-                      <th colspan = "2">PARADAS FORÇADAS</th>
-                      <th rowspan = "2">MTBF (h)</th>
-                      <th rowspan = "2">MTTR (h)</th>
-                      <th colspan = "2">Manutenções</th>
-                      <th rowspan = "2">Última Modernização</th>
-                    </tr>
-                    <tr class="subhead">
-                      <th>Nº Ocorrências</th>
-                      <th>Horas</th>
-                      <th>Programadas</th>
-                      <th>Executadas</th>
-                    </tr>
-                  </thead>
-                  <tbody id="fleet-body"></tbody>
-                </table>
-              </div>
-            </article>
-
-            <article class="panel summary-panel">
-              <h2 id="summary-title" class="panel-header-with-action">
-                <span>RESUMO DO PERÍODO <small id="summary-period"></small></span>
-                <button
-                  type="button"
-                  class="panel-expand-btn"
-                  data-expand-table="summary"
-                  title="Expandir tabela"
-                  aria-label="Expandir tabela Resumo do Período"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 3 21 3 21 9"></polyline>
-                    <polyline points="9 21 3 21 3 15"></polyline>
-                    <line x1="21" y1="3" x2="14" y2="10"></line>
-                    <line x1="3" y1="21" x2="10" y2="14"></line>
-                  </svg>
-                </button>
-              </h2>
-              <div class="summary-table" id="summary-table"></div>
+            <article class="panel executive-chart-panel fid-time-panel" id="fid-time">
+              <header class="executive-panel-header panel-header-with-action">
+                <h2 id="fid-time-title">Tempo para FID = 1</h2>
+                <div class="panel-header-controls fid-time-controls">
+                  <select class="exec-header-select fid-time-plant" id="fid-time-plant" aria-label="Usina" disabled>
+                    <option value="">Usina</option>
+                  </select>
+                  <label class="fid-time-year" data-fid-time-annual>
+                    <span aria-hidden="true">De</span>
+                    <select class="exec-header-select" id="fid-time-start" aria-label="Ano de início" disabled>
+                      <option value="">—</option>
+                    </select>
+                  </label>
+                  <label class="fid-time-year" data-fid-time-annual>
+                    <span aria-hidden="true">Até</span>
+                    <select class="exec-header-select" id="fid-time-end" aria-label="Ano de término" disabled>
+                      <option value="">—</option>
+                    </select>
+                  </label>
+                  <label class="fid-time-year" id="fid-time-year-wrap" hidden>
+                    <span aria-hidden="true">Ano</span>
+                    <select class="exec-header-select" id="fid-time-year" aria-label="Ano da visão mensal" disabled>
+                      <option value="">—</option>
+                    </select>
+                  </label>
+                  <div class="exec-segmented" id="fid-time-mode-toggle" role="group" aria-label="Selecionar visão anual ou mensal">
+                    <button type="button" class="exec-seg is-active" data-fid-time-mode="annual" aria-pressed="true">Anual</button>
+                    <button type="button" class="exec-seg" data-fid-time-mode="monthly" aria-pressed="false">Mensal</button>
+                  </div>
+                </div>
+              </header>
+              <p class="projection-empty fid-time-status" id="fid-time-status" role="status">Carregando projeção…</p>
+              <div class="chart" id="fid-time-chart" role="img" aria-labelledby="fid-time-title" hidden></div>
             </article>
           </div>
         </section>
       </main>
     </div>
-    <dialog class="table-modal" id="table-expand-modal" aria-labelledby="table-modal-title">
-      <div class="table-modal-shell">
-        <header class="table-modal-header">
-          <h2 id="table-modal-title">Tabela</h2>
-          <button type="button" class="table-modal-close" id="table-modal-close" title="Fechar" aria-label="Fechar janela">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </header>
-        <div class="table-modal-body" id="table-modal-body"></div>
-      </div>
-    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

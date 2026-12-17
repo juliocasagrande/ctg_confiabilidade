@@ -1394,8 +1394,8 @@ function updateFooter() {
   const { applySimBtn, nameInput, saveBatchBtn } = footerControls;
   applySimBtn.disabled = !activePlantCount;
   applySimBtn.title = activePlantCount
-    ? 'Aplica as MPPs calculadas da usina ativa no Simulador FID para avaliar impacto e salvar cenário'
-    : 'Selecione a usina atualmente aberta no Simulador FID para aplicar ao cenário ativo';
+    ? 'Aplica as MPPs calculadas da usina ativa no Simulador ID para avaliar impacto e salvar cenário'
+    : 'Selecione a usina atualmente aberta no Simulador ID para aplicar ao cenário ativo';
   applySimBtn.textContent = `Aplicar ao Cenário Ativo (${activePlantCount})`;
 
   if (nameInput && saveBatchBtn) {
@@ -1577,7 +1577,7 @@ export async function openMppSchedulerModal(options = {}) {
 
   dlg.querySelector('#mpp-dialog-eyebrow').textContent = modalState.context === 'planning'
     ? 'PLANEJAMENTO OFICIAL · RECÁLCULO AUTOMÁTICO'
-    : 'SIMULADOR FID · RECÁLCULO AUTOMÁTICO DE MPPS';
+    : 'SIMULADOR ID · RECÁLCULO AUTOMÁTICO DE MPPS';
   dlg.querySelector('#mpp-override-factor').value = '';
   setFeedback('Carregando usinas, UGs e últimas manutenções...');
 

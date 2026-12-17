@@ -5,7 +5,7 @@ import { loadRbacSettings } from './settings-rbac.js';
 import { loadOnsSyncSettings, stopOnsSyncPolling } from './settings-ons-sync.js?v=20261204-9';
 import { loadMppSettings } from './settings-mpp.js?v=20261204-9';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
 
 const validViews = ['uhes', 'funcionarios', 'areas', 'empresas', 'ativos', 'perfis', 'grupos', 'ons-sync', 'mpp-config'];

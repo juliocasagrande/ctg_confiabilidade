@@ -17,7 +17,7 @@
 - `parseId(value)`: valida IDs opcionais como inteiros positivos até 2147483647; inválidos geram HTTP 400.
 - `listForcedOutages(filters = {})`: recebe `complex`, `plant`, `unit`, `state`, `validated` e `countedCTG`; consulta eventos DEM/DAU/DUR do ano atual em `America/Sao_Paulo`. O filtro `state` aceita DEM, DAU ou DUR e considera o estado inicial da sequência agrupada; vazio inclui todos. Calcula o término pelo próximo LIG/DCO antes dos filtros e retorna registros e catálogos dependentes. A tabela temporária é removida após a consulta.
 
-`dashboardController.js` expõe `GET /api/forced-outages`; `server.js` exige sessão para `/forced-outages.html`.
+`dashboardController.js` expõe `GET /api/failure-analysis/current-year`. `GET /api/forced-outages` continua disponível para consumidores da API original.
 
 ### Disponibilidade — `backend/repositories/availabilityRepository.js`
 
@@ -57,18 +57,19 @@ Atalho sem parâmetros para obter o payload completo de `/api/dashboard`.
 
 ## Interface
 
-### Paradas Forçadas — `public/js/forced-outages.js`
+### Paradas forçadas do ano em Análise de Falhas
 
-- `openEdit(event)`: abre o diálogo pelo botão Editar, carrega catálogos e campos, mantendo início, fim e número ONS somente leitura. À direita do Número ONS, apresenta Tipo de defeito (`TIPO_DEFEITO`), preenchido com a classificação salva ou Não informado. Bloqueia salvar durante o carregamento.
-- `saveEdit(event)`: envia somente campos editáveis via PUT, apresenta erros no diálogo e recarrega a listagem após salvar.
+O diálogo de `public/js/failure-analysis.js` carrega o evento e os catálogos quando um usuário com permissão de edição clica na linha ou no botão **Editar**. Início, fim e número ONS são somente leitura. Ao salvar, envia os campos editáveis e recarrega os dados com os filtros atuais.
+
+O módulo `public/js/failure-analysis-outages.js` controla a visualização anual da tabela.
 
 - `setOptions(select, items, allLabel)`: atualiza catálogos preservando seleções válidas; identifica as UGs com o nome da UHE.
 - `formatDate(value)`: apresenta datas em pt-BR usando UTC para preservar o horário SQL serializado, sem deslocamento pelo fuso do navegador.
 - `formatIndicator(value, decimals)`: formata indicadores em pt-BR, com duas casas para indisponibilidade em horas e oito para impacto, sem conversão percentual; preserva zero e usa `—` para valores ausentes ou inválidos.
-- `render(data)`: usa `occurrence` em Comentários, omite origem e condição e inclui `unavailabilit` e `impactToAvailability`. Apresenta Causa Raiz (`rootCause`) e Equipamento (`equipment`) após Comentários. Exibe `ropNumber` antes das ações, como link HTTP/HTTPS de `ropLink` em nova aba quando disponível; sem link válido, mantém o número como texto. Omite IDs, usa `textContent` nos textos, converte contabilização e validação em Sim/Não e atualiza contagem e horário da carga.
+- `render(data)` apresenta os campos anuais com os componentes do Histórico de Falhas. Agrupa UHE com UG e ocorrência com ROP. Mantém o texto integral da ocorrência disponível na célula e abre o ROP em nova aba quando o link é HTTP/HTTPS.
 - `loadOutages()`: consulta a API com os filtros, incluindo `state` (Todos, DEM, DAU ou DUR), atualiza catálogos e tabela e ignora respostas antigas; informa erros e ausência de dados. A tabela omite a coluna Complexo, mantendo o filtro de complexo disponível.
-- `exportOutagesCsv()`: o botão Exportar, à direita de Contabilizado CTG, baixa `paradas-forcadas-{ano}.csv` com os registros exibidos e os filtros atuais, sem nova consulta e sem a coluna Ações. Fica desabilitado durante a carga ou quando não há registros. O arquivo usa UTF-8 com BOM, separador `;`, datas e indicadores como exibidos, com escape de aspas e textos multilinha.
-- `init()`: valida sessão e associa menu, atualização manual e filtros. Mudar complexo limpa UHE e UG; mudar UHE limpa UG.
+- `exportOutagesCsv()` baixa `paradas-forcadas-{ano}.csv` pela barra de ações. O arquivo usa os filtros atuais e mantém UHE, UG, comentários e ROP em colunas próprias. Usa UTF-8 com BOM, separador `;` e escape para aspas e textos multilinha.
+- `bindOutages()` associa atualização manual, exportação e filtros. Alterar o complexo limpa UHE e UG. Alterar a UHE limpa a UG.
 
 ### Disponibilidade — `public/js/availability.js`
 

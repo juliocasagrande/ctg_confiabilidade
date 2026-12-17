@@ -20,7 +20,8 @@ e acesso direto ao HTML.
 | Navegação / tela | Aplicação | Permissão para visualizar |
 | --- | --- | --- |
 | Planejamento, Paradas Programadas e Simulador FID | PLANEJAMENTO | VISUALIZAR (`EDITAR` altera planejamento/MPP; `SALVAR_CENARIO` salva cenários FID; `GRAVAR_PRODUCAO` grava eventos simulados em produção) |
-| Paradas Forçadas | FORCED_OUTAGES | VISUALIZAR |
+| Análise de Falhas | `ENGENHARIA/ANALISE_FALHAS` | `VISUALIZAR` |
+| Paradas forçadas do ano (em Análise de Falhas) | `ENGENHARIA/ANALISE_FALHAS` ou `FORCED_OUTAGES/GERAL` | `VISUALIZAR` por UHE e `EDITAR` no mesmo módulo e UHE para classificar |
 | Desempenho - Forecast e Projeção ID Ref | KPIS | VISUALIZAR |
 | Rotas Off-line | ROTEWEB | VISUALIZAR |
 | Preditiva | PREDITIVA | VISUALIZAR em ao menos um módulo |

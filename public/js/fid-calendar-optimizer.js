@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { initializeCalendarPicker, storeOptimizedCalendar } from './fid-calendar-handoff.mjs?v=20261211-1';
 import { buildOptimizedScenarioPayload } from './fid-calendar-scenario.mjs?v=20261211-3';
 import { normalizeScenario } from './fid-scenario-model.mjs';
@@ -479,7 +479,7 @@ async function init() {
     if (!window.echarts) throw new Error('Biblioteca de gráficos indisponível.');
     state.data = await getJson('/api/fid-simulator/stochastic-data', { dedupe: false });
     const plants = state.data.usinas;
-    if (!plants.length) throw new Error('Nenhuma usina com acesso ao Simulador FID.');
+    if (!plants.length) throw new Error('Nenhuma usina com acesso ao Simulador ID.');
     const labels = Array.from({ length: 12 }, (_, index) => months.format(Date.UTC(2026, index, 1)));
     field('cut').replaceChildren(...labels.map((label, i) => new Option(label, i + 1)));
     field('critical').replaceChildren(...labels.map((label, i) => checkbox(i + 1, label, i < 5)));

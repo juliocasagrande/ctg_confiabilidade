@@ -165,7 +165,8 @@ button {
   overflow: hidden;
 }
 
-.panel h2 {
+.panel h2,
+.executive-panel-header {
   height: 37px;
   display: flex;
   align-items: center;
@@ -238,7 +239,11 @@ button {
 
 .executive-main {
   min-width: 0;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   margin-left: var(--sidebar-width);
   background: radial-gradient(
     circle at 44% 0,
@@ -248,6 +253,7 @@ button {
   );
 }
 .executive-header {
+  flex: none;
   position: sticky;
   top: 0;
   z-index: 40;
@@ -393,16 +399,22 @@ button {
 }
 
 .executive-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: none;
   margin: 0;
-  padding: 8px 8px 16px;
+  padding: 8px;
 }
 .executive-page .panel {
   background: var(--color-surface-container-low);
   border-color: var(--color-outline-variant);
 }
-.executive-page .panel h2 {
+.executive-page .panel h2,
+.executive-page .executive-panel-header {
+  flex: none;
   height: 31px;
   padding: 0 11px;
   border-bottom-color: var(--color-outline-variant);
@@ -410,7 +422,8 @@ button {
 }
 
 .executive-kpis {
-  height: 152px;
+  flex: none;
+  height: clamp(128px, 16vh, 152px);
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
@@ -493,14 +506,20 @@ button {
 }
 
 .executive-charts-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 8px;
 }
 .executive-charts-grid > .panel {
   min-width: 0;
-  height: 345px;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 .outage-chart-panel {
   min-width: 0;
@@ -775,6 +794,8 @@ button {
 }
 
 .ranking-list {
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
   height: calc(100% - 31px);
 }
@@ -802,6 +823,8 @@ button {
   height: 100%;
 }
 .executive-chart-panel .chart {
+  flex: 1 1 auto;
+  min-height: 0;
   height: calc(100% - 31px);
 }
 .panel-header-with-action {
@@ -810,6 +833,17 @@ button {
 }
 .panel-header-with-action > span {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.executive-page .executive-panel-header > h2 {
+  flex: 1;
+  display: block;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -867,6 +901,30 @@ button {
 .exec-header-select[hidden] {
   display: none;
 }
+.fid-time-controls,
+.fid-time-year {
+  white-space: nowrap;
+}
+html[data-theme] .fid-time-plant {
+  max-inline-size: 148px;
+}
+.fid-time-year {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--color-on-surface-variant);
+  font: 600 11px/1 Inter, sans-serif;
+}
+.fid-time-panel .fid-time-status {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.fid-time-panel [hidden],
+.id-gauges-body[hidden] {
+  display: none;
+}
 .exec-segmented {
   display: inline-flex;
   align-items: center;
@@ -908,6 +966,8 @@ button {
 
 /* Card de Gauges — Situação do ID (%) */
 .id-gauges-body {
+  flex: 1 1 auto;
+  min-height: 0;
   height: calc(100% - 31px);
   display: grid;
   grid-template-columns: minmax(170px, 33%) minmax(0, 1fr);
@@ -1345,12 +1405,18 @@ button {
   .executive-filters {
     justify-self: end;
   }
-  .executive-charts-grid > .panel {
-    height: 330px;
-  }
 }
 
 @media (max-width: 1080px) {
+  .executive-main {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .executive-page {
+    flex: none;
+    padding: 8px 8px 16px;
+  }
   .complex-menu {
     position: static;
   }
@@ -1362,7 +1428,9 @@ button {
     height: 150px;
   }
   .executive-charts-grid {
+    flex: none;
     grid-template-columns: 1fr;
+    grid-template-rows: none;
   }
   .executive-charts-grid > .panel {
     height: 320px;
@@ -1430,6 +1498,28 @@ button {
   }
   .summary-table {
     display: block;
+  }
+}
+
+@media (max-width: 480px) {
+  .executive-page .fid-time-panel .executive-panel-header {
+    padding-inline: 7px;
+  }
+  .executive-page .fid-time-panel .executive-panel-header > h2 {
+    font-size: 13px;
+  }
+  .fid-time-panel .panel-header-with-action,
+  .fid-time-controls {
+    gap: 4px;
+  }
+  html[data-theme] .fid-time-plant {
+    max-inline-size: 66px;
+  }
+  .fid-time-controls .exec-header-select {
+    padding-inline: 2px;
+  }
+  .fid-time-year > span {
+    display: none;
   }
 }
 

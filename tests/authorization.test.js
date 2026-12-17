@@ -135,6 +135,10 @@ test('servidor protege paginas/Settings inclusive caminhos codificados, mantendo
     await handler({url,method:'GET',headers:{host:'localhost'}},response);return response;
   }
   assert.equal((await get('/index.html')).status,200);
+  const oldOutages = await get('/forced-outages.html');
+  assert.equal(oldOutages.status,302);
+  assert.equal(oldOutages.headers.Location,'/failure-analysis.html?view=current-year#events-title');
+  assert.equal((await get(oldOutages.headers.Location)).status,403);
   for(const pathname of ['/settings.html','/%73ettings.html','/%2fsettings.html','/settings.HTML','/planning.html','/risks.html','/api/settings/uhes'])assert.equal((await get(pathname)).status,403,pathname);
   for(const pathname of ['/%5csettings.html','/settings.html.','/settings.html%20','/settings.html::$DATA'])assert.equal((await get(pathname)).status,400,pathname);
   user={id:'1',admin:true};assert.equal((await get('/planning.html')).status,200);

@@ -26,28 +26,46 @@ const markup = `
 
   <div class="nav-section">
     <span class="nav-section-title">Disponibilidade &amp; FID</span>
-    <a hidden id="planning-link" class="nav-item" href="/planning.html" title="Cronograma de manutenção"
-      ><i data-local-icon="calendar-clock"></i
-      ><span>Planejamento</span></a
-    >
-    <a hidden class="nav-item" href="/availability.html" title="Paradas programadas"
-      ><i data-local-icon="clock-3"></i><span>Paradas Programadas</span></a
-    >
-    <a hidden class="nav-item" href="/forced-outages.html" title="Paradas forçadas"
-      ><i data-local-icon="clock-alert"></i
-      ><span>Paradas Forçadas</span></a
-    >
+    <div hidden class="sim-nav-group" data-access-application="PLANEJAMENTO">
+      <button class="nav-item nav-group-toggle sim-nav-parent" id="maintenance-menu-toggle" type="button" aria-expanded="false" aria-controls="maintenance-nav-submenu" title="Manutenção">
+        <i data-local-icon="wrench"></i><span>Manutenção</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
+      </button>
+      <div class="sim-submenu" id="maintenance-nav-submenu" hidden>
+        <a hidden id="planning-link" class="sim-submenu-link" href="/planning.html" title="Cronograma de Manutenção"
+          ><i data-local-icon="calendar-clock"></i><span>Cronograma</span></a
+        >
+        <a hidden class="sim-submenu-link" href="/maintenance-indicators.html" title="Indicadores de execução e desempenho de manutenção"
+          ><i data-local-icon="chart-no-axes-combined"></i><span>Indicadores</span></a
+        >
+        <a hidden class="sim-submenu-link" href="/maintenance-backlog.html" title="Gestão de backlog de manutenção"
+          ><i data-local-icon="folder-kanban"></i><span>Backlog</span></a
+        >
+      </div>
+    </div>
+    <div hidden class="sim-nav-group" data-nav-group-auto-hide>
+      <button class="nav-item nav-group-toggle sim-nav-parent" id="events-menu-toggle" type="button" aria-expanded="false" aria-controls="events-nav-submenu" title="Análise de Eventos">
+        <i data-local-icon="clock-alert"></i><span>Análise de Eventos</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
+      </button>
+      <div class="sim-submenu" id="events-nav-submenu" hidden>
+        <a hidden class="sim-submenu-link" href="/availability.html" title="Análise de paradas"
+          ><i data-local-icon="clock-3"></i><span>Análise de Paradas</span></a
+        >
+        <a hidden class="sim-submenu-link" href="/failure-analysis.html" data-access-application="ENGENHARIA" data-access-module="ANALISE_FALHAS" title="Análise de falhas das unidades geradoras"
+          ><i data-local-icon="triangle-alert"></i><span>Análise de Falhas</span></a
+        >
+      </div>
+    </div>
     <a hidden class="nav-item" href="/forecast.html" title="Índices de disponibilidade"
       ><i data-local-icon="orbit"></i
       ><span>Desempenho - Forecast</span></a
     >
     <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
       <div class="sim-nav-row">
-        <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de FID em 60 meses"
+        <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de ID em 60 meses"
           ><i data-local-icon="trending-up"></i
-          ><span>Simulador FID</span></a
+          ><span>Simulador ID</span></a
         >
-        <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador FID" aria-label="Expandir páginas do Simulador FID">
+        <button class="sim-nav-expander" type="button" data-sim-submenu-toggle aria-expanded="false" aria-controls="sim-nav-submenu" title="Expandir páginas do Simulador ID" aria-label="Expandir páginas do Simulador ID">
           <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
         </button>
       </div>
@@ -59,10 +77,6 @@ const markup = `
         <a class="sim-submenu-link" data-fid-optimizer href="/fid-calendar-optimizer.html"><i data-local-icon="chart-gantt"></i><span>Otimizador Manut</span></a>
       </div>
     </div>
-    <a hidden class="nav-item" href="/id-ref-projection.html" title="Projeção ID Referência 2028"
-      ><i data-local-icon="chart-no-axes-combined"></i
-      ><span>Projeção ID Ref</span></a
-    >
   </div>
 
   <div class="nav-section">

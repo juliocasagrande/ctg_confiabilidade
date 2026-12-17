@@ -1,7 +1,7 @@
 import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchUgDashboard } from './api.js';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261210-sidebar';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
 import { tooltipChrome, buildAxisTooltipFormatter, buildItemTooltipFormatter } from './chart-tooltip.mjs?v=20261203-1';
 
