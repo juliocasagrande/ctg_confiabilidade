@@ -8,141 +8,211 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade">
-  <title>Portal da Confiabilidade — Usina</title>
+  <title>Portal da Confiabilidade — Visão por Usina</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png">
   <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar">
-  <link rel="stylesheet" href="/css/uhe.css?v=20261210-sidebar">
+  <link rel="stylesheet" href="/css/themes-CTG.css?v=20261218-uhe">
+  <link rel="stylesheet" href="/css/index.css?v=20261218-uhe">
+  <link rel="stylesheet" href="/css/planning.css?v=20261218-uhe">
+  <link rel="stylesheet" href="/css/uhe.css?v=20261218-uhe2">
   <link rel="stylesheet" href="/css/pwa.css?v=20261204-9">
-  <link rel="stylesheet" href="/css/sidebar.css?v=1" />
+  <link rel="stylesheet" href="/css/sidebar.css?v=20261218-uhe">
   <link rel="icon" type="image/png" href="/assets/Confiabilidade.png">
   <script src="/js/pwa.js" defer></script>
   <script src="/vendor/echarts/echarts.min.js" defer></script>
-  <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
-  <script type="module" src="/js/app.js?v=20261210-sidebar"></script>
+  <script type="module" src="/js/sidebar.mjs?v=20261218-uhe"></script>
+  <script type="module" src="/js/app.js?v=20261218-uhe2"></script>
 </head>
-<body>
+<body class="planning-body uhe-body">
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" data-ctg-sidebar>
-      <div class="sidebar-meta-row" title="Última atualização">
-        <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Atualiz.</span><strong id="last-update">—</strong></span>
+      <div class="sidebar-meta-row" title="Última atualização SAGER">
+        <span class="sidebar-meta-copy"><span class="sidebar-meta-label">Base SAGER</span><strong id="last-update">—</strong></span>
         <button class="sidebar-icon-btn" id="refresh-button" type="button" title="Atualizar dados" aria-label="Atualizar dados"><i data-local-icon="refresh-cw"></i></button>
       </div>
     </aside>
 
-    <main class="main-content">
-      <header class="topbar">
-        <button class="menu-button" id="menu-button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
-        <div class="breadcrumbs">
-          <a href="/index.html">Dashboard Executivo</a><i data-local-icon="chevron-right"></i>
-          <div class="plant-selector">
-            <button class="plant-selector-toggle" id="plant-selector-toggle" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="plant-selector-menu">
-              <span>Usinas</span><i data-local-icon="chevron-down"></i>
-            </button>
-            <div class="plant-selector-menu" id="plant-selector-menu" role="listbox" aria-label="Selecionar usina" hidden>
-              <span class="plant-selector-status">Carregando usinas...</span>
-            </div>
+    <main class="planning-main uhe-main">
+      <header class="planning-header uhe-header">
+        <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
+        <div class="planning-heading uhe-heading">
+          <span id="plant-eyebrow">VISÃO POR USINA · CARREGANDO…</span>
+          <div class="uhe-title-row">
+            <h1 id="plant-name">Carregando…</h1>
+            <span class="uhe-status-pill" id="plant-status">—</span>
           </div>
-          <i data-local-icon="chevron-right"></i><strong id="selected-plant-breadcrumb">Usina</strong>
-            <a id="ug-dashboard-link" href="/UG.html">Unidades Geradoras</a>
+          <p class="uhe-subtitle" id="plant-subtitle">
+            <span id="river">—</span>
+            <span class="uhe-meta-sep" aria-hidden="true">·</span>
+            <span id="city">—</span>
+            <span class="uhe-meta-sep" aria-hidden="true">·</span>
+            <span id="ons-code">—</span>
+          </p>
         </div>
-        <div class="plant-info">
-          <div class="page-heading">
-            <div>
-              <div class="title-row"><h1 id="plant-name">CARREGANDO</h1><span class="status-pill" id="plant-status">—</span></div>
-              <p class="plant-meta"><span id="river">—</span><i></i><span id="city">—</span><i></i><span id="ons-code">—</span></p>
-            </div>
-            <div class="toolbar">
-              <div class="period-selector">
-                <button class="control date-control" id="period-selector-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-selector-menu">
-                  <span id="reference-period">—</span><i data-local-icon="calendar-days"></i>
-                </button>
-                <div class="period-selector-menu" id="period-selector-menu" role="dialog" aria-label="Alterar período do dashboard" hidden>
-                  <label for="reference-date-input">Data final do período</label>
-                  <input id="reference-date-input" type="date">
-                  <small>O início será 1º de janeiro. A comparação usa o mesmo período do ano anterior.</small>
-                  <div class="period-selector-actions">
-                    <button id="period-current-button" type="button">Período atual</button>
-                    <button id="period-apply-button" type="button">Aplicar</button>
-                  </div>
-                </div>
+
+        <div class="uhe-header-controls">
+          <label class="uhe-filter-field">
+            <span>Usina</span>
+            <select id="plant-select" aria-label="Selecionar usina">
+              <option value="">Carregando usinas…</option>
+            </select>
+          </label>
+
+          <div class="uhe-filter-field uhe-period-selector">
+            <span>Período YTD</span>
+            <button class="uhe-date-btn" id="period-selector-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-selector-menu">
+              <span id="reference-period">—</span>
+              <i data-local-icon="calendar-days"></i>
+            </button>
+            <div class="period-selector-menu" id="period-selector-menu" role="dialog" aria-label="Alterar período do dashboard" hidden>
+              <label for="reference-date-input">Data final do período</label>
+              <input id="reference-date-input" type="date">
+              <small>O início será 1º de janeiro. A comparação usa o mesmo período do ano anterior.</small>
+              <div class="period-selector-actions">
+                <button id="period-current-button" type="button">Período atual</button>
+                <button id="period-apply-button" type="button">Aplicar</button>
               </div>
             </div>
           </div>
-        </div>
 
+          <a id="ug-dashboard-link" class="uhe-header-link" href="/failure-analysis.html" hidden data-access-application="ENGENHARIA" data-access-module="ANALISE_FALHAS" title="Abrir Análise de Falhas desta usina">Análise de Falhas ↗</a>
+        </div>
       </header>
-      <nav class="page-section-links" aria-label="Seções da usina">
-        <a href="#overview">Sistemas e Equipamentos</a>
-        <a href="#availability">Disponibilidade</a>
-        <a href="#generators">Paradas Programadas</a>
-        <a href="#modernizations">Modernizações</a>
-      </nav>
-        
-        <section class="page" id="overview">
-          
-        <div class="overview-grid">
-          <article class="plant-photo-card panel" id="plant-photo-card" aria-label="Fotografia da usina selecionada">
+
+      <section class="planning-page uhe-page" id="overview">
+        <!-- Faixa de KPIs Executivos e Técnicos (8 cartões sem duplicidade) -->
+        <section class="uhe-kpi-grid" id="kpi-grid" aria-label="Indicadores principais da usina"></section>
+
+        <!-- Identidade, Perfil Técnico e Status Operacional -->
+        <section class="uhe-overview-grid" aria-label="Perfil técnico e status operacional da usina">
+          <article class="planning-panel uhe-photo-card" id="plant-photo-card" aria-label="Fotografia da usina selecionada">
             <img id="plant-photo" alt="Fotografia da usina selecionada" hidden>
-            <div class="plant-photo-placeholder" id="plant-photo-placeholder"><i data-local-icon="building-2"></i><span>Foto não cadastrada</span></div>
-            <div class="photo-overlay"><span id="photo-plant-name">UHE</span><small id="photo-plant-power">—</small></div>
-          </article>
-
-          <article class="panel profile-panel">
-            <h2>PERFIL DA USINA</h2>
-            <div id="profile-list" class="profile-list"></div>
-          </article>
-
-          <article class="panel indicators-panel">
-            <h2>INDICADORES TÉCNICOS</h2>
-            <div class="kpi-grid" id="kpi-grid"></div>
-          </article>
-
-          <article class="panel operational-panel">
-            <h2>STATUS OPERACIONAL</h2>
-            <div id="operational-list" class="operational-list"></div>
-          </article>
-        </div>
-
-        <div class="analytics-grid">
-          <article class="panel availability-panel" id="availability">
-            <h2>EVOLUÇÃO DA DISPONIBILIDADE (%)</h2>
-            <div class="chart" id="availability-chart" role="img" aria-label="Gráfico de evolução da disponibilidade"></div>
-          </article>
-
-          <article class="panel outage-panel" id="outages">
-            <h2>DISTRIBUIÇÃO DE PARADAS FORÇADAS (YTD)</h2>
-            <div class="outage-charts">
-              <section class="chart-box"><h3>POR SISTEMA</h3><div class="chart" id="systems-chart" role="img" aria-label="Gráfico de paradas por sistema"></div></section>
-              <section class="chart-box"><h3>POR CAUSA</h3><div class="chart" id="causes-chart" role="img" aria-label="Gráfico de paradas por causa"></div></section>
+            <div class="plant-photo-placeholder" id="plant-photo-placeholder">
+              <i data-local-icon="building-2"></i>
+              <span>Foto não cadastrada</span>
+            </div>
+            <div class="uhe-photo-caption">
+              <strong id="photo-plant-name">UHE</strong>
+              <small id="photo-plant-power">—</small>
             </div>
           </article>
-        </div>
 
-        <div class="detail-grid">
-          <article class="panel generators-panel" id="generators">
-            <h2>UNIDADES GERADORAS</h2>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>UG</th><th>Potência (MW)</th><th>Tipo</th><th>Status</th><th>Disponibilidade<br>(YTD)</th><th>Horas Operadas<br>(YTD)</th><th>Paradas Forçadas<br>(YTD)</th><th>Horas de PF<br>(YTD)</th><th>MTBF<br>(h)</th><th>Próxima Parada<br>Programada</th></tr></thead>
+          <article class="planning-panel uhe-profile-panel">
+            <div class="planning-panel-header uhe-panel-header">
+              <div>
+                <span>CADASTRO TÉCNICO · ENGENHARIA</span>
+                <h2>Perfil da Usina</h2>
+              </div>
+            </div>
+            <div id="profile-list" class="uhe-profile-list"></div>
+          </article>
+
+          <article class="planning-panel uhe-operational-panel">
+            <div class="planning-panel-header uhe-panel-header">
+              <div>
+                <span>OPERAÇÃO, PLANO &amp; GOVERNANÇA</span>
+                <h2>Status Operacional</h2>
+              </div>
+            </div>
+            <div id="operational-list" class="uhe-operational-list"></div>
+          </article>
+        </section>
+
+        <!-- Analítica: Evolução ID/FID + Distribuição de Paradas Forçadas -->
+        <section class="uhe-analytics-grid" aria-label="Evolução da disponibilidade e paradas forçadas">
+          <article class="planning-panel uhe-chart-panel" id="availability">
+            <div class="planning-panel-header uhe-panel-header">
+              <div>
+                <span id="availability-chart-eyebrow">JANELA MÓVEL 60 MESES · ONS / CTG</span>
+                <h2 id="availability-chart-title">Evolução da Disponibilidade (%)</h2>
+              </div>
+              <div class="uhe-segmented" id="availability-mode-toggle" role="group" aria-label="Alternar indicador entre ID e FID">
+                <button type="button" class="uhe-seg is-active" data-mode="id" aria-pressed="true">ID (%)</button>
+                <button type="button" class="uhe-seg" data-mode="fid" aria-pressed="false">FID</button>
+              </div>
+            </div>
+            <div class="uhe-chart" id="availability-chart" role="img" aria-label="Gráfico de evolução da disponibilidade"></div>
+          </article>
+
+          <article class="planning-panel uhe-chart-panel uhe-outage-panel" id="outages">
+            <div class="planning-panel-header uhe-panel-header">
+              <div>
+                <span>CONFIABILIDADE · CONTABILIZADO CTG</span>
+                <h2>Distribuição de Paradas Forçadas (YTD)</h2>
+              </div>
+              <span class="uhe-count-pill" id="outages-count-pill">—</span>
+            </div>
+            <div class="uhe-outage-empty" id="outages-empty" hidden>
+              <i data-local-icon="circle-check-big"></i>
+              <strong>Nenhuma parada forçada contabilizada no período</strong>
+              <small>A usina não registrou desligamentos forçados contabilizados para a CTG no recorte YTD selecionado.</small>
+            </div>
+            <div class="uhe-outage-charts" id="outages-charts-wrap">
+              <section class="uhe-subchart-box">
+                <h3>POR SISTEMA</h3>
+                <div class="uhe-subchart" id="systems-chart" role="img" aria-label="Gráfico de paradas por sistema"></div>
+              </section>
+              <section class="uhe-subchart-box">
+                <h3>POR CAUSA RAIZ</h3>
+                <div class="uhe-subchart" id="causes-chart" role="img" aria-label="Gráfico de paradas por causa"></div>
+              </section>
+            </div>
+          </article>
+        </section>
+
+        <!-- Detalhamento: Unidades Geradoras + Histórico de Modernizações -->
+        <section class="uhe-detail-grid" aria-label="Unidades geradoras e histórico de modernizações">
+          <article class="planning-panel uhe-generators-panel" id="generators">
+            <div class="planning-panel-header uhe-panel-header">
+              <div>
+                <span>DESEMPENHO POR MÁQUINA · SAGER YTD</span>
+                <h2>Unidades Geradoras</h2>
+              </div>
+              <div class="uhe-table-controls">
+                <input type="search" id="generators-search" class="uhe-search-input" placeholder="Filtrar UG ou situação…" aria-label="Filtrar unidades geradoras">
+                <span class="uhe-count-pill" id="generators-count-pill">—</span>
+              </div>
+            </div>
+            <div class="uhe-table-wrap">
+              <table class="uhe-table">
+                <thead>
+                  <tr>
+                    <th>UG</th>
+                    <th class="num">Potência (MW)</th>
+                    <th>Situação</th>
+                    <th class="num">Disp. (YTD)</th>
+                    <th class="num">Horas Serv. (YTD)</th>
+                    <th class="num">PF (YTD)</th>
+                    <th class="num">Horas PF (YTD)</th>
+                    <th class="num">MTBF (h)</th>
+                    <th class="num">MTTR (h)</th>
+                    <th class="num">Horímetro (h)</th>
+                    <th>Próxima Parada</th>
+                  </tr>
+                </thead>
                 <tbody id="generators-body"></tbody>
                 <tfoot id="generators-foot"></tfoot>
               </table>
             </div>
           </article>
 
-          <article class="panel modernization-panel" id="modernizations">
-            <h2>HISTÓRICO DE MODERNIZAÇÕES</h2>
-            <p class="modernization-caption">Última modernização cadastrada por UG</p>
-            <div class="modernization-scroll" tabindex="0" role="region" aria-label="Histórico de modernizações por unidade geradora">
-              <div class="timeline" id="timeline"></div>
+          <article class="planning-panel uhe-modernization-panel" id="modernizations">
+            <div class="planning-panel-header uhe-panel-header">
+              <div>
+                <span>CRONOGRAMA DE REFORMAS · POR UG</span>
+                <h2>Histórico de Modernizações</h2>
+              </div>
+              <span class="uhe-count-pill" id="modernizations-count-pill">—</span>
+            </div>
+            <div class="uhe-modernization-scroll" tabindex="0" role="region" aria-label="Histórico de modernizações por unidade geradora">
+              <div class="uhe-timeline" id="timeline"></div>
             </div>
           </article>
-        </div>
+        </section>
       </section>
     </main>
   </div>
