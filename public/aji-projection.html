@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#06131f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
+    <title>Projeção de AjI — Análise de Desempenho · CTG Brasil</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
+    <script src="/js/theme.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/themes-CTG.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
+    <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
+    <link rel="stylesheet" href="/css/aji-projection.css?v=20261218-aji-v4" />
+    <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
+    <link rel="stylesheet" href="/css/sidebar.css?v=1" />
+    <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
+    <script src="/js/pwa.js" defer></script>
+    <script src="/vendor/echarts/echarts.min.js" defer></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
+    <script type="module" src="/js/aji-projection.js?v=20261218-aji-v5"></script>
+  </head>
+  <body class="planning-body aji-body">
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" data-ctg-sidebar>
+        <div class="sidebar-meta-row" title="Base ONS e revisão financeira SSOT">
+          <span class="sidebar-meta-copy">
+            <span class="sidebar-meta-label">Base ONS</span>
+            <strong id="aji-meta-base">—</strong>
+          </span>
+          <button class="sidebar-icon-btn" id="aji-refresh" type="button" title="Recarregar dados do servidor" aria-label="Recarregar dados do servidor">
+            <i data-local-icon="refresh-cw"></i>
+          </button>
+        </div>
+      </aside>
+
+      <main class="planning-main">
+        <header class="planning-header aji-header">
+          <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu">
+            <i data-local-icon="menu"></i>
+          </button>
+          <div class="planning-heading">
+            <span>ANÁLISE DE DESEMPENHO · AJUSTE POR INDISPONIBILIDADE (RAG)</span>
+            <div class="aji-title-row">
+              <h1>Projeção de AjI</h1>
+              <span class="aji-scope-pill" id="aji-header-badge">Ilha Solteira &amp; Jupiá · 2026/27 a 2047/48</span>
+            </div>
+            <p>Simulação interativa de AjI com cenários do Simulador ID, edição direta de IDv e IPCA e projeção até o fim da concessão</p>
+          </div>
+        </header>
+
+        <section class="planning-page aji-page" id="aji-page">
+          <div class="aji-banner" id="aji-banner" hidden role="alert"></div>
+
+          <!-- Painel de Filtros Colapsável (padrão Simulador ID) -->
+          <details class="page-filters sim-filters-panel aji-filters-panel" id="aji-filters-card" open>
+            <summary class="sim-filters-summary">
+              <span class="sim-filters-summary-left">
+                <span class="sim-filters-summary-title">
+                  <i data-local-icon="settings-2"></i>
+                  <span>Filtros e cenários</span>
+                </span>
+                <span class="aji-filters-summary" id="aji-filters-summary"></span>
+              </span>
+              <i class="sim-filters-chevron" data-local-icon="chevron-down"></i>
+            </summary>
+
+            <div class="sim-page-filters aji-page-filters" id="aji-filters-body" role="region" aria-label="Filtros e cenários da Projeção de AjI">
+              <div class="sim-filter-group aji-filter-group-scope">
+                <div class="sim-filter-group-head">
+                  <span class="sim-filter-group-title">Usina em análise</span>
+                </div>
+                <div class="sim-filter-row">
+                  <div class="sim-segmented aji-scope-segmented" id="aji-plant-scope" role="group" aria-label="Selecionar usina para análise">
+                    <button type="button" class="sim-seg is-active" data-scope="both" aria-pressed="true">Ambas (ILS + JUP)</button>
+                    <button type="button" class="sim-seg" data-scope="ils" aria-pressed="false">Ilha Solteira</button>
+                    <button type="button" class="sim-seg" data-scope="jup" aria-pressed="false">Jupiá</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-filter-group aji-filter-group-scenarios">
+                <div class="sim-filter-group-head">
+                  <span class="sim-filter-group-title">Cenários de simulação</span>
+                  <span class="sim-filter-hint" id="aji-scenarios-count-hint" aria-live="polite">Carregando cenários...</span>
+                </div>
+                <div class="sim-filter-row aji-filter-row-scenarios">
+                  <!-- Seletores no modo "Ambas (ILS + JUP)" -->
+                  <label class="sim-filter-field aji-field" id="aji-scenario-ils-wrap">
+                    <span>Ilha Solteira</span>
+                    <select id="aji-scenario-ils" aria-label="Cenário de simulação para Ilha Solteira">
+                      <option value="official">Plano Oficial — Ilha Solteira</option>
+                    </select>
+                  </label>
+
+                  <label class="sim-filter-field aji-field" id="aji-scenario-jup-wrap">
+                    <span>Jupiá</span>
+                    <select id="aji-scenario-jup" aria-label="Cenário de simulação para Jupiá">
+                      <option value="official">Plano Oficial — Jupiá</option>
+                    </select>
+                  </label>
+
+                  <!-- Seletores no modo Usina Única (Comparação entre 2 cenários da mesma usina) -->
+                  <label class="sim-filter-field aji-field" id="aji-scenario-primary-wrap" hidden>
+                    <span id="aji-scenario-primary-label">Cenário A</span>
+                    <select id="aji-scenario-primary" aria-label="Cenário principal da usina selecionada">
+                      <option value="official">Plano Oficial</option>
+                    </select>
+                  </label>
+
+                  <label class="sim-filter-field aji-field" id="aji-scenario-compare-wrap" hidden>
+                    <span id="aji-scenario-compare-label">Comparar com (Base B)</span>
+                    <select id="aji-scenario-compare" aria-label="Cenário de comparação da mesma usina">
+                      <option value="official">Plano Oficial</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div class="sim-filter-group aji-filter-group-period">
+                <div class="sim-filter-group-head">
+                  <span class="sim-filter-group-title">Período de análise</span>
+                </div>
+                <div class="sim-filter-row aji-period-pair">
+                  <label class="sim-filter-field aji-field aji-field-compact">
+                    <span>Ciclo inicial</span>
+                    <select id="aji-cycle-start" aria-label="Ciclo tarifário inicial"></select>
+                  </label>
+                  <span class="aji-period-sep" aria-hidden="true">→</span>
+                  <label class="sim-filter-field aji-field aji-field-compact">
+                    <span>Ciclo final</span>
+                    <select id="aji-cycle-end" aria-label="Ciclo tarifário final"></select>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- Faixa de KPIs Executivos -->
+          <section class="aji-kpi-grid" aria-label="Indicadores consolidados da Projeção de AjI">
+            <article class="aji-kpi-card aji-kpi-primary" id="aji-kpi-total-card">
+              <div class="aji-kpi-head">
+                <span id="aji-kpi-total-label">AjI ACUMULADO NO PERÍODO</span>
+                <span class="aji-kpi-badge" id="aji-kpi-cycles-badge">—</span>
+              </div>
+              <strong id="aji-kpi-total">—</strong>
+              <small id="aji-kpi-total-sub">—</small>
+            </article>
+
+            <article class="aji-kpi-card" id="aji-kpi-delta-card">
+              <div class="aji-kpi-head">
+                <span id="aji-kpi-delta-label">IMPACTO VS. PLANO OFICIAL (Δ)</span>
+              </div>
+              <strong id="aji-kpi-delta">—</strong>
+              <small id="aji-kpi-delta-sub">—</small>
+            </article>
+
+            <article class="aji-kpi-card">
+              <div class="aji-kpi-head">
+                <span>AjI MÉDIO ANUAL / CICLO</span>
+              </div>
+              <strong id="aji-kpi-avg">—</strong>
+              <small id="aji-kpi-avg-sub">—</small>
+            </article>
+
+            <article class="aji-kpi-card">
+              <div class="aji-kpi-head">
+                <span>FATOR AjI MÉDIO &amp; IDv</span>
+              </div>
+              <strong id="aji-kpi-factor">—</strong>
+              <small id="aji-kpi-factor-sub">—</small>
+            </article>
+
+            <article class="aji-kpi-card">
+              <div class="aji-kpi-head">
+                <span>GAG PROJETADO (FIM DO PERÍODO)</span>
+              </div>
+              <strong id="aji-kpi-gag">—</strong>
+              <small id="aji-kpi-gag-sub">—</small>
+            </article>
+
+            <article class="aji-kpi-card" id="aji-kpi-ipca-card">
+              <div class="aji-kpi-head">
+                <span>IPCA MÉDIO APLICADO</span>
+              </div>
+              <strong id="aji-kpi-ipca">—</strong>
+              <small id="aji-kpi-ipca-sub">—</small>
+            </article>
+          </section>
+
+          <!-- Card Único de Gráficos (com todas as 6 visões no toggle) -->
+          <section class="planning-panel aji-panel" aria-labelledby="aji-main-chart-title">
+            <div class="planning-panel-header aji-panel-header">
+              <div>
+                <span id="aji-main-chart-eyebrow">TRAJETÓRIA DE PROJEÇÃO · CICLOS TARIFÁRIOS (JUL/Y–JUN/Y+1)</span>
+                <h2 id="aji-main-chart-title">Evolução do AjI — Ilha Solteira e Jupiá</h2>
+              </div>
+              <div class="aji-panel-toolbar">
+                <div class="sim-segmented" id="aji-chart-metric" role="group" aria-label="Métrica do gráfico">
+                  <button type="button" class="sim-seg is-active" data-metric="aji_annual" aria-pressed="true">AjI Anual</button>
+                  <button type="button" class="sim-seg" data-metric="aji_cumulative" aria-pressed="false">AjI Acumulado</button>
+                  <button type="button" class="sim-seg" data-metric="idv" aria-pressed="false">IDv vs. Ref.</button>
+                  <button type="button" class="sim-seg" data-metric="gag" aria-pressed="false">GAG Atualizado</button>
+                  <button type="button" class="sim-seg" data-metric="ipca_gag" aria-pressed="false">IPCA &amp; GAG</button>
+                  <button type="button" class="sim-seg" data-metric="delta_base" aria-pressed="false">Δ vs. Base</button>
+                </div>
+                <button type="button" class="sim-btn-mini aji-btn-png" id="btn-aji-main-chart-png" title="Exportar gráfico exibido em PNG">
+                  <i data-local-icon="download"></i><span>Exportar PNG</span>
+                </button>
+              </div>
+            </div>
+            <div class="aji-chart" id="chart-aji-main" role="img" aria-label="Gráfico interativo da projeção de AjI para Ilha Solteira e Jupiá"></div>
+          </section>
+
+          <!-- Tabela Única Editável (IDs e IPCA) -->
+          <section class="planning-panel aji-panel" aria-labelledby="aji-table-title">
+            <div class="planning-panel-header aji-panel-header">
+              <div>
+                <span>SIMULAÇÃO INTERATIVA · EDITE OS CAMPOS DE IPCA (%) E IDv (%) PARA RECALCULAR EM TEMPO REAL</span>
+                <h2 id="aji-table-title">Tabela de Projeção de AjI por Ciclo Tarifário</h2>
+              </div>
+              <div class="aji-panel-toolbar">
+                <span class="aji-edit-counter" id="aji-edit-counter" hidden>0 alterações manuais</span>
+                <button type="button" class="sim-btn-mini aji-btn-reset" id="aji-reset-edits" hidden title="Restaurar todos os valores originais de ID e IPCA">
+                  <i data-local-icon="refresh-cw"></i><span id="aji-reset-label">Restaurar originais</span>
+                </button>
+                <button type="button" class="sim-btn-mini aji-btn-png" id="btn-aji-table-png" title="Exportar tabela de projeção de AjI em PNG">
+                  <i data-local-icon="download"></i><span>Exportar PNG</span>
+                </button>
+              </div>
+            </div>
+            <div class="aji-legend-bar">
+              <span><i class="aji-dot is-hom"></i>Homologado ANEEL / Despacho</span>
+              <span><i class="aji-dot is-hist"></i>Histórico Corporativo</span>
+              <span><i class="aji-dot is-fcst"></i>Forecast Corporativo (Fcst 1&amp;11)</span>
+              <span><i class="aji-dot is-ipca"></i>Projetado IPCA Histórico</span>
+              <span><i class="aji-dot is-edited"></i>Editado manualmente (What-If)</span>
+              <span class="aji-formula-pill">AjI = ROUND(IDv − 89,5809%, 4) × GAG atualizado</span>
+            </div>
+            <div class="aji-table-wrap" tabindex="0" role="region" aria-label="Tabela editável de projeção de AjI">
+              <table class="sim-table aji-table" id="aji-projection-table">
+                <thead id="aji-projection-thead"></thead>
+                <tbody id="aji-projection-tbody"></tbody>
+                <tfoot id="aji-projection-tfoot"></tfoot>
+              </table>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

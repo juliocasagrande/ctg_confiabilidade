@@ -51,14 +51,15 @@ export async function loadAccessGroups(isAdmin, message = '') {
 
 function openAccessGroup(group, data, catalog) {
   const memberIds = new Set(data.members.filter(member => same(member.groupId, group?.id)).map(member => String(member.userId)));
-  const grants = data.grants.filter(grant => same(grant.groupId, group?.id));
+  const savedGrants = data.grants.filter(grant => same(grant.groupId, group?.id));
+  const grants = [...savedGrants];
   const moduleOf = moduleId => catalog.modules.find(module => same(module.id, moduleId));
   const applicationOf = module => catalog.applications.find(app => same(app.id, module?.applicationId));
-  const plantOf = uheId => uheId == null ? 'Todas as UHEs ativas' : data.uhes.find(uhe => same(uhe.id, uheId))?.name;
-  const roleOf = roleId => catalog.roles.find(role => same(role.id, roleId));
+  const plantOf = uheId => data.uhes.find(uhe => same(uhe.id, uheId));
   const matchingScope = (grant, moduleId, uheId) => same(grant.moduleId, moduleId) && same(grant.uheId, uheId);
+  const scopeValue = uheId => uheId == null ? 'all' : String(uheId);
   const dialog = document.createElement('dialog');
-  dialog.className = 'rbac-dialog access-group-dialog';
+  dialog.className = 'rbac-dialog user-access-dialog access-group-dialog';
   dialog.setAttribute('aria-labelledby', 'access-group-dialog-title');
   dialog.innerHTML = `
     <form>
@@ -66,25 +67,38 @@ function openAccessGroup(group, data, catalog) {
         <h2 id="access-group-dialog-title">${group ? 'Editar grupo' : 'Novo grupo'}</h2>
         <button type="button" class="secondary-button" data-group-close>Fechar</button>
       </header>
-      <div class="rbac-fields access-group-name">
-        <label>Nome do grupo<input name="name" maxlength="120" required value="${escape(group?.name)}"></label>
-        <label class="rbac-check"><input type="checkbox" name="active" ${group?.active !== false ? 'checked' : ''}>Grupo ativo</label>
-      </div>
-      <details class="access-group-section">
-        <summary data-group-member-count></summary>
-        <label>Buscar usuário<input data-group-member-search type="search" placeholder="Nome ou login"></label>
-        <div class="access-group-members" data-group-members></div>
-      </details>
-      <section class="access-group-section" aria-labelledby="access-group-permissions-title">
-        <h3 id="access-group-permissions-title">Perfis por página e UHE</h3>
-        <div class="access-group-scope">
-          <label>Aplicação<select data-group-app><option value="">Selecione...</option>${catalog.applications.map(option).join('')}</select></label>
-          <label>Página / módulo<select data-group-module></select></label>
-          <label>UHE<select data-group-uhe></select></label>
+      <div class="access-group-body">
+        <div class="rbac-fields access-group-name">
+          <label>Nome do grupo<input name="name" maxlength="120" required value="${escape(group?.name)}"></label>
+          <label class="rbac-check"><input type="checkbox" name="active" ${group?.active !== false ? 'checked' : ''}>Grupo ativo</label>
         </div>
-        <div data-group-roles></div>
-        <div data-group-summary></div>
-      </section>
+        <details class="access-group-section">
+          <summary data-group-member-count></summary>
+          <label>Buscar usuário<input data-group-member-search type="search" placeholder="Nome ou login"></label>
+          <div class="access-group-members" data-group-members></div>
+        </details>
+        <div class="user-access-layout">
+          <section class="user-access-list" aria-labelledby="access-group-tree-title">
+            <div class="user-access-list-heading"><h3 id="access-group-tree-title">Aplicações e módulos</h3></div>
+            <ul class="user-access-tree" aria-label="Estrutura de acessos do grupo" data-group-tree></ul>
+          </section>
+          <section class="user-access-form" aria-labelledby="access-group-permissions-title">
+            <div class="user-access-list-heading"><h3 id="access-group-permissions-title" data-group-panel-title></h3></div>
+            <p class="user-access-notice" data-group-guide></p>
+            <fieldset data-group-fields>
+              <div class="rbac-fields">
+                <label>Aplicação<select data-group-app disabled></select></label>
+                <label>Módulo<select data-group-module-display disabled></select></label>
+              </div>
+              <label class="user-access-uhe-field">UHE<select data-group-uhe></select></label>
+              <section class="user-access-roles" data-group-profile-section>
+                <h3>Perfis com permissões neste módulo</h3>
+                <div data-group-roles></div>
+              </section>
+            </fieldset>
+          </section>
+        </div>
+      </div>
       <footer>
         <p role="status" data-group-status></p>
         <button type="submit" class="primary-button">Salvar grupo</button>
@@ -92,13 +106,15 @@ function openAccessGroup(group, data, catalog) {
     </form>`;
 
   const form = dialog.querySelector('form');
+  const tree = dialog.querySelector('[data-group-tree]');
   const appSelect = dialog.querySelector('[data-group-app]');
-  const moduleSelect = dialog.querySelector('[data-group-module]');
+  const moduleSelect = dialog.querySelector('[data-group-module-display]');
   const uheSelect = dialog.querySelector('[data-group-uhe]');
   const memberSearch = dialog.querySelector('[data-group-member-search]');
   const memberList = dialog.querySelector('[data-group-members]');
   const roleList = dialog.querySelector('[data-group-roles]');
-  const summary = dialog.querySelector('[data-group-summary]');
+  let selectedModule = moduleOf(savedGrants[0]?.moduleId);
+  let selectedScope = selectedModule ? scopeValue(savedGrants[0].uheId) : '';
   let busy = false;
 
   function renderMembers() {
@@ -116,74 +132,115 @@ function openAccessGroup(group, data, catalog) {
     dialog.querySelector('[data-group-member-count]').textContent = `Usuários do grupo (${memberIds.size})`;
   }
 
-  function populateModules(moduleId = '') {
-    const modules = catalog.modules.filter(module => same(module.applicationId, appSelect.value));
-    moduleSelect.innerHTML = '<option value="">Selecione...</option>' + modules.map(option).join('');
-    moduleSelect.disabled = !modules.length;
-    moduleSelect.value = String(moduleId || (modules.length === 1 ? modules[0].id : ''));
-  }
-
-  function populateUhes(uheId = null) {
-    uheSelect.innerHTML = '<option value="all">Todas as UHEs ativas</option>' + data.uhes.filter(uhe =>
-      uhe.active || grants.some(grant => same(grant.moduleId, moduleSelect.value) && same(grant.uheId, uhe.id)),
-    ).map(option).join('');
-    uheSelect.disabled = !moduleSelect.value;
-    uheSelect.value = uheId == null ? 'all' : String(uheId);
-  }
-
-  function currentUhe() {
-    return uheSelect.value === 'all' ? null : Number(uheSelect.value);
-  }
-
-  function renderRoles() {
-    const module = moduleOf(moduleSelect.value);
-    if (!module) {
-      roleList.innerHTML = '<p class="user-access-guide">Selecione uma página para escolher seus perfis.</p>';
-      return;
+  function renderScopeNodes(module, branch) {
+    const scopes = new Map();
+    for (const grant of grants.filter(grant => same(grant.moduleId, module.id))) {
+      if (!scopes.has(grant.uheId)) scopes.set(grant.uheId, new Set());
+      scopes.get(grant.uheId).add(String(grant.roleId));
     }
-    const selectedIds = new Set(grants.filter(grant => matchingScope(grant, module.id, currentUhe())).map(grant => String(grant.roleId)));
+    const entries = [...scopes.entries()].map(([uheId, roleIds]) => ({
+      uheId,
+      roleIds,
+      plant: plantOf(uheId),
+      name: uheId == null ? 'Todas as UHEs ativas' : (plantOf(uheId)?.name ?? String(uheId)),
+    })).sort((left, right) =>
+      Number(right.uheId == null) - Number(left.uheId == null) || left.name.localeCompare(right.name, 'pt-BR'),
+    );
+    branch.innerHTML = entries.map(({ uheId, roleIds, plant, name }) => {
+      const permissionIds = new Set(catalog.rolePermissions.filter(link => roleIds.has(String(link.roleId))).map(link => String(link.permissionId)));
+      const permissions = catalog.permissions.filter(permission => same(permission.moduleId, module.id) && permissionIds.has(String(permission.id)));
+      return `<li><button type="button" class="user-access-node" data-group-scope="${escape(scopeValue(uheId))}" data-group-module-id="${escape(module.id)}">
+        <i class="user-access-tree-icon" data-local-icon="building-gear"></i>
+        <span class="user-access-node-text"><strong>${escape(name)}</strong>${plant?.active === false ? '<small>UHE inativa</small>' : ''}</span>
+      </button>
+      <ul aria-label="Permissões vinculadas neste escopo">${permissions.map(permission => `
+        <li class="user-access-permission"><i class="user-access-tree-icon" data-local-icon="user-round-check"></i><span class="user-access-node-text">${escape(permission.name)}${permission.active ? '' : ' (inativa)'}</span></li>`
+      ).join('') || '<li class="user-access-tree-empty">Sem permissões vinculadas neste módulo.</li>'}</ul></li>`;
+    }).join('') || '<li class="user-access-tree-empty">Nenhuma UHE configurada.</li>';
+    replaceLocalIcons(branch);
+  }
+
+  function renderTree() {
+    tree.innerHTML = catalog.applications.map(app => `
+      <li><details ${same(app.id, selectedModule?.applicationId) ? 'open' : ''}>
+        <summary class="user-access-node"><i class="user-access-tree-icon" data-local-icon="app-window"></i>
+          <span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? '' : '<small>Aplicação inativa</small>'}</span>
+        </summary>
+        <ul>${catalog.modules.filter(module => same(module.applicationId, app.id)).map(module => `
+          <li><details ${same(module.id, selectedModule?.id) ? 'open' : ''}>
+            <summary class="user-access-node" data-group-module="${escape(module.id)}">
+              <i class="user-access-tree-icon" data-local-icon="combine"></i>
+              <span class="user-access-node-text">${escape(module.name)}${module.active ? '' : '<small>Módulo inativo</small>'}</span>
+            </summary>
+            <ul data-group-module-scopes="${escape(module.id)}"></ul>
+          </details></li>`
+        ).join('') || '<li class="user-access-tree-empty">Nenhum módulo cadastrado.</li>'}</ul>
+      </details></li>`
+    ).join('') || '<li class="user-access-tree-empty">Nenhuma aplicação cadastrada.</li>';
+    tree.querySelectorAll('[data-group-module-scopes]').forEach(branch => {
+      renderScopeNodes(moduleOf(branch.dataset.groupModuleScopes), branch);
+    });
+    replaceLocalIcons(tree);
+  }
+
+  function markSelection() {
+    const uheId = selectedScope === 'all' ? null : Number(selectedScope);
+    const hasScopeNode = selectedScope && grants.some(grant => matchingScope(grant, selectedModule?.id, uheId));
+    tree.querySelectorAll('[data-group-module], [data-group-scope]').forEach(node => {
+      const selected = node.hasAttribute('data-group-scope')
+        ? same(node.dataset.groupModuleId, selectedModule?.id) && node.dataset.groupScope === selectedScope
+        : same(node.dataset.groupModule, selectedModule?.id) && !hasScopeNode;
+      node.classList.toggle('selected', selected);
+      if (selected) node.setAttribute('aria-current', 'true');
+      else node.removeAttribute('aria-current');
+    });
+  }
+
+  function renderRoles(uheId) {
+    const assignedInScope = grant => matchingScope(grant, selectedModule.id, uheId);
+    const selectedIds = new Set(grants.filter(assignedInScope).map(grant => String(grant.roleId)));
+    const savedIds = new Set(savedGrants.filter(assignedInScope).map(grant => String(grant.roleId)));
     const permissionIds = new Set(catalog.permissions.filter(permission =>
-      permission.active && same(permission.moduleId, module.id),
+      permission.active && same(permission.moduleId, selectedModule.id),
     ).map(permission => String(permission.id)));
     const allowedIds = new Set(catalog.rolePermissions.filter(link => permissionIds.has(String(link.permissionId))).map(link => String(link.roleId)));
-    const allowNew = currentUhe() == null || data.uhes.some(uhe => uhe.active && same(uhe.id, currentUhe()));
-    const roles = catalog.roles.filter(role => selectedIds.has(String(role.id)) || (allowNew && role.active && allowedIds.has(String(role.id))));
+    const allowNew = uheId == null || plantOf(uheId)?.active;
+    const roles = catalog.roles.filter(role => {
+      const id = String(role.id);
+      return savedIds.has(id) || selectedIds.has(id) || (allowNew && role.active && allowedIds.has(id));
+    });
     roleList.innerHTML = roles.map(role => `
       <label class="rbac-check"><input type="checkbox" data-group-role="${escape(role.id)}" ${selectedIds.has(String(role.id)) ? 'checked' : ''}>
         <span>${escape(role.name)}${role.active ? '' : ' (inativo)'}
+          ${allowedIds.has(String(role.id)) ? '' : '<small>Sem permissões ativas neste módulo.</small>'}
           ${role.description ? `<small>${escape(role.description)}</small>` : ''}
         </span>
       </label>`).join('') || '<p class="user-access-guide">Nenhum perfil ativo com permissão nesta página.</p>';
   }
 
-  function renderSummary() {
-    const scopes = new Map();
-    for (const grant of grants) {
-      const key = `${grant.moduleId}/${grant.uheId}`;
-      if (!scopes.has(key)) scopes.set(key, { moduleId: grant.moduleId, uheId: grant.uheId, roles: [] });
-      scopes.get(key).roles.push(roleOf(grant.roleId)?.name);
-    }
-    const entries = [...scopes.values()].sort((left, right) =>
-      (moduleOf(left.moduleId)?.name || '').localeCompare(moduleOf(right.moduleId)?.name || '', 'pt-BR'));
-    summary.innerHTML = entries.length ? `<h4>Perfis atribuídos ao grupo</h4><ul class="access-group-summary">${entries.map((entry, index) => {
-      const module = moduleOf(entry.moduleId);
-      const app = applicationOf(module);
-      return `<li><button type="button" class="user-access-item" data-group-scope="${index}">
-        <strong>${escape(app?.name)} · ${escape(module?.name)}</strong>
-        <small>${escape(plantOf(entry.uheId))} · ${entry.roles.map(escape).join(', ')}</small>
-      </button></li>`;
-    }).join('')}</ul>` : '';
-    summary.querySelectorAll('[data-group-scope]').forEach(button => {
-      button.onclick = () => {
-        const entry = entries[Number(button.dataset.groupScope)];
-        const module = moduleOf(entry.moduleId);
-        appSelect.value = String(module.applicationId);
-        populateModules(module.id);
-        populateUhes(entry.uheId);
-        renderRoles();
-        roleList.querySelector('input')?.focus();
-      };
-    });
+  function renderPanel() {
+    const app = applicationOf(selectedModule);
+    const uheId = selectedScope === 'all' ? null : Number(selectedScope);
+    const guide = dialog.querySelector('[data-group-guide]');
+    dialog.querySelector('[data-group-panel-title]').textContent =
+      selectedScope ? 'Editar perfis do grupo' : 'Configurar acesso do módulo';
+    guide.textContent = !selectedModule ? 'Selecione um módulo na árvore para configurar o acesso.'
+      : selectedScope === 'all' ? 'Os perfis deste escopo se aplicam a todas as UHEs ativas, inclusive às que forem ativadas no futuro.'
+        : selectedScope && plantOf(uheId)?.active === false ? 'UHE inativa. Você pode revisar os perfis já vinculados.'
+          : '';
+    guide.hidden = !guide.textContent;
+    appSelect.innerHTML = app ? option(app) : '<option></option>';
+    moduleSelect.innerHTML = selectedModule ? option(selectedModule) : '<option></option>';
+    dialog.querySelector('[data-group-fields]').disabled = !selectedModule;
+    uheSelect.innerHTML = '<option value="">Selecione...</option>' + (selectedModule
+      ? '<option value="all">Todas as UHEs ativas</option>' + data.uhes.filter(uhe =>
+        uhe.active || savedGrants.some(grant => matchingScope(grant, selectedModule.id, uhe.id)),
+      ).map(option).join('')
+      : '');
+    uheSelect.value = selectedScope;
+    dialog.querySelector('[data-group-profile-section]').hidden = !selectedScope;
+    if (selectedScope) renderRoles(uheId);
+    markSelection();
   }
 
   memberSearch.oninput = renderMembers;
@@ -194,20 +251,33 @@ function openAccessGroup(group, data, catalog) {
     else memberIds.delete(groupMember);
     updateMemberCount();
   };
-  appSelect.onchange = () => { populateModules(); populateUhes(); renderRoles(); };
-  moduleSelect.onchange = () => { populateUhes(); renderRoles(); };
-  uheSelect.onchange = renderRoles;
+  tree.onclick = event => {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    const node = event.target.closest('[data-group-module], [data-group-scope]');
+    if (!node) return;
+    selectedModule = moduleOf(node.dataset.groupModule ?? node.dataset.groupModuleId);
+    selectedScope = node.dataset.groupScope ?? '';
+    renderPanel();
+  };
+  uheSelect.onchange = () => {
+    selectedScope = uheSelect.value;
+    renderPanel();
+  };
   roleList.onchange = event => {
     const roleId = Number(event.target.dataset.groupRole);
-    if (!roleId) return;
-    const moduleId = Number(moduleSelect.value);
-    const uheId = currentUhe();
-    if (event.target.checked) grants.push({ moduleId, uheId, roleId });
-    else {
-      const index = grants.findIndex(grant => matchingScope(grant, moduleId, uheId) && same(grant.roleId, roleId));
-      if (index >= 0) grants.splice(index, 1);
-    }
-    renderSummary();
+    if (busy || !roleId || !selectedScope) return;
+    const moduleId = Number(selectedModule.id);
+    const uheId = selectedScope === 'all' ? null : Number(selectedScope);
+    const index = grants.findIndex(grant => matchingScope(grant, moduleId, uheId) && same(grant.roleId, roleId));
+    if (event.target.checked && index < 0) grants.push({ moduleId, uheId, roleId });
+    else if (!event.target.checked && index >= 0) grants.splice(index, 1);
+    const branch = tree.querySelector(`[data-group-module-scopes="${CSS.escape(String(moduleId))}"]`);
+    branch.closest('details').open = true;
+    renderScopeNodes(selectedModule, branch);
+    markSelection();
   };
 
   dialog.querySelector('[data-group-close]').onclick = () => dialog.close();
@@ -253,14 +323,10 @@ function openAccessGroup(group, data, catalog) {
     }
   };
 
-  const initialGrant = grants[0];
-  appSelect.value = String(applicationOf(moduleOf(initialGrant?.moduleId))?.id ?? catalog.applications[0]?.id ?? '');
-  populateModules(initialGrant?.moduleId);
-  populateUhes(initialGrant?.uheId);
   renderMembers();
   updateMemberCount();
-  renderRoles();
-  renderSummary();
+  renderTree();
+  renderPanel();
   document.body.append(dialog);
   dialog.showModal();
 }

@@ -18,11 +18,13 @@ export function canAccess(application, permission = 'VISUALIZAR', plantId = null
 }
 const NAV_APPLICATIONS = [
   ['a[href^="/planning.html"],a[href^="/maintenance-indicators.html"],a[href^="/maintenance-backlog.html"],a[href^="/availability.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
-  ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-plan-simulator.html"],a[href^="/fid-stochastic.html"],a[href^="/fid-calendar-optimizer.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
+  ['a[href^="/fid-plan-simulator.html"]', 'PLANEJAMENTO', 'GERAL', 'VISUALIZAR'],
+  ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-stochastic.html"],a[href^="/fid-calendar-optimizer.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
   ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
   ['a[href^="/failure-analysis.html"],[data-access-application="ENGENHARIA"][data-access-module="ANALISE_FALHAS"]', 'ENGENHARIA', 'ANALISE_FALHAS', 'VISUALIZAR', 'FORCED_OUTAGES'],
   ['a[href^="/failure-bank.html"],[data-access-application="ENGENHARIA"][data-access-module="BANCO_FALHAS"]', 'ENGENHARIA', 'BANCO_FALHAS', 'VISUALIZAR'],
   ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]', 'KPIS', null, 'VISUALIZAR'],
+  ['a[href^="/aji-projection.html"]', 'KPIS', null, 'VISUALIZAR', 'ENGENHARIA', 'SIMULADOR_FID'],
   ['a[href^="/risks.html"]', 'CONTROLE_RISCOS', null, 'VISUALIZAR'],
   ['a[title="Rotas MDM"],a[data-access-application="ROTEWEB"]', 'ROTEWEB', null, 'VISUALIZAR'],
   ['a[title="Atividades da Preditiva"],a[data-access-application="PREDITIVA"]', 'PREDITIVA', null, 'VISUALIZAR'],
@@ -42,9 +44,9 @@ function syncNavSectionsVisibility() {
 }
 
 export function applyAccessVisibility() {
-  NAV_APPLICATIONS.forEach(([selector, application, moduleCode, permission = 'VISUALIZAR', fallbackApplication]) => {
+  NAV_APPLICATIONS.forEach(([selector, application, moduleCode, permission = 'VISUALIZAR', fallbackApplication, fallbackModule = 'GERAL']) => {
     const visible = canAccess(application, permission, null, moduleCode) ||
-      (fallbackApplication && canAccess(fallbackApplication, permission));
+      (fallbackApplication && canAccess(fallbackApplication, permission, null, fallbackModule));
     document.querySelectorAll(selector).forEach(element => {
       element.hidden = !visible;
     });

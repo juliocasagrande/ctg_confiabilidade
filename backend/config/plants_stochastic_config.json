@@ -6,9 +6,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 42.5,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "CANOAS_I": {
@@ -18,9 +15,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 51.5,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "CANOAS_II": {
@@ -30,9 +24,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 43.4,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "CAPIVARA": {
@@ -47,9 +38,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 328.6,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "CHAVANTES": {
@@ -63,9 +51,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 168.9,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "GARIBALDI": {
@@ -75,9 +60,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 84.9,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "ILHA_SOLTEIRA": {
@@ -97,9 +79,6 @@
     "gsu_reserva": 2,
     "confiabilidade_ugs": {},
     "confiabilidade_gsus": {},
-    "gf_mwmed": 1645.0,
-    "pct_cotas": 0.7,
-    "gag_om_mi": 443.783044,
     "mes_corte_aji": 12
   },
   "JUPIA": {
@@ -118,9 +97,6 @@
     "gsu_reserva": 1,
     "confiabilidade_ugs": {},
     "confiabilidade_gsus": {},
-    "gf_mwmed": 849.9,
-    "pct_cotas": 0.7,
-    "gag_om_mi": 191.77936572,
     "mes_corte_aji": 12,
     "max_hdp_mes": 1500
   },
@@ -131,9 +107,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 173.6,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "SALTO": {
@@ -143,9 +116,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 63.2,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "SALTO_GRANDE": {
@@ -155,9 +125,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 49.7,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   },
   "TAQUARUCU": {
@@ -167,9 +134,6 @@
     "gsu_mode": "dedicado",
     "gsu_grupos": [],
     "gsu_reserva": 1,
-    "gf_mwmed": 195.4,
-    "pct_cotas": 0.0,
-    "gag_om_mi": 0.0,
     "mes_corte_aji": null
   }
 }

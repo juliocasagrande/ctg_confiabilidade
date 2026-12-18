@@ -4,7 +4,7 @@ import {
   evaluateScenarioProjection,
   sliceScenarioMetrics
 } from './fid-scenario-model.mjs';
-import { PRESETS, plantAssumptions } from './fid-stochastic-input.mjs?v=20261211-3';
+import { PRESETS, plantAssumptions } from './fid-stochastic-input.mjs?v=20261217-aji';
 
 const ACCOUNT_ID = '1806'; // Júlio Lima Casagrande (SSO).
 const EXPORT_CACHE_KEY = 'fid-scenario-export:v1';
@@ -75,11 +75,17 @@ export function summarizeStochasticExport(suite, config, strategy) {
     if (Number.isFinite(row.prob_violacao)) maxRisk = Math.max(maxRisk, row.prob_violacao);
     if (Number.isFinite(row.p50) && Number.isFinite(row.idr) && row.p50 < row.idr) monthsBelow++;
   }
-  const ajiFields = ['fator_medio_pct', 'fator_cvar5_pct', 'receita_media_mi', 'receita_cvar5_mi', 'prob_bonus_pct'];
-  const cycle = Object.keys(financeiro.aji).sort().at(-1);
-  const year = Object.keys(financeiro.mra).sort().at(-1);
-  const mra = financeiro.mra[year];
+  const ajiFields = ['ciclo_inicio', 'ciclo_fim', 'corte_idv', 'status', 'flag_projetado', 'ato_versao', 'gag_brl_ano', 'ipca_tabela_ref', 'fator_medio_pct', 'fator_cvar5_pct', 'receita_media_brl', 'receita_media_mi', 'receita_cvar5_mi', 'prob_bonus_pct'];
+  const ajiMap = financeiro?.aji || {};
+  const cycle = Object.keys(ajiMap).sort().at(-1);
+  const finMeta = financeiro?.meta || {};
+  const eligibleAji = Boolean(finMeta.elegivel_aji);
   return {
+    schema_version: '4.0.0',
+    calc_version: finMeta.calc_version || '4.0.0-aji',
+    data_revision: finMeta.data_revision || config.data_revision || 'REF_IPCA',
+    fator_precisao: finMeta.fator_precisao ?? config.fator_precisao ?? 4,
+    status_dados: finMeta.status_dados || 'SQL_SSOT',
     config,
     strategy: { ...strategy, name: suite.analyses[suite.activeIndex].nome },
     data: {
@@ -97,19 +103,18 @@ export function summarizeStochasticExport(suite, config, strategy) {
       drivers_variancia: drivers_variancia.map((row) => select(row, ['fator', 'spearman', 'peso_pct'])),
       posteriores_bayes: suite.posteriores_bayes.map((row) => select(row, ['familia', 'evidencia', 'media', 'ic90', 'unidade'])),
       series_mensais: projecao.map((row) => select(row, ['mes', 'det', 'p05', 'p25', 'p50', 'p75', 'p90', 'cvar95', 'prob_violacao'])),
-      financeiro: {
-        aji_por_ciclo: Object.entries(financeiro.aji).sort(([a], [b]) => a.localeCompare(b))
+      financeiro: eligibleAji ? {
+        meta: finMeta,
+        aji_por_ciclo: Object.entries(ajiMap).sort(([a], [b]) => a.localeCompare(b))
           .map(([ciclo, row]) => ({ ciclo, ...select(row, ajiFields) })),
         contrafactuais_aji: cycle ? suite.analyses.slice(0, PRESETS.length).map(({ nome, financeiro: { aji } }) => ({
-          estrategia: nome, media_mi: aji[cycle]?.receita_media_mi, cvar5_mi: aji[cycle]?.receita_cvar5_mi
-        })) : [],
-        mra_resumo: mra?.count ? {
-          ano_ref: year, ...select(mra, ['prob_corte_pct', 'perda_media_mi', 'var95_mi', 'cvar95_mi', 'cvar99_mi'])
-        } : null,
-        mra_por_regime: (mra?.regimes ?? []).map((row) => ({
-          regime: row.label, corte_pct: row.prob_corte_pct, media_mi: row.perda_media_mi, cvar99_mi: row.cvar99_mi
-        }))
-      }
+          estrategia: nome,
+          ciclo: cycle,
+          flag_projetado: Boolean(aji?.[cycle]?.flag_projetado),
+          media_mi: aji?.[cycle]?.receita_media_mi ?? null,
+          cvar5_mi: aji?.[cycle]?.receita_cvar5_mi ?? null
+        })) : []
+      } : null
     }
   };
 }
@@ -247,10 +252,12 @@ export function buildFidScenarioExport({ data, scenario, name, projection, flow,
       total_meses: simProj.resultados.length,
       ug_media_mw: margem?.pot_media_mw ?? avgPower,
       premissas: {
-        ...select(config, ['teif_ref', 'ip_ref', 'mod_ugs', 'gsu_mode', 'gf_mwmed', 'pct_cotas', 'gag_om_mi']),
+        ...select(config, ['teif_ref', 'ip_ref', 'mod_ugs', 'gsu_mode', 'aplica_aji']),
         idr: idRef,
         gsu_reserva: Boolean(config.gsu_reserva),
-        mes_corte_aji: estocastico ? config.mes_corte_aji : (milp?.mes_corte_aji ?? config.mes_corte_aji),
+        mes_corte_aji: config.aplica_aji
+          ? (estocastico ? config.mes_corte_aji : (milp?.mes_corte_aji ?? config.mes_corte_aji))
+          : null,
         contrafactuais_ativos: {
           preset: strategy.name, hedf_reduction: strategy.hedfReduction,
           hdp_slip_scale: strategy.hdpSlip, sev_old_reduction: strategy.severeReduction

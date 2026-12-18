@@ -36,7 +36,8 @@ ausente ou vazio usa `YEAR(SYSDATETIME())` do SQL Server. Valores fornecidos
 devem ter quatro dígitos, entre 1000 e 9999; inválidos retornam HTTP 400.
 Outros métodos retornam HTTP 405.
 
-A resposta contém `year`, `currentYear`, `years`, `fid`, `id` e `ctg`.
+A resposta contém `year`, `currentYear`, `years`, `projectedMonths`, `fid`, `id` e `ctg`.
+`projectedMonths` identifica, pelas chaves `JAN` a `DEZ`, os meses do ano selecionado após a competência-base do ONS usados para exibir projeções.
 `years` lista os anos disponíveis na view. `fid` e `id` contêm `ORDEM`,
 `UHE_ID`, `UHE_SIGLA`, `JAN` a `DEZ`, `80%`, `100%` e `120%`, com `UHE_ID > 0`,
 ordenados por `ORDEM`, sigla e ID. `ctg` contém `KPI` (FID/ID), os mesmos meses

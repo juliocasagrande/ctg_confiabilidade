@@ -1,4 +1,4 @@
-import { inspectCalendar, optimizeCalendar } from './fid-calendar-optimizer-model.mjs?v=20261211-3';
+import { inspectCalendar, optimizeCalendar } from './fid-calendar-optimizer-model.mjs?v=20261217-aji';
 
 let solver;
 self.addEventListener('message', async ({ data }) => {

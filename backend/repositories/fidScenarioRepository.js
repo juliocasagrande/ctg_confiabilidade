@@ -3,6 +3,28 @@ const { resolveCtgOnsMeta } = require('../services/onsCatalog');
 const { asOptionalInt, getActorId, getPartialScheduleColumns, mapScenarioTableError, asInt, parseScenarioPayload, asText } = require('./fidParametersRepository');
 const { getPool, sql } = require('../config/database');
 
+function isSqlDeadlockError(error) {
+  return Boolean(error && (
+    error.number === 1205
+    || error.originalError?.info?.number === 1205
+    || /deadlock/i.test(error.message || '')
+  ));
+}
+
+async function runWithDeadlockRetry(fn, maxAttempts = 3) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (!isSqlDeadlockError(error) || attempt >= maxAttempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+    }
+  }
+  throw lastError;
+}
+
 function mapScenarioEventRow(ev) {
   let ugs = ['ALL'];
   try { ugs = JSON.parse(ev.ugs_json || '["ALL"]'); } catch { ugs = ['ALL']; }
@@ -109,7 +131,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
     const edicoesCol = includeEvents
       ? 'C.EDICOES_JSON AS edicoes_json,'
       : "CAST(NULL AS nvarchar(max)) AS edicoes_json, JSON_VALUE(C.EDICOES_JSON, '$.cod_ceg') AS cod_ceg_json,";
-    const result = await pool.request()
+    const result = await runWithDeadlockRetry(() => pool.request()
       .input('actorId', sql.BigInt, actorId)
       .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
       .input('plantId', sql.Int, filterPlant)
@@ -176,7 +198,7 @@ async function listScenarios({ authUser = null, allowedPlantIds = null, plantId 
           AND (@allowedPlants IS NULL OR C.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
         ORDER BY S.CENARIO_ID, F.NOME, S.FUNCIONARIO_COD;
         ${eventsSql}
-      `);
+      `));
 
     const sharesByScenario = new Map();
     for (const row of (result.recordsets[1] || [])) {
@@ -227,7 +249,7 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
   try {
     const pool = await getPool();
     const partialCols = await getPartialScheduleColumns(pool);
-    const result = await pool.request()
+    const result = await runWithDeadlockRetry(() => pool.request()
       .input('id', sql.BigInt, scenarioId)
       .input('actorId', sql.BigInt, actorId)
       .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
@@ -292,7 +314,7 @@ async function getScenarioById(scenarioIdValue, { authUser = null, allowedPlantI
           AND C.ATIVO = 1
           AND C.CRIADO_POR = @actorId
         ORDER BY F.NOME, S.FUNCIONARIO_COD;
-      `);
+      `));
 
     const row = result.recordsets[0][0];
     if (!row) {

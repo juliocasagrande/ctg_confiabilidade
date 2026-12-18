@@ -422,8 +422,8 @@ Valida o ano opcional antes de acessar o banco e o envia como `sql.Int`.
 Usa o ano atual de `SYSDATETIME()` quando o filtro está ausente. Consulta
 FID e ID por UHE (`UHE_ID > 0`), ordenados por `ORDEM`, e índices CTG
 (`UHE_ID = 0`) com `UNION`, além do catálogo de anos da view anual.
-Retorna `{ year, currentYear, years, fid, id, ctg }`, preservando a escala
-original dos números e os valores nulos. Não grava dados.
+Retorna `{ year, currentYear, years, projectedMonths, fid, id, ctg }`. `projectedMonths`
+identifica os meses projetados. Os valores têm a escala original e preservam nulos.
 
 ### Funções de `public/js/forecast.js`
 

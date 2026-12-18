@@ -1,7 +1,8 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-failure-bank';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
 import { replaceLocalIcons } from './icons.js';
 import { bindFilters, buildFilterParams, createFilterState, esc, fmt, showBanner, syncFilterCatalogs } from './failure-filters.js?v=20261217-excel-filters';
+import { buildStyledWorkbook } from './styled-workbook.mjs';
 
 const defaultFilters = { scope: 'all_forced' };
 const pageSize = 150;
@@ -54,6 +55,16 @@ function fmtCurrency(brl) {
   if (Math.abs(val) >= 1_000_000) return `R$ ${fmt(val / 1_000_000, 2)} mi`;
   if (Math.abs(val) >= 10_000) return `R$ ${fmt(val / 1_000, 1)} mil`;
   return `R$ ${fmt(val, 0)}`;
+}
+
+function fmtSignedCurrency(brl) {
+  if (brl === null || brl === undefined || !Number.isFinite(Number(brl))) return '—';
+  const val = Number(brl);
+  const abs = Math.abs(val);
+  const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+  if (abs >= 1_000_000) return `${sign}R$ ${fmt(abs / 1_000_000, 2)} mi`;
+  if (abs >= 10_000) return `${sign}R$ ${fmt(abs / 1_000, 1)} mil`;
+  return `${sign}R$ ${fmt(abs, 0)}`;
 }
 
 async function sendJsonRequest(endpoint, method, payload = {}) {
@@ -109,12 +120,11 @@ function renderEventsTable() {
   const foot = document.getElementById('events-foot');
 
   const pagination = document.getElementById('events-pagination');
-  const exportButton = document.getElementById('fa-export-csv');
   const totalPages = Math.ceil(rows.length / pageSize);
-  exportButton.disabled = !rows.length;
+  document.getElementById('fa-export-xlsx').disabled = !rows.length;
   pagination.hidden = totalPages <= 1;
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="16" class="fa-empty">Nenhum evento de falha corresponde aos filtros selecionados.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="17" class="fa-empty">Nenhum evento de falha corresponde aos filtros selecionados.</td></tr>';
     foot.textContent = '0 eventos';
     return;
   }
@@ -141,9 +151,9 @@ function renderEventsTable() {
     const actionHtml = canView
       ? `<button type="button" class="fa-row-action${canClassify ? ' is-pending' : ''}" data-open-event="${e.sagerId}">${actionLabel}</button>`
       : '<span class="fa-mini-tag">—</span>';
-    const impactTitle = e.pldBrlMwh != null
-      ? `Despachado: ${fmt(e.dispatchedMwh, 1)} MWh${e.dispatchFactor != null ? ` (${fmt(e.dispatchFactor, 0)}% pot.)` : ''} × PLD R$ ${fmt(e.pldBrlMwh, 2)}/MWh`
-      : 'Sincronize ONS/CCEE para calcular';
+    const impactTitle = e.ajiEligible && e.ajiImpactBrl != null
+      ? `AjI = ΔID (-${fmt(e.impactToAvailability, 6)} p.p.) × GAG ${e.ajiGagCycleLabel || 'atualizado'} (${fmtCurrency(e.ajiGagUpdatedBrl)})`
+      : 'Não aplicável (cálculo financeiro AjI restrito a Ilha Solteira e Jupiá)';
     const rowAttrs = canView
       ? `class="fa-event-row" data-open-event="${e.sagerId}" title="${actionLabel} evento"`
       : '';
@@ -154,7 +164,8 @@ function renderEventsTable() {
       <td>${esc(e.origin)}</td>
       <td>${esc(fmtDateTime(e.finished))}</td>
       <td class="num">${fmt(e.durationHours, 2)}</td>
-      <td class="num" title="${esc(impactTitle)}">${e.financialImpactBrl != null ? fmtCurrency(e.financialImpactBrl) : '—'}</td>
+      <td class="num">${e.energyMwh != null ? fmt(e.energyMwh, 1) : '—'}</td>
+      <td class="num" title="${esc(impactTitle)}">${e.ajiImpactBrl != null ? fmtSignedCurrency(e.ajiImpactBrl) : '—'}</td>
       <td class="num">${fmt(e.impactToAvailability, 8)}</td>
       <td>${esc(e.system)}</td>
       <td>${esc(equipMode)}</td>
@@ -173,44 +184,45 @@ function renderEventsTable() {
   foot.textContent = `Exibindo ${fmt(start + 1)}–${fmt(start + visible.length)} de ${fmt(rows.length)} eventos filtrados.`;
 }
 
-function buildEventsCsv(headers, rows) {
-  const cell = (value) => {
-    let text = String(value ?? '');
-    // Evita interpretar textos do cadastro como fórmulas em planilhas.
-    if (typeof value === 'string' && (/^\s*[=+@-]|^[\t\r\n]/.test(text))) text = `'${text}`;
-    return `"${text.replace(/"/g, '""')}"`;
-  };
-  return '\uFEFF' + [headers, ...rows].map(row => row.map(cell).join(';')).join('\r\n') + '\r\n';
-}
-
-function exportEventsCsv() {
+function exportEventsXlsx() {
   const rows = getFilteredEvents();
   if (!rows.length) {
     showToast('Nenhum evento disponível para exportar.');
     return;
   }
   const headers = [
-    'Inicio', 'Termino', 'Duracao_h', 'Energia_Nominal_MWh', 'Energia_Desp_ONS_MWh', 'PLD_CCEE_BRL_MWh', 'Impacto_Est_BRL',
-    'Impacto_Disponibilidade_pct', 'UHE', 'UG', 'Tipo', 'Origem', 'Contabilizado_CTG', 'Validado', 'Sistema', 'Equipamento',
-    'Modo_Falha', 'Tipo_Defeito', 'Causa_Raiz', 'Numero_ONS', 'ROP', 'Ocorrencia'
+    'Início', 'Término', 'Duração (h)', 'Energia nominal (MWh)', 'Impacto AjI (R$)',
+    'Impacto na disponibilidade (%)', 'UHE', 'UG', 'Tipo', 'Origem', 'Contabilizado CTG', 'Validado', 'Sistema',
+    'Equipamento', 'Modo de falha', 'Tipo de defeito', 'Causa raiz', 'Número ONS', 'ROP', 'Ocorrência'
   ];
   const values = rows.map(event => [
-    fmtDateTime(event.started), fmtDateTime(event.finished), event.durationHours, event.energyMwh,
-    event.dispatchedMwh, event.pldBrlMwh, event.financialImpactBrl, event.impactToAvailability,
-    event.plantShortName, event.unitName, event.state, event.origin, event.countedCTG ? 'Sim' : 'Não',
-    event.validated ? 'Sim' : 'Não', event.system, event.equipment, event.failureMode, defectTypeLabel(event),
+    event.started ? new Date(event.started) : null, event.finished ? new Date(event.finished) : null,
+    event.durationHours, event.energyMwh, event.ajiImpactBrl,
+    event.impactToAvailability == null ? null : event.impactToAvailability / 100,
+    event.plantShortName, event.unitName, event.state, event.origin, yesNo(event.countedCTG),
+    yesNo(event.validated), event.system, event.equipment, event.failureMode, defectTypeLabel(event),
     event.rootCauseType, event.sagerNumber, event.ropNumber, event.occurrence || event.comments
   ]);
-  const blob = new Blob([buildEventsCsv(headers, values)], { type: 'text/csv;charset=utf-8;' });
+  const dateTimeFormat = 'dd/mm/yyyy hh:mm';
+  const workbook = buildStyledWorkbook({
+    sheetName: 'Banco de Falhas',
+    title: 'Banco de Falhas',
+    subtitle: `Eventos filtrados · ${fmt(rows.length)}`,
+    headers,
+    widths: [22, 22, 14, 26, 22, 30, 23, 13, 10, 11, 22, 12, 29, 32, 32, 24, 28, 18, 16, 65],
+    columnFormats: [dateTimeFormat, dateTimeFormat, '#,##0.00', '#,##0.0', '"R$" #,##0.00', '0.00000000%'],
+    rows: values
+  });
+  const blob = new Blob([workbook], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `banco-de-falhas-${state.period}-${state.scope}.csv`;
+  a.download = `banco-de-falhas-${state.period}-${state.scope}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast(`CSV exportado (${fmt(rows.length)} eventos).`);
+  showToast(`XLSX exportado (${fmt(rows.length)} eventos).`);
 }
 
 let activeRequestId = 0;
@@ -228,7 +240,7 @@ async function loadEvents() {
   state.data = null;
   document.getElementById('events-body').replaceChildren();
   document.getElementById('events-pagination').hidden = true;
-  document.getElementById('fa-export-csv').disabled = true;
+  document.getElementById('fa-export-xlsx').disabled = true;
   foot.textContent = 'Carregando eventos de falha...';
   try {
     const data = await getJson(`/api/failure-bank?${buildFilterParams(state)}`, { dedupe: false });
@@ -376,8 +388,7 @@ function bindEvents() {
       renderPage();
     });
   }
-  document.getElementById('fa-refresh').addEventListener('click', loadEvents);
-  document.getElementById('fa-export-csv').addEventListener('click', exportEventsCsv);
+  document.getElementById('fa-export-xlsx').addEventListener('click', exportEventsXlsx);
   document.getElementById('events-prev').addEventListener('click', () => { state.page -= 1; renderPage(); });
   document.getElementById('events-next').addEventListener('click', () => { state.page += 1; renderPage(); });
 
@@ -586,10 +597,27 @@ async function handleSaveClassification(event) {
 async function init() {
   replaceLocalIcons();
   await initializeAuthenticatedPage();
-  if (new URLSearchParams(window.location.search).get('view') === 'current-year') {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('view') === 'current-year') {
     state.period = 'current-year';
-    document.getElementById('fa-period').value = state.period;
+  } else {
+    const period = params.get('period');
+    if (period && /^(60m|12m|all|current-year|\d{4})$/i.test(period)) state.period = period.toLowerCase();
   }
+  const scope = params.get('scope');
+  if (scope && /^(all_forced|intempestivas|gum|ctg)$/i.test(scope)) {
+    state.scope = scope.toLowerCase();
+    document.getElementById('fa-scope').value = state.scope;
+  }
+  const complex = params.get('complex');
+  if (complex) state.complex = complex;
+  const plant = params.get('plant');
+  if (plant && /^\d+$/.test(plant)) state.plant = plant;
+  const unit = params.get('unit');
+  if (unit && /^\d+$/.test(unit)) state.unit = unit;
+  const system = params.get('system');
+  if (system) state.system = system;
+  document.getElementById('fa-period').value = state.period;
   bindFilters(state, () => {
     state.page = 1;
     void loadEvents();

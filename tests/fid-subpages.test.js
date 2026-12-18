@@ -416,7 +416,7 @@ test('parseScenarioPayload validates and deduplicates config.oficialExclusoes', 
   }
 });
 
-test('authorizationService maps new FID subpages to ENGENHARIA/SIMULADOR_FID and enforces access', async () => {
+test('authorizationService separates FID subpages from the maintenance hour-meter page', async () => {
   const authPath = path.resolve(__dirname, '../backend/services/authorizationService.js');
   const mod = { exports: {} };
   let granted = [];
@@ -437,7 +437,7 @@ test('authorizationService maps new FID subpages to ENGENHARIA/SIMULADOR_FID and
 
   assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-compare.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
   assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-scenario-planning.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
-  assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-plan-simulator.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
+  assert.equal(PAGE_APPLICATIONS['/fid-plan-simulator.html'], 'PLANEJAMENTO');
   assert.deepEqual({ ...PAGE_APPLICATIONS['/fid-stochastic.html'] }, { application: 'ENGENHARIA', module: 'SIMULADOR_FID' });
 
   granted = [];
@@ -461,8 +461,18 @@ test('authorizationService maps new FID subpages to ENGENHARIA/SIMULADOR_FID and
   granted = [{ application: 'ENGENHARIA', permission: 'VISUALIZAR', module: 'SIMULADOR_FID', plantId: 10 }];
   await authorizePage({ id: 42, admin: false }, '/fid-compare.html');
   await authorizePage({ id: 42, admin: false }, '/fid-scenario-planning.html');
-  await authorizePage({ id: 42, admin: false }, '/fid-plan-simulator.html');
   await authorizePage({ id: 42, admin: false }, '/fid-stochastic.html');
+  await assert.rejects(
+    () => authorizePage({ id: 42, admin: false }, '/fid-plan-simulator.html'),
+    { statusCode: 403 }
+  );
+
+  granted = [{ application: 'PLANEJAMENTO', permission: 'VISUALIZAR', module: 'GERAL', plantId: 10 }];
+  await authorizePage({ id: 42, admin: false }, '/fid-plan-simulator.html');
+  await assert.rejects(
+    () => authorizePage({ id: 42, admin: false }, '/fid-compare.html'),
+    { statusCode: 403 }
+  );
   await authorizePage({ id: 1, admin: true }, '/fid-compare.html');
   await authorizePage({ id: 1, admin: true }, '/fid-scenario-planning.html');
   await authorizePage({ id: 1, admin: true }, '/fid-plan-simulator.html');
@@ -514,8 +524,14 @@ test('HTML subpages and updated sidebars comply with CSP and reference only exis
   }
 
   const sidebar = fs.readFileSync(path.resolve(__dirname, '../public/js/sidebar.mjs'), 'utf8');
-  for (const ref of ['/fid-compare.html', '/fid-scenario-planning.html', '/fid-plan-simulator.html', '/fid-stochastic.html', '/UG.html']) {
+  for (const ref of ['/fid-compare.html', '/fid-scenario-planning.html', '/fid-plan-simulator.html', '/fid-stochastic.html']) {
     assert.ok(sidebar.includes(ref), 'Destino ausente na sidebar: ' + ref);
+  }
+  assert.match(sidebar, /id="maintenance-nav-submenu"[^>]*>[^]*?href="\/fid-plan-simulator\.html"[^<]*><i[^>]*><\/i><span>Horímetro UGs<\/span>[^]*?<\/div>/);
+  assert.doesNotMatch(sidebar.match(/id="sim-nav-submenu"[^>]*>[^]*?<\/div>/)[0], /fid-plan-simulator\.html/);
+  for (const page of htmlPages.filter((name) => name.startsWith('fid-') && name !== 'fid-plan-simulator.html').concat('fid-calendar-optimizer.html')) {
+    const html = fs.readFileSync(path.resolve(__dirname, '../public', page), 'utf8');
+    assert.doesNotMatch(html, /href="\/fid-plan-simulator\.html/);
   }
   for (const match of sidebar.matchAll(/data-local-icon="([^"]+)"/g)) {
     assert.ok(existingIcons.has(match[1]), 'Ícone inexistente na sidebar: ' + match[1]);
@@ -1417,7 +1433,7 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const uiVersion = '20261210-1';
   const ganttDragVersion = '20261210-1';
   const planningControlsVersion = '20261208-5';
-  const planningScriptVersion = '20261215-cascade';
+  const planningScriptVersion = '20261217-xlsx';
   const scenarioPlanningVersion = '20261214-1';
   const planningVersion = '20261215-cascade';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);

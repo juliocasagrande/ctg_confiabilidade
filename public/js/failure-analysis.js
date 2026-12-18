@@ -1,16 +1,23 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-failure-bank';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
 import { replaceLocalIcons } from './icons.js';
-import { bindFilters, buildFilterParams, createFilterState, esc, fmt, showBanner, syncFilterCatalogs } from './failure-filters.js?v=20261217-unified';
+import { bindFilters, buildFilterParams, createFilterState, esc, fmt, showBanner, syncFilterCatalogs } from './failure-filters.js?v=20261217-ctg';
 import {
   tooltipChrome,
   renderTooltipCard,
   buildAxisTooltipFormatter
 } from './chart-tooltip.mjs?v=20261203-1';
 
+const defaultFilters = { ctg: '1' };
+const ctgDescriptions = {
+  '1': 'Ocorrências contabilizadas para a CTG',
+  '0': 'Ocorrências não contabilizadas para a CTG',
+  all: 'Ocorrências contabilizadas e não contabilizadas para a CTG'
+};
+
 const state = {
   data: null,
-  ...createFilterState(),
+  ...createFilterState(defaultFilters),
   paretoMode: 'failures',
   trendMode: 'mtbf_mttr',
   plantMode: 'teifa',
@@ -38,6 +45,16 @@ function fmtCurrency(brl) {
   if (Math.abs(val) >= 1_000_000) return `R$ ${fmt(val / 1_000_000, 2)} mi`;
   if (Math.abs(val) >= 10_000) return `R$ ${fmt(val / 1_000, 1)} mil`;
   return `R$ ${fmt(val, 0)}`;
+}
+
+function fmtSignedCurrency(brl) {
+  if (brl === null || brl === undefined || !Number.isFinite(Number(brl))) return '—';
+  const val = Number(brl);
+  const abs = Math.abs(val);
+  const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+  if (abs >= 1_000_000) return `${sign}R$ ${fmt(abs / 1_000_000, 2)} mi`;
+  if (abs >= 10_000) return `${sign}R$ ${fmt(abs / 1_000, 1)} mil`;
+  return `${sign}R$ ${fmt(abs, 0)}`;
 }
 
 function getThemeColors() {
@@ -99,7 +116,10 @@ function renderKpis(data) {
   document.getElementById('kpi-failures-pills').innerHTML = [
     `<span class="fa-mini-tag dau">DAU ${fmt(kpis.dauCount)}</span>`,
     `<span class="fa-mini-tag dem">DEM ${fmt(kpis.demCount)}</span>`,
-    `<span class="fa-mini-tag dur">DUR ${fmt(kpis.durCount)}</span>`
+    `<span class="fa-mini-tag dur">DUR ${fmt(kpis.durCount)}</span>`,
+    ...(kpis.energyNotAvailableMwh != null && kpis.energyNotAvailableMwh > 0
+      ? [`<span class="fa-mini-tag" title="Energia nominal indisponível (Potência × Duração)">${fmtEnergy(kpis.energyNotAvailableMwh)}</span>`]
+      : [])
   ].join('');
 
   document.getElementById('kpi-mtbf').textContent = kpis.mtbfOperatingHours != null ? `${fmt(kpis.mtbfOperatingHours)} h` : '—';
@@ -120,20 +140,34 @@ function renderKpis(data) {
     teifaCard.classList.add(kpis.teifaPeriodPct <= kpis.sinBenchmarkTeifaPct ? 'fa-kpi-ok' : 'fa-kpi-err');
   }
   document.getElementById('kpi-teifa').textContent = kpis.teifaPeriodPct != null ? `${fmt(kpis.teifaPeriodPct, 2)}%` : '—';
+  const availPart = kpis.availabilityPeriodPct != null ? ` · Disp.: ${fmt(kpis.availabilityPeriodPct, 2)}%` : '';
   document.getElementById('kpi-teifa-sub').textContent =
-    `Ref. SIN: ${kpis.sinBenchmarkTeifaPct != null ? `${fmt(kpis.sinBenchmarkTeifaPct, 2)}%` : '—'} · ${fmt(kpis.forcedHoursSager, 0)} h ONS`;
+    `Ref. SIN: ${kpis.sinBenchmarkTeifaPct != null ? `${fmt(kpis.sinBenchmarkTeifaPct, 2)}%` : '—'} · ${fmt(kpis.forcedHoursSager, 0)} h ONS${availPart}`;
 
-  const energyLabel = document.getElementById('kpi-energy-label');
-  if (kpis.financialImpactBrl != null) {
-    energyLabel.textContent = 'IMPACTO FINANCEIRO (EST.)';
-    document.getElementById('kpi-energy').textContent = fmtCurrency(kpis.financialImpactBrl);
-    document.getElementById('kpi-energy-sub').textContent =
-      `Desp. ONS: ${fmtEnergy(kpis.energyDispatchedMwh)} · PLD médio: R$ ${fmt(kpis.avgPldBrlMwh, 2)}/MWh`;
-  } else {
-    energyLabel.textContent = 'ENERGIA INDISPONÍVEL (EST.)';
-    document.getElementById('kpi-energy').textContent = fmtEnergy(kpis.energyNotAvailableMwh);
-    document.getElementById('kpi-energy-sub').textContent =
-      `${fmt(kpis.eventDurationHours, 0)} h paradas · clique em Sincronizar ONS/CCEE`;
+  const kpiGrid = document.getElementById('fa-kpi-grid');
+  const ajiCard = document.getElementById('kpi-aji-card');
+  const ajiValueEl = document.getElementById('kpi-aji');
+  const ajiSubEl = document.getElementById('kpi-aji-sub');
+  const showAji = Boolean(kpis.hasAjiEligiblePlants);
+  if (ajiCard) {
+    ajiCard.hidden = !showAji;
+    ajiCard.classList.remove('fa-kpi-ok', 'fa-kpi-warn', 'fa-kpi-err');
+    if (showAji && kpis.ajiFinancialImpactBrl != null && kpis.ajiFinancialImpactBrl < 0) {
+      ajiCard.classList.add('fa-kpi-err');
+    }
+  }
+  if (kpiGrid) {
+    kpiGrid.classList.toggle('fa-kpi-grid-5', !showAji);
+  }
+  if (showAji && ajiValueEl && ajiSubEl) {
+    ajiValueEl.textContent = kpis.ajiFinancialImpactBrl != null ? fmtSignedCurrency(kpis.ajiFinancialImpactBrl) : '—';
+    const cycleSuffix = kpis.ajiGagCycleLabel ? `GAG ${kpis.ajiGagCycleLabel}` : 'GAG atualizado';
+    if (kpis.ajiDeltaIdPct != null && kpis.ajiGagUpdatedBrl != null) {
+      ajiSubEl.textContent = `ΔID ${fmt(kpis.ajiDeltaIdPct, 4)} p.p. × ${cycleSuffix} (${fmtCurrency(kpis.ajiGagUpdatedBrl)})`;
+    } else {
+      const plantNames = (kpis.ajiEligiblePlants || []).join(' e ') || 'Ilha Solteira e Jupiá';
+      ajiSubEl.textContent = `Apenas ${plantNames} · ΔID × ${cycleSuffix}`;
+    }
   }
 }
 
@@ -179,8 +213,8 @@ function renderParetoChart() {
             { label: 'Ocorrências', value: `${fmt(item.failures)} (${fmt(item.pctFailures, 1)}%)`, color: pal.primary },
             { label: 'Horas Indisponíveis', value: `${fmt(item.hours, 1)} h (${fmt(item.pctHours, 1)}%)`, color: pal.warn },
             { label: 'MTTR do Sistema', value: item.mttr != null ? `${fmt(item.mttr, 1)} h` : '—' },
-            { label: 'Energia Desp. (ONS)', value: fmtEnergy(item.dispatchedMwh ?? item.energyMwh), muted: true },
-            ...(item.financialImpactBrl > 0 ? [{ label: 'Impacto Est. (CCEE)', value: fmtCurrency(item.financialImpactBrl), color: pal.error }] : [])
+            { label: 'Energia Indisponível', value: fmtEnergy(item.energyMwh), muted: true },
+            ...(item.ajiImpactBrl != null && item.ajiImpactBrl !== 0 ? [{ label: 'Impacto AjI (ΔID × GAG)', value: fmtSignedCurrency(item.ajiImpactBrl), color: pal.error }] : [])
           ],
           note: 'Clique na barra para filtrar toda a página por este sistema.'
         });
@@ -311,8 +345,7 @@ function renderJackKnifeChart() {
       name: s.name,
       quad: q.label,
       energyMwh: s.energyMwh,
-      dispatchedMwh: s.dispatchedMwh,
-      financialImpactBrl: s.financialImpactBrl,
+      ajiImpactBrl: s.ajiImpactBrl,
       symbolSize: size,
       itemStyle: {
         color: q.color,
@@ -340,8 +373,8 @@ function renderJackKnifeChart() {
             { label: 'Frequência', value: `${fmt(d.value[0])} falhas`, color: d.itemStyle?.color },
             { label: 'MTTR Médio', value: `${fmt(d.value[1], 1)} h` },
             { label: 'Horas Indisponíveis', value: `${fmt(d.value[2], 1)} h` },
-            { label: 'Energia Desp. (ONS)', value: fmtEnergy(d.dispatchedMwh ?? d.energyMwh), muted: true },
-            ...(d.financialImpactBrl > 0 ? [{ label: 'Impacto Est. (CCEE)', value: fmtCurrency(d.financialImpactBrl), color: pal.error }] : [])
+            { label: 'Energia Indisponível', value: fmtEnergy(d.energyMwh), muted: true },
+            ...(d.ajiImpactBrl != null && d.ajiImpactBrl !== 0 ? [{ label: 'Impacto AjI (ΔID × GAG)', value: fmtSignedCurrency(d.ajiImpactBrl), color: pal.error }] : [])
           ],
           note: 'Clique na bolha para filtrar por este sistema.'
         });
@@ -597,7 +630,7 @@ function renderPlantChart() {
           { label: 'Benchmark Faixa SIN (ONS)', value: p.sinBandTeifaPct != null ? `${fmt(p.sinBandTeifaPct, 2)}%` : '—', color: pal.warn },
           { label: 'TEIFa 60m Oficial ONS', value: p.teifa60mOnsPct != null ? `${fmt(p.teifa60mOnsPct, 2)}%` : '—' },
           { label: 'Ocorrências / Horas ONS', value: `${fmt(p.failures)} falhas · ${fmt(p.forcedHoursSager, 0)} h`, muted: true },
-          ...(p.financialImpactBrl > 0 ? [{ label: 'Impacto Est. (CCEE)', value: fmtCurrency(p.financialImpactBrl), color: pal.error }] : [])
+          ...(p.ajiEligible && p.ajiImpactBrl != null && p.ajiImpactBrl !== 0 ? [{ label: 'Impacto AjI (ΔID × GAG)', value: fmtSignedCurrency(p.ajiImpactBrl), color: pal.error }] : [])
         ],
         note: 'Clique na barra para filtrar esta usina.'
       });
@@ -826,6 +859,7 @@ function renderInsightCard() {
         <h3><span>${esc(g.label)}</span><span class="fa-mini-tag">${fmt(g.units)} UGs</span></h3>
         <div class="fa-mod-metrics">
           <span>Ocorrências</span><strong>${fmt(g.failures)}</strong>
+          <span>Horas Totais</span><strong>${fmt(g.hours, 1)} h</strong>
           <span>MTBF Operação</span><strong>${g.mtbf != null ? `${fmt(g.mtbf)} h` : '—'}</strong>
           <span>MTTR Médio</span><strong>${g.mttr != null ? `${fmt(g.mttr, 1)} h` : '—'}</strong>
           <span>Taxa λ (/UG·ano)</span><strong>${g.failureRateYear != null ? fmt(g.failureRateYear, 2) : '—'}</strong>
@@ -1436,7 +1470,7 @@ function renderUnitsTable() {
   const tbody = document.getElementById('units-body');
 
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="13" class="fa-empty">Nenhuma unidade geradora encontrada para os filtros aplicados.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="14" class="fa-empty">Nenhuma unidade geradora encontrada para os filtros aplicados.</td></tr>';
     return;
   }
 
@@ -1451,6 +1485,7 @@ function renderUnitsTable() {
       <td class="num"><strong>${fmt(u.failures)}</strong></td>
       <td class="num">${fmt(u.dau)} / ${fmt(u.dem)} / ${fmt(u.dur)}</td>
       <td class="num">${fmt(u.eventHours, 1)}</td>
+      <td class="num">${u.energyMwh != null ? fmt(u.energyMwh, 0) : '—'}</td>
       <td class="num">${u.mtbf != null ? fmt(u.mtbf, 0) : '—'}</td>
       <td class="num">${u.mttr != null ? fmt(u.mttr, 1) : '—'}</td>
       <td class="num">${u.failureRateYear != null ? fmt(u.failureRateYear, 2) : '—'}</td>
@@ -1461,9 +1496,28 @@ function renderUnitsTable() {
   }).join('');
 }
 
+function syncBankLink() {
+  const link = document.getElementById('fa-open-bank');
+  if (!link) return;
+  const hasBank = canAccess('ENGENHARIA', 'VISUALIZAR', null, 'BANCO_FALHAS');
+  link.hidden = !hasBank;
+  if (!hasBank) return;
+  const params = new URLSearchParams();
+  if (state.period) params.set('period', state.period);
+  if (state.scope) params.set('scope', state.scope);
+  if (state.complex) params.set('complex', state.complex);
+  if (state.plant) params.set('plant', state.plant);
+  if (state.unit) params.set('unit', state.unit);
+  if (state.system) params.set('system', state.system);
+  const qs = params.toString();
+  link.href = qs ? `/failure-bank.html?${qs}` : '/failure-bank.html';
+}
+
 function renderAll() {
   if (!state.data) return;
   syncFilterCatalogs(state, state.data.catalogs);
+  syncBankLink();
+  document.getElementById('fa-dashboard-description').textContent = ctgDescriptions[state.ctg];
   renderSidebarMeta(state.data);
   renderKpis(state.data);
   renderParetoChart();
@@ -1614,6 +1668,34 @@ function bindEvents() {
   });
 }
 
+function applyUrlParams() {
+  const params = new URLSearchParams(window.location.search);
+  const period = params.get('period');
+  if (period && /^(60m|12m|all|current-year|\d{4})$/i.test(period)) {
+    state.period = period.toLowerCase();
+  }
+  const scope = params.get('scope');
+  if (scope && /^(all_forced|intempestivas|gum|ctg)$/i.test(scope)) {
+    state.scope = scope.toLowerCase();
+    const el = document.getElementById('fa-scope');
+    if (el) el.value = state.scope;
+  }
+  const ctg = params.get('countedCTG') ?? params.get('ctg');
+  if (ctg && ['0', '1', 'all'].includes(ctg)) {
+    state.ctg = ctg;
+    const el = document.getElementById('fa-ctg');
+    if (el) el.value = state.ctg;
+  }
+  const complex = params.get('complex');
+  if (complex) state.complex = complex;
+  const plant = params.get('plant');
+  if (plant && /^\d+$/.test(plant)) state.plant = plant;
+  const unit = params.get('unit');
+  if (unit && /^\d+$/.test(unit)) state.unit = unit;
+  const system = params.get('system');
+  if (system) state.system = system;
+}
+
 async function init() {
   replaceLocalIcons();
   await initializeAuthenticatedPage();
@@ -1621,9 +1703,10 @@ async function init() {
     window.location.replace('/failure-bank.html?view=current-year');
     return;
   }
+  applyUrlParams();
   for (const id of ['fa-filters', 'fa-dashboard']) document.getElementById(id).hidden = false;
   document.getElementById('fa-refresh').addEventListener('click', loadData);
-  bindFilters(state, loadData);
+  bindFilters(state, loadData, { reset: () => createFilterState(defaultFilters) });
   bindEvents();
   await loadData();
 }

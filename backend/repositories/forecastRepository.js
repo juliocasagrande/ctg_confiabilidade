@@ -3,6 +3,8 @@ const { getFidSimulatorData } = require('./fidSimulatorRepository');
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const goals = ['80%', '100%', '120%'];
+// Os dados anteriores podem compor a janela de 60 meses dos anos exibidos.
+const FIRST_FORECAST_YEAR = 2006;
 
 async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPlantIds) {
   const data = await getFidSimulatorData({ allowedPlantIds, includeSager: false });
@@ -19,11 +21,21 @@ async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPla
   const { computeHistoricalWindowMetrics } = await import('../../public/js/fid-plan-model.mjs');
   const lastComparisonYear = Number(moverMes(data.mes_base, 24).slice(0, 4));
   const comparisonYears = Array.from({ length: lastComparisonYear - baseYear + 1 }, (_, offset) => baseYear + offset);
-  forecast.years = [...new Set([...forecast.years, ...comparisonYears])].sort((a, b) => b - a);
+  const visibleCegs = new Set(data.usinas.map(({ cod_ceg }) => cod_ceg));
+  const historicalYears = new Set();
+  const historicalCegs = new Set();
+  for (const { cod_ceg, mes, mes_valido } of data.mensal) {
+    if (!mes_valido || !visibleCegs.has(cod_ceg)) continue;
+    const year = Number(mes.slice(0, 4));
+    historicalYears.add(year);
+    if (year === forecast.year) historicalCegs.add(cod_ceg);
+  }
+  forecast.years = [...new Set([...forecast.years, ...historicalYears, ...comparisonYears])];
   if (!forecast.years.includes(forecast.year) && forecast.year !== forecast.currentYear) return;
 
   const firstMonth = forecast.year < baseYear ? 12 : forecast.year === baseYear ? baseMonth : 0;
   const projectedMonths = months.slice(firstMonth);
+  forecast.projectedMonths = projectedMonths;
   const historicalMonths = months.slice(0, firstMonth);
   const allowed = allowedPlantIds === null ? null : new Set(allowedPlantIds.map(Number));
   const plants = new Map(catalog.map((plant) => [plant.UHE_ID, plant]));
@@ -40,7 +52,8 @@ async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPla
   for (const plant of data.usinas) {
     const catalogPlant = plants.get(plant.plantId);
     if (!catalogPlant) continue;
-    if (horizon <= 0 && !annualId.has(plant.plantId) && !annualFid.has(plant.plantId)) continue;
+    if (horizon <= 0 && !historicalCegs.has(plant.cod_ceg)
+        && !annualId.has(plant.plantId) && !annualFid.has(plant.plantId)) continue;
     const { ORDEM, UHE_ID, UHE, UHE_SIGLA } = catalogPlant;
     const labels = { ORDEM, UHE_ID, UHE, UHE_SIGLA };
     const id = annualId.get(plant.plantId) || { ...labels };
@@ -188,6 +201,7 @@ async function listForecast(value, allowedPlantIds = null) {
     year,
     currentYear,
     years: result.recordsets[3].map((row) => row.ANO),
+    projectedMonths: [],
     fid: result.recordsets[0],
     id: result.recordsets[1],
     ctg: result.recordsets[2]
@@ -196,6 +210,7 @@ async function listForecast(value, allowedPlantIds = null) {
     await applyOfficialPlan(forecast, result.recordsets[5], canViewAnnualCtg, allowedPlantIds);
     applySqlGoalsFallback(forecast, result.recordsets[5], result.recordsets[6]);
   }
+  forecast.years = forecast.years.filter((year) => year >= FIRST_FORECAST_YEAR).sort((a, b) => b - a);
   return forecast;
 }
 

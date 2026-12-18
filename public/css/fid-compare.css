@@ -2,6 +2,118 @@
   gap: 14px;
 }
 
+.cmp-kpi-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.cmp-kpi-grid.is-no-finance {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cmp-kpi-finance[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 1280px) {
+  .cmp-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+}
+
+.cmp-kpi-finance {
+  cursor: help;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cmp-kpi-finance:hover,
+.cmp-kpi-finance:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  outline: none;
+}
+
+.cmp-kpi-finance-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cmp-kpi-fin-hint {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-primary);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.cmp-finance-tooltip {
+  width: min(440px, calc(100vw - 24px));
+}
+
+.cmp-fin-mem-table-wrap {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
+}
+
+.cmp-fin-mem-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-fin-mem-table th,
+.cmp-fin-mem-table td {
+  padding: 3px 4px;
+  text-align: left;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 40%, transparent);
+}
+
+.cmp-fin-mem-table th {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-on-surface-variant);
+}
+
+.cmp-fin-mem-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cmp-fin-tag {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-on-surface-variant);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.cmp-fin-pos {
+  color: var(--color-success, #0a8748);
+  font-weight: 700;
+}
+
+.cmp-fin-neg {
+  color: var(--color-error, #c9372c);
+  font-weight: 700;
+}
+
+.cmp-fin-note {
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
+  color: var(--color-on-surface-variant);
+  font-size: 10.5px;
+  line-height: 1.38;
+}
+
 .cmp-page .planning-panel {
   height: auto;
   overflow: hidden;

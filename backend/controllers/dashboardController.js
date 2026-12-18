@@ -3,8 +3,6 @@ const { listActiveUhes, listActiveCapacityByPrefix, toSlug } = require('../repos
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
 const { listForecast } = require('../repositories/forecastRepository');
 const { listRisks } = require('../repositories/riskRepository');
-const { getUgDashboard } = require('../data/UGData');
-const { listUgFilterCatalog, getUgDynamicData } = require('../repositories/UGRepository');
 const { getExecutiveKpiData, listForcedOutageHistory, listPlantPerformance, listPeriodSummary, listExecutiveLastUpdate } = require('../repositories/performanceRepository');
 const { listAvailability, listAvailabilitySchedules, listAvailabilityAnalytics } = require('../repositories/availabilityRepository');
 const { getStoppageAnalysis } = require('../repositories/stoppageAnalysisRepository');
@@ -12,9 +10,8 @@ const { getMaintenanceIndicators } = require('../repositories/maintenanceIndicat
 const { listForcedOutages } = require('../repositories/forcedOutagesRepository');
 const { getFailureAnalysisData, getFailureEventDetail } = require('../repositories/failureAnalysisRepository');
 const { getForcedOutageForm, saveForcedOutage } = require('../repositories/forcedOutageEditRepository');
-const { syncMarketData } = require('../services/marketDataService');
 const { readJsonBody } = require('./dashboardRequest');
-const { getFidSimulatorData } = require('../repositories/fidSimulatorRepository');
+const { getFidSimulatorData, listScenarios, getScenarioById } = require('../repositories/fidSimulatorRepository');
 const { getIdRefProjectionData } = require('../repositories/idRefProjectionRepository');
 const { getRealtimeStatus } = require('../services/ugRealtimeService');
 const { executiveCache, catalogCache } = require('../services/readCache');
@@ -52,100 +49,6 @@ function parseReferenceDate(value) {
     throw error;
   }
   return text;
-}
-
-/** Normaliza os filtros aceitos pelo dashboard de unidades geradoras. */
-function parseUgFilters(url) {
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const period = String(url.searchParams.get('period') || currentMonth).trim();
-  if (!/^\d{4}-\d{2}$/.test(period) || period > currentMonth) {
-    const error = new Error('O período da tela de UGs é inválido ou está no futuro.');
-    error.statusCode = 400;
-    throw error;
-  }
-
-  const [year, month] = period.split('-').map(Number);
-  if (month < 1 || month > 12) {
-    const error = new Error('O período da tela de UGs é inválido.');
-    error.statusCode = 400;
-    throw error;
-  }
-  const lastDay = period === currentMonth
-    ? now.getDate()
-    : new Date(year, month, 0).getDate();
-
-  const parseOptionalId = (name) => {
-    const value = String(url.searchParams.get(name) || '').trim();
-    if (!value) return null;
-    const id = Number(value);
-    if (!Number.isInteger(id) || id <= 0) {
-      const error = new Error(`O filtro ${name} é inválido.`);
-      error.statusCode = 400;
-      throw error;
-    }
-    return id;
-  };
-
-  return {
-    period,
-    referenceDate: `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
-    plantId: parseOptionalId('plant'),
-    unitId: parseOptionalId('unit'),
-    system: String(url.searchParams.get('system') || '').trim().slice(0, 255) || null
-  };
-}
-
-function normalizeUgLabel(value) {
-  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-}
-
-/** Preserva os indicadores sem regra definida e substitui somente os dados consolidados. */
-function mergeUgDashboard(dashboard, dynamic, catalogs, filters) {
-  const metricByLabel = new Map([
-    ['mtbf (h)', dynamic.metrics.mtbf],
-    ['mttr (h)', dynamic.metrics.mttr],
-    ['disponibilidade', dynamic.metrics.availability],
-    ['horas indisponiveis', dynamic.metrics.unavailableHours]
-  ]);
-  const kpis = dashboard.kpis.map((item) => {
-    const metric = metricByLabel.get(normalizeUgLabel(item.label));
-    return metric ? { ...item, ...metric } : item;
-  });
-
-  const staticSystemData = new Map(dashboard.criticalSystems.map((item) => [normalizeUgLabel(item.system), item]));
-  const criticalSystems = dynamic.systemHours.map((item) => {
-    const fallback = staticSystemData.get(normalizeUgLabel(item.name));
-    return {
-      system: item.name,
-      failureRate: fallback?.failureRate || '—',
-      hours: item.hours,
-      impact: fallback?.impact ?? null
-    };
-  });
-
-  const rateByMonth = new Map(dashboard.failurePeriods.map((item) => [normalizeUgLabel(item.month), item.rate]));
-  const maximumFailures = Math.max(...dynamic.failurePeriods.map((item) => item.failures), 1);
-  const failurePeriods = dynamic.failurePeriods.map((item) => ({
-    ...item,
-    rate: rateByMonth.get(normalizeUgLabel(item.month)) || '—',
-    level: Math.max(1, Math.min(4, Math.ceil((item.failures / maximumFailures) * 4)))
-  }));
-
-  return {
-    ...dashboard,
-    meta: { ...dashboard.meta, ...dynamic.meta },
-    filters: { ...dashboard.filters, ...catalogs, periods: dynamic.periods, activePeriod: filters.period },
-    kpis,
-    reliabilityTrend: { ...dashboard.reliabilityTrend, ...dynamic.reliabilityTrend },
-    criticalSystems,
-    failureCauses: dynamic.failureCauses,
-    failureTotals: { ...dashboard.failureTotals, ...dynamic.failureTotals },
-    maintenance: { ...dashboard.maintenance, ...dynamic.maintenance },
-    failurePeriods,
-    availabilityByPlant: dynamic.availabilityByPlant,
-    recentEvents: dynamic.recentEvents
-  };
 }
 
 /** Resolve código, sigla ou slug e monta o detalhe inteiramente a partir do SQL Server. */
@@ -222,6 +125,7 @@ async function getExecutiveDashboard(complexName = '') {
 
 async function handleApiRequest(request, response, url, sendJson) {
   const isFidRoute = /^\/api\/fid-simulator(?:\/|$)/.test(url.pathname);
+  const isAjiProjectionRoute = /^\/api\/aji-projection(?:\/|$)/.test(url.pathname);
   const isFatorUgRoute = /^\/api\/ug-realtime(?:\/|$)/.test(url.pathname);
   const isFailureAnalysisRoute = /^\/api\/failure-analysis(?:\/|$)/.test(url.pathname);
   const isFailureBankRoute = /^\/api\/failure-bank(?:\/|$)/.test(url.pathname);
@@ -233,14 +137,20 @@ async function handleApiRequest(request, response, url, sendJson) {
         : /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)|^\/api\/maintenance-indicators(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
           : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
             : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
-              : (url.pathname === '/api/forecast' || url.pathname === '/api/forecast/chart-data' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
+              : (isAjiProjectionRoute || url.pathname === '/api/forecast' || url.pathname === '/api/forecast/chart-data' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
   const moduleCode = isFidRoute ? FID_MODULE : isFatorUgRoute ? FATOR_UG_MODULE : isFailureBankRoute ? 'BANCO_FALHAS' : isFailureAnalysisRoute ? 'ANALISE_FALHAS' : 'GERAL';
   let access = null;
   if (application) {
     access = await loadAuthorization(request.auth);
     if (isLegacyAnnualRoute) access = withForcedOutageAccess(access);
-    assertPermission(access, application, 'VISUALIZAR', null, moduleCode);
-    if (url.searchParams.get('plant')) assertPermission(access, application, 'VISUALIZAR', url.searchParams.get('plant'), moduleCode);
+    if (isAjiProjectionRoute) {
+      const hasKpis = can(access, 'KPIS', 'VISUALIZAR', null, 'GERAL');
+      const hasFid = can(access, FID_APP, 'VISUALIZAR', null, FID_MODULE);
+      if (!hasKpis && !hasFid) assertPermission(access, 'KPIS', 'VISUALIZAR', null, 'GERAL');
+    } else {
+      assertPermission(access, application, 'VISUALIZAR', null, moduleCode);
+      if (url.searchParams.get('plant')) assertPermission(access, application, 'VISUALIZAR', url.searchParams.get('plant'), moduleCode);
+    }
   }
   if (application === 'CONTROLE_RISCOS' || application === 'FORCED_OUTAGES') {
     if (await handleRiskRequest(request, response, url, sendJson, access, application)) return true;
@@ -259,22 +169,50 @@ async function handleApiRequest(request, response, url, sendJson) {
     sendJson(response, 200, data, { cacheable: true });
     return true;
   }
+  if (isAjiProjectionRoute) {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta da Projeção de AjI aceita apenas GET.' });
+      return true;
+    }
+    const kpisPlants = allowedPlants(access, 'KPIS', 'VISUALIZAR', 'GERAL');
+    const fidPlants = allowedPlants(access, FID_APP, 'VISUALIZAR', FID_MODULE);
+    const mergedPlants = (kpisPlants === null || fidPlants === null)
+      ? null
+      : [...new Set([...(kpisPlants || []), ...(fidPlants || [])])];
+
+    if (url.pathname === '/api/aji-projection/data') {
+      const data = await getFidSimulatorData({ allowedPlantIds: mergedPlants, includeSager: false });
+      sendJson(response, 200, data, { cacheable: true });
+      return true;
+    }
+    if (url.pathname === '/api/aji-projection/scenarios') {
+      const result = await listScenarios({
+        authUser: request.auth,
+        allowedPlantIds: mergedPlants,
+        includeEvents: false
+      });
+      sendJson(response, 200, result);
+      return true;
+    }
+    const ajiScenarioMatch = url.pathname.match(/^\/api\/aji-projection\/scenarios\/(\d+)$/);
+    if (ajiScenarioMatch) {
+      const item = await getScenarioById(Number(ajiScenarioMatch[1]), {
+        authUser: request.auth,
+        allowedPlantIds: mergedPlants
+      });
+      if (!item) {
+        sendJson(response, 404, { error: 'Cenário de simulação não encontrado ou sem acesso.' });
+        return true;
+      }
+      sendJson(response, 200, { item });
+      return true;
+    }
+    return false;
+  }
   if (isFidRoute && await handleFidRequest(request, response, url, sendJson, access, application)) return true;
   if (isFatorUgRoute && await handleUgRealtimeRequest(request, response, url, sendJson, access)) return true;
 
   // Rotas RBAC de Análise de Falhas (ENGENHARIA / ANALISE_FALHAS)
-  if (url.pathname === '/api/failure-analysis/sync-market') {
-    assertPermission(access, 'ENGENHARIA', 'SINCRONIZAR_MERCADO', null, 'ANALISE_FALHAS');
-    if (request.method !== 'POST') {
-      sendJson(response, 405, { error: 'A sincronização ONS/CCEE aceita apenas POST.' });
-      return true;
-    }
-    const summary = await syncMarketData({ monthsBack: 24 });
-    executiveCache.clear();
-    sendJson(response, 200, { ok: true, summary });
-    return true;
-  }
-
   const failureEventMatch = url.pathname.match(/^\/api\/(?:failure-analysis|failure-bank)\/(?:current-year\/)?event\/(\d+)$/);
   if (failureEventMatch) {
     const eventId = failureEventMatch[1];
@@ -362,7 +300,11 @@ async function handleApiRequest(request, response, url, sendJson) {
       });
       return { catalogs, events, totalEventsCount };
     },
-    '/api/failure-analysis': () => getFailureAnalysisData(failureFilters()),
+    '/api/failure-analysis': () => getFailureAnalysisData({
+      ...failureFilters(),
+      countedCTG: url.searchParams.get('countedCTG'),
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode)
+    }),
     '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true', includeUnits: url.searchParams.get('includeUnits') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': async () => {
@@ -376,15 +318,6 @@ async function handleApiRequest(request, response, url, sendJson) {
         }
       }
       return executiveCache.get('dashboard:executive:' + JSON.stringify(complex), () => getExecutiveDashboard(complex));
-    },
-    '/api/ug-dashboard': async () => {
-      const filters = parseUgFilters(url);
-      const [dashboard, catalogs, dynamic] = await Promise.all([
-        getUgDashboard(),
-        listUgFilterCatalog(),
-        getUgDynamicData(filters)
-      ]);
-      return mergeUgDashboard(dashboard, dynamic, catalogs, filters);
     },
     '/api/uhes': async () => {
       const items = await getCachedActiveUhes();

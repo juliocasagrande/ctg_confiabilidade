@@ -60,16 +60,6 @@ export function fetchActiveUhes() {
   return getJson('/api/uhes');
 }
 
-/** Retorna os indicadores da visão de UGs no contexto dos filtros selecionados. */
-export function fetchUgDashboard(filters = {}) {
-  const query = new URLSearchParams();
-  Object.entries(filters).forEach(([name, value]) => {
-    if (value !== null && value !== undefined && value !== '') query.set(name, value);
-  });
-  const suffix = query.size ? `?${query}` : '';
-  return getJson(`/api/ug-dashboard${suffix}`);
-}
-
 /** Retorna os indicadores de manutenção (MPPs, SAP e backlog). */
 export function fetchMaintenanceIndicators(filters = {}) {
   const query = new URLSearchParams();

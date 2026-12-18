@@ -1,10 +1,26 @@
 const { getPool, sql } = require('../config/database');
 const { getOnsDataset } = require('../services/onsSyncService');
 const { resolveCtgOnsMeta } = require('../services/onsCatalog');
-const { getMarketSnapshot, evaluateEventMarketImpact } = require('../services/marketDataService');
+const { getFinancialSnapshot } = require('./fidFinancialRepository');
 const { getForcedOutageForm } = require('./forcedOutageEditRepository');
 const { suggestFailureClassification } = require('../services/failureSuggestionService');
 const { executiveCache } = require('../services/readCache');
+
+let finEngineCache = null;
+async function getFinEngine() {
+  if (finEngineCache) return finEngineCache;
+  try {
+    const loaded = require('../../public/js/fid-financial-engine.mjs');
+    if (loaded && typeof loaded.calculateAjiIndexDeltaImpact === 'function') {
+      finEngineCache = loaded;
+      return finEngineCache;
+    }
+  } catch {
+    // Fallback para ambientes sem require(esm)
+  }
+  finEngineCache = await import('../../public/js/fid-financial-engine.mjs');
+  return finEngineCache;
+}
 
 const UNCLASSIFIED_LABEL = 'Não classificado';
 const PLACEHOLDER_LABELS = new Set([
@@ -143,6 +159,12 @@ function parseFilters(raw = {}) {
   if (!VALID_SCOPES.has(scope)) {
     throw Object.assign(new Error('Escopo inválido. Use all_forced, ctg, intempestivas ou gum.'), { statusCode: 400 });
   }
+  const forBank = raw.forBank === true;
+  const defaultCtg = forBank && scope !== 'ctg' ? 'all' : '1';
+  const ctg = String(raw.countedCTG ?? '').trim() || defaultCtg;
+  if (!['0', '1', 'all'].includes(ctg)) {
+    throw Object.assign(new Error('Filtro CTG inválido. Use 0, 1 ou all.'), { statusCode: 400 });
+  }
   const complex = normalizeText(raw.complex) || null;
   if (complex && complex.length > 100) {
     throw Object.assign(new Error('Filtro de complexo inválido.'), { statusCode: 400 });
@@ -154,6 +176,8 @@ function parseFilters(raw = {}) {
   return {
     ...periodInfo,
     scope,
+    countedCTG: ctg === 'all' ? null : Number(ctg),
+    forBank,
     complex,
     plantId,
     unitId,
@@ -244,10 +268,10 @@ async function loadOnsBenchmarks() {
 async function getFailureAnalysisData(rawFilters = {}) {
   const filters = parseFilters(rawFilters);
   filters.allowedPlantIds = rawFilters.allowedPlantIds ?? null;
-  filters.forBank = rawFilters.forBank === true;
   const cacheKey = `failure-analysis:${JSON.stringify({
     period: filters.period,
     scope: filters.scope,
+    countedCTG: filters.countedCTG,
     complex: filters.complex,
     plantId: filters.plantId,
     unitId: filters.unitId,
@@ -261,11 +285,13 @@ async function getFailureAnalysisData(rawFilters = {}) {
 
 async function computeFailureAnalysis(filters) {
   const pool = await getPool();
-  const [onsBench, marketSnapshot, sqlResult] = await Promise.all([
+  const [onsBench, financialSnapshot, finEngine, sqlResult] = await Promise.all([
     loadOnsBenchmarks(),
-    getMarketSnapshot().catch(() => null),
+    getFinancialSnapshot({ pool }).catch(() => ({ aji_ciclos: [] })),
+    getFinEngine(),
     queryFailureDatabase(pool, filters)
   ]);
+  const ajiCycles = financialSnapshot?.aji_ciclos || [];
 
   const plantsRaw = sqlResult.recordsets[0] || [];
   const unitsRaw = sqlResult.recordsets[1] || [];
@@ -292,6 +318,9 @@ async function computeFailureAnalysis(filters) {
     });
     const band = metaOns ? onsBench.bandsByFaixa.get(metaOns.faixa) : null;
     const onsLatest = metaOns ? onsBench.latestByCeg.get(metaOns.cod_ceg) : null;
+    const codCeg = metaOns?.cod_ceg || null;
+    const ajiEligible = finEngine.isAjiEligible({ cod_ceg: codCeg });
+    const ajiUpdatedCycle = ajiEligible ? finEngine.getUpdatedAjiCycle(ajiCycles, codCeg) : null;
     plantsById.set(id, {
       id,
       order: Number(p.plantOrder) || 999,
@@ -306,7 +335,10 @@ async function computeFailureAnalysis(filters) {
       turbine: normalizeText(p.turbine) || '—',
       physicalGuarantee: p.physicalGuarantee != null ? Number(p.physicalGuarantee) : null,
       startYear: p.startYear != null ? Number(p.startYear) : null,
-      codCeg: metaOns?.cod_ceg || null,
+      codCeg,
+      ajiEligible,
+      ajiGagUpdatedBrl: ajiUpdatedCycle?.gag_brl_ano ?? null,
+      ajiGagCycleLabel: ajiUpdatedCycle?.ciclo_label ?? null,
       sinFaixa: metaOns?.faixa || null,
       sinBandLabel: band?.label || null,
       sinBandTeifaPct: band?.teifaSinPct ?? null,
@@ -501,21 +533,22 @@ async function computeFailureAnalysis(filters) {
   let countedCtgEvents = 0;
   let totalEventDurationHours = 0;
   let totalEnergyMwh = 0;
-  let totalDispatchedMwh = 0;
-  let totalFinancialBrl = 0;
-  let eventsWithPld = 0;
-  let eventsWithOnsDispatch = 0;
+  let totalAjiImpactBrl = 0;
+  let totalAjiDeltaIdPct = 0;
+  let ajiEventsCount = 0;
 
-  function bumpAgg(map, key, durationHours, stateCode, energyMwh, dispatchedMwh = 0, financialBrl = 0) {
+  function bumpAgg(map, key, durationHours, stateCode, energyMwh, ajiImpactBrl = null) {
     if (!map.has(key)) {
-      map.set(key, { name: key, failures: 0, hours: 0, energyMwh: 0, dispatchedMwh: 0, financialImpactBrl: 0, dau: 0, dem: 0, dur: 0 });
+      map.set(key, { name: key, failures: 0, hours: 0, energyMwh: 0, ajiImpactBrl: 0, hasAji: false, dau: 0, dem: 0, dur: 0 });
     }
     const item = map.get(key);
     item.failures += 1;
     item.hours += durationHours;
     item.energyMwh += energyMwh;
-    item.dispatchedMwh += dispatchedMwh;
-    item.financialImpactBrl += financialBrl;
+    if (ajiImpactBrl !== null) {
+      item.ajiImpactBrl += ajiImpactBrl;
+      item.hasAji = true;
+    }
     if (stateCode === 'DAU') item.dau += 1;
     else if (stateCode === 'DEM') item.dem += 1;
     else if (stateCode === 'DUR') item.dur += 1;
@@ -538,17 +571,16 @@ async function computeFailureAnalysis(filters) {
     const powerMw = Number(e.unitPower) || unit?.powerMw || 0;
     const startedIso = started.toISOString();
 
-    const market = evaluateEventMarketImpact(marketSnapshot, {
-      codCeg: plant?.codCeg,
-      plantAcronym: plant?.acronym || normalizeText(e.plantAcronym),
-      plantPowerMw: plant?.powerMw,
-      unitPowerMw: powerMw,
-      durationHours,
-      startedIso
-    });
-    const energyMwh = market.nominalMwh;
-    const dispatchedMwh = market.dispatchedMwh;
-    const financialBrl = market.financialImpactBrl ?? 0;
+    const energyMwh = powerMw * durationHours;
+    const impactToAvailability = computeAvailabilityImpact(started, durationHours, powerMw, plant);
+    const ajiImpactBrl = (plant?.ajiEligible && impactToAvailability != null && plant.ajiGagUpdatedBrl != null)
+      ? finEngine.calculateAjiIndexDeltaImpact({
+        cod_ceg: plant.codCeg,
+        delta_id: -(impactToAvailability / 100),
+        gag_brl_ano: plant.ajiGagUpdatedBrl,
+        fator_precisao: 'FULL'
+      })
+      : null;
 
     const systemName = cleanClassification(e.systemName);
     const equipmentName = cleanClassification(e.equipmentName);
@@ -570,45 +602,50 @@ async function computeFailureAnalysis(filters) {
     if (systemName) classifiedCount += 1;
     if (validated) validatedCount += 1;
     if (countedCTG) countedCtgEvents += 1;
-    if (market.pldBrlMwh !== null) eventsWithPld += 1;
-    if (market.dispatchFactor !== null) eventsWithOnsDispatch += 1;
 
     totalEventDurationHours += durationHours;
     totalEnergyMwh += energyMwh;
-    totalDispatchedMwh += dispatchedMwh;
-    totalFinancialBrl += financialBrl;
+    if (ajiImpactBrl !== null) {
+      totalAjiImpactBrl += ajiImpactBrl;
+      totalAjiDeltaIdPct += impactToAvailability;
+      ajiEventsCount += 1;
+    }
     durations.push(durationHours);
 
-    bumpAgg(sysMap, systemName || UNCLASSIFIED_LABEL, durationHours, stateCode, energyMwh, dispatchedMwh, financialBrl);
-    if (rootCauseType) bumpAgg(rootCauseMap, rootCauseType, durationHours, stateCode, energyMwh, dispatchedMwh, financialBrl);
-    if (equipmentName) bumpAgg(equipMap, equipmentName, durationHours, stateCode, energyMwh, dispatchedMwh, financialBrl);
-    if (failureModeName) bumpAgg(modeMap, failureModeName, durationHours, stateCode, energyMwh, dispatchedMwh, financialBrl);
-    bumpAgg(originMap, originCode, durationHours, stateCode, energyMwh, dispatchedMwh, financialBrl);
+    bumpAgg(sysMap, systemName || UNCLASSIFIED_LABEL, durationHours, stateCode, energyMwh, ajiImpactBrl);
+    if (rootCauseType) bumpAgg(rootCauseMap, rootCauseType, durationHours, stateCode, energyMwh, ajiImpactBrl);
+    if (equipmentName) bumpAgg(equipMap, equipmentName, durationHours, stateCode, energyMwh, ajiImpactBrl);
+    if (failureModeName) bumpAgg(modeMap, failureModeName, durationHours, stateCode, energyMwh, ajiImpactBrl);
+    bumpAgg(originMap, originCode, durationHours, stateCode, energyMwh, ajiImpactBrl);
 
     // Por usina
     if (!eventsByPlant.has(plantId)) {
-      eventsByPlant.set(plantId, { failures: 0, hours: 0, dau: 0, dem: 0, dur: 0, energyMwh: 0, dispatchedMwh: 0, financialImpactBrl: 0 });
+      eventsByPlant.set(plantId, { failures: 0, hours: 0, dau: 0, dem: 0, dur: 0, energyMwh: 0, ajiImpactBrl: 0, hasAji: false });
     }
     const ep = eventsByPlant.get(plantId);
     ep.failures += 1;
     ep.hours += durationHours;
     ep.energyMwh += energyMwh;
-    ep.dispatchedMwh += dispatchedMwh;
-    ep.financialImpactBrl += financialBrl;
+    if (ajiImpactBrl !== null) {
+      ep.ajiImpactBrl += ajiImpactBrl;
+      ep.hasAji = true;
+    }
     if (stateCode === 'DAU') ep.dau += 1;
     else if (stateCode === 'DEM') ep.dem += 1;
     else if (stateCode === 'DUR') ep.dur += 1;
 
     // Por UG
     if (!eventsByUnit.has(unitId)) {
-      eventsByUnit.set(unitId, { failures: 0, hours: 0, dau: 0, dem: 0, dur: 0, energyMwh: 0, dispatchedMwh: 0, financialImpactBrl: 0, sysCounts: new Map() });
+      eventsByUnit.set(unitId, { failures: 0, hours: 0, dau: 0, dem: 0, dur: 0, energyMwh: 0, ajiImpactBrl: 0, hasAji: false, sysCounts: new Map() });
     }
     const eu = eventsByUnit.get(unitId);
     eu.failures += 1;
     eu.hours += durationHours;
     eu.energyMwh += energyMwh;
-    eu.dispatchedMwh += dispatchedMwh;
-    eu.financialImpactBrl += financialBrl;
+    if (ajiImpactBrl !== null) {
+      eu.ajiImpactBrl += ajiImpactBrl;
+      eu.hasAji = true;
+    }
     if (stateCode === 'DAU') eu.dau += 1;
     else if (stateCode === 'DEM') eu.dem += 1;
     else if (stateCode === 'DUR') eu.dur += 1;
@@ -646,6 +683,8 @@ async function computeFailureAnalysis(filters) {
       sagerId: e.sagerId != null && Number(e.sagerId) > 0 ? Number(e.sagerId) : null,
       sagerNumber: normalizeText(e.sagerNumber) || '—',
       plantId,
+      codCeg: plant?.codCeg || null,
+      ajiEligible: Boolean(plant?.ajiEligible),
       plantAcronym: plant?.acronym || normalizeText(e.plantAcronym),
       plantShortName: plant?.shortName || normalizeText(e.plantShortName),
       complex: plant?.complex || '',
@@ -655,18 +694,17 @@ async function computeFailureAnalysis(filters) {
       finished: finished && !Number.isNaN(finished.getTime()) ? finished.toISOString() : null,
       durationHours: round(durationHours, 2),
       energyMwh: round(energyMwh, 1),
-      dispatchedMwh: round(dispatchedMwh, 1),
-      dispatchFactor: market.dispatchFactor !== null ? round(market.dispatchFactor * 100, 1) : null,
-      pldBrlMwh: market.pldBrlMwh !== null ? round(market.pldBrlMwh, 2) : null,
-      financialImpactBrl: market.financialImpactBrl !== null ? round(market.financialImpactBrl, 0) : null,
+      ajiImpactBrl: ajiImpactBrl !== null ? round(ajiImpactBrl, 2) : null,
+      ajiGagUpdatedBrl: plant?.ajiGagUpdatedBrl ?? null,
+      ajiGagCycleLabel: plant?.ajiGagCycleLabel ?? null,
+      impactToAvailability,
       state: stateCode,
       origin: originCode,
       condition: normalizeText(e.condition) || '—',
       countedCTG,
       validated,
       ...(filters.forBank ? {
-        defectTypeId: e.defectTypeId,
-        impactToAvailability: computeAvailabilityImpact(started, durationHours, powerMw, plant)
+        defectTypeId: e.defectTypeId
       } : {}),
       system: systemName || UNCLASSIFIED_LABEL,
       equipment: equipmentName || '—',
@@ -723,8 +761,7 @@ async function computeFailureAnalysis(filters) {
         hours: round(s.hours, 1),
         mttr: s.failures > 0 ? round(s.hours / s.failures, 2) : null,
         energyMwh: round(s.energyMwh, 1),
-        dispatchedMwh: round(s.dispatchedMwh, 1),
-        financialImpactBrl: round(s.financialImpactBrl, 0),
+        ajiImpactBrl: s.hasAji ? round(s.ajiImpactBrl, 2) : null,
         dau: s.dau,
         dem: s.dem,
         dur: s.dur,
@@ -748,8 +785,7 @@ async function computeFailureAnalysis(filters) {
       mttr: round(s.hours / s.failures, 2),
       hours: round(s.hours, 1),
       energyMwh: round(s.energyMwh, 1),
-      dispatchedMwh: round(s.dispatchedMwh, 1),
-      financialImpactBrl: round(s.financialImpactBrl, 0)
+      ajiImpactBrl: s.hasAji ? round(s.ajiImpactBrl, 2) : null
     }))
     .sort((a, b) => b.hours - a.hours);
 
@@ -836,8 +872,8 @@ async function computeFailureAnalysis(filters) {
       sapH1: sap.h1,
       sapH2: sap.h2,
       energyMwh: round(ev?.energyMwh || 0, 0),
-      dispatchedMwh: round(ev?.dispatchedMwh || 0, 0),
-      financialImpactBrl: round(ev?.financialImpactBrl || 0, 0)
+      ajiEligible: p.ajiEligible,
+      ajiImpactBrl: p.ajiEligible ? round(ev?.ajiImpactBrl || 0, 2) : null
     };
   });
 
@@ -887,8 +923,7 @@ async function computeFailureAnalysis(filters) {
       failureRateYear: round(rateYear, 2),
       teifaPct: round(teifa, 2),
       energyMwh: round(ev?.energyMwh || 0, 0),
-      dispatchedMwh: round(ev?.dispatchedMwh || 0, 0),
-      financialImpactBrl: round(ev?.financialImpactBrl || 0, 0),
+      ajiImpactBrl: ev?.hasAji ? round(ev.ajiImpactBrl, 2) : null,
       topSystem,
       openRisksPlant: openRisksByPlantId.get(u.plantId) || 0
     };
@@ -958,6 +993,10 @@ async function computeFailureAnalysis(filters) {
   }
   const sinBenchmarkTeifaPct = sinTeifaWeightDen > 0 ? sinTeifaWeightNum / sinTeifaWeightDen : null;
 
+  const filteredEligiblePlants = filteredPlants.filter((p) => p.ajiEligible);
+  const hasAjiEligiblePlants = filteredEligiblePlants.length > 0;
+  const singleEligiblePlant = filteredEligiblePlants.length === 1 ? filteredEligiblePlants[0] : null;
+
   return {
     meta: {
       period: filters.period,
@@ -967,14 +1006,6 @@ async function computeFailureAnalysis(filters) {
       endDate: new Date(filters.endDate.getTime() - 86400000).toISOString().slice(0, 10),
       granularity: filters.granularity,
       onsBaseMonth: onsBench.mesBase,
-      marketData: marketSnapshot ? {
-        available: true,
-        updatedAt: marketSnapshot.updatedAt || null,
-        cceeLatestDailyDate: marketSnapshot.cceePld?.latestDailyDate || null,
-        cceeLatestMonthlyYm: marketSnapshot.cceePld?.latestMonthlyYm || null,
-        onsLatestMonth: marketSnapshot.onsGeneration?.latestMonth || null,
-        onsMonthsSynced: marketSnapshot.onsGeneration?.syncedMonths?.length || 0
-      } : { available: false },
       generatedAt: new Date().toISOString()
     },
     catalogs: {
@@ -1017,11 +1048,13 @@ async function computeFailureAnalysis(filters) {
       sinBenchmarkTeifaPct: round(sinBenchmarkTeifaPct, 2),
       reliability30dPct: round(reliability30dPct, 1),
       energyNotAvailableMwh: round(totalEnergyMwh, 0),
-      energyDispatchedMwh: round(totalDispatchedMwh, 0),
-      financialImpactBrl: eventsWithPld > 0 ? round(totalFinancialBrl, 0) : null,
-      avgPldBrlMwh: eventsWithPld > 0 && totalDispatchedMwh > 0 ? round(totalFinancialBrl / totalDispatchedMwh, 2) : null,
-      marketCoveragePct: totalFailures > 0 ? round((eventsWithPld / totalFailures) * 100, 0) : 0,
-      dispatchCoveragePct: totalFailures > 0 ? round((eventsWithOnsDispatch / totalFailures) * 100, 0) : 0,
+      hasAjiEligiblePlants,
+      ajiEligiblePlants: filteredEligiblePlants.map((p) => p.shortName),
+      ajiFinancialImpactBrl: hasAjiEligiblePlants ? round(totalAjiImpactBrl, 2) : null,
+      ajiDeltaIdPct: singleEligiblePlant ? round(-totalAjiDeltaIdPct, 4) : null,
+      ajiGagUpdatedBrl: singleEligiblePlant ? singleEligiblePlant.ajiGagUpdatedBrl : null,
+      ajiGagCycleLabel: filteredEligiblePlants[0]?.ajiGagCycleLabel ?? null,
+      ajiEventsCount,
       unitYears: round(unitYears, 1)
     },
     pareto: {
@@ -1079,8 +1112,11 @@ async function queryFailureDatabase(pool, filters) {
     .input('complex', sql.NVarChar(100), filters.complex)
     .input('plantId', sql.Int, filters.plantId)
     .input('unitId', sql.Int, filters.unitId)
-    .input('scope', sql.VarChar(20), filters.scope);
+    .input('scope', sql.VarChar(20), filters.scope)
+    .input('countedCTG', sql.Bit, filters.countedCTG);
 
+  const ctgCondition = `(@countedCTG IS NULL OR F.CONTABILIZADO_CTG = @countedCTG
+        OR (@countedCTG = 0 AND F.CONTABILIZADO_CTG IS NULL))`;
   const eventsSql = filters.scope === 'ctg'
     ? `
       SELECT
@@ -1124,9 +1160,9 @@ async function queryFailureDatabase(pool, filters) {
       LEFT JOIN dbo.PERF_ONS_SAGER_ESTADO SE ON SE.ESTADO_ID = SG.ESTADO_ID
       LEFT JOIN dbo.PERF_ONS_SAGER_ORIGEM SO ON SO.ORIGEM_ID = SG.ORIGEM_ID
       LEFT JOIN dbo.PERF_ONS_SAGER_CONDICAO SC ON SC.CONDICAO_ID = SG.CONDICAO_ID
-      WHERE F.CONTABILIZADO_CTG = 1
-        AND F.DATA_INICIO >= @startDate
+      WHERE F.DATA_INICIO >= @startDate
         AND F.DATA_INICIO < @endDate
+        AND ${ctgCondition}
         AND (@complex IS NULL OR U.POLO_NOME = @complex)
         AND (@plantId IS NULL OR A.UHE_ID = @plantId)
         AND (@unitId IS NULL OR F.ATIVO_UHE_ID = @unitId)
@@ -1236,7 +1272,7 @@ async function queryFailureDatabase(pool, filters) {
       ) LIG
       WHERE (@scope <> 'intempestivas' OR SG.stateCode IN ('DAU', 'DEM'))
         AND (@scope <> 'gum' OR RTRIM(ISNULL(ORG.ORIGEM, '')) = 'GUM')
-        ${filters.forBank ? '' : 'AND F.CONTABILIZADO_CTG = 1'}
+        AND ${ctgCondition}
       ORDER BY SG.DATA_INICIO_VERIFICADA DESC
       OPTION (RECOMPILE);
     `;

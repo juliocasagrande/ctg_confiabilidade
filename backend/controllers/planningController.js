@@ -1,11 +1,31 @@
 const { assertPermission, assertRecord, allowedPlants } = require('../services/authorizationService');
 const { listPlannings, createPlanning, updatePlanning, changePlanningState } = require('../repositories/planningRepository');
 const { getPlanningCascade } = require('../repositories/planningCascadeRepository');
+const { getFidSimulatorData } = require('../repositories/fidOnsDataRepository');
 const { getMppConfiguration, previewMppSchedule, applyMppScheduleToPlanning } = require('../repositories/mppSchedulerRepository');
 
 const { readJsonBody } = require('./dashboardRequest');
 
 async function handlePlanningRequest(request, response, url, sendJson, access, application) {
+  if (url.pathname === '/api/planning/horimetro') {
+    if (request.method !== 'GET') {
+      sendJson(response, 405, { error: 'A consulta do Horímetro UGs aceita apenas GET.' });
+      return true;
+    }
+    const data = await getFidSimulatorData({
+      allowedPlantIds: allowedPlants(access, application),
+      includeSager: false,
+      includeFinancial: false
+    });
+    const { mes_base, sql_aviso, usinas, ugs, horas, mensal, projecao_faixas,
+      manutencoes_mensal, manutencoes_eventos, classificacoes_ons } = data;
+    sendJson(response, 200, {
+      mes_base, sql_aviso, usinas, ugs, horas, mensal, projecao_faixas,
+      manutencoes_mensal, manutencoes_eventos, classificacoes_ons
+    });
+    return true;
+  }
+
   if (url.pathname === '/api/planning/cascade') {
     if (request.method !== 'GET') {
       sendJson(response, 405, { error: 'O gráfico de cascata aceita apenas GET.' });

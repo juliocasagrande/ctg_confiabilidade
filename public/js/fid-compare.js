@@ -1,9 +1,10 @@
 import { getJson } from './api.js';
 import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { downloadComparisonChartPng } from './fid-compare-chart-export.mjs';
+import { evaluateComparisonFinance } from './fid-compare-finance.mjs';
 import {
   normalizeScenario,
   evaluateScenarioProjection,
@@ -337,8 +338,34 @@ function formatDeltaBadge(delta, unit = '', decimals = 2) {
   return `<span class="cmp-delta ${cls}">${sign}${fmtNum(delta, decimals)}${unit}</span>`;
 }
 
-function renderHighlightKpis(slicedItems) {
+function renderHighlightKpis(slicedItems, baselineItem) {
   const visible = slicedItems.filter((x) => x.visible && x.slice.lastRes);
+  const finCard = document.querySelector('#cmp-kpi-finance');
+  const finGrid = document.querySelector('.cmp-kpi-grid');
+  const finTooltip = document.querySelector('#cmp-finance-tooltip');
+  const finEyebrow = document.querySelector('#cmp-kpi-fin-eyebrow');
+  const finVal = document.querySelector('#cmp-kpi-fin-val');
+  const finSub = document.querySelector('#cmp-kpi-fin-sub');
+
+  const fin = evaluateComparisonFinance({ slicedItems, baselineItem, dados: state.dados });
+  const showFinanceCard = Boolean(fin.visible);
+  state.financeTooltipHtml = showFinanceCard ? (fin.tooltipHtml || '') : '';
+  if (finCard) {
+    finCard.hidden = !showFinanceCard;
+    finCard.classList.remove('sim-kpi-ok', 'sim-kpi-warn', 'sim-kpi-alert');
+    if (showFinanceCard && fin.tone) finCard.classList.add(`sim-kpi-${fin.tone}`);
+  }
+  if (finGrid) finGrid.classList.toggle('is-no-finance', !showFinanceCard);
+  if (!showFinanceCard && finTooltip) {
+    finTooltip.classList.remove('visible');
+    finTooltip.setAttribute('aria-hidden', 'true');
+  }
+  if (showFinanceCard) {
+    if (finEyebrow) finEyebrow.textContent = fin.eyebrow || 'VARIAÇÃO FINANCEIRA · AjI (RAG)';
+    if (finVal) finVal.textContent = fin.mainValue || '—';
+    if (finSub) finSub.textContent = fin.subText || '—';
+  }
+
   if (!visible.length) {
     ['#cmp-kpi-id-val', '#cmp-kpi-fid-val', '#cmp-kpi-risk-val', '#cmp-kpi-hours-val'].forEach((s) => {
       document.querySelector(s).textContent = '—';
@@ -943,7 +970,7 @@ function renderAll() {
   }
 
   const baselineItem = slicedItems.find((x) => x.visible && x.key === state.baselineKey) || null;
-  renderHighlightKpis(slicedItems);
+  renderHighlightKpis(slicedItems, baselineItem);
   renderKpiTable(slicedItems, baselineItem);
   renderTrajectoryChart(slicedItems, baselineItem);
   renderHoursChart(slicedItems);
@@ -1070,6 +1097,48 @@ function bindEvents() {
     state.scenarioDetailsCache.clear();
     void loadInitialData();
   });
+
+  // Tooltip de memória de cálculo no card financeiro (mesmo estilo e comportamento do Gantt)
+  const finCard = document.querySelector('#cmp-kpi-finance');
+  const finTooltip = document.querySelector('#cmp-finance-tooltip');
+  if (finCard && finTooltip) {
+    let hideTimer = null;
+    const positionTip = (clientX, clientY) => {
+      const margin = 12;
+      const rect = finTooltip.getBoundingClientRect();
+      const cardRect = finCard.getBoundingClientRect();
+      const x = Number.isFinite(clientX) ? clientX + 14 : cardRect.left;
+      const y = Number.isFinite(clientY) ? clientY + 14 : cardRect.bottom + 8;
+      const left = Math.max(margin, Math.min(window.innerWidth - rect.width - margin, x));
+      const top = Math.max(margin, Math.min(window.innerHeight - rect.height - margin, y));
+      finTooltip.style.left = `${Math.round(left)}px`;
+      finTooltip.style.top = `${Math.round(top)}px`;
+    };
+    const showTip = (event) => {
+      if (!state.financeTooltipHtml) return;
+      clearTimeout(hideTimer);
+      finTooltip.innerHTML = state.financeTooltipHtml;
+      finTooltip.classList.add('visible');
+      finTooltip.setAttribute('aria-hidden', 'false');
+      positionTip(event?.clientX, event?.clientY);
+    };
+    const scheduleHide = () => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        finTooltip.classList.remove('visible');
+        finTooltip.setAttribute('aria-hidden', 'true');
+      }, 120);
+    };
+    finCard.addEventListener('mouseenter', showTip);
+    finCard.addEventListener('mousemove', (e) => {
+      if (finTooltip.classList.contains('visible')) positionTip(e.clientX, e.clientY);
+    });
+    finCard.addEventListener('mouseleave', scheduleHide);
+    finCard.addEventListener('focus', () => showTip(null));
+    finCard.addEventListener('blur', scheduleHide);
+    finTooltip.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+    finTooltip.addEventListener('mouseleave', scheduleHide);
+  }
 
   document.querySelector('#btn-cmp-import')?.addEventListener('click', openImportModal);
   document.querySelector('#btn-cmp-empty-import')?.addEventListener('click', openImportModal);

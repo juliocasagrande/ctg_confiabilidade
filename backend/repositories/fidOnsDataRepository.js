@@ -4,7 +4,35 @@ const { resolveCtgOnsMeta, normalizeKey } = require('../services/onsCatalog');
 const { normalizarEventoSql, CLASSIFICADORES_ONS, agregarManutencoesMensal } = require('../services/onsMaintenanceEngine');
 const { catalogCache, sagerEventsCache, fidDataCache } = require('../services/readCache');
 const { getOnsDataset, readStochasticOnsHours } = require('../services/onsSyncService');
+const { getFinancialSnapshot } = require('./fidFinancialRepository');
+const { AJI_ELIGIBLE_CEGS } = require('../services/fidFinancialImportService');
 const stochasticConfigs = require('../config/plants_stochastic_config.json');
+
+const TECHNICAL_CONFIG_KEYS = [
+  'teif_ref', 'ip_ref', 'mod_ugs', 'gsu_mode', 'gsu_grupos', 'gsu_reserva',
+  'confiabilidade_ugs', 'confiabilidade_gsus', 'max_hdp_mes'
+];
+
+function buildMergedPlantConfigs(visibleCegs, financialSnapshot) {
+  const result = {};
+  for (const [name, raw] of Object.entries(stochasticConfigs)) {
+    const plant = resolveCtgOnsMeta({ name: name.replaceAll('_', ' '), sigla: normalizeKey(name) });
+    if (!plant || !visibleCegs.has(plant.cod_ceg)) continue;
+    const technical = Object.fromEntries(
+      TECHNICAL_CONFIG_KEYS.filter((key) => raw[key] !== undefined).map((key) => [key, raw[key]])
+    );
+    const aplicaAji = AJI_ELIGIBLE_CEGS.has(plant.cod_ceg);
+    result[name] = {
+      ...technical,
+      cod_ceg: plant.cod_ceg,
+      aplica_aji: aplicaAji,
+      mes_corte_aji: aplicaAji ? 12 : null,
+      fim_concessao_ano: aplicaAji ? (financialSnapshot?.fim_concessao_ano || 2047) : null,
+      fonte_financeira: financialSnapshot?.migrated ? 'SQL_SSOT' : 'REF_IPCA'
+    };
+  }
+  return result;
+}
 
 const SLIM_HORAS_CACHE = new WeakMap();
 
@@ -390,6 +418,10 @@ async function getFidCatalogData({ allowedPlantIds = null } = {}) {
       classificacoes_ons: CLASSIFICADORES_ONS
     };
   });
+  if (!payload.sql_conectado && typeof fidDataCache.delete === 'function') {
+    fidDataCache.delete(scopeKey);
+  }
+  return payload;
 }
 
 /** Carrega eventos históricos SAGER sob demanda para 1 usina (ou escopo permitido), com cache longo. */
@@ -424,11 +456,33 @@ async function getFidSagerEvents({ allowedPlantIds = null, plantId = null } = {}
 }
 
 /** Carrega base completa (ALL) de ONS + Planejamento SQL uma única vez e filtra por RBAC em memória. */
+function isSqlDeadlockError(error) {
+  return Boolean(error && (
+    error.number === 1205
+    || error.originalError?.info?.number === 1205
+    || /deadlock/i.test(error.message || '')
+  ));
+}
+
+async function runWithDeadlockRetry(fn, maxAttempts = 3) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (!isSqlDeadlockError(error) || attempt >= maxAttempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 250));
+    }
+  }
+  throw lastError;
+}
+
 async function getUnfilteredFidBase() {
-  return fidDataCache.get('fid-base:ALL', async () => {
+  const loader = async () => {
     const [dataset, sqlRes] = await Promise.all([
       getOnsDataset(),
-      loadSqlPlanningContext(null, { includeEvents: true })
+      runWithDeadlockRetry(() => loadSqlPlanningContext(null, { includeEvents: true }))
         .then((value) => ({ ok: true, value }))
         .catch((error) => ({ ok: false, error }))
     ]);
@@ -438,14 +492,27 @@ async function getUnfilteredFidBase() {
     const allManutMensal = agregarManutencoesMensal(allOnsEvents);
     const slimHoras = getSlimHoras(dataset);
     return { dataset, sqlCtx, sqlError, allOnsEvents, allManutMensal, slimHoras };
-  });
+  };
+
+  const result = await fidDataCache.get('fid-base:ALL', loader);
+  if (!result.sqlCtx && typeof fidDataCache.delete === 'function') {
+    fidDataCache.delete('fid-base:ALL');
+  }
+  return result;
 }
 
 /** Monta o payload completo para o Simulador FID respeitando o escopo RBAC de UHEs. */
-async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true, includeSin = false } = {}) {
+async function getFidSimulatorData({
+  allowedPlantIds = null,
+  includeSager = true,
+  includeSin = false,
+  includeFinancial = true
+} = {}) {
   const variant = includeSager ? 'fid-data' : 'fid-data-lazy';
-  const scopeKey = plantScopeCacheKey(includeSin ? `${variant}:sin` : variant, allowedPlantIds);
-  return fidDataCache.get(scopeKey, async () => {
+  const sinSuffix = includeSin ? ':sin' : '';
+  const financeSuffix = includeFinancial ? '' : ':official';
+  const scopeKey = plantScopeCacheKey(`${variant}${sinSuffix}${financeSuffix}`, allowedPlantIds);
+  const payload = await fidDataCache.get(scopeKey, async () => {
     const base = await getUnfilteredFidBase();
     const { dataset, sqlCtx, sqlError, allOnsEvents, allManutMensal, slimHoras } = base;
     let sqlWarning = null;
@@ -459,10 +526,12 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
     }
 
     const { usinas, ugs, visibleCegs } = buildVisibleCatalog(dataset, sqlCtx, allowedPlantIds);
-    const configs = Object.fromEntries(Object.entries(stochasticConfigs).filter(([name]) => {
-      const plant = resolveCtgOnsMeta({ name: name.replaceAll('_', ' '), sigla: normalizeKey(name) });
-      return visibleCegs.has(plant?.cod_ceg);
-    }));
+    const financialSnapshot = includeFinancial && sqlCtx
+      ? await runWithDeadlockRetry(() => getFinancialSnapshot({ visibleCegs })).catch((error) => {
+        console.error('Snapshot financeiro AjI indisponível:', error.message);
+        return { migrated: false, data_revision: 'ERROR', fim_concessao_ano: 2047, ipca_historico_anual: 0.050487, aji_ciclos: [] };
+      })
+      : { migrated: false, data_revision: 'OFFLINE', fim_concessao_ano: 2047, ipca_historico_anual: 0.050487, aji_ciclos: [] };
     const horas = slimHoras.filter((h) => visibleCegs.has(h.cod_ceg));
     const mensal = dataset.mensal.filter((m) => visibleCegs.has(m.cod_ceg));
     const visibleEvents = allOnsEvents.filter((ev) => visibleCegs.has(ev.cod_ceg));
@@ -497,7 +566,10 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
       sql_aviso: sqlWarning,
       usinas,
       ugs,
-      configs,
+      ...(includeFinancial ? {
+        configs: buildMergedPlantConfigs(visibleCegs, financialSnapshot),
+        financeiro_ssot: financialSnapshot
+      } : {}),
       horas,
       mensal,
       projecao_faixas: dataset.projecao_faixas || [],
@@ -516,10 +588,15 @@ async function getFidSimulatorData({ allowedPlantIds = null, includeSager = true
       classificacoes_ons: CLASSIFICADORES_ONS
     };
   });
+  if (!payload.sql_conectado && typeof fidDataCache.delete === 'function') {
+    fidDataCache.delete(scopeKey);
+  }
+  return payload;
 }
 
 async function getFidStochasticData({ allowedPlantIds = null } = {}) {
-  return fidDataCache.get(plantScopeCacheKey('fid-stochastic', allowedPlantIds), async () => {
+  const key = plantScopeCacheKey('fid-stochastic', allowedPlantIds);
+  return fidDataCache.get(key, async () => {
     const [base, hours] = await Promise.all([
       getFidSimulatorData({ allowedPlantIds, includeSager: false }),
       fidDataCache.get('fid-hours-stochastic:ALL', () => readStochasticOnsHours())
@@ -533,6 +610,7 @@ async function getFidStochasticData({ allowedPlantIds = null } = {}) {
       manutencoes_eventos: base.manutencoes_eventos,
       classificacoes_ons: base.classificacoes_ons,
       configs: base.configs,
+      financeiro_ssot: base.financeiro_ssot,
       sql_aviso: base.sql_aviso
     };
   });

@@ -1,5 +1,14 @@
 import { horasMes, moverMes, referenciaNoMes } from './fid-engine.mjs';
-import { allocateModernization, interventionUnits, prepareStochasticInput, ratearIntervencao } from './fid-stochastic-input.mjs?v=20261211-3';
+import {
+  AJI_CONCESSION_END_YEAR,
+  aggregateAjiTotals,
+  calculateAjiCycle,
+  ensureAjiCyclesToConcessionEnd,
+  findAjiCycleForCutoff,
+  isAjiEligible,
+  roundBrl
+} from './fid-financial-engine.mjs';
+import { allocateModernization, interventionUnits, prepareStochasticInput, ratearIntervencao } from './fid-stochastic-input.mjs?v=20261217-aji';
 
 export const PROFILES = {
   balanceado: { aji: 3, critical: 1.5, peak: 2, distance: 0.15 },
@@ -92,28 +101,94 @@ function rollingIdv(history, future) {
   });
 }
 
-function aji(idv, idr) {
-  return idr > 0 && idv !== null ? Math.max(-0.10, Math.min(0.025, (idv - idr) / idr)) : null;
-}
-
 function compareCalendars(model, optimized, config, critical) {
   const { original, input, options } = model;
   const idr = config.idr ?? (1 - config.teif_ref) * (1 - config.ip_ref);
   const idvOriginal = rollingIdv(input.history, original);
   const idvOptimized = optimized ? rollingIdv(input.history, optimized) : [];
+  const eligibleAji = isAjiEligible(config);
+  const endCycleYear = config.fim_concessao_ano || AJI_CONCESSION_END_YEAR;
+  const ajiCycles = eligibleAji
+    ? ensureAjiCyclesToConcessionEnd(Array.isArray(config.aji_ciclos) ? config.aji_ciclos : [], {
+      endCycleStartYear: endCycleYear,
+      codCeg: config.cod_ceg,
+      useFallbackSeed: true
+    })
+    : [];
+  const fatorPrecisao = config.fator_precisao ?? 4;
   const series = original.map(({ mes, hdp }, index) => ({
     mes, hdpOriginal: hdp, hdpOptimized: optimized?.[index].hdp ?? null,
     idvOriginal: idvOriginal[index], idvOptimized: idvOptimized[index] ?? null,
     idr: referenciaNoMes(mes, idr, config.periodosReferencia),
     critical: critical.has(monthNumber(mes)), cut: monthNumber(mes) === options.cutMonth
   }));
-  const cuts = series.filter(({ cut }) => cut).map(({ mes, idvOriginal, idvOptimized, idr }) => {
-    const ajiOriginal = aji(idvOriginal, idr);
-    const ajiOptimized = aji(idvOptimized, idr);
-    return { mes, idvOriginal, idvOptimized, idr, ajiOriginal, ajiOptimized };
+  const origAjiResults = [];
+  const optAjiResults = [];
+  const cuts = series.filter(({ cut }) => cut).map(({ mes, idvOriginal: idvO, idvOptimized: idvOpt, idr: idrMes }) => {
+    const cicloDb = eligibleAji ? findAjiCycleForCutoff(ajiCycles, config.cod_ceg, mes, { endCycleStartYear: endCycleYear }) : null;
+    const origRes = calculateAjiCycle({
+      cod_ceg: config.cod_ceg,
+      aplica_aji: config.aplica_aji,
+      idv: idvO,
+      ciclo: cicloDb,
+      corte_mes: mes,
+      fator_precisao: fatorPrecisao
+    });
+    const optRes = idvOpt !== null
+      ? calculateAjiCycle({
+        cod_ceg: config.cod_ceg,
+        aplica_aji: config.aplica_aji,
+        idv: idvOpt,
+        ciclo: cicloDb,
+        corte_mes: mes,
+        fator_precisao: fatorPrecisao
+      })
+      : null;
+    origAjiResults.push(origRes);
+    if (optRes) optAjiResults.push(optRes);
+    const deltaAjiBrl = (origRes.aji_brl != null && optRes?.aji_brl != null)
+      ? roundBrl(optRes.aji_brl - origRes.aji_brl)
+      : null;
+    return {
+      mes,
+      ciclo_label: origRes.ciclo_label,
+      status: origRes.status,
+      flag_projetado: origRes.flag_projetado,
+      gag_brl_ano: origRes.gag_brl_ano,
+      id_ref_aji: origRes.id_ref_aji,
+      idvOriginal: idvO,
+      idvOptimized: idvOpt,
+      idr: idrMes,
+      ajiOriginal: origRes.fator_aji,
+      ajiOptimized: optRes?.fator_aji ?? null,
+      ajiOriginalBrl: origRes.aji_brl,
+      ajiOptimizedBrl: optRes?.aji_brl ?? null,
+      deltaAjiBrl
+    };
   });
+
+  // Soma receitas já calculadas por ciclo (GAG_ciclo x fator_ciclo) antes de agregar totais
+  const origAgg = aggregateAjiTotals(origAjiResults);
+  const optAgg = aggregateAjiTotals(optAjiResults);
+  const totalGainBrl = (origAgg.total_aji_brl != null && optAgg.total_aji_brl != null)
+    ? roundBrl(optAgg.total_aji_brl - origAgg.total_aji_brl)
+    : null;
+
+  const financialSummary = {
+    elegivel_aji: eligibleAji,
+    objetivo_tipo: eligibleAji ? 'FINANCEIRO_AJI' : 'TECNICO_DISPONIBILIDADE',
+    totalOriginalBrl: origAgg.total_aji_brl,
+    totalOptimizedBrl: optAgg.total_aji_brl,
+    totalGainBrl,
+    totalGainMi: totalGainBrl != null ? totalGainBrl / 1e6 : null,
+    has_projetado: origAgg.flag_projetado || optAgg.flag_projetado,
+    has_ipca_projetado: origAgg.has_ipca_projetado || optAgg.has_ipca_projetado,
+    has_pendente: origAgg.has_pendente || optAgg.has_pendente
+  };
+
   return {
-    series, cuts, idr, peakOriginal: Math.max(...original.map(({ hdp }) => hdp)),
+    series, cuts, idr, financialSummary,
+    peakOriginal: Math.max(...original.map(({ hdp }) => hdp)),
     peakOptimized: optimized ? Math.max(...optimized.map(({ hdp }) => hdp)) : null
   };
 }

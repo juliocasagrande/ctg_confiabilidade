@@ -1,6 +1,6 @@
 import { getJson } from './api.js';
 import { openUserAccess } from './settings-user-access.js?v=20261217-access';
-import { loadAccessGroups } from './settings-access-groups.js?v=20261207-4';
+import { loadAccessGroups } from './settings-access-groups.js?v=20261217-group-editor';
 import { loadRbacSettings } from './settings-rbac.js';
 import { loadOnsSyncSettings, stopOnsSyncPolling } from './settings-ons-sync.js?v=20261204-9';
 import { loadMppSettings } from './settings-mpp.js?v=20261204-9';

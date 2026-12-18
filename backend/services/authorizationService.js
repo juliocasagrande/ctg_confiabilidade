@@ -5,16 +5,17 @@ const PAGE_APPLICATIONS = Object.freeze({
   '/planning.html': 'PLANEJAMENTO',
   '/maintenance-indicators.html': 'PLANEJAMENTO',
   '/maintenance-backlog.html': 'PLANEJAMENTO',
+  '/fid-plan-simulator.html': 'PLANEJAMENTO',
   '/availability.html': 'PLANEJAMENTO',
   '/fid-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-compare.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-scenario-planning.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
-  '/fid-plan-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-stochastic.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/fid-calendar-optimizer.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
   '/failure-bank.html': { application: 'ENGENHARIA', module: 'BANCO_FALHAS' },
   '/failure-analysis.html': { application: 'ENGENHARIA', module: 'ANALISE_FALHAS' },
   '/forecast.html': 'KPIS',
+  '/aji-projection.html': 'KPIS',
   '/id-ref-projection.html': 'KPIS',
   '/risks.html': 'CONTROLE_RISCOS',
   '/lakehouse.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
@@ -85,6 +86,7 @@ async function authorizePage(user, pathname) {
   if (!rule) return;
   const access = await loadAuthorization(user);
   if (path === '/failure-analysis.html' && can(access, 'FORCED_OUTAGES')) return;
+  if (path === '/aji-projection.html' && can(access, 'ENGENHARIA', 'VISUALIZAR', null, 'SIMULADOR_FID')) return;
   if (typeof rule === 'string') {
     assertPermission(access, rule);
     return;

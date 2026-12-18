@@ -345,7 +345,7 @@ function ensureDialog() {
 
             <div class="mpp-types-row" role="group" aria-label="Tipos de MPP a recalcular">
               <strong style="opacity:.9;">Tipos:</strong>
-              <label class="mpp-type-chip"><input type="checkbox" class="mpp-type-chk" value="MPP0" checked /> <strong>MPP0</strong> <small>3d · 2,5 anos (fixo)</small></label>
+              <label class="mpp-type-chip"><input type="checkbox" class="mpp-type-chk" value="MPP0" checked /> <strong>MPP0</strong> <small>5d · 2,5 anos (fixo)</small></label>
               <label class="mpp-type-chip"><input type="checkbox" class="mpp-type-chk" value="MPP1" checked /> <strong>MPP1</strong> <small>15d · 45.000 h ÷ fator</small></label>
               <label class="mpp-type-chip"><input type="checkbox" class="mpp-type-chk" value="MPP2" checked /> <strong>MPP2</strong> <small>60d · 90.000 h ÷ fator · zera contadores</small></label>
             </div>

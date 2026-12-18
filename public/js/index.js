@@ -1,7 +1,7 @@
 import { fetchExecutiveDashboard, fetchActiveUhes, getJson } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
 import { renderSidebarPlants } from "./sidebar.mjs?v=1";
-import { initializeAuthenticatedPage } from "./auth-session.js?v=20261216-fa";
+import { initializeAuthenticatedPage } from "./auth-session.js?v=20261217-aji-page";
 import { createToast } from "./ui-feedback.mjs?v=20261207-3";
 import { buildPlantRateReferenceSeries } from "./plant-rate-references.mjs?v=20261211-canoas-2";
 import { evaluatePlanPlant } from "./fid-plan-model.mjs?v=20261215-1";

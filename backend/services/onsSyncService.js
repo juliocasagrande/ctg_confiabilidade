@@ -28,7 +28,6 @@ const {
   URL_REFERENCIA_MME
 } = require('./onsCatalog');
 const { syncOnsDataToSqlServer } = require('../repositories/onsSyncRepository');
-const { syncMarketData } = require('./marketDataService');
 
 const ONS_BASE_URL = 'https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/';
 const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', '..', 'data', 'ons');
@@ -1055,6 +1054,20 @@ async function saveSnapshot(dataset, dataDir = getDataDir()) {
   cachedStatCheckedAt = Date.now();
 }
 
+async function hasNewerOnsParameters(dataDir, snapshotMtime) {
+  const directory = path.join(dataDir, 'parametros');
+  const files = await fsp.readdir(directory).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  });
+  const parameters = files.filter((file) => /^TAXA_TEIF_TEIP_PARAM_\d{4}\.parquet$/i.test(file));
+  const stats = await Promise.all(parameters.map((file) => fsp.stat(path.join(directory, file)).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  })));
+  return stats.some((stat) => stat && Math.max(stat.mtimeMs, stat.ctimeMs) > snapshotMtime);
+}
+
 /** Retorna o dataset ONS atual (memória -> snapshot em disco -> recomputação dos Parquets) com deduplicação em voo. */
 async function getOnsDataset(dataDir = getDataDir()) {
   const snapPath = getSnapshotPath(dataDir);
@@ -1068,6 +1081,11 @@ async function getOnsDataset(dataDir = getDataDir()) {
   const loadPromise = (async () => {
     try {
       const stat = await fsp.stat(snapPath);
+      if (await hasNewerOnsParameters(dataDir, stat.mtimeMs)) {
+        const dataset = await computeOnsDatasetFromParquets(dataDir);
+        await saveSnapshot(dataset, dataDir);
+        return dataset;
+      }
       if (cachedDataset && cachedSnapPath === snapPath && cachedMtime >= stat.mtimeMs) {
         cachedStatCheckedAt = Date.now();
         return cachedDataset;
@@ -1191,11 +1209,6 @@ function startAutoUpdate(intervalHoursOverride = undefined) {
       });
     } catch {
       // Ignora se já houver execução em andamento.
-    }
-    if (typeof syncMarketData === 'function') {
-      void syncMarketData({ monthsBack: 24 }).catch((error) => {
-        console.error('Aviso na sincronização automática ONS/CCEE:', error.message);
-      });
     }
   };
 

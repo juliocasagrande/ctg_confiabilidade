@@ -90,6 +90,22 @@ export function extractCleanCellText(cellEl, omitSelectors = []) {
   for (const selector of omitSelectors) {
     if (selector) clone.querySelectorAll(selector).forEach((el) => el.remove());
   }
+  // Preserva valores editáveis de <input> e <select> na exportação PNG
+  const origInputs = cellEl.querySelectorAll('input, select, textarea');
+  const cloneInputs = clone.querySelectorAll('input, select, textarea');
+  cloneInputs.forEach((clonedControl, idx) => {
+    const orig = origInputs[idx];
+    let display = '';
+    if (orig) {
+      if (orig.tagName === 'SELECT') {
+        display = orig.selectedOptions?.[0]?.textContent ?? orig.value ?? '';
+      } else {
+        display = orig.dataset?.pngValue || orig.value || orig.placeholder || '';
+      }
+    }
+    const textNode = document.createTextNode(String(display).trim());
+    clonedControl.replaceWith(textNode);
+  });
   return String(clone.textContent || '')
     .replace(/\s+/g, ' ')
     .trim();

@@ -9,14 +9,14 @@ const {
   calculateUnitMppSchedule
 } = require('../backend/services/mppSchedulerEngine');
 
-test('MPP0 ignora fator de utilização (sempre fixa em 2,5 anos = 21.900 h / 3 dias)', () => {
+test('MPP0 usa intervalo fixo de 21.900 h e duração padrão de 5 dias', () => {
   const params = resolveEffectiveMppParams();
   const c100 = computeCalendarIntervalDays('MPP0', params, 1.0);
   const c50 = computeCalendarIntervalDays('MPP0', params, 0.5);
   assert.equal(c100.horasCalendario, 21900);
   assert.equal(c50.horasCalendario, 21900);
   assert.equal(c100.diasCalendario, c50.diasCalendario);
-  assert.equal(params.MPP0.duracaoDias, 3);
+  assert.equal(params.MPP0.duracaoDias, 5);
   assert.equal(params.MPP0.usaFator, false);
 });
 

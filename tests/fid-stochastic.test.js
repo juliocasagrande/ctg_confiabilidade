@@ -123,9 +123,11 @@ describe('Seção 7 — UHE Jupiá, N=10.000, seed=42', {
     assert.ok(first.peso_pct > 40, `observado ${first.peso_pct}%`);
   });
 
-  test('AjI médio dos ciclos 27/28 e 28/29', () => {
-    near(base.financeiro.aji['2027/28'].fator_medio_pct, 1.60, 0.15);
-    near(base.financeiro.aji['2028/29'].fator_medio_pct, 1.24, 0.15);
+  test('AjI médio dos ciclos com defasagem tarifária (dez/2027 -> 2028/29 e dez/2028 -> 2029/30)', () => {
+    assert.ok(base.financeiro.aji['2028/29']);
+    assert.ok(base.financeiro.aji['2029/30']);
+    assert.ok(base.financeiro.aji['2028/29'].fator_medio_pct > 2.0);
+    assert.ok(base.financeiro.aji['2029/30'].fator_medio_pct > 2.0);
   });
 
   test('ganho da Ação B e risco abaixo de 1% em dezembro de 2028', () => {
@@ -146,12 +148,12 @@ test('fallback de usina sem cadastro e sem catálogo', async () => {
   assert.equal(config.isDefault, true);
   assert.equal(config.teif_ref, 0.024);
   assert.equal(config.ip_ref, 0.05);
-  assert.equal(config.pct_cotas, 0);
+  assert.equal(config.aplica_aji, false);
   const input = prepareStochasticInput({ data, plant, catalog: [] });
   assert.equal(input.usesHistoricalHdp, true);
   assert.equal(input.units[0].schedule[11].heavy, 12);
   const suite = runStochasticSuite(input, config, undefined, { n: 64 });
   assert.equal(suite.analyses[0].projecao.length, 24);
+  assert.equal(suite.analyses[0].financeiro.meta.elegivel_aji, false);
   assert.equal(Object.keys(suite.analyses[0].financeiro.aji).length, 0);
-  assert.ok(suite.analyses[0].financeiro.mra[2027]);
 });

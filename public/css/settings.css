@@ -1288,20 +1288,21 @@ button:disabled {
 .access-group-toolbar { justify-content: space-between; align-items: center; margin: 0 0 1rem; }
 .access-group-toolbar p { margin: 0; }
 .access-group-list { padding: 0; }
-.access-group-dialog { width: min(850px, 94vw); }
-.access-group-name { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-.access-group-section { margin-bottom: 1rem; padding: 1rem; border: 1px solid var(--color-outline-variant); border-radius: .65rem; }
-.access-group-section h3, .access-group-section h4 { margin: 0 0 .75rem; }
+.access-group-dialog > form, .access-group-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.access-group-dialog > form > :is(header, footer), .access-group-body > :not(.user-access-layout) { flex-shrink: 0; }
+.access-group-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: .85rem; }
+.access-group-body .user-access-layout { flex: 1 0 16rem; }
+.access-group-name { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.access-group-name .rbac-check { margin: 0 0 1.6rem; align-items: center; }
+.access-group-section { padding: .85rem 1rem; border: 1px solid var(--color-outline-variant); border-radius: .65rem; }
 .access-group-section summary { cursor: pointer; font-weight: 600; }
 .access-group-section > label { display: grid; gap: .35rem; margin-top: .8rem; }
-.access-group-members { max-height: 230px; overflow-y: auto; }
-.access-group-scope { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
-.access-group-scope label { display: grid; gap: .35rem; }
-.access-group-summary { list-style: none; padding: 0; margin: 0; }
-.access-group-summary .user-access-item { padding: .65rem .8rem; }
+.access-group-members { max-height: min(180px, 22vh); overflow-y: auto; }
+.access-group-dialog [data-group-guide] { margin: 1rem 0 0; }
 .access-group-dialog [data-group-status] { margin: 0 auto 0 0; color: var(--color-primary); }
 @media (max-width: 600px) {
-  .access-group-name, .access-group-scope { grid-template-columns: minmax(0, 1fr); }
+  .access-group-name { grid-template-columns: minmax(0, 1fr); }
+  .access-group-name .rbac-check { margin-bottom: .85rem; }
 }
 .rbac-module-filter { display: grid; gap: .5rem; margin: 1rem 0; }
 .rbac-module-filter select { height: auto; min-height: 42px; line-height: 1.5; }

@@ -1,13 +1,15 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
 import { getPlantColor } from './plant-colors.mjs';
+import { moverMes } from './fid-engine.mjs?v=20261215-1';
 import { buildPlantRateReferenceSeries } from './plant-rate-references.mjs?v=20261211-canoas';
 import {
   MONTH_LABELS,
   getPolosCatalog,
+  computeHistoricalWindowMetrics,
   evaluatePlanPlant,
   evaluateAvailabilityTargets,
   consolidateAvailabilityTargets
@@ -113,9 +115,6 @@ function formatAvailabilityValue(key, value, { isGoal = false } = {}) {
   if (key === 'id') {
     return fmtPct(Math.abs(numeric) > 1.5 ? numeric / 100 : numeric, isGoal ? 2 : 4);
   }
-  if (isGoal) {
-    return fmtNum(numeric, 2);
-  }
   return formatValue(numeric);
 }
 
@@ -145,12 +144,25 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
   const tbody = document.querySelector(tbodySelector);
   if (!tbody) return;
 
-  const evals = chartState.evaluations;
+  const allEvaluations = chartState.evaluations;
+  const selectedYear = chartState.selectedYear;
+  const baseYear = Number(chartState.dados?.mes_base.slice(0, 4));
+  const hasHistory = chartState.dados && selectedYear < baseYear;
+  const historicalCegs = hasHistory
+    ? new Set(chartState.dados.mensal.filter((row) => row.mes_valido && row.mes.startsWith(`${selectedYear}-`))
+      .map((row) => row.cod_ceg))
+    : null;
+  const evals = historicalCegs
+    ? allEvaluations.filter((ev) => historicalCegs.has(ev.cod_ceg))
+    : allEvaluations;
   if (!evals.length) {
-    tbody.innerHTML = '<tr><td colspan="14">Carregando dados...</td></tr>';
+    const message = chartState.dados ? 'Nenhum registro encontrado para este ano.' : 'Carregando dados...';
+    tbody.innerHTML = `<tr><td colspan="14">${message}</td></tr>`;
     return;
   }
 
+  const projectedMonths = evals[0].monthlyMetrics.map((month) => !month.isHistorical);
+  const projectedTotalClass = projectedMonths.some(Boolean) ? ' forecast-projected' : '';
   const grandMonths = Array(12).fill(0);
   let grandTotal = 0;
   for (const ev of evals) {
@@ -159,10 +171,12 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
     grandTotal += tbl.total || 0;
   }
 
-  const renderCells = (arr, total) => arr.map((v) => {
+  const renderCells = (arr, total) => arr.map((v, index) => {
     const val = Number(v) || 0;
-    return `<td class="${val === 0 ? 'ps-cell-zero' : 'ps-cell-nonzero'}">${fmtNum(val, 1)}</td>`;
-  }).join('') + `<td class="ps-col-total"><strong>${fmtNum(total, 1)}</strong></td>`;
+    const valueClass = val === 0 ? 'ps-cell-zero' : 'ps-cell-nonzero';
+    const projectedClass = projectedMonths[index] ? ' forecast-projected' : '';
+    return `<td class="${valueClass}${projectedClass}">${fmtNum(val, 1)}</td>`;
+  }).join('') + `<td class="ps-col-total${projectedTotalClass}"><strong>${fmtNum(total, 1)}</strong></td>`;
 
   const rowsHtml = [];
   for (const ev of evals) {
@@ -192,12 +206,14 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
     }
   }
 
-  rowsHtml.push(`
-    <tr class="ps-row-year forecast-row-ctg">
-      <th scope="row">CTG Brasil</th>
-      ${renderCells(grandMonths, grandTotal)}
-    </tr>
-  `);
+  if (evals.length === allEvaluations.length) {
+    rowsHtml.push(`
+      <tr class="ps-row-year forecast-row-ctg">
+        <th scope="row">CTG Brasil</th>
+        ${renderCells(grandMonths, grandTotal)}
+      </tr>
+    `);
+  }
 
   tbody.innerHTML = rowsHtml.join('');
 }
@@ -224,6 +240,12 @@ function getGoalClassName(column) {
   return `forecast-goal ${GOAL_CLASS[column]}${column === '80%' ? ' forecast-first-goal' : ''}`;
 }
 
+function setAvailabilityCell(cell, key, column, value, isProjected) {
+  cell.textContent = formatAvailabilityValue(key, value, { isGoal: goals.includes(column) });
+  cell.className = getGoalClassName(column);
+  if (isProjected && cell.textContent !== '—') cell.classList.add('forecast-projected');
+}
+
 function findEvaluationForForecastItem(item) {
   const plantId = Number(item?.UHE_ID);
   const sigla = String(item?.UHE_SIGLA || '').trim().toUpperCase();
@@ -238,7 +260,9 @@ function renderCard(key, data) {
   const table = document.querySelector(`#forecast-${key}-table`);
   if (!table) return;
   const expandedSet = key === 'id' ? chartState.idExpandedPlants : chartState.fidExpandedPlants;
+  const projectedMonths = new Set(data.projectedMonths);
   const useProjectedGoals = Number(data.year) > Number(data.currentYear);
+  const isProjectedColumn = (column) => goals.includes(column) ? useProjectedGoals : projectedMonths.has(column);
   const projectedGoals = useProjectedGoals && chartState.selectedYear === Number(data.year)
     ? new Map(getAvailabilityTargets().map((entry) => [entry.codCeg, entry.targets]))
     : new Map();
@@ -297,10 +321,8 @@ function renderCard(key, data) {
           cell.textContent = plantName;
         }
       } else {
-        cell.textContent = formatAvailabilityValue(key, cellValue(item, column, ev?.cod_ceg), { isGoal: goals.includes(column) });
+        setAvailabilityCell(cell, key, column, cellValue(item, column, ev?.cod_ceg), isProjectedColumn(column));
       }
-      const goalCls = getGoalClassName(column);
-      if (goalCls) cell.className = goalCls;
       row.append(cell);
     });
     rows.push(row);
@@ -315,13 +337,10 @@ function renderCard(key, data) {
           if (index === 0) {
             cell.scope = 'row';
             cell.textContent = ug.unitName;
-          } else if (index <= 12) {
-            cell.textContent = formatAvailabilityValue(key, metricMonths[index - 1]);
           } else {
-            cell.textContent = '—';
+            const isProjected = ev.monthlyMetrics?.[index - 1]?.isHistorical === false;
+            setAvailabilityCell(cell, key, column, metricMonths[index - 1], isProjected);
           }
-          const goalCls = getGoalClassName(column);
-          if (goalCls) cell.className = goalCls;
           ugRow.append(cell);
         });
         rows.push(ugRow);
@@ -335,10 +354,12 @@ function renderCard(key, data) {
     row.className = 'ps-row-year forecast-row-ctg';
     columns.forEach((column, index) => {
       const cell = document.createElement(index === 0 ? 'th' : 'td');
-      if (index === 0) cell.scope = 'row';
-      cell.textContent = index === 0 ? 'CTG Brasil' : formatAvailabilityValue(key, cellValue(ctgRow, column, ''), { isGoal: goals.includes(column) });
-      const goalCls = getGoalClassName(column);
-      if (goalCls) cell.className = goalCls;
+      if (index === 0) {
+        cell.scope = 'row';
+        cell.textContent = 'CTG Brasil';
+      } else {
+        setAvailabilityCell(cell, key, column, cellValue(ctgRow, column, ''), isProjectedColumn(column));
+      }
       row.append(cell);
     });
     rows.push(row);
@@ -997,12 +1018,25 @@ function renderChartTaxas(activeEvals, p, mob) {
     ? `TEIFa & TEIP — ${activeEvals[0].usina} (${onlySelectedYear ? chartState.selectedYear : 'Horizonte completo'})`
     : `TEIFa & TEIP (${activeEvals.length} UHEs · ${onlySelectedYear ? chartState.selectedYear : 'Horizonte completo'})`;
 
-  const getPoints = (ev) => (onlySelectedYear
-    ? ev.monthlyMetrics
-    : ev.projectedSeries.filter(isWithinChartHorizon));
+  const baseMonth = chartState.dados.mes_base;
+  const timeline = activeEvals[0].monthlyMetrics.map(({ mes }) => mes);
+  if (!onlySelectedYear) {
+    const startMonth = timeline[0] <= baseMonth ? timeline[0] : moverMes(baseMonth, 1);
+    timeline.length = 0;
+    for (let mes = startMonth; isWithinChartHorizon({ mes }); mes = moverMes(mes, 1)) {
+      timeline.push(mes);
+    }
+  }
 
-  const basePoints = getPoints(activeEvals[0]);
-  const categories = basePoints.map((pt) => fmtMesLabel(pt.mes));
+  const getPoints = (ev) => {
+    if (onlySelectedYear) return ev.monthlyMetrics;
+    const pointsByMonth = new Map(ev.projectedSeries.map((point) => [point.mes, point]));
+    return timeline.map((mes) => pointsByMonth.get(mes) ?? (mes <= baseMonth
+      ? computeHistoricalWindowMetrics(chartState.dados, ev.cod_ceg, mes)
+      : { teifa: null, teip: null }));
+  };
+
+  const categories = timeline.map(fmtMesLabel);
   const plantReferences = isSingle
     ? buildPlantRateReferenceSeries(activeEvals[0].usina, categories.length, [p.red, p.amber])
     : [];

@@ -1,15 +1,16 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
 import { initializeCalendarPicker, storeOptimizedCalendar } from './fid-calendar-handoff.mjs?v=20261211-1';
 import { buildOptimizedScenarioPayload } from './fid-calendar-scenario.mjs?v=20261211-3';
 import { normalizeScenario } from './fid-scenario-model.mjs';
-import { canExportFidScenario, storeScenarioExportResult, summarizeMilpExport } from './fid-scenario-export.mjs';
+import { canExportFidScenario, storeScenarioExportResult, summarizeMilpExport } from './fid-scenario-export.mjs?v=20261217-aji';
 import { scenarioId, scenarioPage, storeScenarioDraft } from './fid-scenario-navigation.mjs';
 import { moverMes } from './fid-engine.mjs';
 import { renderCalendarCharts } from './fid-calendar-optimizer-charts.mjs?v=20261211-5';
-import { PROFILES } from './fid-calendar-optimizer-model.mjs?v=20261211-3';
-import { decimal, hoursLabel, money, monthLabel, percent } from './fid-stochastic-charts.mjs?v=20261211-1';
-import { plantAssumptions, scenarioInterventions } from './fid-stochastic-input.mjs?v=20261211-3';
+import { PROFILES } from './fid-calendar-optimizer-model.mjs?v=20261217-aji';
+import { isAjiEligible } from './fid-financial-engine.mjs';
+import { decimal, hoursLabel, money, monthLabel, percent } from './fid-stochastic-charts.mjs?v=20261217-aji';
+import { plantAssumptions, scenarioInterventions } from './fid-stochastic-input.mjs?v=20261217-aji';
 import { replaceLocalIcons } from './icons.js';
 
 const field = (name) => document.getElementById(`milp-${name}`);
@@ -35,7 +36,7 @@ function setBusy(busy) {
 
 function requestWorker(message) {
   if (!state.worker) {
-    const worker = new Worker(new URL('./fid-calendar-optimizer.worker.mjs?v=20261211-3', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./fid-calendar-optimizer.worker.mjs?v=20261217-aji', import.meta.url), { type: 'module' });
     state.worker = worker;
     worker.addEventListener('message', ({ data }) => {
       const pending = state.pending;
@@ -162,7 +163,7 @@ async function selectPlant({ scenario, context }) {
   const plant = state.data.usinas.find(({ cod_ceg }) => cod_ceg === field('plant').value);
   state.scenario = scenario;
   state.context = context;
-  const config = plantAssumptions(plant, state.data.configs);
+  const config = plantAssumptions(plant, state.data.configs, state.data.financeiro_ssot);
   if (scenario) Object.assign(config, { idr: scenario.idRefPct / 100, periodosReferencia: scenario.periodosReferencia });
   const belongsToPlant = ({ cod_ceg }) => cod_ceg === plant.cod_ceg;
   const data = { ugs: state.data.ugs.filter(belongsToPlant), horas: state.data.horas.filter(belongsToPlant) };
@@ -179,7 +180,7 @@ async function selectPlant({ scenario, context }) {
     state.payload = payload;
     renderDurationAdjustments(inspection.adjustments);
     field('ons').textContent = monthLabel(inspection.lastReal);
-    field('cut').value = config.mes_corte_aji;
+    field('cut').value = config.mes_corte_aji || 12;
     setCeiling(inspection.ceiling);
     field('blackout').replaceChildren(...inspection.months.map((month) => checkbox(month, monthLabel(month), false)));
     const locks = inspection.tasks.map((task) => {
@@ -280,17 +281,28 @@ function renderKpis(result, config) {
     return card(`IDv no corte AjI · ${monthLabel(cut.mes)}`,
       `${percent(cut.idvOriginal * 100)} → ${percent(cut.idvOptimized * 100)}`, pp(change));
   });
-  if (cuts.length && config.pct_cotas > 0) {
-    const gain = cuts.reduce((sum, cut) => sum + cut.ajiOptimized - cut.ajiOriginal, 0);
-    cards.push(card('Ganho estimado na RAG (AjI)', money(gain * config.gag_om_mi),
-      `${gain > 0 ? '+' : ''}${percent(gain * 100)} da GAGO&M · base anual de ${money(config.gag_om_mi)}`));
+  const eligibleAji = isAjiEligible(config);
+  const finSummary = result.financialSummary;
+  if (cuts.length && eligibleAji) {
+    const gainMi = finSummary?.totalGainMi;
+    const tag = finSummary?.has_ipca_projetado
+      ? ' [IPCA HIST.]'
+      : (finSummary?.has_projetado ? ' [PROJETADO]' : (finSummary?.has_pendente ? ' [PENDENTE]' : ''));
+    const cycleDetails = cuts
+      .map((c) => `${c.ciclo_label || c.mes}: ${c.deltaAjiBrl != null ? money(c.deltaAjiBrl / 1e6) : 'PENDENTE'}`)
+      .join(' · ');
+    cards.push(card(
+      `Ganho estimado na RAG (AjI)${tag}`,
+      gainMi != null ? money(gainMi) : 'PENDENTE',
+      cycleDetails || 'GAG por ciclo lido do SQL Server.'
+    ));
   } else {
     const reference = cuts.length ? cuts : result.series.slice(-1);
     const original = Math.min(...reference.map(({ idvOriginal, idr }) => idvOriginal - idr));
     const optimized = Math.min(...reference.map(({ idvOptimized, idr }) => idvOptimized - idr));
     const references = [...new Set(reference.map(({ idr }) => percent(idr * 100)))];
-    cards.push(card('Folga sobre o IDr', `${pp(original * 100)} → ${pp(optimized * 100)}`,
-      `IDr de ${references.join(' / ')} · ${pp((optimized - original) * 100)} de variação`));
+    cards.push(card('Objetivo Técnico · Folga sobre o IDr', `${pp(original * 100)} → ${pp(optimized * 100)}`,
+      `Sem AjI contratual · IDr de ${references.join(' / ')} · ${pp((optimized - original) * 100)} de variação`));
   }
   const variation = result.peakOriginal ? (result.peakOptimized / result.peakOriginal - 1) * 100 : 0;
   cards.push(card('Pico mensal de HDP', `${hoursLabel(result.peakOriginal)} → ${hoursLabel(result.peakOptimized)}`,

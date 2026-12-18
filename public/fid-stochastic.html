@@ -22,11 +22,11 @@
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
-    <link rel="stylesheet" href="/css/fid-stochastic.css?v=20261211-2" />
+    <link rel="stylesheet" href="/css/fid-stochastic.css?v=20261217-aji" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
-    <script type="module" src="/js/fid-stochastic.js?v=20261214-1"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
+    <script type="module" src="/js/fid-stochastic.js?v=20261217-aji"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -147,13 +147,8 @@
                     <span>Equipamento reserva</span>
                     <label class="sim-filter-check"><input id="stoc-reserve" type="checkbox" /><span>GSU de reserva</span></label>
                   </div>
-                  <label class="sim-filter-field"><span>Garantia física (MW médios)</span><input id="stoc-gf" type="number" min="0" step="any" required /></label>
-                  <label class="sim-filter-field"><span>Parcela em cotas (%)</span><input id="stoc-quota" type="number" min="0" max="100" step="any" required /></label>
-                  <label class="sim-filter-field"><span>GAGO&amp;M anual (R$ mi)</span><input id="stoc-gag" type="number" min="0" step="any" required /></label>
-                  <label class="sim-filter-field"><span>Mês de corte AjI</span><select id="stoc-cut"></select></label>
-                  <label class="sim-filter-field"><span>GSF médio (%)</span><input id="stoc-gsf" type="number" min="62" max="102" step="any" required /></label>
-                  <label class="sim-filter-field"><span>PLD mediano (R$/MWh)</span><input id="stoc-pld" type="number" min="61.07" max="716.80" step="any" required /></label>
-                  <label class="sim-filter-field"><span>Regime hidrológico (MRA)</span><select id="stoc-hydro"><option value="todos">Todos</option><option value="seco">Seco</option><option value="tipico">Típico</option><option value="umido">Úmido</option></select></label>
+                  <label class="sim-filter-field" id="stoc-cut-wrap"><span>Mês de corte AjI</span><select id="stoc-cut"></select></label>
+                  <label class="sim-filter-field" id="stoc-period-wrap"><span>Ciclo AjI exibido</span><select id="stoc-period-select"></select></label>
                 </div>
               </details>
             </fieldset>
@@ -162,7 +157,7 @@
 
         <section class="planning-page sim-page stoc-page" aria-label="Análise de disponibilidade e exposição financeira">
           <div id="stoc-error" class="sim-banner is-error" role="alert" hidden></div>
-          <div id="stoc-defaults" class="sim-banner is-warning" role="status" hidden>Usina operando com parâmetros padrão. Ajuste UGs modernizadas, topologia de GSU e dados comerciais nos controles ou cadastre em <code>plants_stochastic_config.json</code>.</div>
+          <div id="stoc-defaults" class="sim-banner is-warning" role="status" hidden>Premissas técnicas padrão aplicadas para esta usina.</div>
           <div id="stoc-history-fallback" class="sim-banner" role="status" hidden>Sem cronograma SGI futuro. O HDP foi projetado pela média de cada mês-calendário dos últimos cinco anos da base ONS disponível.</div>
 
           <div id="stoc-results" class="stoc-results" hidden>
@@ -177,15 +172,10 @@
                 <strong id="stoc-kpi-risk">—</strong>
                 <small id="stoc-kpi-risk-note"></small>
               </article>
-              <article class="sim-kpi-card" id="stoc-kpi-card-aji">
-                <span>BÔNUS / ÔNUS AjI (COTAS)</span>
+              <article class="sim-kpi-card" id="stoc-kpi-card-aji" hidden>
+                <span>BÔNUS / ÔNUS AjI (RAG)</span>
                 <strong id="stoc-kpi-aji">—</strong>
                 <small id="stoc-kpi-aji-note"></small>
-              </article>
-              <article class="sim-kpi-card" id="stoc-kpi-card-mra">
-                <span>EXPOSIÇÃO MRA (LIVRE / MRE)</span>
-                <strong id="stoc-kpi-mra">—</strong>
-                <small id="stoc-kpi-mra-note"></small>
               </article>
             </section>
 
@@ -237,38 +227,24 @@
                 <div class="sim-chart stoc-chart" id="stoc-chart-drivers" aria-label="Peso dos fatores de risco pela correlação de Spearman"></div>
               </section>
 
-              <section class="planning-panel sim-chart-panel stoc-distribution-panel">
+              <section class="planning-panel sim-chart-panel stoc-distribution-panel" id="stoc-distribution-panel" hidden>
                 <div class="planning-panel-header">
                   <div>
-                    <span id="stoc-distribution-eyebrow">EXPOSIÇÃO FINANCEIRA · DISTRIBUIÇÃO</span>
+                    <span id="stoc-distribution-eyebrow">EXPOSIÇÃO FINANCEIRA · AjI</span>
                     <h2 id="stoc-distribution-title">Distribuição do bônus / ônus AjI na RAG</h2>
                   </div>
                 </div>
-                <div class="sim-chart stoc-chart" id="stoc-chart-distribution" aria-label="Distribuição financeira dos casos simulados"></div>
+                <div class="sim-chart stoc-chart" id="stoc-chart-distribution" aria-label="Distribuição financeira AjI dos casos simulados"></div>
               </section>
 
-              <section class="planning-panel sim-chart-panel">
+              <section class="planning-panel sim-chart-panel" id="stoc-comparison-panel" hidden>
                 <div class="planning-panel-header">
                   <div>
-                    <span id="stoc-comparison-eyebrow">COMPARATIVO DE ESTRATÉGIAS</span>
+                    <span id="stoc-comparison-eyebrow">COMPARATIVO DE ESTRATÉGIAS · AjI</span>
                     <h2 id="stoc-comparison-title">Contrafactuais de engenharia na RAG</h2>
                   </div>
                 </div>
-                <div class="sim-chart stoc-chart stoc-compare" id="stoc-chart-comparison" aria-label="Comparação financeira dos três presets"></div>
-                <div class="sim-table-wrap stoc-mra-wrap" id="stoc-mra-wrap" hidden>
-                  <div class="stoc-subtable-title" id="stoc-mra-caption">MRA por regime hidrológico</div>
-                  <table class="sim-table" id="stoc-mra-regimes">
-                    <thead>
-                      <tr>
-                        <th scope="col">Regime (GSF)</th>
-                        <th scope="col">Corte</th>
-                        <th scope="col">Média</th>
-                        <th scope="col">CVaR 99%</th>
-                      </tr>
-                    </thead>
-                    <tbody></tbody>
-                  </table>
-                </div>
+                <div class="sim-chart stoc-chart stoc-compare" id="stoc-chart-comparison" aria-label="Comparação financeira AjI dos três presets"></div>
               </section>
             </section>
 

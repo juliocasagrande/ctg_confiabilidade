@@ -1,5 +1,5 @@
 /**
- * Modelo matemático e de consolidação para a subpágina "Simulador Plano".
+ * Modelo de consolidação do Plano Oficial, dos cenários e do horímetro das UGs.
  * - Suporta carregamento por Polo (Jupiá, Ilha Solteira, Chavantes e Capivara) ou multi-UHE.
  * - Permite combinar Plano Oficial e Cenários Simulados por usina.
  * - Consolida Horímetro (CHT), HDP mensal, HDF mensal (+ memória TEIFa * HP),
@@ -22,8 +22,7 @@ import {
   getUgsForCeg,
   normalizeScenario,
   buildScenarioMergedEditions,
-  buildOfficialBaselineScenario,
-  listScenarioVisibleMaintenances
+  buildOfficialBaselineScenario
 } from './fid-scenario-model.mjs?v=20261204-5';
 import { buildMonthlyFlowEventsIndex } from './fid-flow-tooltip.mjs?v=20261204-5';
 
@@ -536,7 +535,7 @@ export function computeUnitMonthlyMetrics(dados, codCeg, year, projPlano = [], i
 }
 
 /**
- * Avalia uma única UHE para a subpágina Simulador Plano, combinando:
+ * Avalia uma única UHE para o ano selecionado, combinando:
  * - Fonte oficial ou cenário simulado escolhido
  * - Quadro HDP mensal (UHE + UGs)
  * - Quadro HDF mensal (UHE + UGs) + memória de cálculo TEIFa * HP
@@ -1055,23 +1054,6 @@ function maxIsoDate(...dates) {
 }
 
 /**
- * Resolve a próxima manutenção de um determinado tipo ('MPP0', 'MPP1', 'MPP2_MOD')
- * a partir da programação visível de um cenário simulado.
- */
-function findNextPlannedDateInScenario(visibleEvents, numeroUg, kind, refDateIso) {
-  const wantedTypes = kind === 'MPP2_MOD' ? new Set(['MPP2', 'MOD']) : new Set([kind]);
-  const match = (visibleEvents || []).find((ev) => {
-    const evUg = ev.ug === 'ALL' ? numeroUg : Number(ev.ug);
-    if (evUg !== numeroUg) return false;
-    const tipo = String(ev.tipo_codigo || '').trim().toUpperCase();
-    if (!wantedTypes.has(tipo)) return false;
-    const start = String(ev.data_inicio || '').slice(0, 10);
-    return start >= refDateIso;
-  });
-  return match ? String(match.data_inicio).slice(0, 10) : null;
-}
-
-/**
  * Monta as linhas do quadro "Contador de Horas Trabalhadas (CHT) das Unidades Geradoras"
  * (item 2.1 do relatório), incluindo UGs das UHEs selecionadas (e PCHs do polo quando aplicável)
  * e metadados de preparação PI para os fatores de utilização.
@@ -1086,8 +1068,6 @@ export function buildHorimetroRows({
   mppConfig = null,
   selectedCegs = [],
   selectedPolos = [],
-  activeScenariosByCeg = new Map(),
-  dados = null,
   includePchs = true,
   referenceDate = null
 } = {}) {
@@ -1099,19 +1079,6 @@ export function buildHorimetroRows({
   const poloSet = new Set(selectedPolos.map(normalizePoloName).filter(Boolean));
   const plantsById = new Map((mppConfig.plants || []).map((p) => [Number(p.plantId), p]));
   const refDateIso = referenceDate || new Date().toISOString().slice(0, 10);
-
-  const visibleEventsByCeg = new Map();
-  if (dados && activeScenariosByCeg instanceof Map) {
-    for (const [ceg, sc] of activeScenariosByCeg.entries()) {
-      if (sc && !sc.isOfficialBaseline) {
-        try {
-          visibleEventsByCeg.set(ceg, listScenarioVisibleMaintenances(dados, sc, { includeOfficial: true }));
-        } catch {
-          visibleEventsByCeg.set(ceg, []);
-        }
-      }
-    }
-  }
 
   const filteredUnits = mppConfig.units.filter((u) => {
     const isPch = String(u.plantPrefix || '').toUpperCase() === 'PCH' || !u.codCeg;
@@ -1204,25 +1171,19 @@ export function buildHorimetroRows({
       sugestaoMpp2Mod = u.expectativaProximaMpp2 || null;
     }
 
-    const scEvents = u.codCeg ? visibleEventsByCeg.get(u.codCeg) : null;
-    const scProx0 = scEvents ? findNextPlannedDateInScenario(scEvents, u.numeroUg, 'MPP0', refDateIso) : null;
-    const scProx1 = scEvents ? findNextPlannedDateInScenario(scEvents, u.numeroUg, 'MPP1', refDateIso) : null;
-    const scProx2 = scEvents ? findNextPlannedDateInScenario(scEvents, u.numeroUg, 'MPP2_MOD', refDateIso) : null;
-
     const officialProx0 = u.proxMpp0 || null;
     const officialProx1 = u.proxMpp1 || null;
     const officialProx2 = u.proxMod || u.proxMpp2 || null;
 
-    const resolveNext = (scDate, officialDate, suggestedDate) => {
-      if (scDate) return { date: scDate, plannedDate: scDate, source: 'scenario' };
+    const resolveNext = (officialDate, suggestedDate) => {
       if (officialDate) return { date: officialDate, plannedDate: officialDate, source: 'official' };
       if (suggestedDate) return { date: suggestedDate, plannedDate: null, source: 'suggested' };
       return { date: null, plannedDate: null, source: 'none' };
     };
 
-    const next0 = resolveNext(scProx0, officialProx0, sugestaoMpp0);
-    const next1 = resolveNext(scProx1, officialProx1, sugestaoMpp1);
-    const next2 = resolveNext(scProx2, officialProx2, sugestaoMpp2Mod);
+    const next0 = resolveNext(officialProx0, sugestaoMpp0);
+    const next1 = resolveNext(officialProx1, sugestaoMpp1);
+    const next2 = resolveNext(officialProx2, sugestaoMpp2Mod);
 
     const buildMppTipMeta = ({
       kind,
@@ -1312,7 +1273,7 @@ export function buildHorimetroRows({
       mpp2Severity: classifyThreshold(horasDesdeMpp2Mod, mpp2LimitHours),
       proximaMpp2Mod: next2.date,
       sugestaoMpp2Mod,
-      nextFromScenario: Boolean(scProx0 || scProx1 || scProx2),
+      nextFromScenario: false,
       mppMeta: {
         refDate: refDateIso,
         zeroDate: ultimaMpp2Mod,

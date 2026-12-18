@@ -1,7 +1,8 @@
-export function createFilterState({ period = '60m', scope = 'intempestivas' } = {}) {
+export function createFilterState({ period = '60m', scope = 'intempestivas', ctg } = {}) {
   return {
     period,
     scope,
+    ctg,
     complex: '',
     plant: '',
     unit: '',
@@ -100,6 +101,11 @@ export function syncFilterCatalogs(state, catalogs, { includeCurrentYear = false
 }
 
 export function bindFilters(state, onChange, { reset = createFilterState, includeColumnFilters = true } = {}) {
+  const ctgSelect = document.getElementById('fa-ctg');
+  ctgSelect?.addEventListener('change', (event) => {
+    state.ctg = event.target.value;
+    onChange();
+  });
   document.getElementById('fa-filters').addEventListener('submit', (event) => event.preventDefault());
   document.getElementById('fa-period').addEventListener('change', (e) => {
     state.period = e.target.value;
@@ -133,6 +139,7 @@ export function bindFilters(state, onChange, { reset = createFilterState, includ
   document.getElementById('fa-clear').addEventListener('click', () => {
     const defaults = reset();
     const keys = ['period', 'scope', 'complex'];
+    if (ctgSelect) keys.push('ctg');
     if (includeColumnFilters) keys.push('plant', 'unit', 'system');
     for (const key of keys) {
       state[key] = defaults[key];
@@ -146,6 +153,7 @@ export function buildFilterParams(state) {
   const params = new URLSearchParams();
   params.set('period', state.period);
   params.set('scope', state.scope);
+  if (state.ctg) params.set('countedCTG', state.ctg);
   if (state.complex) params.set('complex', state.complex);
   if (state.plant) params.set('plant', state.plant);
   if (state.unit) params.set('unit', state.unit);

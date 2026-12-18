@@ -1,15 +1,16 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
 import { initializeCalendarPicker } from './fid-calendar-handoff.mjs?v=20261211-2';
 import { normalizeScenario } from './fid-scenario-model.mjs';
 import { readScenarioDraft, scenarioPage } from './fid-scenario-navigation.mjs';
 import { moverMes } from './fid-engine.mjs';
+import { isAjiEligible } from './fid-financial-engine.mjs';
 import { replaceLocalIcons } from './icons.js';
-import { decimal, hoursLabel, money, monthLabel, percent, renderStochasticCharts } from './fid-stochastic-charts.mjs?v=20261211-5';
-import { canExportFidScenario, storeScenarioExportResult, summarizeStochasticExport } from './fid-scenario-export.mjs';
+import { decimal, hoursLabel, money, monthLabel, percent, renderStochasticCharts } from './fid-stochastic-charts.mjs?v=20261217-aji';
+import { canExportFidScenario, storeScenarioExportResult, summarizeStochasticExport } from './fid-scenario-export.mjs?v=20261217-aji';
 import {
   PRESETS, plantAssumptions, prepareStochasticInput, scenarioInterventions
-} from './fid-stochastic-input.mjs?v=20261211-3';
+} from './fid-stochastic-input.mjs?v=20261217-aji';
 
 const field = (name) => document.getElementById(`stoc-${name}`);
 const state = { data: null, scenario: null, calendar: null, worker: null, suite: null, config: null, metric: 'idv' };
@@ -49,6 +50,7 @@ function readStrategy() {
 }
 
 function setAssumptions(config) {
+  const eligibleAji = isAjiEligible(config);
   field('teif-ref').value = config.teif_ref * 100;
   field('ip-ref').value = config.ip_ref * 100;
   field('modern').value = config.mod_ugs.join(', ');
@@ -56,13 +58,11 @@ function setAssumptions(config) {
   field('groups').value = config.gsu_grupos.map((group) => group.join(', ')).join('; ');
   field('groups-label').hidden = config.gsu_mode !== 'compartilhado';
   field('reserve').checked = config.gsu_reserva;
-  field('gf').value = config.gf_mwmed;
-  field('quota').value = config.pct_cotas * 100;
-  field('gag').value = config.gag_om_mi;
-  field('cut').value = config.mes_corte_aji;
-  field('pld').value = config.pld_median;
-  field('gsf').value = config.gsf_mean * 100;
-  field('hydro').value = config.hydro;
+  field('cut').value = eligibleAji ? (config.mes_corte_aji || 12) : 12;
+  const cutWrap = field('cut-wrap');
+  const periodWrap = field('period-wrap');
+  if (cutWrap) cutWrap.hidden = !eligibleAji;
+  if (periodWrap) periodWrap.hidden = !eligibleAji;
   field('defaults').hidden = !config.isDefault;
   field('modern').setCustomValidity('');
   field('groups').setCustomValidity('');
@@ -73,7 +73,7 @@ function unitList(value) {
 }
 
 function readAssumptions(plant) {
-  const defaults = plantAssumptions(plant, state.data.configs);
+  const defaults = plantAssumptions(plant, state.data.configs, state.data.financeiro_ssot);
   const modern = unitList(field('modern').value);
   const groups = field('groups').value.split(';').map(unitList).filter((group) => group.length);
   const shared = field('gsu').value === 'compartilhado';
@@ -96,13 +96,7 @@ function readAssumptions(plant) {
     gsu_mode: field('gsu').value,
     gsu_grupos: groups,
     gsu_reserva: field('reserve').checked,
-    gf_mwmed: field('gf').valueAsNumber,
-    pct_cotas: field('quota').valueAsNumber / 100,
-    gag_om_mi: field('gag').valueAsNumber,
-    mes_corte_aji: Number(field('cut').value),
-    gsf_mean: field('gsf').valueAsNumber / 100,
-    pld_median: field('pld').valueAsNumber,
-    hydro: field('hydro').value
+    mes_corte_aji: defaults.aplica_aji ? Number(field('cut').value) : null
   };
 }
 
@@ -134,7 +128,7 @@ function loadSager(plant) {
 
 function runWorker(input, config, strategy, id, originalInput) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./fid-stochastic.worker.mjs?v=20261214-1', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./fid-stochastic.worker.mjs?v=20261217-aji', import.meta.url), { type: 'module' });
     state.worker = {
       cancel() {
         worker.terminate();
@@ -224,7 +218,7 @@ function selectPlant({ scenario, calendar }) {
   field('results').hidden = true;
   field('history-fallback').hidden = true;
   field('catalog').textContent = calendar ? `Otimizado · ${calendar.name}` : scenario?.nome || 'Planejamento Oficial';
-  const defaults = plantAssumptions(plant, state.data.configs);
+  const defaults = plantAssumptions(plant, state.data.configs, state.data.financeiro_ssot);
   setAssumptions(saved?.config ?? { ...defaults, mes_corte_aji: calendar?.cutMonth ?? defaults.mes_corte_aji });
   setStrategy(saved?.strategy ?? PRESETS[0]);
   scheduleSimulation();
@@ -252,7 +246,7 @@ function signed(value, unit) {
   return `${value > 0 ? '+' : ''}${decimal(value)}${unit}`;
 }
 
-function renderInsights(suite, config, current, baseline, aji, baseAji, mra, baseMra) {
+function renderInsights(suite, config, current, baseline, aji, baseAji) {
   const items = [];
   const lastYear = suite.historico_mensal.slice(-12);
   const hdf = lastYear.reduce((sum, month) => sum + month.hdf, 0);
@@ -262,19 +256,19 @@ function renderInsights(suite, config, current, baseline, aji, baseAji, mra, bas
     items.push(`As restrições parciais (HEDF) responderam por ${percent(share * 100)} das horas forçadas nos últimos 12 meses, superando o HDF.`);
   }
   const risk = percent(current.prob_violacao * 100);
-  const exposure = [];
-  if (config.pct_cotas > 0) exposure.push(`AjI em ${percent(config.pct_cotas * 100)} de cotas (${aji ? money(aji.receita_media_mi) + ' em média' : 'sem corte projetado'})`);
-  if (config.pct_cotas < 1) exposure.push(`MRA na parcela livre de ${percent((1 - config.pct_cotas) * 100)} (${config.gf_mwmed > 0 ? money(mra?.perda_media_mi) + ' de perda média' : 'garantia física ainda não informada'})`);
-  items.push(`O risco de IDv abaixo do IDr é de ${risk} em ${monthLabel(current.mes)}, com ${exposure.join(' e ')}.`);
+  const eligibleAji = isAjiEligible(config);
+  if (eligibleAji) {
+    items.push(`O risco de IDv abaixo do IDr é de ${risk} em ${monthLabel(current.mes)}, com AjI estimado em ${aji ? money(aji.receita_media_mi) + ' em média' : 'sem corte projetado'}.`);
+  } else {
+    items.push(`O risco de IDv abaixo do IDr é de ${risk} em ${monthLabel(current.mes)}.`);
+  }
   if (suite.activeIndex) {
     const change = signed((current.p50 - baseline.p50) * 100, ' p.p.');
     const riskChange = signed((current.prob_violacao - baseline.prob_violacao) * 100, ' p.p.');
-    const financial = [];
-    if (aji && baseAji) financial.push(`AjI médio varia ${signed(aji.receita_media_mi - baseAji.receita_media_mi, ' R$ mi')}`);
-    if (mra?.perda_media_mi != null && baseMra?.perda_media_mi != null) {
-      financial.push(`perda média MRA varia ${signed(mra.perda_media_mi - baseMra.perda_media_mi, ' R$ mi')}`);
-    }
-    items.push(`No contrafactual ativo, o IDv P50 varia ${change} e o risco varia ${riskChange} frente ao Caso-Base${financial.length ? `. ${financial.join(' e ')}` : ''}.`);
+    const ajiDelta = eligibleAji && aji && baseAji && aji.receita_media_mi != null && baseAji.receita_media_mi != null
+      ? `. AjI médio varia ${signed(aji.receita_media_mi - baseAji.receita_media_mi, ' R$ mi')}`
+      : '';
+    items.push(`No contrafactual ativo, o IDv P50 varia ${change} e o risco varia ${riskChange} frente ao Caso-Base${ajiDelta}.`);
   }
 
   const historical = suite.janela_historica.filter(({ hp }) => hp > 0);
@@ -309,30 +303,57 @@ function render() {
   const active = suite.analyses[suite.activeIndex];
   const current = active.projecao.at(-1);
   const baseline = base.projecao.at(-1);
-  const cycle = Object.keys(active.financeiro.aji).sort().at(-1);
-  const year = Object.keys(active.financeiro.mra).sort().at(-1);
-  const aji = active.financeiro.aji[cycle];
-  const mra = active.financeiro.mra[year];
-  const quota = config.pct_cotas > 0;
+  const eligibleAji = isAjiEligible(config);
+  const ajiKeys = eligibleAji ? Object.keys(active.financeiro.aji || {}).sort() : [];
+  const periodSelect = field('period-select');
+  if (periodSelect) {
+    const prev = periodSelect.value;
+    periodSelect.replaceChildren(...ajiKeys.map((key) => {
+      const entry = active.financeiro.aji[key];
+      const tag = entry?.status === 'PROJETADO_IPCA'
+        ? `${key} [IPCA]`
+        : (entry?.flag_projetado ? `${key} [FCST]` : key);
+      return new Option(tag, key);
+    }));
+    if (prev && ajiKeys.includes(prev)) periodSelect.value = prev;
+    else if (ajiKeys.length) periodSelect.value = ajiKeys.at(-1);
+    state.selectedPeriod = eligibleAji ? (periodSelect.value || null) : null;
+  }
+  const cycle = eligibleAji ? (state.selectedPeriod || ajiKeys.at(-1)) : null;
+  const aji = cycle ? active.financeiro.aji[cycle] : null;
   field('ons-base').textContent = monthLabel(suite.ultimo_mes_real);
   field('results').hidden = false;
   field('status').textContent = `${active.nome} · ${suite.trajetorias.toLocaleString('pt-BR')} trajetórias por estratégia · ${monthLabel(active.projecao[0].mes)} a ${monthLabel(current.mes)}`;
 
   const idvTone = current.p50 >= current.idr ? 'ok' : 'alert';
   const riskTone = current.prob_violacao < 0.05 ? 'ok' : (current.prob_violacao < 0.2 ? 'warn' : 'alert');
-  const ajiTone = aji ? (aji.fator_medio_pct >= 0 ? 'ok' : 'alert') : '';
-  const hasMra = config.gf_mwmed > 0 && config.pct_cotas < 1 && Boolean(mra?.count);
-  const mraTone = hasMra ? (mra.perda_media_mi <= 0.05 ? 'ok' : (mra.perda_media_mi < 1 ? 'warn' : 'alert')) : '';
+  const ajiTone = aji && aji.fator_medio_pct != null ? (aji.fator_medio_pct >= 0 ? 'ok' : 'alert') : '';
 
   setKpi('idv', percent(current.p50 * 100), `${monthLabel(current.mes)} · IDr ${percent(current.idr * 100)} · Determinístico ${percent(current.det * 100)}`, idvTone);
   setKpi('risk', percent(current.prob_violacao * 100), `IDv < IDr · CVaR 95% do IDv ${percent(current.cvar95 * 100)}`, riskTone);
-  setKpi('aji', aji ? `${signed(aji.fator_medio_pct, '%')} · ${money(aji.receita_media_mi)}` : '—',
-    aji ? `Ciclo ${cycle} · CVaR 5% ${signed(aji.fator_cvar5_pct, '%')} · ${money(aji.receita_cvar5_mi)}` : 'Sem AjI para a parcela em cotas.', ajiTone);
-  setKpi('mra', config.gf_mwmed > 0 && config.pct_cotas < 1 ? money(mra?.perda_media_mi) : '—',
-    config.gf_mwmed <= 0 ? 'Informe a garantia física nas premissas.' : config.pct_cotas === 1 ? 'Sem parcela livre.' : (
-      mra?.count ? `${year} · Corte ${percent(mra.prob_corte_pct)} · VaR 95% ${money(mra.var95_mi)} · CVaR 95% ${money(mra.cvar95_mi)} · CVaR 99% ${money(mra.cvar99_mi)}`
-        : 'Sem trajetórias no regime selecionado.'
-    ), mraTone);
+
+  const ajiCard = field('kpi-card-aji');
+  if (ajiCard) ajiCard.hidden = !eligibleAji;
+  const distPanel = field('distribution-panel');
+  const compPanel = field('comparison-panel');
+  if (distPanel) distPanel.hidden = !eligibleAji;
+  if (compPanel) compPanel.hidden = !eligibleAji;
+
+  if (eligibleAji) {
+    const ajiStatusTag = aji?.status === 'PROJETADO_IPCA'
+      ? ' [IPCA HIST.]'
+      : (aji?.flag_projetado ? ' [PROJETADO]' : (aji?.status === 'PENDENTE' ? ' [PENDENTE]' : ''));
+    setKpi(
+      'aji',
+      aji && aji.fator_medio_pct != null ? `${signed(aji.fator_medio_pct, '%')} · ${money(aji.receita_media_mi)}` : (aji?.status === 'PENDENTE' ? 'PENDENTE' : '—'),
+      aji
+        ? (aji.status === 'PENDENTE'
+          ? `Ciclo ${cycle} · GAG pendente no SQL Server`
+          : `Ciclo ${cycle}${ajiStatusTag} · ${aji.status} · CVaR 5% ${signed(aji.fator_cvar5_pct, '%')} · ${money(aji.receita_cvar5_mi)}`)
+        : 'Sem corte de dezembro no horizonte projetado.',
+      ajiTone
+    );
+  }
   const original = suite.calendarOriginal;
   field('calendar-comparison').hidden = !original;
   if (original) {
@@ -345,23 +366,17 @@ function render() {
         percent(row.prob_violacao * 100)];
     }));
   }
-  field('distribution-title').textContent = quota ? 'Distribuição do bônus / ônus AjI na RAG' : 'Distribuição de perdas no MRA';
-  field('comparison-title').textContent = quota ? 'Contrafactuais de engenharia na RAG' : 'Contrafactuais de engenharia no MRA';
 
-  const regimes = mra?.regimes ?? [];
-  field('mra-caption').textContent = year ? `MRA por regime hidrológico · ${year}` : 'MRA por regime hidrológico';
-  field('mra-wrap').hidden = !regimes.length;
-  renderTable('mra-regimes', regimes.map((entry) => [
-    entry.label, percent(entry.prob_corte_pct), money(entry.perda_media_mi), money(entry.cvar99_mi)
-  ]));
   const lastReal = suite.historico_mensal.at(-1);
   const milestones = [[suite.ultimo_mes_real, 'Último mês real ONS', `IDv ${percent(lastReal.idv * 100)} · TEIP ${percent(lastReal.teip * 100)} · TEIFa ${percent(lastReal.teifa * 100)}`]];
   for (const event of suite.conciliacoes) {
     milestones.push([event.termino.slice(0, 7), `Conclusão MOD da UG-${String(event.ug).padStart(2, '0')}`,
       `${hoursLabel(event.allocatedHdp)} HDP · ${hoursLabel(event.allocatedHrd)} HRD futuros${event.unallocated > 0.01 ? ` · ${hoursLabel(event.unallocated)} fora da janela da intervenção` : ''}`]);
   }
-  for (const [label, entry] of Object.entries(active.financeiro.aji)) {
-    milestones.push([entry.mes, `Corte AjI ${label}`, `Média ${percent(entry.fator_medio_pct)} · ${money(entry.receita_media_mi)}`]);
+  if (eligibleAji) {
+    for (const [label, entry] of Object.entries(active.financeiro.aji || {})) {
+      milestones.push([entry.mes, `Corte AjI ${label}`, `Média ${percent(entry.fator_medio_pct)} · ${money(entry.receita_media_mi)}`]);
+    }
   }
   milestones.push([current.mes, 'Fim da projeção', `P50 ${percent(current.p50 * 100)} · risco ${percent(current.prob_violacao * 100)}`]);
   renderTable('milestones', milestones.sort((a, b) => a[0].localeCompare(b[0])).map(([mes, ...columns]) => [monthLabel(mes), ...columns]));
@@ -369,7 +384,7 @@ function render() {
     row.familia, row.evidencia.replace(/(\d)\.(\d)/g, '$1,$2'),
     `${decimal(row.media)} ${row.unidade}`, `${decimal(row.ic90[0])} a ${decimal(row.ic90[1])}`
   ]));
-  renderInsights(suite, config, current, baseline, aji, base.financeiro.aji[cycle], mra, base.financeiro.mra[year]);
+  renderInsights(suite, config, current, baseline, aji, cycle ? base.financeiro.aji[cycle] : null);
   if (!charts) {
     charts = Object.fromEntries(['fan', 'history', 'drivers', 'distribution', 'comparison'].map((name) => {
       const container = field(`chart-${name}`);
@@ -387,7 +402,7 @@ function render() {
 
 function renderCharts(onlyFan = false) {
   if (!charts || !state.suite) return;
-  renderStochasticCharts(charts, state.suite, state.metric, state.config.pct_cotas > 0, field('catalog').textContent, onlyFan);
+  renderStochasticCharts(charts, state.suite, state.metric, isAjiEligible(state.config), field('catalog').textContent, onlyFan, state.selectedPeriod);
 }
 
 async function init() {
@@ -401,6 +416,11 @@ async function init() {
     field('cut').replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(months.format(Date.UTC(2026, i, 1)), i + 1)));
     field('controls').addEventListener('submit', (event) => event.preventDefault());
     field('controls').addEventListener('input', (event) => {
+      if (event.target === field('period-select')) {
+        state.selectedPeriod = field('period-select').value || null;
+        if (state.suite) render();
+        return;
+      }
       if (event.target !== field('plant') && event.target !== field('scenario')) scheduleSimulation();
     });
     document.querySelectorAll('[data-stoc-preset]').forEach((button) => button.addEventListener('click', () => {

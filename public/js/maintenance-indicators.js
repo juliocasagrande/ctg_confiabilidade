@@ -547,7 +547,7 @@ function renderBacklog(bl, palette) {
           return `<b>${escapeHtml(st.label)}</b><br/>Ordens: <b>${fmtInt(st.orders)}</b><br/>H/H Planejado: <b>${fmtDec(st.hours, 1)} h</b>`;
         }
       },
-      grid: { left: 44, right: 12, top: 26, bottom: 38 },
+      grid: { left: 12, right: 12, top: 26, bottom: 38 },
       xAxis: {
         type: 'category',
         data: stages.map((st) => st.label.replace('Backlog ', '')),
@@ -556,8 +556,8 @@ function renderBacklog(bl, palette) {
       },
       yAxis: {
         type: 'value',
-        axisLabel: { color: palette.muted, fontSize: 11 },
-        splitLine: { lineStyle: { color: palette.border, type: 'dashed', opacity: 0.5 } }
+        show: false,
+        splitLine: { show: false }
       },
       series: [{
         type: 'bar',
@@ -582,6 +582,14 @@ function renderBacklog(bl, palette) {
   const monthlyChart = getChart('mi-bl-monthly-chart');
   if (monthlyChart) {
     const trend = bl.monthlyTrend || [];
+    const segmentLabel = {
+      show: true,
+      position: 'inside',
+      color: '#0f2940',
+      fontSize: 11,
+      fontWeight: 700,
+      formatter: ({ value }) => (value > 0 ? fmtDec(value) : '')
+    };
     monthlyChart.setOption({
       tooltip: {
         trigger: 'axis',
@@ -609,13 +617,14 @@ function renderBacklog(bl, palette) {
         name: 'Semanas',
         nameTextStyle: { color: palette.muted, fontSize: 10.5 },
         axisLabel: { color: palette.muted, fontSize: 11 },
-        splitLine: { lineStyle: { color: palette.border, type: 'dashed', opacity: 0.5 } }
+        splitLine: { show: false }
       },
       series: [
         {
           name: 'Corretiva',
           type: 'bar',
           stack: 'weeks',
+          label: segmentLabel,
           itemStyle: { color: palette.corrective },
           data: trend.map((m) => m.correctiveWeeks),
           markArea: {
@@ -628,6 +637,7 @@ function renderBacklog(bl, palette) {
           name: 'Proativa',
           type: 'bar',
           stack: 'weeks',
+          label: segmentLabel,
           itemStyle: { color: palette.proactive, borderRadius: [4, 4, 0, 0] },
           data: trend.map((m) => m.proactiveWeeks)
         }
@@ -657,7 +667,7 @@ function renderBacklog(bl, palette) {
       xAxis: {
         type: 'value',
         axisLabel: { color: palette.muted, fontSize: 11 },
-        splitLine: { lineStyle: { color: palette.border, type: 'dashed', opacity: 0.5 } }
+        splitLine: { show: false }
       },
       yAxis: {
         type: 'category',

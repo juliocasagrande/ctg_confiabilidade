@@ -1,8 +1,7 @@
 import { getJson } from './api.js';
-import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-1';
 import { replaceLocalIcons } from './icons.js';
-import { normalizeScenario, formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
+import { formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
 import { getPlantColor } from './plant-colors.mjs';
 import { bindScrollableGanttTooltip } from './gantt-controls.mjs?v=20261208-5';
@@ -15,27 +14,20 @@ import {
   getPlantsByPolo,
   evaluatePlanPlant,
   buildHorimetroRows
-} from './fid-plan-model.mjs?v=20261215-1';
+} from './fid-plan-model.mjs?v=20261217-2';
 
 const projectionEndYear = 2036;
 
 const state = {
   dados: null,
   mppConfig: null,
-  catalogScenarios: [],
-  scenarioDetailsCache: new Map(),
   selectedCegs: [],
-  sourceByCeg: new Map(), // cod_ceg -> 'official' | scenarioId (number)
   selectedYear: null,
   hdfMode: 'teifa_reserve',
   idRefModeOfficial: 'mme2022',
   aplicarExpurgosOfficial: true,
   includePchs: true,
   horimetroSearch: '',
-  modalScope: 'all',
-  modalPlant: '',
-  modalSearch: '',
-  modalCheckedIds: new Set(),
   evaluations: []
 };
 
@@ -65,17 +57,6 @@ function showBanner(text, variant = 'warning') {
 
 function getColorForCeg(codCeg, idx = 0) {
   return getPlantColor(state.dados?.usinas || [], codCeg, idx);
-}
-
-async function fetchScenarioDetails(id) {
-  const key = Number(id);
-  if (state.scenarioDetailsCache.has(key)) {
-    return state.scenarioDetailsCache.get(key);
-  }
-  const res = await getJson(`/api/fid-simulator/scenarios/${key}`);
-  const item = res?.item || res;
-  state.scenarioDetailsCache.set(key, item);
-  return item;
 }
 
 function defaultYearFromDados(dados) {
@@ -139,41 +120,13 @@ function clearAllPlants() {
   syncUrlAndRecompute();
 }
 
-function setAllSourcesOfficial() {
-  for (const ceg of state.selectedCegs) {
-    state.sourceByCeg.set(ceg, 'official');
-  }
-  syncUrlAndRecompute();
-}
-
-async function setPlantSource(codCeg, value) {
-  if (value === 'official' || !value) {
-    state.sourceByCeg.set(codCeg, 'official');
-    syncUrlAndRecompute();
-    return;
-  }
-  const scId = Number(value);
-  if (!Number.isInteger(scId) || scId <= 0) return;
-  try {
-    await fetchScenarioDetails(scId);
-    state.sourceByCeg.set(codCeg, scId);
-    syncUrlAndRecompute();
-  } catch (err) {
-    showBanner(err?.message || 'Não foi possível carregar o cenário selecionado.', 'error');
-  }
-}
-
 function syncUrl() {
   const url = new URL(window.location.href);
   if (state.selectedYear) url.searchParams.set('year', String(state.selectedYear));
-  const scenariosIds = [...new Set(
-    state.selectedCegs
-      .map((ceg) => state.sourceByCeg.get(ceg))
-      .filter((v) => typeof v === 'number' && v > 0)
-  )];
-  if (scenariosIds.length) url.searchParams.set('scenarios', scenariosIds.join(','));
-  else url.searchParams.delete('scenarios');
-  window.history.replaceState({}, '', url);
+  url.searchParams.delete('scenario');
+  url.searchParams.delete('scenarios');
+  url.searchParams.delete('draft');
+  window.history.replaceState(window.history.state, '', url);
 }
 
 function syncUrlAndRecompute() {
@@ -182,29 +135,13 @@ function syncUrlAndRecompute() {
   renderAll();
 }
 
-function getActiveScenariosMap() {
-  const map = new Map();
-  for (const ceg of state.selectedCegs) {
-    const src = state.sourceByCeg.get(ceg);
-    if (typeof src === 'number' && state.scenarioDetailsCache.has(src)) {
-      map.set(ceg, normalizeScenario(state.scenarioDetailsCache.get(src), state.dados));
-    }
-  }
-  return map;
-}
-
 function evaluateAll() {
   const results = [];
   const warnings = [];
   for (const ceg of state.selectedCegs) {
-    const src = state.sourceByCeg.get(ceg);
-    const rawScenario = (typeof src === 'number' && state.scenarioDetailsCache.has(src))
-      ? state.scenarioDetailsCache.get(src)
-      : null;
     try {
       const ev = evaluatePlanPlant(state.dados, {
         codCeg: ceg,
-        scenario: rawScenario,
         year: state.selectedYear,
         chartEndYear: projectionEndYear,
         hdfMode: state.hdfMode,
@@ -227,8 +164,6 @@ function evaluateAll() {
 }
 
 function renderControls() {
-  const ceg = state.selectedCegs.find((plant) => typeof state.sourceByCeg.get(plant) === 'number') || state.selectedCegs[0];
-  updateScenarioLinks({ ceg, id: state.sourceByCeg.get(ceg) });
   const yearSel = document.querySelector('#ps-year-select');
   const years = getAvailableYears();
   yearSel.replaceChildren(...years.map((y) => new Option(String(y), String(y))));
@@ -263,7 +198,7 @@ function renderControls() {
   );
   addSel.disabled = remaining.length === 0;
 
-  // Selected plant cards with source selector
+  // Selected plant cards
   const cardsEl = document.querySelector('#ps-plant-cards');
   if (!state.selectedCegs.length) {
     cardsEl.innerHTML = '<span class="ps-empty-inline">Selecione um polo acima ou adicione uma UHE para iniciar.</span>';
@@ -272,25 +207,10 @@ function renderControls() {
       const u = (state.dados?.usinas || []).find((x) => x.cod_ceg === ceg);
       if (!u) return '';
       const color = getColorForCeg(ceg, idx);
-      const plantScenarios = (state.catalogScenarios || []).filter(
-        (sc) => sc.cod_ceg === ceg || (u.plantId != null && Number(sc.plantId) === Number(u.plantId))
-      );
-      const currentSource = state.sourceByCeg.get(ceg) || 'official';
-      const isSim = typeof currentSource === 'number';
       return `
-        <div class="ps-plant-card ${isSim ? 'is-simulated' : ''}" data-ceg="${escapeHtml(ceg)}" title="${escapeHtml(u.usina)} — ${escapeHtml(normalizePoloName(u.polo))}">
+        <div class="ps-plant-card" title="${escapeHtml(u.usina)} — ${escapeHtml(normalizePoloName(u.polo))}">
           <span class="ps-plant-dot" style="--plant-color:${escapeHtml(color)}"></span>
-          <div class="ps-plant-copy">
-            <span class="ps-plant-name">${escapeHtml(u.usina)}</span>
-            <select class="ps-plant-source" data-source-ceg="${escapeHtml(ceg)}" aria-label="Origem dos dados de ${escapeHtml(u.usina)}">
-              <option value="official" ${!isSim ? 'selected' : ''}>Plano Oficial</option>
-              ${plantScenarios.map((sc) => `
-                <option value="${escapeHtml(sc.id)}" ${Number(currentSource) === Number(sc.id) ? 'selected' : ''}>
-                  Cenário: ${escapeHtml(sc.nome)}
-                </option>
-              `).join('')}
-            </select>
-          </div>
+          <span class="ps-plant-name">${escapeHtml(u.usina)}</span>
           <button type="button" class="ps-plant-remove" data-remove-ceg="${escapeHtml(ceg)}" title="Remover ${escapeHtml(u.usina)}" aria-label="Remover ${escapeHtml(u.usina)}">×</button>
         </div>
       `;
@@ -316,8 +236,8 @@ function renderKpis() {
 
   document.querySelector('#ps-kpi-hdf').textContent = `${fmtNum(totalHdf, 1)} h`;
   document.querySelector('#ps-kpi-hdf-sub').textContent = state.hdfMode === 'teifa_reserve'
-    ? 'Base TEIFa × HP (mín. 48 h/ano) ou eventos simulados'
-    : 'Apenas eventos forçados realizados / simulados';
+    ? 'Reserva TEIFa × HP (mín. 48 h/ano)'
+    : 'Eventos forçados realizados';
 
   let worstId = null;
   let worstFid1 = null;
@@ -385,11 +305,7 @@ function buildHorimetroMppTooltipContent(row, kindKey) {
         ? 'Manual · PI pend.'
         : 'Manual';
 
-  const plannedSourceLabel = info.plannedSource === 'scenario'
-    ? 'Cenário simulado'
-    : info.plannedSource === 'official'
-      ? 'Plano oficial'
-      : 'Sem cadastro';
+  const plannedSourceLabel = info.plannedDate ? 'Plano oficial' : 'Sem cadastro';
 
   let statusBadge = 'No prazo';
   if (!info.plannedDate && info.suggestedDate) {
@@ -503,7 +419,6 @@ function renderHorimetroTable() {
   const tbody = document.querySelector('#ps-horimetro-tbody');
   const tableWrap = document.querySelector('.ps-horimetro-wrap') || tbody;
   const piBadge = document.querySelector('#ps-pi-status-badge');
-  const activeScenarios = getActiveScenariosMap();
   const selectedPolos = getSelectedPolos();
   const pchToggleWrap = document.querySelector('#ps-pch-toggle-wrap');
   const hasChavantes = selectedPolos.includes('Polo Chavantes');
@@ -519,8 +434,6 @@ function renderHorimetroTable() {
     mppConfig: state.mppConfig,
     selectedCegs: state.selectedCegs,
     selectedPolos,
-    activeScenariosByCeg: activeScenarios,
-    dados: state.dados,
     includePchs: state.includePchs
   });
 
@@ -597,92 +510,8 @@ function renderAll() {
   renderHorimetroTable();
 }
 
-function openScenariosModal() {
-  const modal = document.querySelector('#modal-plan-scenarios');
-  if (!modal) return;
-  state.modalCheckedIds.clear();
-  for (const src of state.sourceByCeg.values()) {
-    if (typeof src === 'number') state.modalCheckedIds.add(src);
-  }
-  const plantSel = document.querySelector('#ps-modal-plant-filter');
-  plantSel.replaceChildren(
-    new Option('Todas as UHEs', ''),
-    ...(state.dados?.usinas || []).map((u) => new Option(u.usina, u.cod_ceg))
-  );
-  plantSel.value = state.modalPlant;
-  renderScenariosModalBody();
-  if (typeof modal.showModal === 'function') modal.showModal();
-  else modal.setAttribute('open', 'true');
-}
-
-function renderScenariosModalBody() {
-  const all = state.catalogScenarios || [];
-  const mine = all.filter((s) => s.isOwner !== false);
-  const shared = all.filter((s) => s.compartilhado_comigo);
-  document.querySelector('#ps-tab-all').textContent = String(all.length);
-  document.querySelector('#ps-tab-mine').textContent = String(mine.length);
-  document.querySelector('#ps-tab-shared').textContent = String(shared.length);
-
-  const term = state.modalSearch.trim().toLowerCase();
-  const filtered = all.filter((sc) => {
-    if (state.modalScope === 'mine' && sc.isOwner === false) return false;
-    if (state.modalScope === 'shared' && !sc.compartilhado_comigo) return false;
-    if (state.modalPlant && sc.cod_ceg !== state.modalPlant) return false;
-    if (term) {
-      const text = `${sc.nome} ${sc.uheNome || ''} ${sc.criado_por || ''}`.toLowerCase();
-      if (!text.includes(term)) return false;
-    }
-    return true;
-  });
-
-  const tbody = document.querySelector('#ps-modal-tbody');
-  if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="7">Nenhum cenário encontrado para os filtros informados.</td></tr>';
-  } else {
-    tbody.innerHTML = filtered.map((sc) => {
-      const checked = state.modalCheckedIds.has(Number(sc.id));
-      const accessLabel = sc.isOwner !== false ? 'Próprio' : `Compartilhado (${sc.criado_por || 'equipe'})`;
-      return `
-        <tr data-modal-sc-id="${escapeHtml(sc.id)}">
-          <td class="ps-col-check"><input type="checkbox" class="ps-modal-check" data-sc-id="${escapeHtml(sc.id)}" ${checked ? 'checked' : ''} aria-label="Selecionar ${escapeHtml(sc.nome)}" /></td>
-          <td><strong>${escapeHtml(sc.nome)}</strong></td>
-          <td>${escapeHtml(sc.uheNome || sc.cod_ceg || '—')}</td>
-          <td>${escapeHtml(sc.horizonte_meses || 24)} m</td>
-          <td>${escapeHtml(sc.total_eventos ?? (sc.eventos?.length ?? 0))}</td>
-          <td>${escapeHtml(accessLabel)}</td>
-          <td>${formatDateBr(sc.alterado_em || sc.criado_em)}</td>
-        </tr>
-      `;
-    }).join('');
-  }
-
-  document.querySelector('#ps-modal-count').textContent = `${state.modalCheckedIds.size} selecionado(s)`;
-  document.querySelector('#btn-ps-confirm-scenarios').disabled = state.modalCheckedIds.size === 0;
-}
-
-async function applySelectedScenariosFromModal() {
-  const ids = [...state.modalCheckedIds];
-  if (!ids.length) return;
-  try {
-    const details = await Promise.all(ids.map((id) => fetchScenarioDetails(id)));
-    for (const raw of details) {
-      const norm = normalizeScenario(raw, state.dados);
-      if (!norm.cod_ceg) continue;
-      if (!state.selectedCegs.includes(norm.cod_ceg)) {
-        state.selectedCegs.push(norm.cod_ceg);
-      }
-      state.sourceByCeg.set(norm.cod_ceg, Number(norm.id));
-    }
-    const modal = document.querySelector('#modal-plan-scenarios');
-    if (typeof modal?.close === 'function') modal.close();
-    syncUrlAndRecompute();
-  } catch (err) {
-    showBanner(err?.message || 'Erro ao aplicar cenários selecionados.', 'error');
-  }
-}
-
 function bindEvents() {
-  document.querySelector('#ps-refresh')?.addEventListener('click', () => { void loadInitialData(true); });
+  document.querySelector('#ps-refresh')?.addEventListener('click', () => { void loadInitialData(); });
 
   document.querySelector('#ps-polo-buttons')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.ps-polo-btn');
@@ -692,7 +521,6 @@ function bindEvents() {
 
   document.querySelector('#btn-ps-select-all')?.addEventListener('click', selectAllPlants);
   document.querySelector('#btn-ps-clear-plants')?.addEventListener('click', clearAllPlants);
-  document.querySelector('#btn-ps-all-official')?.addEventListener('click', setAllSourcesOfficial);
 
   document.querySelector('#ps-add-plant-select')?.addEventListener('change', (e) => {
     const val = e.target.value;
@@ -705,11 +533,6 @@ function bindEvents() {
   document.querySelector('#ps-plant-cards')?.addEventListener('click', (e) => {
     const rmBtn = e.target.closest('[data-remove-ceg]');
     if (rmBtn) removePlant(rmBtn.dataset.removeCeg);
-  });
-
-  document.querySelector('#ps-plant-cards')?.addEventListener('change', (e) => {
-    const sel = e.target.closest('[data-source-ceg]');
-    if (sel) void setPlantSource(sel.dataset.sourceCeg, sel.value);
   });
 
   document.querySelector('#ps-year-select')?.addEventListener('change', (e) => {
@@ -786,64 +609,13 @@ function bindEvents() {
     }
   });
 
-  document.querySelector('#btn-ps-import-scenarios')?.addEventListener('click', openScenariosModal);
-  document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const dlg = btn.closest('dialog');
-      if (typeof dlg?.close === 'function') dlg.close();
-      else dlg?.removeAttribute('open');
-    });
-  });
-
-  document.querySelector('#ps-modal-tabs')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-scope]');
-    if (!btn) return;
-    state.modalScope = btn.dataset.scope;
-    document.querySelectorAll('#ps-modal-tabs .sim-seg').forEach((b) => {
-      const active = b.dataset.scope === state.modalScope;
-      b.classList.toggle('is-active', active);
-      b.setAttribute('aria-selected', String(active));
-    });
-    renderScenariosModalBody();
-  });
-  document.querySelector('#ps-modal-plant-filter')?.addEventListener('change', (e) => {
-    state.modalPlant = e.target.value;
-    renderScenariosModalBody();
-  });
-  document.querySelector('#ps-modal-search')?.addEventListener('input', (e) => {
-    state.modalSearch = e.target.value;
-    renderScenariosModalBody();
-  });
-  document.querySelector('#ps-modal-tbody')?.addEventListener('change', (e) => {
-    const chk = e.target.closest('.ps-modal-check');
-    if (!chk) return;
-    const scId = Number(chk.dataset.scId);
-    if (chk.checked) {
-      // Garante um cenário por UHE dentro da seleção do modal
-      const targetSc = state.catalogScenarios.find((s) => Number(s.id) === scId);
-      if (targetSc?.cod_ceg) {
-        for (const existingId of [...state.modalCheckedIds]) {
-          const existing = state.catalogScenarios.find((s) => Number(s.id) === existingId);
-          if (existing?.cod_ceg === targetSc.cod_ceg) state.modalCheckedIds.delete(existingId);
-        }
-      }
-      state.modalCheckedIds.add(scId);
-    } else {
-      state.modalCheckedIds.delete(scId);
-    }
-    renderScenariosModalBody();
-  });
-  document.querySelector('#btn-ps-confirm-scenarios')?.addEventListener('click', () => {
-    void applySelectedScenariosFromModal();
-  });
-
   const themeObserver = new MutationObserver(() => {
     renderControls();
   });
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 
-async function applyInitialSelectionFromUrl() {
+function applyInitialSelectionFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const yearParam = Number(params.get('year'));
   const availableYears = getAvailableYears();
@@ -851,28 +623,6 @@ async function applyInitialSelectionFromUrl() {
     state.selectedYear = yearParam;
   } else if (!state.selectedYear) {
     state.selectedYear = defaultYearFromDados(state.dados);
-  }
-
-  const scParams = [];
-  if (params.get('scenario')) scParams.push(Number(params.get('scenario')));
-  if (params.get('scenarios')) {
-    params.get('scenarios').split(',').forEach((s) => scParams.push(Number(s.trim())));
-  }
-  const validScIds = [...new Set(scParams.filter((n) => Number.isInteger(n) && n > 0))];
-
-  if (validScIds.length) {
-    try {
-      const loaded = await Promise.all(validScIds.map((id) => fetchScenarioDetails(id)));
-      for (const raw of loaded) {
-        const norm = normalizeScenario(raw, state.dados);
-        if (norm.cod_ceg) {
-          if (!state.selectedCegs.includes(norm.cod_ceg)) state.selectedCegs.push(norm.cod_ceg);
-          state.sourceByCeg.set(norm.cod_ceg, Number(norm.id));
-        }
-      }
-    } catch {
-      // fallback abaixo
-    }
   }
 
   const cegParam = params.get('ceg');
@@ -902,26 +652,22 @@ async function applyInitialSelectionFromUrl() {
   }
 }
 
-async function loadInitialData(forceRefresh = false) {
+async function loadInitialData() {
   try {
-    if (forceRefresh) state.scenarioDetailsCache.clear();
-    const [dados, scenariosRes, mppRes] = await Promise.all([
-      getJson('/api/fid-simulator/data'),
-      getJson('/api/fid-simulator/scenarios').catch(() => ({ items: [] })),
+    const [dados, mppConfig] = await Promise.all([
+      getJson('/api/planning/horimetro'),
       getJson('/api/mpp-scheduler/context').catch(() => null)
     ]);
 
     state.dados = dados;
-    state.catalogScenarios = scenariosRes?.items || [];
-    state.mppConfig = mppRes;
+    state.mppConfig = mppConfig;
 
     document.querySelector('#ps-ons-base').textContent = dados?.mes_base || '—';
 
-    await applyInitialSelectionFromUrl();
-    evaluateAll();
-    renderAll();
+    applyInitialSelectionFromUrl();
+    syncUrlAndRecompute();
   } catch (err) {
-    showBanner(err?.message || 'Erro ao carregar dados do Simulador Plano.', 'error');
+    showBanner(err?.message || 'Erro ao carregar dados do Horímetro UGs.', 'error');
   }
 }
 

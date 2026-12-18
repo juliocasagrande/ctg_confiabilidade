@@ -106,7 +106,8 @@ test('preserva edições manuais e resolve configurações de usinas com campos 
   const config = plantAssumptions({ usina: 'UHE Salto Grande' }, configs);
   assert.equal(config.isDefault, false);
   assert.ok(Array.isArray(config.mod_ugs));
-  assert.equal(config.mes_corte_aji, 4);
+  assert.equal(config.aplica_aji, false);
+  assert.equal(config.mes_corte_aji, null);
   const catalog = [job('editada', 1, '2027-01-01', '2027-01-10', 240)];
   const payload = await sample(catalog, { '2027-01|1': { HDP: 300 } });
   const result = optimizeCalendar(solver, payload, { ceiling: 400 });

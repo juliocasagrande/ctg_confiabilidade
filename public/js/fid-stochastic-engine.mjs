@@ -1,6 +1,6 @@
 import { moverMes, referenciaNoMes } from './fid-engine.mjs';
-import { PRESETS } from './fid-stochastic-input.mjs?v=20261211-1';
-import { financeResults } from './fid-stochastic-finance.mjs?v=20261211-1';
+import { PRESETS } from './fid-stochastic-input.mjs?v=20261217-aji';
+import { financeResults } from './fid-stochastic-finance.mjs?v=20261217-aji';
 import { repairLogMedian, resolveFleetReliability } from './fid-fleet-reliability.mjs';
 import {
   distribution, gammaDraw, latinHypercube, normalCdf, normalGenerator, posteriorQuantile,

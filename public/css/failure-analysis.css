@@ -329,6 +329,14 @@
   gap: 12px;
 }
 
+.fa-kpi-grid.fa-kpi-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+#kpi-aji-card[hidden] {
+  display: none !important;
+}
+
 .fa-kpi-card {
   position: relative;
   display: flex;

@@ -15,7 +15,7 @@ import {
 import { getJson } from './api.js';
 import { bindScenarioDraftLinks, readScenarioDraft, replaceScenarioUrl, scenarioContext, updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261217-aji-page';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction, createToast } from './ui-feedback.mjs?v=20261207-3';
 import { fidChartFilename } from './fid-chart-filename.mjs';

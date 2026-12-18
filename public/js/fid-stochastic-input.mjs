@@ -1,4 +1,5 @@
 import { horasMes, moverMes, ratearManutencaoSimulada, resumirManutencaoSimulada } from './fid-engine.mjs';
+import { AJI_CONCESSION_END_YEAR, ensureAjiCyclesToConcessionEnd, isAjiEligible } from './fid-financial-engine.mjs';
 import { listScenarioVisibleMaintenances } from './fid-scenario-model.mjs?v=20261211-1';
 
 const DAY_MS = 86_400_000;
@@ -16,26 +17,49 @@ function plantKey(value) {
     .replaceAll('_', ' ').trim().toUpperCase().replace(/^UHE\s+/, '').replace(/\s+/g, ' ');
 }
 
-export function plantAssumptions(plant, configs = {}) {
+export function plantAssumptions(plant, configs = {}, financeiroSsot = null) {
   const keys = [plantKey(plant.usina), plantKey(plant.sigla)];
   const entry = Object.entries(configs).find(([key]) => keys.includes(plantKey(key)))?.[1];
-  return {
+  const eligibleAji = isAjiEligible({ cod_ceg: plant.cod_ceg });
+  const endCycleYear = financeiroSsot?.fim_concessao_ano || entry?.fim_concessao_ano || AJI_CONCESSION_END_YEAR;
+  const rawCycles = (financeiroSsot?.aji_ciclos || []).filter((row) => row.cod_ceg === plant.cod_ceg);
+  const ajiCiclos = eligibleAji
+    ? ensureAjiCyclesToConcessionEnd(rawCycles, {
+      endCycleStartYear: endCycleYear,
+      codCeg: plant.cod_ceg,
+      useFallbackSeed: true
+    })
+    : [];
+
+  const merged = {
     isDefault: !entry,
-    teif_ref: plant.teif_referencia ?? 0.03,
-    ip_ref: plant.ip_referencia ?? 0.05,
+    cod_ceg: plant.cod_ceg || entry?.cod_ceg || null,
+    teif_ref: entry?.teif_ref ?? plant.teif_referencia ?? 0.03,
+    ip_ref: entry?.ip_ref ?? plant.ip_referencia ?? 0.05,
     mod_ugs: [],
     gsu_mode: 'dedicado',
     gsu_grupos: [],
     gsu_reserva: true,
-    gf_mwmed: 0,
-    pct_cotas: 0,
-    gag_om_mi: 0,
-    mes_corte_aji: 4,
-    ...Object.fromEntries(Object.entries(entry ?? {}).filter(([, value]) => value != null)),
-    gsf_mean: 0.84,
-    pld_median: 145,
-    hydro: 'todos'
+    aplica_aji: eligibleAji,
+    mes_corte_aji: eligibleAji ? 12 : null,
+    fim_concessao_ano: eligibleAji ? endCycleYear : null,
+    fator_precisao: 4,
+    aji_ciclos: ajiCiclos,
+    data_revision: financeiroSsot?.data_revision || 'REF_IPCA',
+    fonte_financeira: financeiroSsot?.migrated ? 'SQL_SSOT' : (entry?.fonte_financeira || 'REF_IPCA'),
+    ...Object.fromEntries(
+      Object.entries(entry ?? {}).filter(([key, value]) => (
+        value != null && !['mes_corte_aji', 'aplica_aji', 'aji_ciclos'].includes(key)
+      ))
+    )
   };
+  merged.aplica_aji = isAjiEligible({ cod_ceg: merged.cod_ceg });
+  if (!merged.aplica_aji) {
+    merged.mes_corte_aji = null;
+    merged.fim_concessao_ano = null;
+    merged.aji_ciclos = [];
+  }
+  return merged;
 }
 
 export function scenarioInterventions(data, plant, scenario) {

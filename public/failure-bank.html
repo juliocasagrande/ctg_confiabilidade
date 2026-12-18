@@ -21,13 +21,13 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261215-fa" />
     <link rel="stylesheet" href="/css/index.css?v=20261215-fa" />
     <link rel="stylesheet" href="/css/planning.css?v=20261215-fa" />
-    <link rel="stylesheet" href="/css/failure-analysis.css?v=20261217-compact-rows" />
+    <link rel="stylesheet" href="/css/failure-analysis.css?v=20261217-aji" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=20261215-fa" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261217-failure-bank"></script>
-    <script type="module" src="/js/failure-bank.js?v=20261217-excel-filters"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
+    <script type="module" src="/js/failure-bank.js?v=20261217-xlsx"></script>
   </head>
   <body class="planning-body fa-body failure-bank">
     <div class="app-shell">
@@ -76,8 +76,7 @@
             <div class="planning-panel-header fa-panel-header">
               <h2 id="events-title">Eventos de falha</h2>
               <div class="fa-table-controls">
-                <button type="button" class="fa-btn" id="fa-refresh"><i data-local-icon="refresh-cw"></i><span>Atualizar</span></button>
-                <button type="button" class="fa-btn" id="fa-export-csv" disabled><i data-local-icon="download"></i><span>Exportar CSV</span></button>
+                <button type="button" class="fa-btn" id="fa-export-xlsx" aria-label="Exportar XLSX" title="Exportar XLSX" disabled><i data-local-icon="file-spreadsheet"></i></button>
               </div>
             </div>
             <div class="fa-table-wrap fa-table-scroll" id="events-results" tabindex="0" aria-labelledby="events-title">
@@ -108,7 +107,8 @@
                     <th scope="col">Origem</th>
                     <th scope="col">Término</th>
                     <th scope="col" class="num">Duração (h)</th>
-                    <th scope="col" class="num">Impacto est.</th>
+                    <th scope="col" class="num" title="Energia nominal indisponível (Potência da UG × Duração)">Energia (MWh)</th>
+                    <th scope="col" class="num" title="Impacto financeiro no AjI (exclusivo Ilha Solteira e Jupiá): ΔID × GAG atualizado">Impacto AjI</th>
                     <th scope="col" class="num" title="Impacto sobre as horas do período de referência de 60 meses">Impacto na disp. (%)</th>
                     <th scope="col">
                       <div class="failure-bank-column-filters">

@@ -3,8 +3,12 @@
   gap: 20px;
 }
 .forecast-card {
+  --forecast-projected-text: #174ea6;
   height: auto;
   overflow: hidden;
+}
+[data-theme="dark"] .forecast-card {
+  --forecast-projected-text: #a8d0ff;
 }
 .forecast-card .planning-panel-header {
   padding: 16px 18px;
@@ -112,6 +116,9 @@
 }
 .forecast-matrix-table .forecast-row-ctg > :not(.forecast-goal) {
   background: color-mix(in srgb, var(--color-surface-container) 92%, transparent);
+}
+.forecast-matrix-table tbody :is(.ps-row-plant, .ps-row-unit, .forecast-row-ctg) > td.forecast-projected {
+  color: var(--forecast-projected-text);
 }
 .forecast-cards .ps-chart-panel {
   display: grid;

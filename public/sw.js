@@ -5,7 +5,7 @@
  * - Armazena apenas assets estáticos públicos (CSS, JS, ícones, vendor e página offline).
  */
 
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const STATIC_CACHE = `ctg-pwa-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `ctg-pwa-runtime-${CACHE_VERSION}`;
 const ACTIVE_CACHES = new Set([STATIC_CACHE, RUNTIME_CACHE]);

@@ -31,6 +31,17 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
       numerador_teip: 0, denominador_teip: 100 * horasMes(mes)
     };
   }));
+  for (const { cod_ceg, plantId } of usinas) {
+    const firstMonth = plantId === 1 ? '2001-01' : '2003-01';
+    for (let i = 0; i < 72; i += 1) {
+      mensal.push({
+        cod_ceg, mes: moverMes(firstMonth, i), mes_valido: true,
+        numerador_teifa: 1, denominador_teifa: 100,
+        numerador_teip: 2, denominador_teip: 100
+      });
+    }
+  }
+  mensal.sort((a, b) => a.mes.localeCompare(b.mes));
   const dados = {
     mes_base: base, sql_conectado: true, usinas, mensal,
     horas: usinas.map(({ cod_ceg }) => ({ cod_ceg, data: base, ug: 1, potencia_ug_mw: 100 })),
@@ -56,12 +67,12 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
       async query(statement) {
         assert.match(statement, /SELECT \[ORDEM\], \[UHE_ID\], \[UHE\], \[UHE_SIGLA\]/);
         const unrestricted = allowed === null;
-        const rows = plants.filter((plant) => unrestricted || allowed.includes(plant.UHE_ID))
+        const rows = plants.filter((plant) => year >= 2019 && (unrestricted || allowed.includes(plant.UHE_ID)))
           .map(({ ORDEM, UHE_ID, UHE, UHE_SIGLA }) => ({ ORDEM, UHE_ID, UHE, UHE_SIGLA, SET: 0.91, OUT: 0.92, NOV: 0.88, '100%': 0.79 }));
         return {
           recordsets: [
             rows.filter((row) => row.UHE_ID === 1).map((row) => ({ ...row })), rows,
-            unrestricted ? ['FID', 'ID'].map((KPI) => ({ KPI, OUT: 0.93, '100%': 0.8 })) : [],
+            unrestricted && rows.length ? ['FID', 'ID'].map((KPI) => ({ KPI, OUT: 0.93, '100%': 0.8 })) : [],
             [{ ANO: 2026 }], [{ year, currentYear: 2026, canViewCtg: unrestricted ? 1 : 0 }], plants
           ]
         };
@@ -78,6 +89,7 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   const { getIdRefProjectionData } = require('../backend/repositories/idRefProjectionRepository');
   const forecast = await listForecast(2026);
   const refData = await getIdRefProjectionData({ allowedPlantIds: [1] });
+  assert.deepEqual(forecast.projectedMonths, ['NOV', 'DEZ']);
   assert.deepEqual(projectionRequests, [[1]]);
   assert.equal(refData.mes_base, base);
   assert.equal(refData.manutencoes_mensal, dados.manutencoes_mensal);
@@ -99,7 +111,23 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   assert.equal(forecast.ctg[0].NOV, (100 * expected[0].fid_bruto + 300 * expected[1].fid_bruto) / 400);
   assert.equal(forecast.ctg[1].NOV, (100 * expected[0].id_verificado + 300 * expected[1].id_verificado) / 400);
 
+  assert.equal(forecast.years.at(-1), 2006);
+  const initialHistory = await listForecast(2006);
+  assert.deepEqual(initialHistory.id.map((row) => row.UHE_ID), [1, 2]);
+  assert.equal(initialHistory.id[0].JAN, (1 - 0.01) * (1 - 0.02));
+  assert.ok(initialHistory.fid[0].JAN > 0);
+  assert.equal(initialHistory.id[1].DEZ, undefined);
+  assert.deepEqual(initialHistory.ctg, []);
+
+  const jupiaOnly = await listForecast(2007, [2]);
+  assert.equal(jupiaOnly.years.at(-1), 2006);
+  assert.deepEqual(jupiaOnly.id.map((row) => row.UHE_ID), [2]);
+  assert.equal(jupiaOnly.id[0].JAN, undefined);
+  assert.equal(jupiaOnly.id[0].DEZ, (1 - 0.01) * (1 - 0.02));
+
   const yearOfProjection = await listForecast(2028);
+  assert.equal(yearOfProjection.projectedMonths.length, 12);
+  assert.deepEqual((await listForecast(2025)).projectedMonths, []);
   const { cod_ceg: codCeg } = refData.usinas[0];
   const ref24 = projetarPlanoOficial(refData, codCeg, 24).resultados.at(-1);
   const chart = evaluatePlanPlant(dados, { codCeg, year: 2028, chartEndYear: 2028, hdfMode: 'scenario_only' });
@@ -168,39 +196,45 @@ test('Forecast exibe quatro tabelas com expansão por UGs, plano oficial e card 
   }
 });
 
-test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos anos futuros', () => {
+test('Tabelas de ID e FID distinguem meses e metas projetados', () => {
   const createElement = () => ({
     children: [],
     dataset: {},
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
-    setAttribute() {}
+    setAttribute() {},
+    get classList() {
+      return { add: (name) => { this.className = [this.className, name].filter(Boolean).join(' '); } };
+    }
   });
   const table = { tHead: createElement(), tBodies: [createElement()] };
   const status = createElement();
   const elements = { '#forecast-id-table': table, '#forecast-fid-table': table,
     '#forecast-id-status': status, '#forecast-fid-status': status };
-  const uhe = { UHE_ID: 1, UHE: 'UHE A', DEZ: 0.97, '80%': 0.8, '100%': 0.9, '120%': 0.95 };
+  const uhe = { UHE_ID: 1, UHE: 'UHE A', OUT: 0.96, DEZ: 0.97, '80%': 0.8, '100%': 0.9, '120%': 0.950012 };
   const targets = (codCeg, start) => ({
     codCeg,
     targets: [80, 100, 120].map((level, index) => ({
       level,
       monthly: [...Array(11).fill(0.1), start + index / 100],
-      fidMonthly: [...Array(11).fill(0.2), 1.05 + start + index / 100]
+      fidMonthly: [...Array(11).fill(0.2), 1.05 + start + index * 0.010123]
     }))
   });
   const context = vm.createContext({
     document: { createElement, querySelector: (selector) => elements[selector] || null },
-    data: { year: 2026, currentYear: 2026, id: [uhe], fid: [uhe], ctg: [{ ...uhe, KPI: 'ID' }] },
-    evaluations: [{ plantId: 1, cod_ceg: 'CEG-A', unitMetrics: [
-      { unitName: 'UG 01', idMonths: Array(12).fill(0.98) }
-    ] }],
+    data: { year: 2026, currentYear: 2026, projectedMonths: ['NOV', 'DEZ'], id: [uhe], fid: [uhe], ctg: [{ ...uhe, KPI: 'ID' }] },
+    evaluations: [{
+      plantId: 1, cod_ceg: 'CEG-A',
+      monthlyMetrics: Array.from({ length: 12 }, (_, index) => ({ isHistorical: index < 10 })),
+      unitMetrics: [{ unitName: 'UG 01', idMonths: Array(12).fill(0.98) }]
+    }],
     projected: [targets('CEG-A', 0), targets('', 0.9)]
   });
   const source = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
   vm.runInContext(source.replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/void init\(\);\s*$/, ''), context);
   const render = (key) => vm.runInContext(`renderCard('${key}', data)`, context);
-  const goalsFor = (rowIndex) => table.tBodies[0].children[rowIndex].children.slice(-3).map((cell) => cell.textContent);
+  const cellsFor = (rowIndex) => table.tBodies[0].children[rowIndex].children;
+  const goalsFor = (rowIndex) => cellsFor(rowIndex).slice(-3).map((cell) => cell.textContent);
 
   vm.runInContext(`
     chartState.selectedYear = 2026;
@@ -213,8 +247,16 @@ test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos 
   assert.deepEqual(goalsFor(0), ['80,00%', '90,00%', '95,00%']);
   assert.deepEqual(goalsFor(1), ['—', '—', '—']);
   assert.deepEqual(goalsFor(2), goalsFor(0));
+  for (const rowIndex of [0, 1, 2]) {
+    const cells = cellsFor(rowIndex);
+    assert.doesNotMatch(cells[10].className, /forecast-projected/);
+    assert.match(cells[12].className, /forecast-projected/);
+    assert.ok(cells.slice(-3).every((cell) => !cell.className.includes('forecast-projected')));
+  }
+  assert.doesNotMatch(cellsFor(0)[11].className, /forecast-projected/);
   render('fid');
-  assert.deepEqual(goalsFor(0), ['0,80', '0,90', '0,95']);
+  assert.deepEqual(goalsFor(0), ['0,800000', '0,900000', '0,950012']);
+  assert.match(cellsFor(0)[12].className, /forecast-projected/);
 
   vm.runInContext('data.year = 2027;', context);
   render('id');
@@ -223,8 +265,89 @@ test('Tabelas de ID e FID exibem metas SQL no ano atual e metas de dezembro nos 
   render('id');
   assert.equal(table.tBodies[0].children[0].children.at(-4).textContent, '97,0000%');
   assert.deepEqual(goalsFor(0), ['0,00%', '1,00%', '2,00%']);
+  assert.ok(cellsFor(0).slice(-3).every((cell) => cell.className.includes('forecast-projected')));
   assert.deepEqual(goalsFor(2), ['90,00%', '91,00%', '92,00%']);
   render('fid');
-  assert.deepEqual(goalsFor(0), ['1,05', '1,06', '1,07']);
+  assert.deepEqual(goalsFor(0), ['1,050000', '1,060123', '1,070246']);
   assert.equal(table.tBodies[0].children.length, 1);
+});
+
+test('Tabelas de HDP e HDF distinguem competências projetadas e totais que as incluem', () => {
+  const tbody = {};
+  const monthlyMetrics = Array.from({ length: 12 }, (_, index) => ({ isHistorical: index < 10 }));
+  const values = { months: [...Array(10).fill(2), 3, 0], total: 23 };
+  const hours = { ...values, units: [{ unitName: 'UG 01', ...values }] };
+  const context = vm.createContext({
+    document: { querySelector: (selector) => selector === '#hours' ? tbody : null },
+    evaluations: [{ cod_ceg: 'CEG-A', usina: 'UHE A', monthlyMetrics, hdpTable: hours, hdfTable: hours }]
+  });
+  const source = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
+  vm.runInContext(source.replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/void init\(\);\s*$/, ''), context);
+  vm.runInContext('chartState.evaluations = evaluations;', context);
+
+  const render = (keyField) => vm.runInContext(`renderHoursMatrix({
+    tbodySelector: '#hours', keyField: '${keyField}', expandedSet: new Set(['CEG-A'])
+  })`, context);
+
+  for (const key of ['hdpTable', 'hdfTable']) {
+    render(key);
+    assert.equal((tbody.innerHTML.match(/class="ps-cell-nonzero forecast-projected">3,0/g) || []).length, 3);
+    assert.equal((tbody.innerHTML.match(/class="ps-cell-zero forecast-projected">0,0/g) || []).length, 3);
+    assert.equal((tbody.innerHTML.match(/class="ps-col-total forecast-projected"/g) || []).length, 3);
+    assert.doesNotMatch(tbody.innerHTML, /class="ps-cell-nonzero forecast-projected">2,0/);
+  }
+  monthlyMetrics.forEach((month) => { month.isHistorical = true; });
+  render('hdpTable');
+  assert.doesNotMatch(tbody.innerHTML, /forecast-projected/);
+});
+
+test('TEIFa e TEIP exibem todos os meses entre o ano selecionado e o fim do horizonte', async () => {
+  const { moverMes } = await import('../public/js/fid-engine.mjs');
+  const { MONTH_LABELS } = await import('../public/js/fid-plan-model.mjs');
+  const ratePoint = (mes, rate) => ({ mes, teifa: rate, teip: rate * 2 });
+  const monthlyMetrics = Array.from({ length: 12 }, (_, index) => ratePoint(moverMes('2006-01', index), 0.01));
+  const projectedSeries = [...monthlyMetrics, ratePoint('2026-12', 0.03), ratePoint('2030-12', 0.04), ratePoint('2031-01', 0.05)];
+  const evaluations = ['ILS', 'JUP'].map((cod_ceg) => ({
+    cod_ceg, usina: cod_ceg, monthlyMetrics, projectedSeries
+  }));
+  let options;
+  const context = vm.createContext({
+    document: { querySelector: (selector) => selector === '#ps-chart-end-year' ? null : {} },
+    evaluations, MONTH_LABELS, moverMes,
+    computeHistoricalWindowMetrics: (_data, ceg, mes) => mes === '2007-02' && ceg === 'JUP'
+      ? { teifa: null, teip: null } : ratePoint(mes, ceg === 'ILS' ? 0.02 : 0.025),
+    getPlantColor: () => '#000000',
+    tooltipChrome: () => ({}),
+    setOption: (value) => { options = value; }
+  });
+  const source = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
+  vm.runInContext(source.replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/void init\(\);\s*$/, ''), context);
+  vm.runInContext(`
+    chartState.dados = { mes_base: '2026-11' };
+    chartState.selectedYear = 2006;
+    chartState.chartEndYear = 2030;
+    chartState.chartGranularity = 'annual';
+    chartState.chartFid1 = { setOption };
+    renderChartTaxas(evaluations, {}, false);
+  `, context);
+
+  assert.equal(options.xAxis.data.length, 300);
+  assert.equal(options.xAxis.data[11], 'Dez/06');
+  assert.equal(options.xAxis.data[12], 'Jan/07');
+  assert.equal(options.xAxis.data[250], 'Nov/26');
+  assert.equal(options.xAxis.data[251], 'Dez/26');
+  assert.equal(options.xAxis.data.at(-1), 'Dez/30');
+  assert.equal(options.series[0].data[250], 2);
+  assert.equal(options.series[0].data[251], 3);
+  assert.equal(options.series[0].data.at(-1), 4);
+  assert.equal(options.series[2].data[12], 2.5);
+  assert.equal(options.series[2].data[13], null);
+  assert.equal(options.series[2].data[14], 2.5);
+
+  vm.runInContext(`
+    chartState.chartGranularity = 'monthly';
+    renderChartTaxas(evaluations, {}, false);
+  `, context);
+  assert.equal(options.xAxis.data.length, 12);
+  assert.equal(options.xAxis.data.at(-1), 'Dez/06');
 });

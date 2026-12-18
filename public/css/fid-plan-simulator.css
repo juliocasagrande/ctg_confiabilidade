@@ -181,11 +181,6 @@
   background: var(--color-surface-container-lowest);
 }
 
-.ps-plant-card.is-simulated {
-  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-outline-variant));
-  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface-container-lowest));
-}
-
 .ps-plant-dot {
   width: 9px;
   height: 9px;
@@ -194,27 +189,10 @@
   background: var(--plant-color, var(--color-primary));
 }
 
-.ps-plant-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
 .ps-plant-name {
   font: 600 12px/1.2 Inter, sans-serif;
   color: var(--color-on-surface);
   white-space: nowrap;
-}
-
-.ps-plant-source {
-  height: 24px;
-  max-width: 190px;
-  padding: 0 20px 0 7px;
-  border-radius: 6px;
-  border: 1px solid var(--color-outline-variant);
-  background: var(--color-surface-container);
-  color: var(--color-on-surface);
-  font: 500 11.5px/1.2 Inter, sans-serif;
 }
 
 .ps-plant-remove {
@@ -905,51 +883,6 @@
 .ps-memory-table th:last-child,
 .ps-memory-table td:last-child {
   text-align: left;
-}
-
-.ps-modal-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-
-.ps-modal-select {
-  height: 34px;
-  padding: 0 26px 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--color-outline-variant);
-  background: var(--color-surface-container-lowest);
-  color: var(--color-on-surface);
-  font: 500 12px/1.2 Inter, sans-serif;
-}
-
-.ps-modal-hint {
-  margin: 0;
-  font: 500 12px/1.35 Inter, sans-serif;
-  color: var(--color-on-surface-variant);
-}
-
-.ps-col-check {
-  width: 40px;
-  text-align: center;
-}
-
-.ps-modal-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.ps-modal-count {
-  font: 600 12px/1.2 Inter, sans-serif;
-  color: var(--color-on-surface-variant);
-}
-
-.ps-modal-footer-actions {
-  display: inline-flex;
-  gap: 8px;
 }
 
 .ps-btn-png {

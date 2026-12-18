@@ -24,6 +24,7 @@ function createReadCache({ ttlMs = 15000, maxEntries = 32, now = Date.now } = {}
       entries.set(key, entry);
       return entry.promise;
     },
+    delete(key) { entries.delete(key); },
     clear() { entries.clear(); }
   };
 }

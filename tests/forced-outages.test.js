@@ -3,25 +3,62 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const ExcelJS = require('exceljs');
 
 const tableSource = fs.readFileSync(path.join(__dirname, '../public/js/failure-bank.js'), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace(/^init\(\)[\s\S]*$/m, '');
 
-test('CSV preserva acentos, casas decimais, aspas, ponto e vírgula e quebras de linha', () => {
-  const context = { createFilterState: () => ({}) };
-  vm.runInNewContext(tableSource, context);
-  const csv = context.buildEventsCsv(['UHE', 'Comentários', 'Impacto'], [
-    ['Jupiá', 'Relé; "falha"\r\nSegunda linha', '0,00001234'],
-    ['Ilha Solteira', null, '0,00']
-  ]);
-  assert.equal(csv, '\uFEFF"UHE";"Comentários";"Impacto"\r\n"Jupiá";"Relé; ""falha""\r\nSegunda linha";"0,00001234"\r\n"Ilha Solteira";"";"0,00"\r\n');
-});
+test('Banco de Falhas exporta todos os eventos filtrados em um XLSX estilizado', async () => {
+  const { buildStyledWorkbook } = await import('../public/js/styled-workbook.mjs');
+  const page = fs.readFileSync(path.join(__dirname, '../public/failure-bank.html'), 'utf8');
+  assert.match(page, /<button\b[^>]*id="fa-export-xlsx"[^>]*aria-label="Exportar XLSX"[^>]*>\s*<i data-local-icon="file-spreadsheet"><\/i>\s*<\/button>/);
+  assert.doesNotMatch(page, /id="fa-(?:financial-impact|refresh|export-csv)"/);
+  const anchor = { click() {}, remove() {} };
+  let downloaded;
+  const context = vm.createContext({
+    buildStyledWorkbook, Blob, Date, setTimeout() {}, fmt: String,
+    createFilterState: () => ({ period: '60m', scope: 'all_forced' }),
+    URL: { createObjectURL(blob) { downloaded = blob; return 'blob:falhas'; } },
+    document: {
+      getElementById: id => id === 'toast' ? null : { value: '' },
+      createElement: () => anchor,
+      body: { appendChild() {} }
+    }
+  });
+  const events = Array.from({ length: 152 }, (_, i) => ({
+    plantShortName: 'Jupiá', state: i === 151 ? 'DAU' : 'DUR', started: '2026-12-07T11:38:00Z',
+    durationHours: 13.52, energyMwh: 8.1, ajiImpactBrl: i === 1 ? null : -7319, impactToAvailability: 0.00157618,
+    sagerNumber: '000123', occurrence: i === 1 ? '=1+1' : 'Relé; "falha"\nSegunda linha'
+  }));
+  context.events = events;
+  vm.runInContext(`${tableSource}\nstate.data = { events }; state.page = 2;
+    state.columnFilters.set('fa-event-type', new Set(['DUR'])); exportEventsXlsx();`, context);
 
-test('CSV trata textos iniciados com fórmulas como texto de planilha', () => {
-  const context = { createFilterState: () => ({}) };
-  vm.runInNewContext(tableSource, context);
-  const csv = context.buildEventsCsv(['Texto'], [['=1+1'], ['  @SUM(1)'], ['+123'], ['-cmd'], ['\tcomando']]);
-  assert.equal(csv, '\uFEFF"Texto"\r\n"\'=1+1"\r\n"\'  @SUM(1)"\r\n"\'+123"\r\n"\'-cmd"\r\n"\'\tcomando"\r\n');
+  assert.equal(anchor.download, 'banco-de-falhas-60m-all_forced.xlsx');
+  assert.equal(downloaded.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await downloaded.arrayBuffer());
+  const sheet = workbook.getWorksheet('Banco de Falhas');
+  assert.equal(sheet.rowCount, 155);
+  assert.equal(sheet.views[0].ySplit, 4);
+  assert.equal(sheet.autoFilter, 'A4:T155');
+  assert.equal(sheet.getCell('A1').value, 'Banco de Falhas');
+  assert.equal(sheet.getCell('A4').font.bold, true);
+  assert.equal(sheet.getCell('A4').fill.fgColor.argb, 'FFEAF0F6');
+  assert.equal(sheet.getCell('A6').fill.fgColor.argb, 'FFF7FAFC');
+  assert.equal(sheet.getCell('A5').value.toISOString(), new Date(events[0].started).toISOString());
+  assert.equal(sheet.getCell('B5').value, null);
+  assert.equal(sheet.getCell('C5').value, 13.52);
+  assert.equal(sheet.getCell('E5').value, -7319);
+  assert.match(sheet.getCell('E5').numFmt, /R\$/);
+  assert.equal(sheet.getCell('E6').value, null);
+  assert.equal(sheet.getCell('F5').value, events[0].impactToAvailability / 100);
+  assert.equal(sheet.getCell('F5').numFmt, '0.00000000%');
+  assert.equal(sheet.getCell('G5').value, 'Jupiá');
+  assert.equal(sheet.getCell('R5').value, '000123');
+  assert.equal(sheet.getCell('T5').value, events[0].occurrence);
+  assert.equal(sheet.getCell('T6').value, '=1+1');
+  assert.equal(sheet.getCell('I155').value, 'DUR');
 });
 
 test('tabela unificada exibe os dois impactos, filtra por tipo e pagina todos os eventos', () => {
@@ -37,13 +74,14 @@ test('tabela unificada exibe os dois impactos, filtra por tipo e pagina todos os
   vm.runInContext(tableSource + `\nstate.data = { events: Array.from({ length: 151 }, (_, i) => ({
     sagerId: i + 1, plantId: i === 0 ? 1 : 2, plantAcronym: 'JUP', unitName: 'UG-01',
     state: i === 150 ? 'DUR' : 'DAU', system: 'Sistema', rootCauseType: 'Causa',
-    impactToAvailability: 0.00001234, financialImpactBrl: 100, validated: i === 150, defectTypeId: 2,
+    impactToAvailability: 0.00001234, ajiEligible: true, ajiImpactBrl: -100, ajiGagUpdatedBrl: 200679978.84, ajiGagCycleLabel: '2026/27',
+    validated: i === 150, defectTypeId: 2,
     ropLink: i === 0 ? 'https://example.com/rop/123' : 'javascript:alert(1)', ropNumber: '123'
   })) }; state.defectTypes.set(2, '2 - Defeito');`, context);
   context.renderEventsTable();
   assert.equal((nodes['events-body'].innerHTML.match(/<tr /g) || []).length, 150);
   assert.match(nodes['events-body'].innerHTML, /0,00001234/);
-  assert.match(nodes['events-body'].innerHTML, /R\$ 100/);
+  assert.match(nodes['events-body'].innerHTML, /-R\$ 100/);
   assert.match(nodes['events-body'].innerHTML, /2 - Defeito/);
   assert.match(nodes['events-body'].innerHTML, /Editar<\/button>/);
   assert.match(nodes['events-body'].innerHTML, /Visualizar<\/button>/);

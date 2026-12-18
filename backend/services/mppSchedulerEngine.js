@@ -2,7 +2,7 @@
  * Motor determinístico de cálculo automático de datas para MPP0, MPP1 e MPP2.
  *
  * Regras de negócio:
- * - MPP0: 3 dias corridos, intervalo padrão de 2,5 anos (21.900 h) FIXO calendário (não usa fator de utilização).
+ * - MPP0: 5 dias corridos, intervalo padrão de 2,5 anos (21.900 h) FIXO calendário (não usa fator de utilização).
  * - MPP1: 15 dias corridos, intervalo padrão de 45.000 h ajustado pelo fator de utilização (Horas = Intervalo / Fator).
  * - MPP2: 60 dias corridos, intervalo padrão de 90.000 h ajustado pelo fator de utilização (Horas = Intervalo / Fator).
  * - Personalização opcional por usina (intervalos e durações).
@@ -14,7 +14,7 @@
  */
 
 const DEFAULT_MPP_PARAMS = Object.freeze({
-  MPP0: Object.freeze({ intervaloHoras: 21900, duracaoDias: 3, usaFator: false }),
+  MPP0: Object.freeze({ intervaloHoras: 21900, duracaoDias: 5, usaFator: false }),
   MPP1: Object.freeze({ intervaloHoras: 45000, duracaoDias: 15, usaFator: true }),
   MPP2: Object.freeze({ intervaloHoras: 90000, duracaoDias: 60, usaFator: true })
 });

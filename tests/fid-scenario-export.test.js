@@ -8,7 +8,7 @@ test('exporta o cenário determinístico em UTF-8 com data local, séries e valo
     data: {
       mes_base: '2026-12', conciliacao_resumo: { ok: 22, total: 24 },
       ugs: [{ cod_ceg: 'UHE.1', potencia_mw: 100 }, { cod_ceg: 'UHE.1', potencia_mw: 120 }],
-      configs: { ILHA_SOLTEIRA: { pct_cotas: 0.7, gf_mwmed: 2100, gag_om_mi: 442.4 } }
+      configs: { ILHA_SOLTEIRA: { aplica_aji: true, mes_corte_aji: 12 } }
     },
     name: 'Cenário 1',
     projection: {
@@ -27,7 +27,7 @@ test('exporta o cenário determinístico em UTF-8 com data local, séries e valo
   assert.equal(exported_at, '2026-12-11T14:30:00-03:00');
   assert.equal(metadados.conciliacao_ons, '22/24 OK');
   assert.equal(metadados.ug_media_mw, 110);
-  assert.equal(metadados.premissas.pct_cotas, 0.7);
+  assert.equal(metadados.premissas.aplica_aji, false);
   assert.equal(deterministico.kpis.id_final, 0.97231);
   assert.equal(deterministico.kpis.expurgo_total_h, 3);
   assert.deepEqual(deterministico.series_mensais[0], {
@@ -48,7 +48,7 @@ test('procura o pior mês em toda a trajetória usando a referência vigente em 
   const strategy = { name: 'Caso-Base', hedfReduction: 0, hdpSlip: 1, severeReduction: 0 };
   const { data } = summarizeStochasticExport({
     activeIndex: 0, trajetorias: 10000, historico_anual_forcadas: [], posteriores_bayes: [],
-    analyses: [{ nome: strategy.name, projecao, drivers_variancia: [], financeiro: { aji: {}, mra: {} } }]
+    analyses: [{ nome: strategy.name, projecao, drivers_variancia: [], financeiro: { elegivel_aji: false, aji: {} } }]
   }, {}, strategy);
   assert.equal(data.kpis_finais.mes, '2030-03');
   assert.deepEqual(data.pior_janela_horizonte, {

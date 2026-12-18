@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Portal da Confiabilidade" />
-    <title>Simulador Plano — Simulador ID — CTG Brasil</title>
+    <title>Horímetro UGs — Manutenção — CTG Brasil</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png" />
     <script src="/js/theme.js"></script>
@@ -19,13 +19,13 @@
     <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
-    <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261208-10" />
+    <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261217-1" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
-    <script type="module" src="/js/fid-plan-simulator.js?v=20261211-1"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-1"></script>
+    <script type="module" src="/js/fid-plan-simulator.js?v=20261217-2"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -40,21 +40,14 @@
         <header class="planning-header ps-header">
           <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading">
-            <span>SIMULADOR ID · VISÃO INTEGRADA DE PLANO E POLOS</span>
+            <span>MANUTENÇÃO</span>
             <div class="sim-heading-row">
-              <h1>Simulador Plano</h1>
+              <h1>Horímetro UGs</h1>
               <span class="ps-count-pill" id="ps-selected-pill">0 UHEs · —</span>
             </div>
-            <p id="ps-subtitle">Consolidação multi-UHE e por Polo com dados do Planejamento Oficial ou de Cenários Simulados.</p>
+            <p>Horas de operação e próximas manutenções das unidades geradoras, com indicadores do Plano Oficial.</p>
           </div>
           <div class="sim-header-actions ps-header-actions">
-            <nav class="sim-scenario-links" aria-label="Páginas do Simulador ID">
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-simulator.html"><i data-local-icon="trending-up"></i><span>Simulador ID</span></a>
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-calendar-optimizer.html"><i data-local-icon="calendar-clock"></i><span>Otimizador Manut</span></a>
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
-              <a class="sim-btn sim-btn-icon-label" data-fid-page href="/fid-stochastic.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
-            </nav>
             <div class="ps-year-control" title="Ano de referência dos quadros mensais (HDP, HDF, ID e FID)">
               <span class="ps-year-label">Ano</span>
               <div class="ps-year-stepper">
@@ -63,10 +56,6 @@
                 <button type="button" class="sim-btn-mini" id="btn-ps-year-next" title="Próximo ano" aria-label="Próximo ano">▶</button>
               </div>
             </div>
-            <button type="button" class="sim-btn sim-btn-primary sim-btn-icon-label" id="btn-ps-import-scenarios">
-              <i data-local-icon="folder-kanban"></i>
-              <span>Importar cenários</span>
-            </button>
             <a class="sim-btn sim-btn-icon-label" id="btn-ps-pi-settings" href="/settings.html?view=mpp-config" data-admin-only hidden title="Configurar fatores de utilização e tags PI nas Configurações">
               <i data-local-icon="settings"></i>
               <span>Fatores / PI</span>
@@ -77,7 +66,7 @@
         <section class="planning-page sim-page ps-page">
           <div id="ps-banner" class="sim-banner" hidden role="status" aria-live="polite"></div>
 
-          <!-- Painel de seleção de Polos, UHEs, fonte por UHE e premissas -->
+          <!-- Painel de seleção de polos, UHEs e premissas -->
           <section class="planning-panel ps-controls-panel" aria-label="Seleção de polos, UHEs e premissas">
             <div class="ps-selection-toolbar">
               <div class="ps-polos-group">
@@ -89,13 +78,12 @@
                   <button type="button" class="ps-polo-btn" data-polo="Polo Capivara">Capivara</button>
                 </div>
                 <span class="ps-toolbar-divider" aria-hidden="true"></span>
-                <select id="ps-add-plant-select" class="ps-add-select" aria-label="Adicionar UHE à simulação" title="Adicionar uma UHE específica à seleção">
+                <select id="ps-add-plant-select" class="ps-add-select" aria-label="Adicionar UHE à seleção" title="Adicionar uma UHE específica à seleção">
                   <option value="">+ Adicionar UHE...</option>
                 </select>
               </div>
               <div class="ps-quick-actions">
                 <button type="button" class="sim-btn-mini" id="btn-ps-select-all" title="Carregar todas as UHEs visíveis">Todas</button>
-                <button type="button" class="sim-btn-mini" id="btn-ps-all-official" title="Definir todas as UHEs selecionadas para Plano Oficial">Oficial em todas</button>
                 <button type="button" class="sim-btn-mini" id="btn-ps-clear-plants" title="Limpar seleção atual">Limpar</button>
               </div>
             </div>
@@ -111,7 +99,7 @@
                 <span>Premissa HDF (futuro)</span>
                 <select id="ps-hdf-mode">
                   <option value="teifa_reserve">Reserva TEIFa × HP (mín. 48 h/ano)</option>
-                  <option value="scenario_only">Somente HDF lançado no cenário (0 h no oficial)</option>
+                  <option value="historical_only">Sem reserva de HDF futuro</option>
                 </select>
               </label>
               <label class="ps-premise-field" title="Meta regulatória de ID usada no cálculo do FID (ID / ID Ref) para UHEs usando o Plano Oficial">
@@ -224,53 +212,5 @@
       </main>
     </div>
 
-    <!-- Modal: Importar Cenários Simulados por UHE -->
-    <dialog id="modal-plan-scenarios" class="sim-dialog sim-dialog-wide" aria-labelledby="modal-plan-scenarios-title">
-      <div class="sim-dialog-form">
-        <div class="sim-dialog-header">
-          <div><span>CENÁRIOS SIMULADOS</span><h2 id="modal-plan-scenarios-title">Aplicar Cenários Simulados às UHEs</h2></div>
-          <button type="button" class="sim-dialog-close" data-close-dialog aria-label="Fechar">✕</button>
-        </div>
-
-        <div class="sim-scenarios-toolbar ps-modal-toolbar">
-          <div class="sim-segmented" id="ps-modal-tabs" role="tablist" aria-label="Filtrar origem dos cenários">
-            <button type="button" class="sim-seg is-active" data-scope="all" role="tab" aria-selected="true">Todos <span id="ps-tab-all">0</span></button>
-            <button type="button" class="sim-seg" data-scope="mine" role="tab" aria-selected="false">Meus <span id="ps-tab-mine">0</span></button>
-            <button type="button" class="sim-seg" data-scope="shared" role="tab" aria-selected="false">Compartilhados <span id="ps-tab-shared">0</span></button>
-          </div>
-          <select id="ps-modal-plant-filter" class="ps-modal-select" aria-label="Filtrar por UHE">
-            <option value="">Todas as UHEs</option>
-          </select>
-          <input type="search" id="ps-modal-search" class="sim-search-input" placeholder="Buscar por cenário, usina ou autor..." autocomplete="off" />
-        </div>
-
-        <p class="ps-modal-hint">Selecione um cenário por UHE para carregá-la automaticamente com esse cenário ativo no Simulador Plano.</p>
-
-        <div class="sim-table-wrap sim-scenarios-table-wrap">
-          <table class="sim-table sim-scenarios-table">
-            <thead>
-              <tr>
-                <th class="ps-col-check">Sel.</th>
-                <th>Cenário</th>
-                <th>Usina</th>
-                <th>Horizonte</th>
-                <th>Eventos</th>
-                <th>Acesso</th>
-                <th>Atualizado</th>
-              </tr>
-            </thead>
-            <tbody id="ps-modal-tbody"></tbody>
-          </table>
-        </div>
-
-        <div class="sim-dialog-footer ps-modal-footer">
-          <span class="ps-modal-count" id="ps-modal-count">0 selecionado(s)</span>
-          <div class="ps-modal-footer-actions">
-            <button type="button" class="sim-btn" data-close-dialog>Cancelar</button>
-            <button type="button" class="sim-btn sim-btn-primary" id="btn-ps-confirm-scenarios" disabled>Aplicar selecionados</button>
-          </div>
-        </div>
-      </div>
-    </dialog>
   </body>
 </html>

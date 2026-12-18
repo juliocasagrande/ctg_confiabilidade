@@ -1,4 +1,4 @@
-import { runStochasticSuite } from './fid-stochastic-engine.mjs?v=20261214-1';
+import { runStochasticSuite } from './fid-stochastic-engine.mjs?v=20261217-aji';
 
 self.addEventListener('message', ({ data }) => {
   try {

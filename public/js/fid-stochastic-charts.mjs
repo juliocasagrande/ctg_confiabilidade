@@ -408,17 +408,23 @@ function drivers(current) {
   };
 }
 
-function histogram(suite, quota) {
+function histogram(suite, selectedPeriod = null) {
   const { palette: p, ...options } = chartOptions();
   const base = suite.analyses[0].financeiro;
   const active = suite.analyses[suite.activeIndex || 2].financeiro;
-  const field = quota ? 'aji' : 'mra';
-  const cycles = Object.keys(base[field]).sort().slice(0, 2);
-  const first = cycles[0];
-  const second = cycles.at(-1);
-  const series = [first && { name: `${first} Base`, chart: base[field][first]?.histograma, color: THEME.base }];
-  if (second !== first) series.push({ name: `${second} Base`, chart: base[field][second]?.histograma, color: THEME.deterministic });
-  if (second) series.push({ name: `${second} Contrafactual`, chart: active[field][second]?.histograma, color: THEME.alternative });
+  const allCycles = Object.keys(base.aji || {}).sort();
+  const chosen = selectedPeriod && base.aji[selectedPeriod] ? selectedPeriod : allCycles.at(-1);
+  const first = allCycles[0];
+  const second = chosen;
+  const tag = (key) => {
+    const st = base.aji[key]?.status;
+    if (st === 'PROJETADO_IPCA') return `${key} [IPCA]`;
+    if (base.aji[key]?.flag_projetado) return `${key} [FCST]`;
+    return key;
+  };
+  const series = [first && { name: `${tag(first)} Base`, chart: base.aji[first]?.histograma, color: THEME.base }];
+  if (second && second !== first) series.push({ name: `${tag(second)} Base`, chart: base.aji[second]?.histograma, color: THEME.deterministic });
+  if (second) series.push({ name: `${tag(second)} Contrafactual`, chart: active.aji[second]?.histograma, color: THEME.alternative });
   const usable = series.filter((item) => item?.chart);
   const empty = {
     ...options,
@@ -450,28 +456,26 @@ function histogram(suite, quota) {
       return shape && { type: 'rect', shape, style: { fill: color, opacity: 0.46 } };
     }
   }));
-  if (quota) {
-    plot.push({
-      type: 'scatter',
-      data: [],
-      silent: true,
-      markLine: {
-        symbol: 'none',
-        lineStyle: { color: THEME.idr, type: 'dashed', width: 1.5 },
-        label: {
-          show: true,
-          position: 'insideEndTop',
-          distance: 5,
-          formatter: 'Limite Ônus / Bônus',
-          color: p.legendText,
-          fontSize: DATA_LABEL_FONT_SIZE,
-          fontWeight: 600,
-          fontFamily: FONT_FAMILY
-        },
-        data: [{ xAxis: 0 }]
-      }
-    });
-  }
+  plot.push({
+    type: 'scatter',
+    data: [],
+    silent: true,
+    markLine: {
+      symbol: 'none',
+      lineStyle: { color: THEME.idr, type: 'dashed', width: 1.5 },
+      label: {
+        show: true,
+        position: 'insideEndTop',
+        distance: 5,
+        formatter: 'Limite Ônus / Bônus',
+        color: p.legendText,
+        fontSize: DATA_LABEL_FONT_SIZE,
+        fontWeight: 600,
+        fontFamily: FONT_FAMILY
+      },
+      data: [{ xAxis: 0 }]
+    }
+  });
   return {
     ...options,
     grid: { top: 46, left: 56, right: 20, bottom: 48 },
@@ -487,9 +491,9 @@ function histogram(suite, quota) {
         color: p.text,
         fontSize: 11,
         fontFamily: FONT_FAMILY,
-        formatter: quota ? (value) => `${BR1.format(value)}%` : (value) => BR1.format(value)
+        formatter: (value) => `${BR1.format(value)}%`
       },
-      name: quota ? '% do GAGO&M' : 'Perda em R$ mi',
+      name: '% do GAG',
       nameLocation: 'middle',
       nameGap: 28,
       nameTextStyle: { color: p.text, fontSize: 11, fontWeight: 600, fontFamily: FONT_FAMILY }
@@ -507,10 +511,10 @@ function histogram(suite, quota) {
         const color = colorByName.get(seriesName) || THEME.base;
         return renderTooltipCard({
           title: seriesName,
-          badge: quota ? 'AjI (RAG)' : 'MRA',
+          badge: 'AjI (RAG)',
           accentColor: color,
           rows: [
-            { label: quota ? 'Impacto no GAGO&M' : 'Perda estimada', value: quota ? percent(value[0]) : money(value[0]), color },
+            { label: 'Impacto no GAG', value: percent(value[0]), color },
             { label: 'Trajetórias', value: percent(value[1]), muted: true }
           ],
           isDark: p.dark
@@ -521,20 +525,23 @@ function histogram(suite, quota) {
   };
 }
 
-function comparison(suite, quota) {
+function comparison(suite, selectedPeriod = null) {
   const { palette: p, ...options } = chartOptions();
-  const metric = quota ? 'aji' : 'mra';
-  const cycle = Object.keys(suite.analyses[0].financeiro[metric]).sort().at(-1);
-  const entries = suite.analyses.slice(0, 3).map(({ financeiro }) => financeiro[metric][cycle]);
-  const first = quota ? 'Média esperada' : 'Perda média';
-  const last = quota ? 'Proteção na cauda (CVaR 5%)' : 'Perda na cauda (CVaR 99%)';
+  const available = Object.keys(suite.analyses[0].financeiro.aji || {}).sort();
+  const cycle = (selectedPeriod && suite.analyses[0].financeiro.aji[selectedPeriod]) ? selectedPeriod : available.at(-1);
+  const entries = suite.analyses.slice(0, 3).map(({ financeiro }) => financeiro.aji[cycle]);
+  const status = entries[0]?.status;
+  const tag = status === 'PROJETADO_IPCA' ? ' [IPCA HIST.]' : (entries[0]?.flag_projetado ? ' [PROJETADO]' : '');
+  const cycleBadge = cycle ? `${cycle}${tag} · R$ mi` : 'R$ mi';
+  const first = 'Média esperada';
+  const last = 'Proteção na cauda (CVaR 5%)';
   return {
     ...options,
     ...axes(p, ['Caso-Base', 'Ação A', 'Ação B'], (value) => BR1.format(value)),
     grid: { top: 46, left: 58, right: 20, bottom: 32 },
     legend: { ...options.legend, right: 42, data: [first, last] },
     title: cycle ? {
-      text: `${cycle} · R$ mi`,
+      text: cycleBadge,
       top: 7,
       left: 10,
       textStyle: { fontSize: 11, fontWeight: 600, color: p.text, fontFamily: FONT_FAMILY }
@@ -563,20 +570,20 @@ function comparison(suite, quota) {
         type: 'bar',
         barMaxWidth: 34,
         itemStyle: { color: THEME.base, borderRadius: [4, 4, 0, 0] },
-        data: entries.map((entry) => entry?.[quota ? 'receita_media_mi' : 'perda_media_mi'] ?? null)
+        data: entries.map((entry) => entry?.receita_media_mi ?? null)
       },
       {
         name: last,
         type: 'bar',
         barMaxWidth: 34,
-        itemStyle: { color: quota ? THEME.alternative : THEME.cvar, borderRadius: [4, 4, 0, 0] },
-        data: entries.map((entry) => entry?.[quota ? 'receita_cvar5_mi' : 'cvar99_mi'] ?? null)
+        itemStyle: { color: THEME.alternative, borderRadius: [4, 4, 0, 0] },
+        data: entries.map((entry) => entry?.receita_cvar5_mi ?? null)
       }
     ]
   };
 }
 
-export function renderStochasticCharts(charts, suite, metric, quota, scenarioName, onlyFan = false) {
+export function renderStochasticCharts(charts, suite, metric, eligibleAji, scenarioName, onlyFan = false, selectedPeriod = null) {
   const render = (chart, options, title) => {
     const download = options.toolbox?.feature?.saveAsImage;
     if (download) {
@@ -590,6 +597,8 @@ export function renderStochasticCharts(charts, suite, metric, quota, scenarioNam
   if (onlyFan) return;
   render(charts.history, annualHistory(suite));
   render(charts.drivers, drivers(suite.analyses[suite.activeIndex]));
-  render(charts.distribution, histogram(suite, quota));
-  render(charts.comparison, comparison(suite, quota));
+  if (eligibleAji) {
+    render(charts.distribution, histogram(suite, selectedPeriod));
+    render(charts.comparison, comparison(suite, selectedPeriod));
+  }
 }

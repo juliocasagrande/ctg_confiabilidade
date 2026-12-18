@@ -21,14 +21,14 @@
     <link rel="stylesheet" href="/css/themes-CTG.css?v=20261215-fa" />
     <link rel="stylesheet" href="/css/index.css?v=20261215-fa" />
     <link rel="stylesheet" href="/css/planning.css?v=20261215-fa" />
-    <link rel="stylesheet" href="/css/failure-analysis.css?v=20261216-scatter-fit" />
+    <link rel="stylesheet" href="/css/failure-analysis.css?v=20261217-aji" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=20261215-fa" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script src="/vendor/echarts/echarts.min.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261217-failure-bank"></script>
-    <script type="module" src="/js/failure-analysis.js?v=20261217-unified"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
+    <script type="module" src="/js/failure-analysis.js?v=20261217-ctg"></script>
   </head>
   <body class="planning-body fa-body">
     <div class="app-shell">
@@ -62,7 +62,15 @@
                 <option value="all_forced">Todos Forçados (DAU/DEM/DUR)</option>
                 <option value="intempestivas" selected>Intempestivas (DAU + DEM)</option>
                 <option value="gum">Responsabilidade Usina (GUM)</option>
-                <option value="ctg">Contabilizado CTG</option>
+                <option value="ctg">Registros de falhas</option>
+              </select>
+            </label>
+            <label>
+              <span>CTG</span>
+              <select id="fa-ctg" aria-label="Filtrar por contabilização CTG">
+                <option value="1" selected>Sim</option>
+                <option value="0">Não</option>
+                <option value="all">Ambos</option>
               </select>
             </label>
             <label>
@@ -82,6 +90,7 @@
               <select id="fa-system" aria-label="Filtrar por sistema"><option value="">Todos</option></select>
             </label>
             <button type="button" class="fa-btn fa-btn-ghost" id="fa-clear" title="Restaurar filtros padrão">Limpar</button>
+            <a class="fa-btn fa-btn-ghost" id="fa-open-bank" href="/failure-bank.html" hidden title="Abrir estes filtros no Banco de Falhas">Ver eventos ↗</a>
           </form>
         </header>
 
@@ -90,11 +99,11 @@
 
           <div id="fa-dashboard" class="fa-dashboard" hidden>
           <!-- KPI Strip -->
-          <section class="fa-kpi-grid" aria-label="Indicadores principais de confiabilidade">
+          <section class="fa-kpi-grid" id="fa-kpi-grid" aria-label="Indicadores principais de confiabilidade">
             <article class="fa-kpi-card">
               <div class="fa-kpi-head">
                 <span>OCORRÊNCIAS FORÇADAS</span>
-                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de Ocorrências Forçadas" data-tip="Sequências distintas de parada forçada contabilizadas para a CTG, conforme o escopo selecionado. Transições consecutivas dentro da mesma parada contam como 1 evento.">?</button>
+                <button type="button" class="fa-tip-trigger" aria-label="Fórmula de Ocorrências Forçadas" data-tip="Sequências distintas de parada forçada conforme os filtros selecionados. Transições consecutivas dentro da mesma parada contam como 1 evento.">?</button>
               </div>
               <strong id="kpi-failures">—</strong>
               <div class="fa-kpi-pills" id="kpi-failures-pills"></div>
@@ -136,13 +145,13 @@
               <small id="kpi-teifa-sub">—</small>
             </article>
 
-            <article class="fa-kpi-card">
+            <article class="fa-kpi-card" id="kpi-aji-card" hidden>
               <div class="fa-kpi-head">
-                <span id="kpi-energy-label">IMPACTO FINANCEIRO (EST.)</span>
-                <button type="button" class="fa-tip-trigger" aria-label="Cálculo de Energia e Impacto Financeiro" data-tip="Energia ajustada pelo fator de despacho real da usina no ONS (geracao_usina_2_ho) multiplicada pelo PLD diário/mensal do submercado na CCEE (SE/CO ou Sul).">?</button>
+                <span id="kpi-aji-label">IMPACTO FINANCEIRO · AjI</span>
+                <button type="button" class="fa-tip-trigger" aria-label="Cálculo de Impacto Financeiro AjI" data-tip="Cálculo exclusivo do Ajuste pela Indisponibilidade (AjI) para Ilha Solteira e Jupiá: diferença do índice de disponibilidade (ΔID) × valor da GAG atualizado do ciclo vigente.">?</button>
               </div>
-              <strong id="kpi-energy">—</strong>
-              <small id="kpi-energy-sub">—</small>
+              <strong id="kpi-aji">—</strong>
+              <small id="kpi-aji-sub">—</small>
             </article>
           </section>
 
@@ -292,6 +301,7 @@
                       <th class="num is-sorted-desc" data-sort="failures">Falhas</th>
                       <th class="num" data-sort="dau">DAU / DEM / DUR</th>
                       <th class="num" data-sort="eventHours">Horas Paradas</th>
+                      <th class="num" data-sort="energyMwh">Energia (MWh)</th>
                       <th class="num" data-sort="mtbf">MTBF (h)</th>
                       <th class="num" data-sort="mttr">MTTR (h)</th>
                       <th class="num" data-sort="failureRateYear">Taxa λ (/ano)</th>

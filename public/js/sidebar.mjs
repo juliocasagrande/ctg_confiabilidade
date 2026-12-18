@@ -21,7 +21,6 @@ const markup = `
         <span class="plants-submenu-status">Carregando usinas...</span>
       </div>
     </div>
-    <a class="nav-item" href="/UG.html"><i data-local-icon="power"></i><span>Unidades Geradoras</span></a>
   </div>
 
   <div class="nav-section">
@@ -40,6 +39,7 @@ const markup = `
         <a hidden class="sim-submenu-link" href="/maintenance-backlog.html" title="Gestão de backlog de manutenção"
           ><i data-local-icon="folder-kanban"></i><span>Backlog</span></a
         >
+        <a hidden class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clock-3"></i><span>Horímetro UGs</span></a>
       </div>
     </div>
     <div hidden class="sim-nav-group" data-nav-group-auto-hide>
@@ -58,10 +58,19 @@ const markup = `
         >
       </div>
     </div>
-    <a hidden class="nav-item" href="/forecast.html" title="Índices de disponibilidade"
-      ><i data-local-icon="orbit"></i
-      ><span>Desempenho - Forecast</span></a
-    >
+    <div hidden class="sim-nav-group" data-nav-group-auto-hide>
+      <button class="nav-item nav-group-toggle sim-nav-parent" id="performance-menu-toggle" type="button" aria-expanded="false" aria-controls="performance-nav-submenu" title="Desempenho">
+        <i data-local-icon="orbit"></i><span>Desempenho</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
+      </button>
+      <div class="sim-submenu" id="performance-nav-submenu" hidden>
+        <a hidden class="sim-submenu-link" href="/forecast.html" title="Projeções de disponibilidade e metas"
+          ><i data-local-icon="circle-gauge"></i><span>Disponibilidade</span></a
+        >
+        <a hidden class="sim-submenu-link" href="/aji-projection.html" title="Projeção e simulação de AjI para Ilha Solteira e Jupiá"
+          ><i data-local-icon="trending-up"></i><span>Projeção de AjI</span></a
+        >
+      </div>
+    </div>
     <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
       <div class="sim-nav-row">
         <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de ID em 60 meses"
@@ -75,7 +84,6 @@ const markup = `
       <div class="sim-submenu" id="sim-nav-submenu" hidden>
         <a class="sim-submenu-link" data-sim-scenario-link href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
         <a class="sim-submenu-link" data-sim-scenario-link href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
-        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-plan-simulator.html"><i data-local-icon="clipboard-list"></i><span>Simulador Plano</span></a>
         <a class="sim-submenu-link" data-fid-stochastic href="/fid-stochastic.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
         <a class="sim-submenu-link" data-fid-optimizer href="/fid-calendar-optimizer.html"><i data-local-icon="chart-gantt"></i><span>Otimizador Manut</span></a>
       </div>
@@ -216,7 +224,7 @@ export function mountSidebar(sidebar, { onToggleTheme, onNavigate } = {}) {
 
   const controller = new AbortController();
   const { signal } = controller;
-  const menu = document.querySelector('#menu-button, #ug-menu-button');
+  const menu = document.querySelector('#menu-button');
   menu?.setAttribute('aria-controls', sidebar.id);
   menu?.setAttribute('aria-expanded', 'false');
 

@@ -2,6 +2,7 @@ const { can, assertPermission, allowedPlants } = require('../services/authorizat
 const { getFidSimulatorData, getFidStochasticData, getFidCatalogData, getFidSagerEvents, listScenarios, getScenarioById, getScenarioAccess, createScenario, updateScenario, updateScenarioMetadata, deleteScenario, listShareableUsers, getScenarioShares, updateScenarioShares, revokeScenarioShare, parseScenarioPayload, commitSimulatedEventsToPlanning } = require('../repositories/fidSimulatorRepository');
 const fidCollabService = require('../services/fidCollabService');
 const { buildFidEventsWorkbookBuffer, buildFidProjectionWorkbookBuffer, buildFidCalendarWorkbookBuffer, parseFidEventsWorkbookBuffer } = require('../services/fidExcelService');
+const { handleFidFinancialRequest } = require('./fidFinancialController');
 
 const { readJsonBody, MAX_JSON_BODY_BYTES } = require('./dashboardRequest');
 
@@ -9,6 +10,9 @@ const FID_APP = 'ENGENHARIA';
 const FID_MODULE = 'SIMULADOR_FID';
 
 async function handleFidRequest(request, response, url, sendJson, access, application) {
+  if (url.pathname.startsWith('/api/fid-simulator/financial')) {
+    return handleFidFinancialRequest(request, response, url, sendJson, access, application);
+  }
   if (url.pathname === '/api/fid-simulator/data') {
     if (request.method !== 'GET') {
       sendJson(response, 405, { error: 'A consulta do Simulador FID aceita apenas GET.' });
@@ -28,7 +32,9 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
       sendJson(response, 405, { error: 'A consulta da análise estocástica aceita apenas GET.' });
       return true;
     }
-    const data = await getFidStochasticData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    const data = await getFidStochasticData({
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE)
+    });
     sendJson(response, 200, data, { cacheable: true });
     return true;
   }

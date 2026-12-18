@@ -19,14 +19,14 @@
     <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
-    <link rel="stylesheet" href="/css/fid-compare.css?v=20261211-2" />
+    <link rel="stylesheet" href="/css/fid-compare.css?v=20261217-aji" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261216-fa"></script>
-    <script type="module" src="/js/fid-compare.js?v=20261211-3"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
+    <script type="module" src="/js/fid-compare.js?v=20261217-aji"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -148,7 +148,16 @@
                 <strong id="cmp-kpi-hours-val">—</strong>
                 <small id="cmp-kpi-hours-sub">—</small>
               </article>
+              <article class="sim-kpi-card cmp-kpi-finance" id="cmp-kpi-finance" hidden tabindex="0" aria-describedby="cmp-finance-tooltip">
+                <span class="cmp-kpi-finance-head">
+                  <span id="cmp-kpi-fin-eyebrow">VARIAÇÃO FINANCEIRA · AjI</span>
+                  <span class="cmp-kpi-fin-hint" title="Passe o mouse para ver a memória de cálculo">Memória</span>
+                </span>
+                <strong id="cmp-kpi-fin-val">—</strong>
+                <small id="cmp-kpi-fin-sub">—</small>
+              </article>
             </section>
+            <div id="cmp-finance-tooltip" class="gantt-tooltip cmp-finance-tooltip" role="tooltip" aria-hidden="true"></div>
 
             <section class="planning-panel" aria-label="Resumo comparativo de KPIs">
               <div class="planning-panel-header">

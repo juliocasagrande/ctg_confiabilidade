@@ -294,9 +294,8 @@ test('Tempo para FID = 1 reproduz janela histórica do snapshot ONS (Dez/2024) c
   assert.ok(Math.abs(dez24Chv.tempo_fid1_meses - 8.70) < 0.05);
 });
 
-test('buildHorimetroRows classifica alertas CHT, integra próximas datas de cenário simulado e expõe metadados PI', async () => {
+test('buildHorimetroRows classifica alertas CHT, preserva datas oficiais e expõe metadados PI', async () => {
   const { buildHorimetroRows } = await planModelPromise;
-  const dados = await buildMultiPlantFixture();
 
   const mppConfig = {
     plants: [
@@ -379,33 +378,10 @@ test('buildHorimetroRows classifica alertas CHT, integra próximas datas de cen�
     ]
   };
 
-  const activeScenariosByCeg = new Map([
-    ['UHE.JUR.001', {
-      id: 99,
-      cod_ceg: 'UHE.JUR.001',
-      isOfficialBaseline: false,
-      incluirPlano: false,
-      aplicarExpurgos: true,
-      eventos: [{
-        _uid: 's1',
-        cod_ceg: 'UHE.JUR.001',
-        ug: '1',
-        tipo_codigo: 'MPP2',
-        campo_impacto: 'HDP',
-        data_inicio: '2027-04-01',
-        data_fim: '2027-05-30',
-        horas_brutas: 1440,
-        classificacao: 'GUM'
-      }]
-    }]
-  ]);
-
   const res = buildHorimetroRows({
     mppConfig,
     selectedCegs: ['UHE.JUR.001'],
     selectedPolos: ['Polo Chavantes'],
-    activeScenariosByCeg,
-    dados,
     includePchs: true,
     referenceDate: '2026-10-01'
   });
@@ -419,8 +395,9 @@ test('buildHorimetroRows classifica alertas CHT, integra próximas datas de cen�
   assert.equal(jurRow.mpp1Severity, 'danger');
   assert.equal(jurRow.mpp2Severity, 'danger');
   assert.equal(jurRow.fatorOrigem, 'PI');
-  // Data planejada (cenário simulado) preservada na coluna Próxima MPP2/MOD
-  assert.equal(jurRow.proximaMpp2Mod, '2027-04-01');
+  // Data planejada oficial preservada na coluna Próxima MPP2/MOD
+  assert.equal(jurRow.proximaMpp2Mod, '2026-08-24');
+  assert.equal(jurRow.nextFromScenario, false);
   // Horas desde MPP1/MPP2 consideram fator de utilização (não subtração bruta de datas)
   assert.ok(jurRow.horasDesdeMpp2Mod > 97000 && jurRow.horasDesdeMpp2Mod < 97500);
   assert.ok(jurRow.horasDesdeMpp1 > 58800 && jurRow.horasDesdeMpp1 < 59100);
@@ -429,7 +406,7 @@ test('buildHorimetroRows classifica alertas CHT, integra próximas datas de cen�
   assert.equal(jurRow.sugestaoMpp2Mod, '2025-08-22');
   assert.equal(jurRow.sugestaoMpp1, '2032-07-09');
   assert.equal(jurRow.sugestaoMpp0, '2024-05-16');
-  assert.equal(jurRow.mppMeta.mpp2.plannedSource, 'scenario');
+  assert.equal(jurRow.mppMeta.mpp2.plannedSource, 'official');
   assert.equal(jurRow.mppMeta.mpp1.hasMpp1AfterZero, true);
 
   const pchRow = res.rows[1];

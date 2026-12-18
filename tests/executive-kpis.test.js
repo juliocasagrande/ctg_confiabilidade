@@ -536,7 +536,6 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
     listCurrentYearTeifaTeipHistory
   } = require('../backend/repositories/performanceRepository');
   const { getPlantDashboard } = require('../backend/repositories/plantDashboardRepository');
-  const { getUgDynamicData } = require('../backend/repositories/UGRepository');
 
   // 1. Visão CTG — Projeção DEZ, Evolução ID e Evolução FID (todas as usinas + CTG)
   const projection = await listCurrentYearAvailabilityProjection();
@@ -573,13 +572,6 @@ test('Visão Geral (CTG, Usina e UGs) exibe os mesmos ID, FID, TEIFa e TEIP do S
   assert.ok(Math.abs(plantDash.availability.plant[0] - expectedByPlant.get(1).nov.id_verificado * 100) < 1e-10);
   assert.ok(Math.abs(plantDash.availability.plant[1] - expectedByPlant.get(1).dec.id_verificado * 100) < 1e-10);
   assert.ok(Math.abs(plantDash.availability.company[1] - expectedCtgDecId * 100) < 1e-10);
-
-  // 5. Unidades Geradoras (UG.html)
-  const ugData = await getUgDynamicData({ referenceDate: `${decYm}-15` });
-  for (const p of catalog) {
-    const row = ugData.availabilityByPlant.find((item) => item.name === p.name);
-    assert.ok(Math.abs(row.value - expectedByPlant.get(p.id).dec.id_verificado * 100) < 1e-10);
-  }
 });
 
 test('gráfico Tempo para FID = 1 alterna entre visão Anual (entre anos) e Mensal (dentro de um ano)', () => {
