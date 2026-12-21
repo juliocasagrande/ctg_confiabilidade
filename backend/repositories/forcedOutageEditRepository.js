@@ -75,13 +75,15 @@ async function saveForcedOutage(eventId, payload = {}, allowedPlantIds = null) {
   const request = pool.request().input('eventId', sql.Int, id(eventId, true, 1));
   request.input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds));
   for (const field of ['ESTADO_ID', 'CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID', 'EQUIPAMENTO_ID', 'MODO_FALHA_ID']) {
-    request.input(field, sql.Int, id(payload[field], ['CAUSA_RAIZ_TIPO_ID', 'SISTEMA_ID'].includes(field)));
+    request.input(field, sql.Int, id(payload[field], false));
   }
   request.input('TIPO_DEFEITO', sql.Int, id(payload.TIPO_DEFEITO, false, 1));
   if (![true, false, 0, 1, '0', '1'].includes(payload.CONTABILIZADO_CTG)) fail('Contabilizado CTG deve ser Sim ou Não.');
   request.input('CONTABILIZADO_CTG', sql.Bit, [true, 1, '1'].includes(payload.CONTABILIZADO_CTG));
-  const hours = payload.CHT_FALHA === '' || payload.CHT_FALHA === null || payload.CHT_FALHA === undefined ? null : Number(payload.CHT_FALHA);
-  if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 3.4e38)) fail('CHT de falha deve ser um número não negativo.');
+  const rawHours = typeof payload.CHT_FALHA === 'string' ? payload.CHT_FALHA.trim() : payload.CHT_FALHA;
+  if (rawHours === '' || rawHours === null || rawHours === undefined) fail('Preencha o campo obrigatório CHT de falha.');
+  const hours = typeof rawHours === 'number' || typeof rawHours === 'string' ? Number(rawHours) : NaN;
+  if (!Number.isFinite(hours) || hours < 0 || hours > 3.4e38) fail('CHT de falha deve ser um número não negativo.');
   request.input('CHT_FALHA', sql.Real, hours);
   for (const [field, max] of [['OCORRENCIA', 20000], ['CAUSA_RAIZ', 20000], ['FATOR_CONTRIBUINTE', 20000], ['ROP_NUMERO', 50], ['ROP_LINK', 500]]) {
     const value = payload[field] === undefined || payload[field] === null ? '' : String(payload[field]).trim();

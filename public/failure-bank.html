@@ -26,8 +26,8 @@
     <link rel="stylesheet" href="/css/sidebar.css?v=20261215-fa" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
-    <script type="module" src="/js/failure-bank.js?v=20261217-xlsx"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261221-hide-unlinked"></script>
+    <script type="module" src="/js/failure-bank.js?v=20261218-required-fields"></script>
   </head>
   <body class="planning-body fa-body failure-bank">
     <div class="app-shell">
@@ -216,13 +216,13 @@
             <label>Término<input name="finished" readonly /></label>
             <label>Número ONS<input name="sagerNumber" readonly /></label>
             <label>Tipo de defeito<select name="TIPO_DEFEITO"><option value="">Não informado</option></select></label>
-            <label>Contabilizado CTG<select name="CONTABILIZADO_CTG"><option value="0">Não</option><option value="1">Sim</option></select></label>
+            <label>Contabilizado CTG *<select name="CONTABILIZADO_CTG" required><option value="0">Não</option><option value="1">Sim</option></select></label>
             <label>Estado da análise<select name="ESTADO_ID"></select></label>
-            <label>Sistema *<select name="SISTEMA_ID" required></select></label>
-            <label>Tipo de causa raiz *<select name="CAUSA_RAIZ_TIPO_ID" required></select></label>
+            <label>Sistema<select name="SISTEMA_ID"></select></label>
+            <label>Tipo de causa raiz<select name="CAUSA_RAIZ_TIPO_ID"></select></label>
             <label>Equipamento<select name="EQUIPAMENTO_ID"></select></label>
             <label>Modo de falha<select name="MODO_FALHA_ID"></select></label>
-            <label>CHT de falha<input name="CHT_FALHA" type="number" min="0" step="any" /></label>
+            <label>CHT de falha *<input name="CHT_FALHA" type="number" min="0" step="any" required /></label>
             <label>Número ROP<input name="ROP_NUMERO" maxlength="50" /></label>
             <label class="span-2">Link ROP<input name="ROP_LINK" maxlength="500" placeholder="https://..." /></label>
             <label class="span-2">Ocorrência<textarea name="OCORRENCIA" rows="2" maxlength="20000"></textarea></label>

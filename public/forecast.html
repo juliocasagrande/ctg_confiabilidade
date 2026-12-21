@@ -20,14 +20,14 @@
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261208-10" />
-    <link rel="stylesheet" href="/css/forecast.css?v=20261217-2" />
+    <link rel="stylesheet" href="/css/forecast.css?v=20261218-3" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script defer src="/vendor/echarts/echarts.min.js"></script>
-    <script type="module" src="/js/sidebar.mjs?v=20261217-aji-page"></script>
-    <script type="module" src="/js/forecast.js?v=20261218-2"></script>
+    <script type="module" src="/js/sidebar.mjs?v=20261221-hide-unlinked"></script>
+    <script type="module" src="/js/forecast.js?v=20261218-3"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -118,8 +118,8 @@
           </section>
 
           <section class="planning-panel ps-section-panel ps-chart-panel" aria-label="Gráficos de disponibilidade e margem">
-            <div class="planning-panel-header ps-panel-header-wrap">
-              <div>
+            <div class="planning-panel-header ps-panel-header-wrap forecast-chart-header">
+              <div class="forecast-chart-heading">
                 <span id="ps-chart-eyebrow">ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES</span>
                 <h2 id="ps-chart-title">ID</h2>
               </div>
@@ -151,19 +151,25 @@
                   </fieldset>
                 </div>
                 <div class="sim-segmented" id="ps-chart-granularity" role="group" aria-label="Periodicidade do gráfico">
-                  <button type="button" class="sim-seg" data-granularity="annual">Dezembro (anual)</button>
-                  <button type="button" class="sim-seg is-active" data-granularity="monthly">Mensal (ano)</button>
+                  <button type="button" class="sim-seg" data-granularity="annual">Anual (Dez)</button>
+                  <button type="button" class="sim-seg is-active" data-granularity="monthly">Mensal</button>
                 </div>
-                <label class="ps-chart-field" id="ps-chart-horizon-wrap" hidden>
-                  <span>Horizonte</span>
-                  <select id="ps-chart-end-year">
-                    <option value="2030">Até Dez/2030</option>
-                    <option value="2031">Até Dez/2031</option>
-                    <option value="2032" selected>Até Dez/2032</option>
-                    <option value="2034">Até Dez/2034</option>
-                    <option value="2036">Até Dez/2036</option>
+                <div class="ps-chart-field forecast-chart-period" id="ps-chart-horizon-wrap" role="group" aria-label="Período de anos do gráfico">
+                  <select id="ps-chart-start-year" aria-label="Ano de início" title="Ano de início">
+                    <option value="2018">2018</option>
+                    <option value="2024">2024</option>
+                    <option value="2026" selected>2026</option>
                   </select>
-                </label>
+                  <span class="forecast-chart-period-sep" aria-hidden="true">a</span>
+                  <select id="ps-chart-end-year" aria-label="Ano de término" title="Ano de término">
+                    <option value="2026" selected>2026</option>
+                    <option value="2030">2030</option>
+                    <option value="2031">2031</option>
+                    <option value="2032">2032</option>
+                    <option value="2034">2034</option>
+                    <option value="2036">2036</option>
+                  </select>
+                </div>
                 <label class="ps-inline-check" id="ps-chart-labels-wrap">
                   <input type="checkbox" id="ps-chart-labels" checked />
                   <span>Rótulos (ID%)</span>

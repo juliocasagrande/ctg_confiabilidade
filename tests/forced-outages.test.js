@@ -169,7 +169,7 @@ test('tipo de defeito inválido no filtro retorna HTTP 400 antes da consulta', a
 test('salva sem número ONS e impõe o vínculo do evento mesmo se o cliente enviar outro', async () => {
   const repo = repository({ recordset: [{ id: 42 }] });
   const result = await repo.saveForcedOutage(123, {
-    CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0,
+    CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0, CHT_FALHA: 1.5,
     SAGER_ID: 999, SAGER_NR: 'antigo', NUMERO_ONS: 'outro'
   });
   assert.equal(result.id, 42);
@@ -250,7 +250,7 @@ test('Banco de Falhas carrega a classificação no modal e só permite salvar co
 test('grava tipo de defeito na inclusão/edição e permite limpar a classificação', async () => {
   const repo = repository({ recordset: [{ id: 42 }] });
   for (const [value, expected] of [['2', 2], ['', null], [null, null], [undefined, null]]) {
-    await repo.saveForcedOutage(123, { CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0, TIPO_DEFEITO: value });
+    await repo.saveForcedOutage(123, { CONTABILIZADO_CTG: 0, CHT_FALHA: 0, TIPO_DEFEITO: value });
     const call = repo.calls.at(-1);
     assert.equal(call.inputs.TIPO_DEFEITO, expected);
     assert.match(call.query, /UPDATE F SET[^;]*TIPO_DEFEITO = @TIPO_DEFEITO/);
@@ -259,7 +259,7 @@ test('grava tipo de defeito na inclusão/edição e permite limpar a classifica�
 });
 
 test('tipo de defeito inválido ou inexistente retorna HTTP 400', async () => {
-  const payload = { CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0 };
+  const payload = { CONTABILIZADO_CTG: 0, CHT_FALHA: 0 };
   const repo = repository({ recordset: [{ id: 42 }] });
   for (const TIPO_DEFEITO of ['abc', '-1', '0', '1.5', '2147483648']) {
     await assert.rejects(repo.saveForcedOutage(123, { ...payload, TIPO_DEFEITO }), e => e.statusCode === 400);
@@ -268,11 +268,37 @@ test('tipo de defeito inválido ou inexistente retorna HTTP 400', async () => {
   await assert.rejects(invalidReference.saveForcedOutage(123, { ...payload, TIPO_DEFEITO: 999 }), e => e.statusCode === 400);
 });
 
+test('modal e gravação exigem apenas Contabilizado CTG e CHT de falha como obrigatórios', async () => {
+  const page = fs.readFileSync(path.join(__dirname, '../public/failure-bank.html'), 'utf8');
+  const fieldset = page.match(/<fieldset[^>]*id="fa-classification-fields"[\s\S]*?<\/fieldset>/)?.[0] || '';
+  const requiredNames = [...fieldset.matchAll(/name="([^"]+)"[^>]*\brequired\b/g)].map(match => match[1]);
+  assert.deepEqual(requiredNames, ['CONTABILIZADO_CTG', 'CHT_FALHA']);
+  assert.match(fieldset, /<label>Contabilizado CTG \*<select name="CONTABILIZADO_CTG" required>/);
+  assert.match(fieldset, /<label>CHT de falha \*<input name="CHT_FALHA"[^>]*required \/>/);
+  assert.match(fieldset, /<label>Sistema<select name="SISTEMA_ID"><\/select><\/label>/);
+  assert.match(fieldset, /<label>Tipo de causa raiz<select name="CAUSA_RAIZ_TIPO_ID"><\/select><\/label>/);
+
+  const repo = repository({ recordset: [{ id: 42 }] });
+  const saved = await repo.saveForcedOutage(123, { CONTABILIZADO_CTG: '0', CHT_FALHA: '0' });
+  assert.equal(saved.id, 42);
+  assert.equal(repo.calls[0].inputs.CONTABILIZADO_CTG, false);
+  assert.equal(repo.calls[0].inputs.CHT_FALHA, 0);
+  assert.equal(repo.calls[0].inputs.SISTEMA_ID, null);
+  assert.equal(repo.calls[0].inputs.CAUSA_RAIZ_TIPO_ID, null);
+
+  for (const CHT_FALHA of [undefined, null, '', '   ', '-1', 'abc', false]) {
+    await assert.rejects(repo.saveForcedOutage(123, { CONTABILIZADO_CTG: '1', CHT_FALHA }), e => e.statusCode === 400);
+  }
+  for (const CONTABILIZADO_CTG of [undefined, null, '', 'sim']) {
+    await assert.rejects(repo.saveForcedOutage(123, { CONTABILIZADO_CTG, CHT_FALHA: 2.5 }), e => e.statusCode === 400);
+  }
+});
+
 test('duplicidade do vínculo impede edição e gravação com HTTP 409', async () => {
   const form = repository({ recordsets: [[{ ID: 1 }, { ID: 2 }]] });
   await assert.rejects(form.getForcedOutageForm(123), e => e.statusCode === 409);
   const save = repository(null, { number: 50003 });
   await assert.rejects(save.saveForcedOutage(123, {
-    CAUSA_RAIZ_TIPO_ID: 1, SISTEMA_ID: 2, CONTABILIZADO_CTG: 0
+    CONTABILIZADO_CTG: 0, CHT_FALHA: 0
   }), e => e.statusCode === 409);
 });

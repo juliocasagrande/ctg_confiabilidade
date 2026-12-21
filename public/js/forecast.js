@@ -5,7 +5,7 @@ import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
 import { getPlantColor } from './plant-colors.mjs';
 import { moverMes } from './fid-engine.mjs?v=20261215-1';
-import { buildPlantRateReferenceSeries } from './plant-rate-references.mjs?v=20261211-canoas';
+import { buildPlantRateReferenceSeries, buildPlantIdReferenceSeries } from './plant-rate-references.mjs?v=20261218-3';
 import {
   MONTH_LABELS,
   getPolosCatalog,
@@ -13,7 +13,7 @@ import {
   evaluatePlanPlant,
   evaluateAvailabilityTargets,
   consolidateAvailabilityTargets
-} from './fid-plan-model.mjs?v=20261215-1';
+} from './fid-plan-model.mjs?v=20261218-3';
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const goals = ['80%', '100%', '120%'];
@@ -42,16 +42,21 @@ const TABLE_TABS = {
 
 const RESET_Y_ICON_PATH = 'path://M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z';
 const TARGET_RULE_LABELS = { 120: 'Plano oficial', 100: 'HDP +10%', 80: 'HDP +20%' };
+const chartStartYearSelect = document.querySelector('#ps-chart-start-year');
 const chartEndYearSelect = document.querySelector('#ps-chart-end-year');
 const projectionEndYear = chartEndYearSelect
-  ? Math.max(...Array.from(chartEndYearSelect.options, (option) => Number(option.value)))
+  ? Math.max(2036, ...Array.from(chartEndYearSelect.options, (option) => Number(option.value)).filter(Number.isFinite))
   : 2036;
 
 const chartState = {
   dados: null,
   selectedYear: null,
   plantOrderIds: [],
+  chartMinYear: 2006,
+  chartMaxYear: projectionEndYear,
+  chartStartYear: chartStartYearSelect ? Number(chartStartYearSelect.value) : null,
   chartEndYear: chartEndYearSelect ? Number(chartEndYearSelect.value) : 2032,
+  chartRangeCustomized: false,
   hdfMode: 'scenario_only',
   idRefModeOfficial: 'mme2022',
   aplicarExpurgosOfficial: true,
@@ -66,7 +71,8 @@ const chartState = {
   hdpExpandedCegs: new Set(),
   hdfExpandedCegs: new Set(),
   evaluations: [],
-  availabilityTargets: null
+  availabilityTargets: null,
+  availabilityTargetsKey: null
 };
 
 const DEFAULT_TABLE_TAB = 'id';
@@ -646,21 +652,190 @@ function fmtMesLabel(ym) {
   return name ? `${name.slice(0, 3)}/${y.slice(-2)}` : ym;
 }
 
-function isWithinChartHorizon({ mes }) {
-  return mes <= `${chartState.chartEndYear}-12`;
+function clampChartYear(year) {
+  const numeric = Number(year);
+  if (!Number.isFinite(numeric)) return chartState.chartMaxYear;
+  return Math.max(chartState.chartMinYear, Math.min(chartState.chartMaxYear, numeric));
 }
 
-function getAvailabilityTargets() {
+function resolveChartYearBounds(dados) {
+  const baseYear = Number(String(dados?.mes_base || '').slice(0, 4)) || new Date().getFullYear();
+  const maxYear = Math.max(projectionEndYear, baseYear + 10);
+  const byPlant = new Map();
+  for (const row of (dados?.mensal || [])) {
+    if (!row?.mes_valido || !row.cod_ceg || !row.mes) continue;
+    let list = byPlant.get(row.cod_ceg);
+    if (!list) {
+      list = [];
+      byPlant.set(row.cod_ceg, list);
+    }
+    list.push(String(row.mes).slice(0, 7));
+  }
+  let earliest = Infinity;
+  for (const monthsList of byPlant.values()) {
+    if (monthsList.length < 60) continue;
+    monthsList.sort();
+    const y = Number(monthsList[59].slice(0, 4));
+    if (Number.isFinite(y) && y < earliest) earliest = y;
+  }
+  const minYear = Number.isFinite(earliest) ? earliest : Math.min(2018, baseYear);
+  return { minYear, maxYear };
+}
+
+function syncChartYearSelectValues() {
+  if (chartStartYearSelect && Number.isFinite(chartState.chartStartYear)) {
+    chartStartYearSelect.value = String(chartState.chartStartYear);
+  }
+  if (chartEndYearSelect && Number.isFinite(chartState.chartEndYear)) {
+    chartEndYearSelect.value = String(chartState.chartEndYear);
+  }
+}
+
+function populateChartYearSelectors() {
+  const years = [];
+  for (let y = chartState.chartMinYear; y <= chartState.chartMaxYear; y += 1) {
+    years.push(y);
+  }
+  if (chartStartYearSelect) {
+    chartStartYearSelect.replaceChildren(...years.map((y) => new Option(String(y), String(y))));
+  }
+  if (chartEndYearSelect) {
+    chartEndYearSelect.replaceChildren(...years.map((y) => new Option(String(y), String(y))));
+  }
+  syncChartYearSelectValues();
+}
+
+function syncDefaultChartYearRange() {
+  const refYear = chartState.selectedYear
+    || Number(String(chartState.dados?.mes_base || '').slice(0, 4))
+    || new Date().getFullYear();
+  if (!chartState.chartRangeCustomized
+    || !Number.isFinite(chartState.chartStartYear)
+    || !Number.isFinite(chartState.chartEndYear)) {
+    if (chartState.chartGranularity === 'monthly') {
+      const y = clampChartYear(refYear);
+      chartState.chartStartYear = y;
+      chartState.chartEndYear = y;
+    } else {
+      chartState.chartStartYear = clampChartYear(Math.min(2024, refYear));
+      chartState.chartEndYear = clampChartYear(Math.max(2032, refYear));
+    }
+  } else {
+    chartState.chartStartYear = clampChartYear(chartState.chartStartYear);
+    chartState.chartEndYear = clampChartYear(chartState.chartEndYear);
+    if (chartState.chartStartYear > chartState.chartEndYear) {
+      chartState.chartEndYear = chartState.chartStartYear;
+    }
+  }
+  syncChartYearSelectValues();
+}
+
+function getChartYearRange() {
+  const fallbackYear = chartState.selectedYear
+    || Number(String(chartState.dados?.mes_base || '').slice(0, 4))
+    || new Date().getFullYear();
+  const start = Number.isFinite(chartState.chartStartYear) ? chartState.chartStartYear : fallbackYear;
+  const end = Number.isFinite(chartState.chartEndYear) ? chartState.chartEndYear : fallbackYear;
+  return start <= end ? { startYear: start, endYear: end } : { startYear: end, endYear: start };
+}
+
+function buildChartTimeline(annual) {
+  const { startYear, endYear } = getChartYearRange();
+  const timeline = [];
+  if (annual) {
+    for (let y = startYear; y <= endYear; y += 1) {
+      timeline.push(`${y}-12`);
+    }
+  } else {
+    for (let y = startYear; y <= endYear; y += 1) {
+      for (let m = 1; m <= 12; m += 1) {
+        timeline.push(`${y}-${String(m).padStart(2, '0')}`);
+      }
+    }
+  }
+  return timeline;
+}
+
+function formatChartPeriodLabel(annual, startYear, endYear) {
+  if (annual) {
+    return startYear === endYear
+      ? `Dez/${String(startYear).slice(-2)}`
+      : `Dez/${String(startYear).slice(-2)} a Dez/${String(endYear).slice(-2)}`;
+  }
+  return startYear === endYear
+    ? `Jan a Dez/${startYear}`
+    : `Jan/${startYear} a Dez/${endYear}`;
+}
+
+function getChartCategories(timeline, annual, startYear, endYear) {
+  if (!annual && startYear === endYear) {
+    return MONTH_LABELS.map((month) => month.slice(0, 3));
+  }
+  return timeline.map(fmtMesLabel);
+}
+
+function getPlantPointsForTimeline(ev, timeline) {
+  const baseMonth = chartState.dados?.mes_base || '';
+  const pointsByMonth = new Map();
+  for (const pt of (ev.decemberSeries || [])) {
+    if (pt?.mes) pointsByMonth.set(pt.mes, pt);
+  }
+  for (const pt of (ev.monthlyMetrics || [])) {
+    if (pt?.mes) pointsByMonth.set(pt.mes, pt);
+  }
+  for (const pt of (ev.projectedSeries || [])) {
+    if (pt?.mes) pointsByMonth.set(pt.mes, pt);
+  }
+  if (!ev._histPointCache) ev._histPointCache = new Map();
+  return timeline.map((mes) => {
+    const existing = pointsByMonth.get(mes);
+    if (existing) return existing;
+    if (baseMonth && mes <= baseMonth) {
+      if (!ev._histPointCache.has(mes)) {
+        ev._histPointCache.set(mes, computeHistoricalWindowMetrics(chartState.dados, ev.cod_ceg, mes));
+      }
+      return ev._histPointCache.get(mes);
+    }
+    return {
+      mes,
+      isHistorical: false,
+      teifa: null,
+      teip: null,
+      id_verificado: null,
+      fid_bruto: null,
+      tempo_fid1_meses: null
+    };
+  });
+}
+
+function getAvailabilityTargets({ startYear, endYear } = {}) {
   if (chartState.dados?.sql_aviso) return [];
-  if (!chartState.availabilityTargets) {
+  const hasRange = startYear != null || endYear != null;
+  if (!hasRange && chartState.availabilityTargets) {
+    return chartState.availabilityTargets;
+  }
+  const neededStart = clampChartYear(Math.min(
+    chartState.selectedYear || 2024,
+    startYear ?? chartState.selectedYear ?? 2024,
+    2024
+  ));
+  const neededEnd = Math.max(
+    projectionEndYear,
+    endYear ?? projectionEndYear,
+    chartState.selectedYear || projectionEndYear
+  );
+  const cacheKey = `${chartState.selectedYear}|${neededStart}|${neededEnd}`;
+  if (!chartState.availabilityTargets || chartState.availabilityTargetsKey !== cacheKey) {
     const plants = chartState.evaluations.map((ev) => evaluateAvailabilityTargets(chartState.dados, {
       codCeg: ev.cod_ceg,
       year: chartState.selectedYear,
-      chartEndYear: projectionEndYear,
+      chartStartYear: neededStart,
+      chartEndYear: neededEnd,
       hdfMode: chartState.hdfMode,
       aplicarExpurgosOfficial: chartState.aplicarExpurgosOfficial
     }));
     chartState.availabilityTargets = plants.length > 1 ? [consolidateAvailabilityTargets(plants), ...plants] : plants;
+    chartState.availabilityTargetsKey = cacheKey;
   }
   return chartState.availabilityTargets;
 }
@@ -776,6 +951,7 @@ function evaluateCharts() {
   }
   chartState.evaluations = results;
   chartState.availabilityTargets = null;
+  chartState.availabilityTargetsKey = null;
 }
 
 function syncChartControlsState() {
@@ -786,13 +962,8 @@ function syncChartControlsState() {
 
   const granBtns = document.querySelectorAll('#ps-chart-granularity .sim-seg');
   if (granBtns.length >= 2) {
-    if (chartMode !== 'taxas') {
-      granBtns[0].textContent = 'Dezembro (anual)';
-      granBtns[1].textContent = 'Mensal (ano)';
-    } else {
-      granBtns[0].textContent = 'Horizonte completo';
-      granBtns[1].textContent = `Ano ${chartState.selectedYear}`;
-    }
+    granBtns[0].textContent = 'Anual (Dez)';
+    granBtns[1].textContent = 'Mensal';
     granBtns.forEach((b) => {
       b.classList.toggle('is-active', b.dataset.granularity === chartState.chartGranularity);
     });
@@ -803,15 +974,21 @@ function syncChartControlsState() {
   labelsWrap.querySelector('input').checked = isTargets ? chartState.targetsChartLabels : chartState.chartLabels;
   const units = { fid: 'FID', fid1: 'ID% / meses', taxas: '%' };
   labelsWrap.querySelector('span').textContent = `Rótulos (${units[chartMode] || 'ID%'})`;
-  document.querySelector('#ps-chart-horizon-wrap').hidden = chartState.chartGranularity === 'monthly';
+  const horizonWrap = document.querySelector('#ps-chart-horizon-wrap');
+  if (horizonWrap) horizonWrap.hidden = false;
+  syncChartYearSelectValues();
 }
 
 function renderChartMetric(evals, metric, p, mob) {
   const annual = chartState.chartGranularity === 'annual';
-  const getPoints = (ev) => annual ? ev.decemberSeries.filter(isWithinChartHorizon) : ev.monthlyMetrics;
-  const periods = getPoints(evals[0]);
-  const categories = annual ? periods.map((pt) => pt.label) : MONTH_LABELS.map((month) => month.slice(0, 3));
-  const period = annual ? `${categories[0]} a ${categories.at(-1)}` : `Jan a Dez/${chartState.selectedYear}`;
+  const { startYear, endYear } = getChartYearRange();
+  const timeline = buildChartTimeline(annual);
+  const categories = getChartCategories(timeline, annual, startYear, endYear);
+  const period = formatChartPeriodLabel(annual, startYear, endYear);
+  const isId = metric === METRIC_CHARTS.id;
+  const isSingle = evals.length === 1;
+  const useZoom = !annual && timeline.length > 12;
+
   document.querySelector('#ps-chart-eyebrow').textContent = metric.eyebrow;
   document.querySelector('#ps-chart-title').textContent = `${metric.title} (${period})`;
 
@@ -820,8 +997,9 @@ function renderChartMetric(evals, metric, p, mob) {
     return {
       name: ev.sigla || ev.usina,
       type: 'line',
+      ...(isId ? { smooth: 0.12, smoothMonotone: 'x' } : {}),
       symbol: 'circle',
-      symbolSize: 7,
+      symbolSize: timeline.length > 24 ? 4 : 7,
       lineStyle: { width: 2.5, color },
       itemStyle: { color },
       label: {
@@ -836,9 +1014,13 @@ function renderChartMetric(evals, metric, p, mob) {
         formatter: ({ value }) => Number.isFinite(value) ? metric.format(value) : ''
       },
       labelLayout: { hideOverlap: true },
-      data: getPoints(ev).map((point) => point[metric.field] ?? null)
+      data: getPlantPointsForTimeline(ev, timeline).map((point) => point[metric.field] ?? null)
     };
   });
+
+  const plantReferences = isId && isSingle
+    ? buildPlantIdReferenceSeries(evals[0].usina || evals[0].sigla, timeline, getColorForCeg(evals[0].cod_ceg, 0))
+    : [];
 
   chartState.chartFid1.setOption({
     tooltip: {
@@ -846,8 +1028,8 @@ function renderChartMetric(evals, metric, p, mob) {
       formatter: (items) => items.length ? renderTooltipCard({
         title: items[0].axisValueLabel,
         subtitle: metric.title,
-        rows: items.map(({ seriesIndex, value, color }) => ({
-          label: evals[seriesIndex].usina,
+        rows: items.map(({ seriesIndex, seriesName, value, color }) => ({
+          label: evals[seriesIndex]?.usina || seriesName,
           value: Number.isFinite(value) ? metric.format(value) : '—',
           color
         })),
@@ -856,7 +1038,7 @@ function renderChartMetric(evals, metric, p, mob) {
     },
     legend: { type: 'scroll', top: 4, textStyle: { color: p.legendText, fontSize: 12 } },
     toolbox: buildPlanToolbox(p, mob),
-    grid: { top: 52, left: 64, right: 36, bottom: 40 },
+    grid: { top: 52, left: 64, right: 36, bottom: useZoom ? 54 : 40 },
     xAxis: {
       type: 'category',
       data: categories,
@@ -871,34 +1053,33 @@ function renderChartMetric(evals, metric, p, mob) {
       axisLabel: { color: p.text, fontSize: 11, formatter: (value) => metric.format(value) },
       splitLine: { lineStyle: { color: p.grid } }
     },
-    series
+    ...(useZoom ? { dataZoom: buildPlanDataZoom(p) } : {}),
+    series: series.concat(plantReferences)
   }, true);
 }
 
 function renderChartFid1(evals, p, mob) {
   const eyebrowEl = document.querySelector('#ps-chart-eyebrow');
   const titleEl = document.querySelector('#ps-chart-title');
-  if (eyebrowEl) eyebrowEl.textContent = 'MARGEM DE SEGURANÇA EM MESES (ID% E MESES ATÉ FID = 1)';
-  if (chartState.chartGranularity === 'annual') {
-    const firstYear = evals[0]?.decemberSeries[0]?.year || 2024;
-    titleEl.textContent = `Tempo para FID = 1 (Dez/${String(firstYear).slice(-2)} a Dez/${String(chartState.chartEndYear).slice(-2)})`;
-  } else {
-    titleEl.textContent = `Tempo para FID = 1 (Jan a Dez/${chartState.selectedYear})`;
-  }
+  const annual = chartState.chartGranularity === 'annual';
+  const { startYear, endYear } = getChartYearRange();
+  const timeline = buildChartTimeline(annual);
+  const categories = getChartCategories(timeline, annual, startYear, endYear);
+  const period = formatChartPeriodLabel(annual, startYear, endYear);
+  const useZoom = !annual && timeline.length > 12;
 
-  const categories = chartState.chartGranularity === 'annual'
-    ? evals[0].decemberSeries.filter(isWithinChartHorizon).map((pt) => pt.label)
-    : MONTH_LABELS.map((m) => m.slice(0, 3));
+  if (eyebrowEl) eyebrowEl.textContent = 'MARGEM DE SEGURANÇA EM MESES (ID% E MESES ATÉ FID = 1)';
+  titleEl.textContent = `Tempo para FID = 1 (${period})`;
 
   const series = evals.map((ev, idx) => {
     const color = getColorForCeg(ev.cod_ceg, idx);
-    const points = chartState.chartGranularity === 'annual'
-      ? ev.decemberSeries.filter(isWithinChartHorizon)
-      : ev.monthlyMetrics;
+    const points = getPlantPointsForTimeline(ev, timeline);
 
     const data = points.map((pt) => ({
-      value: pt.tempo_fid1_meses !== null ? Number(pt.tempo_fid1_meses.toFixed(2)) : null,
-      idPct: pt.id_verificado !== null ? pt.id_verificado * 100 : null,
+      value: pt.tempo_fid1_meses !== null && pt.tempo_fid1_meses !== undefined
+        ? Number(pt.tempo_fid1_meses.toFixed(2))
+        : null,
+      idPct: pt.id_verificado !== null && pt.id_verificado !== undefined ? pt.id_verificado * 100 : null,
       fidBruto: pt.fid_bruto,
       isHistorical: pt.isHistorical
     }));
@@ -910,7 +1091,7 @@ function renderChartFid1(evals, p, mob) {
       smooth: 0.2,
       smoothMonotone: 'x',
       symbol: 'circle',
-      symbolSize: 7,
+      symbolSize: timeline.length > 24 ? 4 : 7,
       lineStyle: { width: 2.5, color },
       itemStyle: { color },
       label: {
@@ -988,7 +1169,7 @@ function renderChartFid1(evals, p, mob) {
       top: 52,
       left: 58,
       right: 28,
-      bottom: 40
+      bottom: useZoom ? 54 : 40
     },
     xAxis: {
       type: 'category',
@@ -1003,6 +1184,7 @@ function renderChartFid1(evals, p, mob) {
       axisLabel: { color: p.text, fontSize: 11, formatter: (v) => fmtNum(v, 1) },
       splitLine: { lineStyle: { color: p.grid } }
     },
+    ...(useZoom ? { dataZoom: buildPlanDataZoom(p) } : {}),
     series
   }, true);
 }
@@ -1011,64 +1193,49 @@ function renderChartTaxas(activeEvals, p, mob) {
   const eyebrowEl = document.querySelector('#ps-chart-eyebrow');
   const titleEl = document.querySelector('#ps-chart-title');
   const isSingle = activeEvals.length === 1;
-  const onlySelectedYear = chartState.chartGranularity === 'monthly';
+  const annual = chartState.chartGranularity === 'annual';
+  const { startYear, endYear } = getChartYearRange();
+  const timeline = buildChartTimeline(annual);
+  const period = formatChartPeriodLabel(annual, startYear, endYear);
 
   if (eyebrowEl) eyebrowEl.textContent = 'TRAJETÓRIA REGULATÓRIA · JANELA MÓVEL 60 MESES · TEIFa & TEIP';
   titleEl.textContent = isSingle
-    ? `TEIFa & TEIP — ${activeEvals[0].usina} (${onlySelectedYear ? chartState.selectedYear : 'Horizonte completo'})`
-    : `TEIFa & TEIP (${activeEvals.length} UHEs · ${onlySelectedYear ? chartState.selectedYear : 'Horizonte completo'})`;
-
-  const baseMonth = chartState.dados.mes_base;
-  const timeline = activeEvals[0].monthlyMetrics.map(({ mes }) => mes);
-  if (!onlySelectedYear) {
-    const startMonth = timeline[0] <= baseMonth ? timeline[0] : moverMes(baseMonth, 1);
-    timeline.length = 0;
-    for (let mes = startMonth; isWithinChartHorizon({ mes }); mes = moverMes(mes, 1)) {
-      timeline.push(mes);
-    }
-  }
-
-  const getPoints = (ev) => {
-    if (onlySelectedYear) return ev.monthlyMetrics;
-    const pointsByMonth = new Map(ev.projectedSeries.map((point) => [point.mes, point]));
-    return timeline.map((mes) => pointsByMonth.get(mes) ?? (mes <= baseMonth
-      ? computeHistoricalWindowMetrics(chartState.dados, ev.cod_ceg, mes)
-      : { teifa: null, teip: null }));
-  };
+    ? `TEIFa & TEIP — ${activeEvals[0].usina} (${period})`
+    : `TEIFa & TEIP (${activeEvals.length} UHEs · ${period})`;
 
   const categories = timeline.map(fmtMesLabel);
   const plantReferences = isSingle
-    ? buildPlantRateReferenceSeries(activeEvals[0].usina, categories.length, [p.red, p.amber])
+    ? buildPlantRateReferenceSeries(activeEvals[0].usina || activeEvals[0].sigla, timeline, [p.red, p.amber])
     : [];
   const series = [];
 
   if (isSingle) {
     const ev = activeEvals[0];
-    const pts = getPoints(ev);
+    const pts = getPlantPointsForTimeline(ev, timeline);
     series.push(
       {
         name: 'TEIFa (%)',
         type: 'line',
         smooth: 0.2,
-        symbolSize: 5,
+        symbolSize: timeline.length > 24 ? 4 : 5,
         lineStyle: { color: p.red, width: 2.5 },
         itemStyle: { color: p.red },
-        data: pts.map((pt) => (pt.teifa !== null ? Number((pt.teifa * 100).toFixed(4)) : null))
+        data: pts.map((pt) => (pt.teifa !== null && pt.teifa !== undefined ? Number((pt.teifa * 100).toFixed(4)) : null))
       },
       {
         name: 'TEIP (%)',
         type: 'line',
         smooth: 0.2,
-        symbolSize: 5,
+        symbolSize: timeline.length > 24 ? 4 : 5,
         lineStyle: { color: p.amber, width: 2.5 },
         itemStyle: { color: p.amber },
-        data: pts.map((pt) => (pt.teip !== null ? Number((pt.teip * 100).toFixed(4)) : null))
+        data: pts.map((pt) => (pt.teip !== null && pt.teip !== undefined ? Number((pt.teip * 100).toFixed(4)) : null))
       }
     );
   } else {
     activeEvals.forEach((ev, idx) => {
       const color = getColorForCeg(ev.cod_ceg, idx);
-      const pts = getPoints(ev);
+      const pts = getPlantPointsForTimeline(ev, timeline);
       const tag = ev.sigla || ev.usina;
       series.push(
         {
@@ -1079,7 +1246,7 @@ function renderChartTaxas(activeEvals, p, mob) {
           symbolSize: 4,
           lineStyle: { color, width: 2.2 },
           itemStyle: { color },
-          data: pts.map((pt) => (pt.teifa !== null ? Number((pt.teifa * 100).toFixed(4)) : null))
+          data: pts.map((pt) => (pt.teifa !== null && pt.teifa !== undefined ? Number((pt.teifa * 100).toFixed(4)) : null))
         },
         {
           name: `${tag} · TEIP (%)`,
@@ -1089,7 +1256,7 @@ function renderChartTaxas(activeEvals, p, mob) {
           symbolSize: 4,
           lineStyle: { color, type: 'dashed', width: 2 },
           itemStyle: { color },
-          data: pts.map((pt) => (pt.teip !== null ? Number((pt.teip * 100).toFixed(4)) : null))
+          data: pts.map((pt) => (pt.teip !== null && pt.teip !== undefined ? Number((pt.teip * 100).toFixed(4)) : null))
         }
       );
     });
@@ -1218,17 +1385,19 @@ function resolveFixedAnnualGoalsForTargets(selectedEntries) {
 }
 
 function renderChartAvailabilityTargets(evals, p, mob) {
-  const rows = getAvailabilityTargets();
+  const annual = chartState.chartGranularity === 'annual';
+  const { startYear, endYear } = getChartYearRange();
+  const rows = getAvailabilityTargets({ startYear, endYear });
   const cegs = new Set(evals.map((ev) => ev.cod_ceg));
   const selected = rows.filter((entry) => cegs.has(entry.codCeg));
   const row = selected.length > 1
     ? (chartState.chartPlantCegs ? consolidateAvailabilityTargets(selected) : rows[0])
     : selected[0];
-  const annual = chartState.chartGranularity === 'annual';
+  const period = formatChartPeriodLabel(annual, startYear, endYear);
   document.querySelector('#ps-chart-eyebrow').textContent = 'ÍNDICE DE DISPONIBILIDADE · JANELA MÓVEL DE 60 MESES';
   const scope = row?.codCeg ? row.name : `${selected.length} usinas`;
   const title = row ? `Metas de disponibilidade — ${scope}` : 'Metas de disponibilidade';
-  document.querySelector('#ps-chart-title').textContent = row && !annual ? `${title} (${chartState.selectedYear})` : title;
+  document.querySelector('#ps-chart-title').textContent = row ? `${title} (${period})` : title;
 
   if (!row) {
     chartState.chartFid1.setOption({
@@ -1241,24 +1410,58 @@ function renderChartAvailabilityTargets(evals, p, mob) {
   const targetColors = [p.green, p.blue, p.amber];
   const bandGreen = p.dark ? 'rgba(143, 211, 176, 0.14)' : 'rgba(22, 163, 74, 0.12)';
   const bandAmber = p.dark ? 'rgba(242, 190, 134, 0.14)' : 'rgba(245, 158, 11, 0.12)';
-  const targetMonths = annual ? row.decembers.filter((mes) => isWithinChartHorizon({ mes })) : row.months;
-  const categories = targetMonths.map(fmtMesLabel);
+  const targetMonths = buildChartTimeline(annual);
+  const categories = getChartCategories(targetMonths, annual, startYear, endYear);
+  const useZoom = !annual && targetMonths.length > 12;
   const baseYm = String(chartState.dados?.mes_base || '').slice(0, 7);
 
-  // Trajetória do ID atual (realizado) + projeção do plano oficial
-  const actualIdValues = annual
-    ? row.targets[0].annual.slice(0, targetMonths.length)
-    : row.targets[0].monthly;
+  const sourceMonths = annual ? (row.decembers || []) : (row.allMonths?.length ? row.allMonths : (row.months || []));
+  const monthIndexMap = new Map(sourceMonths.map((mes, idx) => [mes, idx]));
+  const pickTargetSeries = (target) => {
+    const arr = annual ? target.annual : (target.allMonthly?.length ? target.allMonthly : target.monthly);
+    return targetMonths.map((mes) => {
+      const idx = monthIndexMap.get(mes);
+      return idx !== undefined ? (arr?.[idx] ?? null) : null;
+    });
+  };
 
-  // No ano atual (ou <= ano atual) no modo mensal, usa as metas fixas do banco em bandas horizontais
-  const fixedGoals = !annual ? resolveFixedAnnualGoalsForTargets(selected) : null;
+  // Trajetória do ID atual (realizado) + projeção do plano oficial
+  const planOfficialSeries = pickTargetSeries(row.targets[0]);
+  const weightByCeg = new Map(selected.map((entry) => [entry.codCeg, Number(entry.weight) > 0 ? Number(entry.weight) : 1]));
+  const histByPlant = evals.map((ev) => ({
+    weight: weightByCeg.get(ev.cod_ceg) || 1,
+    points: getPlantPointsForTimeline(ev, targetMonths)
+  }));
+  const actualIdValues = targetMonths.map((ym, idx) => {
+    if (baseYm && ym <= baseYm) {
+      let sum = 0;
+      let totalWeight = 0;
+      for (const entry of histByPlant) {
+        const val = entry.points[idx]?.id_verificado;
+        if (Number.isFinite(val)) {
+          sum += val * entry.weight;
+          totalWeight += entry.weight;
+        }
+      }
+      if (totalWeight > 0) return sum / totalWeight;
+    }
+    return planOfficialSeries[idx];
+  });
+
+  // No ano único <= ano atual no modo mensal, usa as metas fixas do banco em bandas horizontais
+  const fixedGoals = !annual
+    && startYear === endYear
+    && startYear === Number(lastForecastData?.year)
+    && startYear <= Number(lastForecastData?.currentYear)
+    ? resolveFixedAnnualGoalsForTargets(selected)
+    : null;
   const useFixedBands = Boolean(fixedGoals);
 
   const metaDataByLevel = {};
-  for (const { level, annual: decemberValues, monthly } of row.targets) {
-    metaDataByLevel[level] = useFixedBands
-      ? Array(categories.length).fill(fixedGoals[level])
-      : (annual ? decemberValues.slice(0, targetMonths.length) : monthly);
+  for (const target of row.targets) {
+    metaDataByLevel[target.level] = useFixedBands
+      ? Array(categories.length).fill(fixedGoals[target.level])
+      : pickTargetSeries(target);
   }
 
   const allValues = [
@@ -1465,7 +1668,7 @@ function renderChartAvailabilityTargets(evals, p, mob) {
       textStyle: { color: p.legendText, fontSize: 12 }
     },
     toolbox: buildPlanToolbox(p, mob),
-    grid: { top: 52, left: 64, right: 28, bottom: 40 },
+    grid: { top: 52, left: 64, right: 28, bottom: useZoom ? 54 : 40 },
     xAxis: {
       type: 'category',
       data: categories,
@@ -1481,6 +1684,7 @@ function renderChartAvailabilityTargets(evals, p, mob) {
       axisLabel: { color: p.text, fontSize: 11, formatter: (value) => fmtPct(value) },
       splitLine: { lineStyle: { color: p.grid } }
     },
+    ...(useZoom ? { dataZoom: buildPlanDataZoom(p) } : {}),
     series
   }, true);
 }
@@ -1539,8 +1743,13 @@ async function loadChartData() {
     if (current !== chartRequestId) return;
     if (!dados.sql_conectado) throw new Error('Plano de manutenção indisponível para calcular os gráficos.');
     chartState.dados = dados;
+    const { minYear, maxYear } = resolveChartYearBounds(dados);
+    chartState.chartMinYear = minYear;
+    chartState.chartMaxYear = maxYear;
+    populateChartYearSelectors();
     renderChartPlantFilter();
     evaluateCharts();
+    syncDefaultChartYearRange();
     renderMatrixTables();
     syncTableCardView();
     renderChartSection();
@@ -1594,6 +1803,7 @@ async function loadForecast() {
       syncTableCardView();
       if (chartState.dados) {
         evaluateCharts();
+        syncDefaultChartYearRange();
         renderMatrixTables();
         renderChartSection();
         return;
@@ -1635,8 +1845,26 @@ function bindChartEvents() {
   const filterButtonObserver = new ResizeObserver(onViewportChange);
   filterButtonObserver.observe(filterButton);
 
+  chartStartYearSelect?.addEventListener('change', () => {
+    const nextStart = Number(chartStartYearSelect.value);
+    if (!Number.isFinite(nextStart)) return;
+    chartState.chartStartYear = clampChartYear(nextStart);
+    chartState.chartRangeCustomized = true;
+    if (!Number.isFinite(chartState.chartEndYear) || chartState.chartEndYear < chartState.chartStartYear) {
+      chartState.chartEndYear = chartState.chartStartYear;
+    }
+    syncChartYearSelectValues();
+    renderChartSection();
+  });
   chartEndYearSelect?.addEventListener('change', () => {
-    chartState.chartEndYear = Number(chartEndYearSelect.value);
+    const nextEnd = Number(chartEndYearSelect.value);
+    if (!Number.isFinite(nextEnd)) return;
+    chartState.chartEndYear = clampChartYear(nextEnd);
+    chartState.chartRangeCustomized = true;
+    if (!Number.isFinite(chartState.chartStartYear) || chartState.chartStartYear > chartState.chartEndYear) {
+      chartState.chartStartYear = chartState.chartEndYear;
+    }
+    syncChartYearSelectValues();
     renderChartSection();
   });
   document.querySelector('#ps-chart-mode')?.addEventListener('click', (e) => {
@@ -1649,6 +1877,7 @@ function bindChartEvents() {
     const btn = e.target.closest('[data-granularity]');
     if (!btn) return;
     chartState.chartGranularity = btn.dataset.granularity;
+    if (!chartState.chartRangeCustomized) syncDefaultChartYearRange();
     renderChartSection();
   });
   document.querySelector('#ps-chart-labels')?.addEventListener('change', (e) => {

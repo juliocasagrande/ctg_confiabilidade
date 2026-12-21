@@ -183,7 +183,9 @@ test('Forecast exibe quatro tabelas com expansão por UGs, plano oficial e card 
   assert.equal(html.includes('id="ps-chart-fid1"'), true);
   assert.equal(html.includes('id="ps-chart-mode"'), true);
   assert.equal(html.includes('id="ps-chart-granularity"'), true);
+  assert.equal(html.includes('id="ps-chart-start-year"'), true);
   assert.equal(html.includes('id="ps-chart-end-year"'), true);
+  assert.equal(html.includes('id="ps-chart-horizon-wrap" hidden'), false);
   assert.equal(html.includes('id="ps-chart-labels"'), true);
 
   const js = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
@@ -301,23 +303,39 @@ test('Tabelas de HDP e HDF distinguem competências projetadas e totais que as i
   assert.doesNotMatch(tbody.innerHTML, /forecast-projected/);
 });
 
-test('TEIFa e TEIP exibem todos os meses entre o ano selecionado e o fim do horizonte', async () => {
+test('TEIFa e TEIP respeitam ano inicial/final no modo mensal e anual e aplicam referências 2018-2022 e 2023+', async () => {
   const { moverMes } = await import('../public/js/fid-engine.mjs');
   const { MONTH_LABELS } = await import('../public/js/fid-plan-model.mjs');
-  const ratePoint = (mes, rate) => ({ mes, teifa: rate, teip: rate * 2 });
+  const {
+    buildPlantRateReferenceSeries,
+    buildPlantIdReferenceSeries,
+    getPlantReferenceForMonth
+  } = await import('../public/js/plant-rate-references.mjs');
+  const ratePoint = (mes, rate) => ({
+    mes,
+    teifa: rate,
+    teip: rate * 2,
+    id_verificado: 1 - rate * 3,
+    fid_bruto: 1.01,
+    tempo_fid1_meses: 4.5
+  });
   const monthlyMetrics = Array.from({ length: 12 }, (_, index) => ratePoint(moverMes('2006-01', index), 0.01));
   const projectedSeries = [...monthlyMetrics, ratePoint('2026-12', 0.03), ratePoint('2030-12', 0.04), ratePoint('2031-01', 0.05)];
   const evaluations = ['ILS', 'JUP'].map((cod_ceg) => ({
-    cod_ceg, usina: cod_ceg, monthlyMetrics, projectedSeries
+    cod_ceg, usina: cod_ceg, sigla: cod_ceg, monthlyMetrics, projectedSeries, decemberSeries: []
   }));
   let options;
   const context = vm.createContext({
-    document: { querySelector: (selector) => selector === '#ps-chart-end-year' ? null : {} },
+    document: { querySelector: (selector) => (selector === '#ps-chart-end-year' || selector === '#ps-chart-start-year') ? null : {} },
     evaluations, MONTH_LABELS, moverMes,
+    buildPlantRateReferenceSeries,
+    buildPlantIdReferenceSeries,
     computeHistoricalWindowMetrics: (_data, ceg, mes) => mes === '2007-02' && ceg === 'JUP'
-      ? { teifa: null, teip: null } : ratePoint(mes, ceg === 'ILS' ? 0.02 : 0.025),
-    getPlantColor: () => '#000000',
+      ? { mes, teifa: null, teip: null, id_verificado: null, fid_bruto: null, tempo_fid1_meses: null }
+      : ratePoint(mes, ceg === 'ILS' ? 0.02 : 0.025),
+    getPlantColor: () => '#00acc1',
     tooltipChrome: () => ({}),
+    renderTooltipCard: () => '',
     setOption: (value) => { options = value; }
   });
   const source = fs.readFileSync(path.resolve(__dirname, '../public/js/forecast.js'), 'utf8');
@@ -325,10 +343,11 @@ test('TEIFa e TEIP exibem todos os meses entre o ano selecionado e o fim do hori
   vm.runInContext(`
     chartState.dados = { mes_base: '2026-11' };
     chartState.selectedYear = 2006;
+    chartState.chartStartYear = 2006;
     chartState.chartEndYear = 2030;
-    chartState.chartGranularity = 'annual';
+    chartState.chartGranularity = 'monthly';
     chartState.chartFid1 = { setOption };
-    renderChartTaxas(evaluations, {}, false);
+    renderChartTaxas(evaluations, { red: '#c00', amber: '#f90' }, false);
   `, context);
 
   assert.equal(options.xAxis.data.length, 300);
@@ -345,9 +364,88 @@ test('TEIFa e TEIP exibem todos os meses entre o ano selecionado e o fim do hori
   assert.equal(options.series[2].data[14], 2.5);
 
   vm.runInContext(`
-    chartState.chartGranularity = 'monthly';
-    renderChartTaxas(evaluations, {}, false);
+    chartState.chartGranularity = 'annual';
+    renderChartTaxas(evaluations, { red: '#c00', amber: '#f90' }, false);
   `, context);
-  assert.equal(options.xAxis.data.length, 12);
-  assert.equal(options.xAxis.data.at(-1), 'Dez/06');
+  assert.equal(options.xAxis.data.length, 25);
+  assert.equal(options.xAxis.data[0], 'Dez/06');
+  assert.equal(options.xAxis.data.at(-1), 'Dez/30');
+
+  // Single plant 2017-2024: verifica referência estendida para <2018 e troca em Jan/2023 para TEIFa, TEIP e ID
+  vm.runInContext(`
+    chartState.chartStartYear = 2017;
+    chartState.chartEndYear = 2024;
+    chartState.chartGranularity = 'monthly';
+    renderChartTaxas([evaluations[0]], { red: '#c00', amber: '#f90' }, false);
+  `, context);
+  assert.equal(options.xAxis.data.length, 96);
+  const teifaRef = options.series.find((s) => s.name === 'TEIFa de referência');
+  const teipRef = options.series.find((s) => s.name === 'TEIP de referência');
+  assert.ok(teifaRef && teipRef);
+  assert.equal(teifaRef.data[0], 2.533);      // Jan/2017 (< Jan/18 estendido)
+  assert.equal(teipRef.data[0], 8.091);       // Jan/2017 (< Jan/18 estendido)
+  assert.equal(teifaRef.data[11], 2.533);     // Dez/2017 (< Jan/18 estendido)
+  assert.equal(teipRef.data[11], 8.091);      // Dez/2017 (< Jan/18 estendido)
+  assert.equal(teifaRef.data[12], 2.533);     // Jan/2018
+  assert.equal(teipRef.data[12], 8.091);      // Jan/2018
+  assert.equal(teifaRef.data[71], 2.533);     // Dez/2022
+  assert.equal(teipRef.data[71], 8.091);      // Dez/2022
+  assert.equal(teifaRef.data[72], 1.591);     // Jan/2023
+  assert.equal(teipRef.data[72], 3.707);      // Jan/2023
+
+  // Gráfico de ID: linha suave leve + linha tracejada de referência estendida até Dez/2022 e 2023+
+  vm.runInContext(`
+    renderChartMetric([evaluations[0]], METRIC_CHARTS.id, {}, false);
+  `, context);
+  assert.equal(options.xAxis.data.length, 96);
+  assert.equal(options.series[0].smooth, 0.12);
+  assert.equal(options.series[0].smoothMonotone, 'x');
+  const idRef = options.series.find((s) => s.name === 'ID de referência');
+  assert.ok(idRef);
+  assert.equal(idRef.lineStyle.type, 'dashed');
+  assert.ok(Math.abs(idRef.data[0] * 100 - 89.580945) < 1e-5);  // Jan/2017 ILS
+  assert.ok(Math.abs(idRef.data[11] * 100 - 89.580945) < 1e-5); // Dez/2017 ILS
+  assert.ok(Math.abs(idRef.data[12] * 100 - 89.580945) < 1e-5); // Jan/2018 ILS
+  assert.ok(Math.abs(idRef.data[71] * 100 - 89.580945) < 1e-5); // Dez/2022 ILS
+  assert.ok(Math.abs(idRef.data[72] * 100 - 94.760978) < 1e-5); // Jan/2023 ILS
+
+  // Verifica todas as usinas da tabela 2018-2022
+  const expected2018 = [
+    ['ILS', 2.533, 8.091, 89.581],
+    ['JUP', 2.533, 8.091, 89.581],
+    ['STO', 1.982, 5.292, 92.831],
+    ['GAR', 1.638, 6.141, 92.322],
+    ['JUR', 1.982, 5.292, 92.831],
+    ['CHV', 1.638, 6.141, 92.322],
+    ['SAG', 2.068, 4.660, 93.368],
+    ['CN2', 2.068, 4.660, 93.368],
+    ['CN1', 2.068, 4.660, 93.368],
+    ['CPV', 1.638, 6.141, 92.322],
+    ['TAQ', 1.638, 6.141, 92.322],
+    ['ROS', 1.638, 6.141, 92.322]
+  ];
+  for (const [sigla, teif, ip, idRefPct3] of expected2018) {
+    const ref = getPlantReferenceForMonth(sigla, '2020-06');
+    assert.equal(ref.teifa, teif, `${sigla} TEIF 2018-2022`);
+    assert.equal(ref.teip, ip, `${sigla} IP 2018-2022`);
+    assert.equal(Number((ref.idRef * 100).toFixed(3)), idRefPct3, `${sigla} ID ref 2018-2022`);
+  }
+
+  // FID e Tempo para FID = 1 também respeitam o período selecionado no modo mensal
+  vm.runInContext(`
+    chartState.chartStartYear = 2024;
+    chartState.chartEndYear = 2026;
+    chartState.chartGranularity = 'monthly';
+    renderChartMetric([evaluations[0]], METRIC_CHARTS.fid, {}, false);
+  `, context);
+  assert.equal(options.xAxis.data.length, 36);
+  assert.equal(options.xAxis.data[0], 'Jan/24');
+  assert.equal(options.xAxis.data.at(-1), 'Dez/26');
+
+  vm.runInContext(`
+    renderChartFid1([evaluations[0]], { red: '#c00' }, false);
+  `, context);
+  assert.equal(options.xAxis.data.length, 36);
+  assert.equal(options.xAxis.data[0], 'Jan/24');
+  assert.equal(options.xAxis.data.at(-1), 'Dez/26');
 });

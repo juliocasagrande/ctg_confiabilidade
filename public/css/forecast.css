@@ -131,11 +131,66 @@
 .forecast-cards .ps-chart-panel .planning-panel-header {
   padding: 16px 18px;
 }
+.forecast-cards .ps-chart-panel .planning-panel-header.forecast-chart-header {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.forecast-chart-heading {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.forecast-chart-heading > span,
+.forecast-chart-heading > h2 {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forecast-cards .ps-chart-controls {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.forecast-cards .ps-chart-controls .sim-segmented {
+  flex-wrap: nowrap;
+}
+.forecast-cards .ps-chart-controls .sim-seg {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.forecast-cards .ps-chart-controls .ps-inline-check {
+  padding: 0 9px;
+}
+.forecast-chart-period {
+  gap: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.forecast-chart-period select {
+  min-width: 58px;
+  padding: 0 18px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.forecast-chart-period .forecast-chart-period-sep {
+  color: var(--color-on-surface-variant);
+  font: 600 11px/1 Inter, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
 .forecast-chart-filter-button {
   box-sizing: border-box;
-  max-width: min(300px, 100%);
+  max-width: min(210px, 100%);
   min-width: 0;
   cursor: pointer;
+}
+@media (max-width: 1180px) {
+  .forecast-cards .ps-chart-panel .planning-panel-header.forecast-chart-header {
+    flex-wrap: wrap;
+  }
+  .forecast-cards .ps-chart-controls {
+    flex-wrap: wrap;
+  }
 }
 .forecast-chart-filter-button:disabled {
   cursor: default;

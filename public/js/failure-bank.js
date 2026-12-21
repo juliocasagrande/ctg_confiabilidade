@@ -510,8 +510,8 @@ async function openEventDialog(sagerId) {
     form.elements.sagerNumber.value = item.sagerNumber || '—';
     form.elements.CONTABILIZADO_CTG.value = item.CONTABILIZADO_CTG ? '1' : '0';
     fillDialogSelect(form.elements.ESTADO_ID, catalogs.states, item.ESTADO_ID, 'Não informado');
-    fillDialogSelect(form.elements.SISTEMA_ID, catalogs.systems, item.SISTEMA_ID, 'Selecione o sistema...');
-    fillDialogSelect(form.elements.CAUSA_RAIZ_TIPO_ID, catalogs.causes, item.CAUSA_RAIZ_TIPO_ID, 'Selecione a causa raiz...');
+    fillDialogSelect(form.elements.SISTEMA_ID, catalogs.systems, item.SISTEMA_ID, 'Não informado');
+    fillDialogSelect(form.elements.CAUSA_RAIZ_TIPO_ID, catalogs.causes, item.CAUSA_RAIZ_TIPO_ID, 'Não informado');
     fillDialogSelect(form.elements.EQUIPAMENTO_ID, catalogs.equipment, item.EQUIPAMENTO_ID, 'Não informado');
     fillDialogSelect(form.elements.MODO_FALHA_ID, catalogs.failureModes, item.MODO_FALHA_ID, 'Não informado');
     const defectTypes = catalogs.defectTypes.map(entry => ({ ...entry, name: `${entry.id} - ${entry.name}` }));
@@ -561,8 +561,8 @@ async function handleSaveClassification(event) {
   const payload = {
     ESTADO_ID: form.elements.ESTADO_ID.value || null,
     CONTABILIZADO_CTG: form.elements.CONTABILIZADO_CTG.value,
-    CAUSA_RAIZ_TIPO_ID: form.elements.CAUSA_RAIZ_TIPO_ID.value,
-    SISTEMA_ID: form.elements.SISTEMA_ID.value,
+    CAUSA_RAIZ_TIPO_ID: form.elements.CAUSA_RAIZ_TIPO_ID.value || null,
+    SISTEMA_ID: form.elements.SISTEMA_ID.value || null,
     EQUIPAMENTO_ID: form.elements.EQUIPAMENTO_ID.value || null,
     MODO_FALHA_ID: form.elements.MODO_FALHA_ID.value || null,
     TIPO_DEFEITO: form.elements.TIPO_DEFEITO.value || null,

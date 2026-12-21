@@ -875,6 +875,10 @@ export function evaluateAvailabilityTargets(dados, {
 
   const months = Array.from({ length: 12 }, (_, index) => moverMes(`${year}-01`, index));
   const decembers = Array.from({ length: endYear - firstYear + 1 }, (_, index) => `${firstYear + index}-12`);
+  const allMonths = decembers.flatMap((dec) => {
+    const y = dec.slice(0, 4);
+    return Array.from({ length: 12 }, (_, index) => `${y}-${String(index + 1).padStart(2, '0')}`);
+  });
   const yearIndex = year - firstYear;
   const annualPlan = decembers.map(() => ({ hdp: 0, hdf: 0 }));
   const slotsByYear = new Map();
@@ -889,11 +893,19 @@ export function evaluateAvailabilityTargets(dados, {
     planned.hdp += (slot.HDP || 0) + (slot.HEDP || 0);
     planned.hdf += (slot.HDF || 0) + (slot.HEDF || 0);
   }
+  const historicalCache = new Map();
+  const getHistoricalMetric = (month) => {
+    if (!historicalCache.has(month)) {
+      historicalCache.set(month, computeHistoricalWindowMetrics(dados, codCeg, month, idRef));
+    }
+    return historicalCache.get(month);
+  };
   const historicalMetrics = new Map(months.filter((month) => year === baseYear && month <= base && base < `${year}-12`)
-    .map((month) => [month, computeHistoricalWindowMetrics(dados, codCeg, month, idRef)]));
+    .map((month) => [month, getHistoricalMetric(month)]));
 
   const targets = AVAILABILITY_TARGETS.map(({ level, steps }) => {
     const monthlyResults = new Map(historicalMetrics);
+    const allMonthlyResults = new Map();
     const annualHours = [];
     const annualResults = decembers.map((december, index) => {
       const targetYear = firstYear + index;
@@ -920,15 +932,40 @@ export function evaluateAvailabilityTargets(dados, {
         includeMargemPorMes: false,
         includeMargemFinal: false
       });
+      if (targetYear === baseYear && base < december) {
+        for (let mIdx = 0; mIdx < 12; mIdx += 1) {
+          const ym = `${targetYear}-${String(mIdx + 1).padStart(2, '0')}`;
+          if (ym <= base) allMonthlyResults.set(ym, getHistoricalMetric(ym));
+        }
+      }
+      const yearPrefix = `${targetYear}-`;
+      for (const row of resultados.slice(-12)) {
+        if (row.mes.startsWith(yearPrefix)) {
+          allMonthlyResults.set(row.mes, row);
+        }
+      }
+      if (targetYear < baseYear) {
+        for (let mIdx = 0; mIdx < 12; mIdx += 1) {
+          const ym = `${targetYear}-${String(mIdx + 1).padStart(2, '0')}`;
+          if (ym <= base && allMonthlyResults.get(ym)?.id_verificado == null) {
+            allMonthlyResults.set(ym, getHistoricalMetric(ym));
+          }
+        }
+      }
       if (index === yearIndex) {
         for (const row of resultados.slice(-12)) monthlyResults.set(row.mes, row);
       }
-      return resultados.at(-1);
+      const last = resultados.at(-1);
+      if (targetYear < baseYear && last?.id_verificado == null && december <= base) {
+        return getHistoricalMetric(december);
+      }
+      return last;
     });
     return {
       level,
       annualHours,
       monthly: months.map((m) => monthlyResults.get(m)?.id_verificado ?? null),
+      allMonthly: allMonths.map((m) => allMonthlyResults.get(m)?.id_verificado ?? null),
       annual: annualResults.map((row) => row?.id_verificado ?? null),
       fidMonthly: months.map((m) => monthlyResults.get(m)?.fid_bruto ?? null),
       fidAnnual: annualResults.map((row) => row?.fid_bruto ?? null)
@@ -937,7 +974,7 @@ export function evaluateAvailabilityTargets(dados, {
 
   const { potMedia, numUgs } = getPotMediaForCeg(dados, codCeg);
   const weight = Number(usina.powerOns) || potMedia * numUgs;
-  return { codCeg, plantId: usina.plantId, name: usina.usina, sigla: usina.sigla, weight, months, decembers, annualPlan, targets };
+  return { codCeg, plantId: usina.plantId, name: usina.usina, sigla: usina.sigla, weight, months, allMonths, decembers, annualPlan, targets };
 }
 
 export function evaluateAvailabilityTargetsForPlants(dados, plants, options) {
@@ -954,11 +991,12 @@ export function evaluateAvailabilityTargetsForPlants(dados, plants, options) {
 
 export function consolidateAvailabilityTargets(plants) {
   const { months, decembers } = plants[0];
+  const allMonths = plants[0].allMonths || [];
   const average = (levelIndex, period, index) => {
     let total = 0;
     let weight = 0;
     for (const plant of plants) {
-      const value = plant.targets[levelIndex][period][index];
+      const value = plant.targets[levelIndex][period]?.[index];
       if (!Number.isFinite(value) || plant.weight <= 0) continue;
       total += value * plant.weight;
       weight += plant.weight;
@@ -970,6 +1008,7 @@ export function consolidateAvailabilityTargets(plants) {
     name: 'Consolidado da seleção',
     sigla: 'CTG Brasil',
     months,
+    allMonths,
     decembers,
     annualPlan: decembers.map((_, index) => plants.reduce((total, plant) => ({
       hdp: total.hdp + plant.annualPlan[index].hdp,
@@ -981,6 +1020,7 @@ export function consolidateAvailabilityTargets(plants) {
         (total, plant) => total + plant.targets[index].annualHours[yearIndex], 0
       )),
       monthly: months.map((_, monthIndex) => average(index, 'monthly', monthIndex)),
+      allMonthly: allMonths.map((_, monthIndex) => average(index, 'allMonthly', monthIndex)),
       annual: decembers.map((_, yearIndex) => average(index, 'annual', yearIndex)),
       fidMonthly: months.map((_, monthIndex) => average(index, 'fidMonthly', monthIndex)),
       fidAnnual: decembers.map((_, yearIndex) => average(index, 'fidAnnual', yearIndex))

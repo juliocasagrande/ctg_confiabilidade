@@ -101,10 +101,12 @@ const markup = `
       ><i data-local-icon="server-crash"></i
       ><span>Controle de Riscos</span></a
     >
+    <!-- Temporariamente oculto: página ainda sem destino implementado
     <a hidden class="nav-item" href="/index.html" data-nav-placeholder title="Atividades da Preditiva"
       ><i data-local-icon="cpu-ai"></i
       ><span>Preditiva</span></a
     >
+    -->
     <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="LAKEHOUSE">
       <div class="sim-nav-row">
         <a class="nav-item sim-nav-parent" href="/lakehouse.html" title="Supervisório Industrial Lakehouse (ISA-95)"
@@ -123,6 +125,7 @@ const markup = `
     </div>
   </div>
 
+  <!-- Temporariamente oculto: páginas ainda sem destino implementado
   <div class="nav-section">
     <span class="nav-section-title">Gestão</span>
     <a class="nav-item" href="#"
@@ -132,6 +135,7 @@ const markup = `
       ><i data-local-icon="bell"></i><span>Alertas</span></a
     >
   </div>
+  -->
 </nav>
 
 <div class="sidebar-theme-footer">
