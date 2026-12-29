@@ -179,6 +179,9 @@ function plannedHdfDurationDays(typeCode, status, durationDays) {
   return Number.isFinite(days) && days >= 0 && (days === 0 || !Number.isInteger(days)) ? days : null;
 }
 
+const { catalogCache } = require('../services/readCache');
+const { queryRead } = require('../services/sqlReadRequest');
+
 /** Carrega UHEs/UGs, tipos de manutenção e estados usados nos formulários. */
 async function listPlanningCatalogs(pool, allowedPlantIds = null) {
   const result = await pool.request().input('allowedPlants',sql.NVarChar(sql.MAX),allowedPlantIds==null ? null : JSON.stringify(allowedPlantIds)).query(`
@@ -253,9 +256,11 @@ async function listPlannings(filters = {}) {
     .input('plantIds', sql.NVarChar(sql.MAX), plantIds.length ? JSON.stringify(plantIds) : null)
     .input('unitIds', sql.NVarChar(sql.MAX), unitIds.length ? JSON.stringify(unitIds) : null)
     .input('typeIds', sql.NVarChar(sql.MAX), typeIds.length ? JSON.stringify(typeIds) : null);
+  filters.signal?.throwIfAborted();
+  const scope = filters.allowedPlantIds == null ? null : [...new Set(filters.allowedPlantIds.map(Number))].sort((a, b) => a - b);
   const [catalogs, result] = await Promise.all([
-    listPlanningCatalogs(pool,filters.allowedPlantIds),
-    request.query(`
+    catalogCache.get(`planning:catalogs:${JSON.stringify(scope)}`, () => listPlanningCatalogs(pool, scope)),
+    queryRead(request, `
       SELECT P.PLAN_ID AS id, P.UHE_ID AS plantId, LTRIM(RTRIM(P.UHE)) AS plant,
         LTRIM(RTRIM(COALESCE(U.POLO_NOME, ''))) AS complexName,
         P.UG_ID AS unitId, LTRIM(RTRIM(P.UG)) AS unitName,
@@ -283,8 +288,9 @@ async function listPlannings(filters = {}) {
         AND (@typeIds IS NULL OR P.TIPO_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@typeIds)))
         AND (@allowedPlants IS NULL OR P.UHE_ID IN (SELECT CONVERT(int,value) FROM OPENJSON(@allowedPlants)))
       ORDER BY U.ORDEM, P.UHE, P.UG, P.INICIO, P.PLAN_ID;
-    `)
+    `, filters.signal)
   ]);
+  filters.signal?.throwIfAborted();
   return {
     ...catalogs,
     year,

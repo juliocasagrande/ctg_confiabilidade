@@ -6,6 +6,7 @@ const { loadLocalModule } = require('./helpers/load-local-module');
 const { createRequire } = require('node:module');
 const path = require('node:path');
 const { Readable } = require('node:stream');
+const { EventEmitter } = require('node:events');
 function service(repository = {}) {
   const context = { module:{exports:{}}, require:()=>repository };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../backend/services/authorizationService.js'),'utf8'),context);
@@ -88,6 +89,23 @@ test('GET planejamento recebe somente as UHEs com visualizacao',async()=>{
   assert.equal(filters.year, '2027');
   assert.equal(filters.endYear, '2028');
 });
+test('encerrar a resposta cancela a consulta exclusiva do planejamento', async () => {
+  const { withResponseSignal } = require('../backend/controllers/dashboardRequest');
+  const { queryRead } = require('../backend/services/sqlReadRequest');
+  const response = new EventEmitter();
+  let cancelCount = 0;
+  let rejectQuery;
+  const request = {
+    query() { return new Promise((_, reject) => { rejectQuery = reject; }); },
+    cancel() { cancelCount++; rejectQuery(new Error('cancelled')); }
+  };
+  const result = withResponseSignal(response, (signal) => queryRead(request, 'SELECT 1', signal));
+  response.emit('close');
+  assert.equal(await result, undefined);
+  assert.equal(cancelCount, 1);
+  assert.equal(response.listenerCount('close'), 0);
+});
+
 test('POST/PUT planejamento valida UHE real da UG e origem/destino; mudanca de estado exige edicao',async()=>{
   const c=controller(planning);
   await assert.rejects(c.invoke('POST','/api/planning',{plantId:1,unitId:2}),e=>e.statusCode===403);

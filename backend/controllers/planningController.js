@@ -4,7 +4,7 @@ const { getPlanningCascade } = require('../repositories/planningCascadeRepositor
 const { getFidSimulatorData } = require('../repositories/fidOnsDataRepository');
 const { getMppConfiguration, previewMppSchedule, applyMppScheduleToPlanning } = require('../repositories/mppSchedulerRepository');
 
-const { readJsonBody } = require('./dashboardRequest');
+const { readJsonBody, withResponseSignal } = require('./dashboardRequest');
 
 async function handlePlanningRequest(request, response, url, sendJson, access, application) {
   if (url.pathname === '/api/planning/horimetro') {
@@ -31,13 +31,14 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
       sendJson(response, 405, { error: 'O gráfico de cascata aceita apenas GET.' });
       return true;
     }
-    const data = await getPlanningCascade({
+    const data = await withResponseSignal(response, (signal) => getPlanningCascade({
+      signal,
       allowedPlantIds: allowedPlants(access, application),
       plantIds: url.searchParams.getAll('plant'),
       year: url.searchParams.get('year'),
       endYear: url.searchParams.get('endYear')
-    });
-    sendJson(response, 200, data);
+    }));
+    if (data) sendJson(response, 200, data);
     return true;
   }
 
@@ -55,15 +56,16 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
   }
   if (planningMatch) {
     if (request.method === 'GET' && !planningMatch[1]) {
-      const data = await listPlannings({
+      const data = await withResponseSignal(response, (signal) => listPlannings({
+        signal,
         allowedPlantIds: allowedPlants(access,application),
         plantIds: url.searchParams.getAll('plant'),
         unitIds: url.searchParams.getAll('unit'),
         typeIds: url.searchParams.getAll('type'),
         year: url.searchParams.get('year'),
         endYear: url.searchParams.get('endYear')
-      });
-      sendJson(response, 200, data);
+      }));
+      if (data) sendJson(response, 200, data);
       return true;
     }
     if (request.method === 'POST' && !planningMatch[1]) {

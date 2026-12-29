@@ -1,4 +1,5 @@
 const database = require('../config/database');
+const { queryRead } = require('../services/sqlReadRequest');
 const { sql } = database;
 const { normalizarEventoSql, agregarManutencoesMensal } = require('../services/onsMaintenanceEngine');
 const fidSimulatorRepository = require('./fidSimulatorRepository');
@@ -491,7 +492,7 @@ async function getPlanningCascade(filters = {}) {
     .input('yearStart', sql.DateTime, new Date(`${year}-01-01T00:00:00.000Z`))
     .input('yearEnd', sql.DateTime, new Date(`${endYear + 1}-01-01T00:00:00.000Z`));
 
-  const result = await request.query(`
+  const result = await queryRead(request, `
     -- RS0: Usinas no escopo filtrado
     SELECT U.UP_COD AS plantId,
       LTRIM(RTRIM(COALESCE(U.NOME_CURTO, U.NOME))) AS name,
@@ -567,7 +568,8 @@ async function getPlanningCascade(filters = {}) {
       AND (@plantIds IS NULL OR A.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@plantIds)))
       AND (@allowedPlants IS NULL OR A.UHE_ID IN (SELECT CONVERT(int, value) FROM OPENJSON(@allowedPlants)))
     GROUP BY A.UHE_ID, P.ANO;
-  `);
+  `, filters.signal);
+  filters.signal?.throwIfAborted();
 
   const scopedPlants = result.recordsets[0].map((r) => ({
     id: Number(r.plantId),
@@ -650,6 +652,7 @@ async function getPlanningCascade(filters = {}) {
       .reduce((sum, p) => sum + p.nrUgsOns * targetYearHours, 0);
   } else {
     try {
+      filters.signal?.throwIfAborted();
       const forecastGoals = await computeForecastCascadeGoals({
         year,
         endYear,

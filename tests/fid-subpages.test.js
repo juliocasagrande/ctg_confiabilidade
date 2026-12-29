@@ -1433,7 +1433,7 @@ test('Planejamento e Planejamento do Cenário integram troca de UG, duplicação
   const uiVersion = '20261210-1';
   const ganttDragVersion = '20261210-1';
   const planningControlsVersion = '20261208-5';
-  const planningScriptVersion = '20261217-xlsx';
+  const planningScriptVersion = '20261229-perf';
   const scenarioPlanningVersion = '20261214-1';
   const planningVersion = '20261215-cascade';
   assert.equal(controlsMjs.includes(`./gantt-drag.mjs?v=${ganttDragVersion}`), true);

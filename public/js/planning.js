@@ -45,9 +45,11 @@ let unitFilter;
 let typeFilter;
 let updateGanttScale;
 let ganttClipboard = null;
-let planningRequest = 0;
+let planningRequest = null;
+let searchRenderTimer;
+let chartLibraryLoad;
 let cascadeController = null;
-let cascadeRequest = 0;
+let cascadeRequest = null;
 let cascadeDirty = true;
 
 const statusColors = {
@@ -74,10 +76,12 @@ function statusColor(value) {
   return statusColors[key] || fallbackColors[Math.abs([...key].reduce((sum, char) => sum + char.charCodeAt(0), 0)) % fallbackColors.length];
 }
 
+const planningDateFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' });
+
 /** Formata uma data civil da API sem deslocamento de fuso horário. */
 function formatDate(value) {
   if (!value) return '—';
-  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`));
+  return planningDateFormatter.format(new Date(`${value}T00:00:00Z`));
 }
 
 /** Formata data e hora real (AAAA-MM-DDTHH:mm) em UTC wall-clock sem deslocamento de fuso. */
@@ -668,10 +672,11 @@ function renderTable(items) {
 
 /** Sincroniza as visualizações, o resumo e os ícones. */
 function renderAll() {
+  clearTimeout(searchRenderTimer);
   const items = filteredPlanningItems();
   renderSummary(items);
-  renderGantt(items);
-  renderTable(items);
+  if (state.activeView === 'gantt') renderGantt(items);
+  if (state.activeView === 'table') renderTable(items);
   replaceLocalIcons(document.querySelector('.planning-page'));
 }
 
@@ -729,7 +734,12 @@ function exportPlanningToExcel() {
 
 /** Consulta os filtros atuais, atualiza catálogos e redesenha toda a página. */
 async function loadPlanning() {
-  const requestId = ++planningRequest;
+  planningRequest?.abort();
+  cascadeRequest?.abort();
+  cascadeRequest = null;
+  cascadeDirty = true;
+  const controller = new AbortController();
+  planningRequest = controller;
   const [year, endYear] = readYearRange();
   const filters = new URLSearchParams({ year, endYear });
   const explicitPlants = plantFilter.values();
@@ -740,12 +750,14 @@ async function loadPlanning() {
   typeFilter.values().forEach((id) => filters.append('type', id));
   let data;
   try {
-    data = await getJson(`/api/planning?${filters}`);
+    data = await getJson(`/api/planning?${filters}`, { signal: controller.signal });
   } catch (error) {
-    if (requestId === planningRequest) throw error;
-    return;
+    if (controller.signal.aborted) return;
+    throw error;
+  } finally {
+    if (planningRequest === controller) planningRequest = null;
   }
-  if (requestId !== planningRequest) return;
+  if (controller.signal.aborted) return;
   state.items = Array.isArray(data.items) ? data.items : [];
   state.plants = Array.isArray(data.plants) ? data.plants : [];
   state.types = Array.isArray(data.types) ? data.types : [];
@@ -1611,10 +1623,29 @@ function bindItemActions(root) {
   root.querySelectorAll('[data-state]').forEach((button) => button.addEventListener('click', () => openStateDialog(button.dataset.id, button.dataset.state)));
 }
 
+function loadChartLibrary() {
+  if (window.echarts) return Promise.resolve();
+  chartLibraryLoad ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/vendor/echarts/echarts.min.js';
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error('Não foi possível carregar a biblioteca de gráficos.'));
+    };
+    document.head.append(script);
+  }).catch((error) => {
+    chartLibraryLoad = null;
+    throw error;
+  });
+  return chartLibraryLoad;
+}
+
 /** Carrega e renderiza o gráfico de cascata aplicando os seletores de ano e usina. */
 async function loadCascade() {
-  if (!cascadeController) return;
-  const requestId = ++cascadeRequest;
+  if (!cascadeController || planningRequest || cascadeRequest) return;
+  const controller = new AbortController();
+  cascadeRequest = controller;
   const [year, endYear] = readYearRange();
   const params = new URLSearchParams({ year, endYear });
   const explicitPlants = plantFilter.values();
@@ -1623,18 +1654,29 @@ async function loadCascade() {
   ids.forEach((id) => params.append('plant', id));
   cascadeController.setLoading('Carregando gráfico de cascata...');
   try {
-    const data = await getJson(`/api/planning/cascade?${params}`);
-    if (requestId !== cascadeRequest) return;
-    cascadeDirty = false;
+    const [data] = await Promise.all([
+      getJson(`/api/planning/cascade?${params}`, { signal: controller.signal }),
+      loadChartLibrary()
+    ]);
+    if (controller.signal.aborted) return;
     cascadeController.render(data);
+    cascadeDirty = false;
   } catch (error) {
-    if (requestId !== cascadeRequest) return;
+    if (controller.signal.aborted) return;
+    controller.abort();
     cascadeController.setError(error.message || 'Não foi possível carregar o gráfico de cascata.');
+  } finally {
+    if (cascadeRequest === controller) cascadeRequest = null;
   }
 }
 
 /** Alterna Gantt, Tabela e Cascata mantendo ARIA e o estado interno sincronizados. */
 function setView(view) {
+  const previousView = state.activeView;
+  if (view !== 'cascade') {
+    cascadeRequest?.abort();
+    cascadeRequest = null;
+  }
   state.activeView = view;
   document.querySelector('#gantt-view').hidden = view !== 'gantt';
   document.querySelector('#table-view').hidden = view !== 'table';
@@ -1645,6 +1687,14 @@ function setView(view) {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
+  if (previousView !== view) {
+    if (previousView === 'gantt') {
+      document.querySelector('#gantt-tooltip')?.classList.remove('visible');
+      document.querySelector('#gantt-container').replaceChildren();
+    }
+    if (previousView === 'table') document.querySelector('#planning-table-body').replaceChildren();
+    renderAll();
+  }
   if (view === 'cascade') {
     if (cascadeDirty) {
       void loadCascade();
@@ -1695,7 +1745,8 @@ function bindInteractions() {
   document.querySelector('#planning-filters').addEventListener('submit', (event) => event.preventDefault());
   document.querySelector('#planning-search').addEventListener('input', (event) => {
     state.searchText = event.target.value;
-    renderAll();
+    clearTimeout(searchRenderTimer);
+    searchRenderTimer = setTimeout(renderAll, 120);
   });
   const startYear = document.querySelector('#planning-start-year');
   const endYear = document.querySelector('#planning-end-year');

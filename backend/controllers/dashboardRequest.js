@@ -27,6 +27,19 @@ async function readJsonBody(request, maxBytes = DEFAULT_JSON_BODY_BYTES) {
   }
 }
 
-/** Traduz erros esperados do cadastro para respostas HTTP legíveis. */
-
-module.exports = { readJsonBody, MAX_JSON_BODY_BYTES };
+async function withResponseSignal(response, load) {
+  if (typeof response.once !== 'function') return load();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (response.destroyed) return;
+  response.once?.('close', abort);
+  try {
+    const result = await load(controller.signal);
+    if (!controller.signal.aborted) return result;
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+  } finally {
+    response.removeListener?.('close', abort);
+  }
+}
+module.exports = { readJsonBody, withResponseSignal, MAX_JSON_BODY_BYTES };
