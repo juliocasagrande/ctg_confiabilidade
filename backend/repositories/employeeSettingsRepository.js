@@ -84,7 +84,7 @@ function normalizeEmployee(payload, codeOverride = null) {
     name: requiredText(payload.name, 'Nome', 100),
     gender: bitValue(payload.gender, 'Sexo'),
     nickname: optionalText(payload.nickname, 'Apelido', 50),
-    registration: requiredText(payload.registration, 'Prontuário', 20),
+    registration: optionalText(payload.registration, 'Prontuário', 20) ?? '',
     jobTitle: optionalText(payload.jobTitle, 'Função', 50),
     extension: optionalText(payload.extension, 'Ramal', 50),
     phone: optionalText(payload.phone, 'Telefone', 20),

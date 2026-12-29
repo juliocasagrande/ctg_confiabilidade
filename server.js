@@ -546,6 +546,12 @@ server.listen(PORT, HOST, () => {
   } catch (error) {
     console.error('Aviso ao iniciar agendamento ONS:', error.message);
   }
+  try {
+    const { startAutoUpdate: startSapAutoUpdate } = require('./backend/services/sapMaintenanceSyncService');
+    startSapAutoUpdate();
+  } catch (error) {
+    console.error('Aviso ao iniciar agendamento SAP:', error.message);
+  }
 });
 
 let shuttingDown = false;
@@ -554,6 +560,9 @@ async function gracefulShutdown(signal) {
   shuttingDown = true;
   try {
     require('./backend/services/fidCollabService').closeAll();
+  } catch { /* ignore */ }
+  try {
+    require('./backend/services/sapMaintenanceSyncService').stopAutoUpdate();
   } catch { /* ignore */ }
   const realtime = require('./backend/services/ugRealtimeService');
   realtime.stopRealtimeUpdates();

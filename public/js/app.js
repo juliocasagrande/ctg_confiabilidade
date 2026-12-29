@@ -1,6 +1,5 @@
-import { startAutoRefresh } from './auto-refresh.mjs';
 import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
-import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js?v=20261218-uhe';
+import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js?v=20261228-uhe3';
 import { bindScrollableGanttTooltip, maintenanceBarColor } from './gantt-controls.mjs?v=20261208-5';
 import { replaceLocalIcons } from './icons.js';
 import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
@@ -9,6 +8,7 @@ import { createToast } from './ui-feedback.mjs?v=20261207-3';
 let dashboardData = null;
 let activeAvailabilityMode = 'id';
 let unitFilterQuery = '';
+let loadedPhotoUrl = null;
 const domTooltipRegistry = new Map();
 const showToast = createToast('#toast', 2800);
 
@@ -175,13 +175,20 @@ async function renderPlantPhoto(meta) {
     ? `${meta.installedPower.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MW`
     : 'NA';
   card.setAttribute('aria-label', `Fotografia de ${meta.plant}`);
+  const nextPhotoUrl = meta.photoUrl && /^\/api\//.test(String(meta.photoUrl)) ? String(meta.photoUrl) : null;
+  if (nextPhotoUrl && nextPhotoUrl === loadedPhotoUrl && !image.hidden) {
+    image.alt = `Fotografia de ${meta.plant}`;
+    return;
+  }
+  loadedPhotoUrl = null;
   image.hidden = true;
   image.removeAttribute('src');
   placeholder.hidden = false;
-  if (!meta.photoUrl || !/^\/api\//.test(String(meta.photoUrl))) return;
+  if (!nextPhotoUrl) return;
   try {
-    const photo = await getJson(meta.photoUrl);
+    const photo = await getJson(nextPhotoUrl);
     if (typeof photo?.dataUrl !== 'string' || !/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(photo.dataUrl)) return;
+    loadedPhotoUrl = nextPhotoUrl;
     image.src = photo.dataUrl;
     image.alt = `Fotografia de ${meta.plant}`;
     image.hidden = false;
@@ -606,10 +613,6 @@ async function init() {
       await loadDashboard();
       renderCharts();
       showToast('Dados atualizados.', 'success');
-    });
-    startAutoRefresh(async () => {
-      await loadDashboard();
-      renderCharts();
     });
   } catch (error) {
     console.error(error);

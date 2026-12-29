@@ -364,49 +364,48 @@ export function renderSystemsChart(element, systems, total, totalHours = 0) {
       }
     },
     legend: {
-      orient: 'vertical',
-      left: '46%',
-      top: 'middle',
+      type: 'scroll',
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 8,
+      padding: [0, 8],
       itemWidth: 9,
       itemHeight: 9,
       itemGap: 10,
+      pageIconSize: 10,
+      pageTextStyle: { color: palette.muted, fontSize: 10 },
       textStyle: { color: palette.text, fontFamily: 'Inter, sans-serif', fontSize: 11 },
       formatter: (name) => {
         const item = displayedSystems.find((entry) => entry.name === name);
         const pct = total ? ((item.value / total) * 100).toFixed(1).replace('.', ',') : '0,0';
-        const shortName = name.length > 22 ? `${name.slice(0, 21)}…` : name;
-        return `${shortName}  ${item.value} (${pct}%)`;
+        const shortName = name.length > 18 ? `${name.slice(0, 17)}…` : name;
+        return `${shortName} ${item.value} (${pct}%)`;
       }
     },
-    graphic: [
-      {
-        type: 'text',
-        left: '21%',
-        top: '42%',
-        style: {
-          text: String(total),
-          fill: palette.tooltipText,
-          font: '700 22px "Barlow Condensed", Inter, sans-serif',
-          textAlign: 'center'
-        }
+    title: {
+      text: String(total),
+      subtext: total === 1 ? 'evento' : 'eventos',
+      left: 'center',
+      top: '31%',
+      itemGap: 2,
+      textStyle: {
+        color: palette.tooltipText,
+        fontFamily: '"Barlow Condensed", Inter, sans-serif',
+        fontWeight: 700,
+        fontSize: 22
       },
-      {
-        type: 'text',
-        left: '18%',
-        top: '56%',
-        style: {
-          text: total === 1 ? 'evento' : 'eventos',
-          fill: palette.muted,
-          font: '500 10.5px Inter, sans-serif',
-          textAlign: 'center'
-        }
+      subtextStyle: {
+        color: palette.muted,
+        fontFamily: 'Inter, sans-serif',
+        fontWeight: 500,
+        fontSize: 10.5
       }
-    ],
+    },
     series: [{
       name: 'Paradas',
       type: 'pie',
-      radius: ['42%', '64%'],
-      center: ['24%', '52%'],
+      radius: ['38%', '58%'],
+      center: ['50%', '40%'],
       startAngle: 90,
       avoidLabelOverlap: true,
       label: { show: false },
@@ -456,7 +455,7 @@ export function renderCausesChart(element, causes, total, totalHours = 0) {
         });
       }
     },
-    grid: { top: 24, right: 64, bottom: 14, left: 120 },
+    grid: { top: 18, right: 86, bottom: 14, left: 108 },
     xAxis: { type: 'value', max: Math.max(4, ...values), show: false },
     yAxis: {
       type: 'category',
@@ -468,7 +467,7 @@ export function renderCausesChart(element, causes, total, totalHours = 0) {
         color: palette.text,
         fontFamily: 'Inter, sans-serif',
         fontSize: 11,
-        width: 106,
+        width: 96,
         overflow: 'truncate',
         margin: 8
       }
@@ -481,7 +480,7 @@ export function renderCausesChart(element, causes, total, totalHours = 0) {
       label: {
         show: true,
         position: 'right',
-        distance: 8,
+        distance: 6,
         color: palette.text,
         fontFamily: 'Inter, sans-serif',
         fontWeight: 600,

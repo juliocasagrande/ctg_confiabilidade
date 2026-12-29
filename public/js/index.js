@@ -1354,6 +1354,11 @@ async function loadFidTime() {
 /** Compara as paradas por usina e mantém o consolidado CTG após o filtro. */
 function renderOutageChart(outageHistory, activeComplex = null) {
   const theme = getChartTheme();
+  const isLight = document.documentElement.dataset.theme === "light";
+  const refBadgeBg = isLight
+    ? "rgba(255, 192, 0, 0.28)"
+    : "rgba(255, 192, 0, 0.24)";
+  const refBadgeText = isLight ? "#7a5200" : "#ffd866";
   const isCtg = (item) => ["CTG", "CTG BRASIL"].includes(item.uhe.toUpperCase());
   const ctg = outageHistory.filter(isCtg);
   const plantRows = outageHistory.filter(
@@ -1412,6 +1417,7 @@ function renderOutageChart(outageHistory, activeComplex = null) {
 
       data: [
         "FO ano anterior",
+        "FO ano ant. (YTD)",
         "Meta 120%",
         "Meta 100%",
         "Meta 80%",
@@ -1427,9 +1433,9 @@ function renderOutageChart(outageHistory, activeComplex = null) {
         if (!d) return "";
         return renderExecTooltipCard(theme, {
           title: d.uhe,
-          subtitle: d.referenciaAnterior ? `Ref. anterior: ${d.referenciaAnterior}` : "",
           rows: [
             { label: "FO ano anterior", value: d.foAnterior, color: "#7f9bb3" },
+            { label: "FO ano ant. (YTD)", value: d.referenciaAnterior, color: "#e6b800" },
             { label: "Meta 120%", value: d.meta120, color: theme.green },
             { label: "Meta 100%", value: d.meta100, color: theme.blue },
             { label: "Meta 80%", value: d.meta80, color: theme.attention },
@@ -1603,6 +1609,22 @@ function renderOutageChart(outageHistory, activeComplex = null) {
             return grupo[params.dataIndex].meta80;
           },
         },
+      },
+
+      {
+        name: "FO ano ant. (YTD)",
+        type: "bar",
+        stack: stackMetas,
+        xAxisIndex: indiceGrid,
+        yAxisIndex: indiceGrid,
+        data: grupo.map(() => 0),
+        barWidth: "40%",
+        silent: true,
+
+        itemStyle: {
+          color: refBadgeBg,
+          borderWidth: 0,
+        },
 
         markPoint: {
           silent: true,
@@ -1611,19 +1633,18 @@ function renderOutageChart(outageHistory, activeComplex = null) {
             show: false,
           },
 
-          symbol: "rect",
+          symbol: "roundRect",
           symbolSize: [30, 24],
           symbolOffset: [0, -22],
 
           itemStyle: {
-            color: "#ffc000",
-            borderColor: "#111",
-            borderWidth: 2,
+            color: refBadgeBg,
+            borderWidth: 0,
           },
 
           label: {
             show: true,
-            color: "#000",
+            color: refBadgeText,
             fontFamily: "Inter, sans-serif",
             fontSize: 12,
             fontWeight: 600,
