@@ -1104,9 +1104,101 @@ function maxIsoDate(...dates) {
  * - Datas sugeridas (MPP0/MPP1/MPP2) são calculadas a partir do marco zero (MPP2/MOD),
  *   aplicando o fator de utilização para MPP1 e MPP2/MOD e calendário fixo para MPP0.
  */
+/**
+ * Consolida o catálogo unificado de usinas (UHEs ONS + PCHs do horímetro)
+ * para seleção independente por usina, por polo e por UG na página Horímetro UGs.
+ */
+export function buildHorimetroPlantsCatalog(dados = null, mppConfig = null) {
+  const units = Array.isArray(mppConfig?.units) ? mppConfig.units : [];
+  const mppPlants = Array.isArray(mppConfig?.plants) ? mppConfig.plants : [];
+
+  const unitsByCeg = new Map();
+  const unitsByPlantId = new Map();
+  for (const u of units) {
+    const unitInfo = {
+      unitId: Number(u.unitId),
+      unitName: String(u.unitName || '').trim(),
+      numeroUg: u.numeroUg != null ? Number(u.numeroUg) : null
+    };
+    if (u.codCeg) {
+      if (!unitsByCeg.has(u.codCeg)) unitsByCeg.set(u.codCeg, []);
+      unitsByCeg.get(u.codCeg).push(unitInfo);
+    }
+    const pid = Number(u.plantId);
+    if (Number.isFinite(pid)) {
+      if (!unitsByPlantId.has(pid)) unitsByPlantId.set(pid, []);
+      unitsByPlantId.get(pid).push(unitInfo);
+    }
+  }
+
+  const sortUnits = (list) => [...list].sort((a, b) => {
+    if (a.numeroUg != null && b.numeroUg != null && a.numeroUg !== b.numeroUg) {
+      return a.numeroUg - b.numeroUg;
+    }
+    return a.unitName.localeCompare(b.unitName, 'pt-BR', { numeric: true });
+  });
+
+  const mppPlantByCeg = new Map();
+  for (const p of mppPlants) {
+    if (p.codCeg) mppPlantByCeg.set(p.codCeg, p);
+  }
+
+  const catalog = [];
+  const seenCegs = new Set();
+  const seenPlantIds = new Set();
+
+  for (const u of (dados?.usinas || [])) {
+    if (!u?.cod_ceg || seenCegs.has(u.cod_ceg)) continue;
+    seenCegs.add(u.cod_ceg);
+    const mppPlant = mppPlantByCeg.get(u.cod_ceg);
+    const plantId = Number.isFinite(Number(u.plantId))
+      ? Number(u.plantId)
+      : (Number.isFinite(Number(mppPlant?.plantId)) ? Number(mppPlant.plantId) : null);
+    if (plantId != null) seenPlantIds.add(plantId);
+    const plantUnits = unitsByCeg.get(u.cod_ceg)
+      || (plantId != null ? unitsByPlantId.get(plantId) : null)
+      || [];
+    catalog.push({
+      key: u.cod_ceg,
+      cod_ceg: u.cod_ceg,
+      plantId,
+      usina: u.usina,
+      sigla: u.sigla || '',
+      polo: normalizePoloName(u.polo || mppPlant?.complexName || ''),
+      isPch: false,
+      units: sortUnits(plantUnits)
+    });
+  }
+
+  for (const p of mppPlants) {
+    const pid = Number(p.plantId);
+    if (!Number.isFinite(pid) || seenPlantIds.has(pid)) continue;
+    if (p.codCeg && seenCegs.has(p.codCeg)) continue;
+    const isPch = String(p.plantPrefix || '').toUpperCase() === 'PCH' || !p.codCeg;
+    if (!isPch) continue;
+    const plantUnits = unitsByPlantId.get(pid) || [];
+    if (!plantUnits.length) continue;
+    seenPlantIds.add(pid);
+    catalog.push({
+      key: `pch:${pid}`,
+      cod_ceg: null,
+      plantId: pid,
+      usina: p.plantName,
+      sigla: p.plantAcronym || '',
+      polo: normalizePoloName(p.complexName || ''),
+      isPch: true,
+      units: sortUnits(plantUnits)
+    });
+  }
+
+  return catalog;
+}
+
 export function buildHorimetroRows({
   mppConfig = null,
   selectedCegs = [],
+  selectedPchPlantIds = null,
+  selectedUnitIds = null,
   selectedPolos = [],
   includePchs = true,
   referenceDate = null
@@ -1116,18 +1208,35 @@ export function buildHorimetroRows({
   }
 
   const cegSet = new Set(selectedCegs.filter(Boolean));
+  const hasExplicitPchSelection = selectedPchPlantIds !== null && selectedPchPlantIds !== undefined;
+  const pchPlantIdSet = hasExplicitPchSelection
+    ? new Set([...selectedPchPlantIds].map((id) => Number(id)).filter((id) => Number.isFinite(id)))
+    : null;
+  const hasExplicitUnitSelection = selectedUnitIds !== null && selectedUnitIds !== undefined;
+  const unitIdSet = hasExplicitUnitSelection
+    ? new Set([...selectedUnitIds].map((id) => Number(id)).filter((id) => Number.isFinite(id)))
+    : null;
   const poloSet = new Set(selectedPolos.map(normalizePoloName).filter(Boolean));
   const plantsById = new Map((mppConfig.plants || []).map((p) => [Number(p.plantId), p]));
   const refDateIso = referenceDate || new Date().toISOString().slice(0, 10);
 
   const filteredUnits = mppConfig.units.filter((u) => {
     const isPch = String(u.plantPrefix || '').toUpperCase() === 'PCH' || !u.codCeg;
+    let plantMatches = false;
     if (isPch) {
-      if (!includePchs) return false;
-      const uPolo = normalizePoloName(u.complexName);
-      return poloSet.has(uPolo);
+      if (hasExplicitPchSelection) {
+        plantMatches = pchPlantIdSet.has(Number(u.plantId));
+      } else {
+        if (!includePchs) return false;
+        const uPolo = normalizePoloName(u.complexName);
+        plantMatches = poloSet.has(uPolo);
+      }
+    } else {
+      plantMatches = cegSet.has(u.codCeg);
     }
-    return cegSet.has(u.codCeg);
+    if (!plantMatches) return false;
+    if (hasExplicitUnitSelection && !unitIdSet.has(Number(u.unitId))) return false;
+    return true;
   });
 
   const piStats = { total: 0, piConfigured: 0, piSynced: 0, autoHorimetro: 0, manual: 0 };

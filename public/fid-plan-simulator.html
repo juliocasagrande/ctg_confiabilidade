@@ -19,13 +19,13 @@
     <link rel="stylesheet" href="/css/index.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261211-3" />
-    <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261217-1" />
+    <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261229-1" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
     <script src="/js/pwa.js" defer></script>
     <script type="module" src="/js/sidebar.mjs?v=20261221-hide-unlinked"></script>
-    <script type="module" src="/js/fid-plan-simulator.js?v=20261217-2"></script>
+    <script type="module" src="/js/fid-plan-simulator.js?v=20261229-1"></script>
   </head>
   <body class="planning-body">
     <div class="app-shell">
@@ -43,7 +43,7 @@
             <span>MANUTENÇÃO</span>
             <div class="sim-heading-row">
               <h1>Horímetro UGs</h1>
-              <span class="ps-count-pill" id="ps-selected-pill">0 UHEs · —</span>
+              <span class="ps-count-pill" id="ps-selected-pill">0 usinas · —</span>
             </div>
             <p>Horas de operação e próximas manutenções das unidades geradoras, com indicadores do Plano Oficial.</p>
           </div>
@@ -78,19 +78,19 @@
                   <button type="button" class="ps-polo-btn" data-polo="Polo Capivara">Capivara</button>
                 </div>
                 <span class="ps-toolbar-divider" aria-hidden="true"></span>
-                <select id="ps-add-plant-select" class="ps-add-select" aria-label="Adicionar UHE à seleção" title="Adicionar uma UHE específica à seleção">
-                  <option value="">+ Adicionar UHE...</option>
+                <select id="ps-add-plant-select" class="ps-add-select" aria-label="Adicionar usina à seleção" title="Adicionar uma UHE ou PCH específica à seleção">
+                  <option value="">+ Adicionar usina...</option>
                 </select>
               </div>
               <div class="ps-quick-actions">
-                <button type="button" class="sim-btn-mini" id="btn-ps-select-all" title="Carregar todas as UHEs visíveis">Todas</button>
+                <button type="button" class="sim-btn-mini" id="btn-ps-select-all" title="Carregar todas as usinas visíveis">Todas</button>
                 <button type="button" class="sim-btn-mini" id="btn-ps-clear-plants" title="Limpar seleção atual">Limpar</button>
               </div>
             </div>
 
             <div class="ps-plants-strip">
               <div class="ps-plants-chips" id="ps-plant-cards">
-                <span class="ps-empty-inline">Selecione um polo acima ou adicione uma UHE para iniciar.</span>
+                <span class="ps-empty-inline">Selecione um polo acima ou adicione uma usina para iniciar.</span>
               </div>
             </div>
 
@@ -120,8 +120,8 @@
           <section class="planning-panel ps-empty-panel" id="ps-empty-state" hidden>
             <div class="ps-empty-body">
               <i data-local-icon="clipboard-list" class="ps-empty-icon"></i>
-              <h2>Nenhuma UHE selecionada</h2>
-              <p>Carregue um polo acima (Jupiá, Ilha Solteira, Chavantes ou Capivara) ou adicione uma ou mais UHEs para visualizar Horímetros, HDP, HDF, Projeção de ID/FID e Tempo para FID = 1.</p>
+              <h2>Nenhuma usina selecionada</h2>
+              <p>Carregue um polo acima (Jupiá, Ilha Solteira, Chavantes ou Capivara) ou adicione uma ou mais usinas para visualizar Horímetros, HDP, HDF, Projeção de ID/FID e Tempo para FID = 1.</p>
             </div>
           </section>
 
@@ -159,11 +159,7 @@
                 </div>
                 <div class="sim-panel-actions ps-horimetro-actions">
                   <span class="ps-pi-badge" id="ps-pi-status-badge" title="Preparação dos fatores de utilização para integração futura com o PI System">Fator PI: preparado</span>
-                  <label class="ps-inline-check" id="ps-pch-toggle-wrap">
-                    <input type="checkbox" id="ps-include-pchs" checked />
-                    <span>Incluir PCHs do polo</span>
-                  </label>
-                  <input type="search" id="ps-horimetro-search" class="ps-search-compact" placeholder="Filtrar UHE, UG ou tag PI..." autocomplete="off" />
+                  <input type="search" id="ps-horimetro-search" class="ps-search-compact" placeholder="Filtrar UHE, PCH, UG ou tag PI..." autocomplete="off" />
                   <button type="button" class="sim-btn-mini ps-btn-png" id="btn-ps-horimetro-png" title="Baixar tabela de horímetro como imagem PNG">
                     <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 12.5v1h11v-1"/></svg>
                     <span>Baixar PNG</span>

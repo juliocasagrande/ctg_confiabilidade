@@ -904,3 +904,72 @@ test('buildMonthlyFlowEventsIndex e renderFlowImpactTooltip ordenam apenas pelas
   assert.ok(html.indexOf('Simulado sem expurgo') < html.indexOf('Modernização parcial GIM'));
   assert.ok(html.indexOf('Modernização parcial GIM') < html.indexOf('Simulado parcial GIM'));
 });
+
+test('buildHorimetroPlantsCatalog e buildHorimetroRows isolam PCHs como usinas independentes e filtram por UG selecionada', async () => {
+  const { buildHorimetroPlantsCatalog, buildHorimetroRows } = await planModelPromise;
+
+  const dados = {
+    usinas: [
+      { cod_ceg: 'UHE.JUR.001', plantId: 18, usina: 'Jurumirim', sigla: 'JUR', polo: 'Polo Chavantes' }
+    ]
+  };
+  const mppConfig = {
+    plants: [
+      { plantId: 18, plantPrefix: 'UHE', plantName: 'Jurumirim', plantAcronym: 'JUR', complexName: 'Chavantes', codCeg: 'UHE.JUR.001' },
+      { plantId: 14, plantPrefix: 'PCH', plantName: 'Palmeiras', plantAcronym: 'PAL', complexName: 'Chavantes', codCeg: null },
+      { plantId: 15, plantPrefix: 'PCH', plantName: 'Retiro', plantAcronym: 'RET', complexName: 'Chavantes', codCeg: null }
+    ],
+    units: [
+      { plantId: 18, plantPrefix: 'UHE', complexName: 'Chavantes', plantName: 'Jurumirim', codCeg: 'UHE.JUR.001', unitId: 1802, unitName: 'UG-02', numeroUg: 2 },
+      { plantId: 18, plantPrefix: 'UHE', complexName: 'Chavantes', plantName: 'Jurumirim', codCeg: 'UHE.JUR.001', unitId: 1801, unitName: 'UG-01', numeroUg: 1 },
+      { plantId: 14, plantPrefix: 'PCH', complexName: 'Chavantes', plantName: 'Palmeiras', codCeg: null, unitId: 1401, unitName: 'UG-01', numeroUg: 1 },
+      { plantId: 15, plantPrefix: 'PCH', complexName: 'Chavantes', plantName: 'Retiro', codCeg: null, unitId: 1501, unitName: 'UG-01', numeroUg: 1 }
+    ]
+  };
+
+  const catalog = buildHorimetroPlantsCatalog(dados, mppConfig);
+  assert.deepEqual(
+    catalog.map((p) => ({ key: p.key, usina: p.usina, isPch: p.isPch, polo: p.polo })),
+    [
+      { key: 'UHE.JUR.001', usina: 'Jurumirim', isPch: false, polo: 'Polo Chavantes' },
+      { key: 'pch:14', usina: 'Palmeiras', isPch: true, polo: 'Polo Chavantes' },
+      { key: 'pch:15', usina: 'Retiro', isPch: true, polo: 'Polo Chavantes' }
+    ]
+  );
+  assert.deepEqual(catalog[0].units.map((u) => u.unitName), ['UG-01', 'UG-02']);
+
+  // Selecionando apenas Jurumirim (sem PCHs selecionadas): Palmeiras e Retiro não devem vir juntas
+  const onlyJur = buildHorimetroRows({
+    mppConfig,
+    selectedCegs: ['UHE.JUR.001'],
+    selectedPchPlantIds: [],
+    referenceDate: '2026-10-01'
+  });
+  assert.deepEqual(onlyJur.rows.map((r) => `${r.plantName}:${r.unitName}`), ['Jurumirim:UG-02', 'Jurumirim:UG-01']);
+
+  // Selecionando apenas PCH Palmeiras
+  const onlyPalmeiras = buildHorimetroRows({
+    mppConfig,
+    selectedCegs: [],
+    selectedPchPlantIds: [14],
+    referenceDate: '2026-10-01'
+  });
+  assert.deepEqual(onlyPalmeiras.rows.map((r) => `${r.plantName}:${r.unitName}`), ['Palmeiras:UG-01']);
+
+  // Filtrando apenas UG-02 de Jurumirim + UG-01 de Retiro
+  const filteredUgs = buildHorimetroRows({
+    mppConfig,
+    selectedCegs: ['UHE.JUR.001'],
+    selectedPchPlantIds: [15],
+    selectedUnitIds: [1802, 1501],
+    referenceDate: '2026-10-01'
+  });
+  assert.deepEqual(filteredUgs.rows.map((r) => `${r.plantName}:${r.unitName}`), ['Jurumirim:UG-02', 'Retiro:UG-01']);
+
+  // Verifica que o checkbox antigo "Incluir PCHs do polo" foi removido e o seletor de UGs está presente
+  const html = fs.readFileSync(path.resolve(__dirname, '../public/fid-plan-simulator.html'), 'utf8');
+  assert.equal(html.includes('ps-include-pchs'), false);
+  const js = fs.readFileSync(path.resolve(__dirname, '../public/js/fid-plan-simulator.js'), 'utf8');
+  assert.equal(js.includes('data-ug-toggle'), true);
+  assert.equal(js.includes('buildHorimetroPlantsCatalog'), true);
+});

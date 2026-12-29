@@ -10,23 +10,24 @@ import {
   MONTH_LABELS,
   normalizePoloName,
   shortPoloLabel,
-  getPolosCatalog,
-  getPlantsByPolo,
   evaluatePlanPlant,
+  buildHorimetroPlantsCatalog,
   buildHorimetroRows
-} from './fid-plan-model.mjs?v=20261217-2';
+} from './fid-plan-model.mjs?v=20261229-1';
 
 const projectionEndYear = 2036;
 
 const state = {
   dados: null,
   mppConfig: null,
-  selectedCegs: [],
+  plantsCatalog: [],
+  selectedPlantKeys: [],
+  selectedUgsByPlant: new Map(),
+  openUgMenuPlantKey: null,
   selectedYear: null,
   hdfMode: 'teifa_reserve',
   idRefModeOfficial: 'mme2022',
   aplicarExpurgosOfficial: true,
-  includePchs: true,
   horimetroSearch: '',
   evaluations: []
 };
@@ -55,8 +56,96 @@ function showBanner(text, variant = 'warning') {
   el.classList.add(`is-${variant}`);
 }
 
-function getColorForCeg(codCeg, idx = 0) {
-  return getPlantColor(state.dados?.usinas || [], codCeg, idx);
+function getPlantByKey(plantKey) {
+  return state.plantsCatalog.find((p) => p.key === plantKey) || null;
+}
+
+function getSelectedPlants() {
+  return state.selectedPlantKeys.map(getPlantByKey).filter(Boolean);
+}
+
+function getCatalogByPolo(poloName) {
+  const target = normalizePoloName(poloName);
+  if (!target) return [];
+  return state.plantsCatalog.filter((p) => p.polo === target);
+}
+
+function getUnifiedPolosCatalog() {
+  const grouped = new Map();
+  for (const polo of PLAN_POLOS) {
+    grouped.set(polo, []);
+  }
+  for (const p of state.plantsCatalog) {
+    if (!p.polo) continue;
+    if (!grouped.has(p.polo)) grouped.set(p.polo, []);
+    grouped.get(p.polo).push(p);
+  }
+  return [...grouped.entries()]
+    .filter(([, list]) => list.length > 0)
+    .map(([polo, list]) => ({
+      polo,
+      label: shortPoloLabel(polo),
+      usinas: list,
+      keys: list.map((p) => p.key)
+    }));
+}
+
+function getColorForPlant(plantKey, idx = 0) {
+  const pseudoList = state.plantsCatalog.map((p) => ({ cod_ceg: p.key }));
+  return getPlantColor(pseudoList, plantKey, idx);
+}
+
+function getSelectedUnitIdsForPlant(plant) {
+  if (!plant?.units?.length) return [];
+  const validIds = plant.units.map((u) => u.unitId);
+  if (!state.selectedUgsByPlant.has(plant.key)) {
+    return validIds;
+  }
+  const chosen = state.selectedUgsByPlant.get(plant.key);
+  return validIds.filter((id) => chosen.has(id));
+}
+
+function getAllSelectedUnitIds() {
+  const result = new Set();
+  for (const plant of getSelectedPlants()) {
+    for (const id of getSelectedUnitIdsForPlant(plant)) {
+      result.add(id);
+    }
+  }
+  return result;
+}
+
+function formatUgTriggerInfo(plant, selectedIds) {
+  const total = plant.units.length;
+  const count = selectedIds.length;
+  if (count === 0) {
+    return {
+      label: `0/${total} ${total === 1 ? 'UG' : 'UGs'}`,
+      stateClass: 'is-empty',
+      title: `Nenhuma UG selecionada em ${plant.usina}`
+    };
+  }
+  if (count === 1) {
+    const unit = plant.units.find((u) => u.unitId === selectedIds[0]);
+    const label = unit?.unitName || '1 UG';
+    return {
+      label,
+      stateClass: total > 1 ? 'is-filtered' : '',
+      title: total > 1 ? `Exibindo apenas ${label} de ${total} UGs` : `${label} selecionada`
+    };
+  }
+  if (count === total) {
+    return {
+      label: 'Todas',
+      stateClass: '',
+      title: `Todas as ${total} UGs selecionadas`
+    };
+  }
+  return {
+    label: `${count}/${total} UGs`,
+    stateClass: 'is-filtered',
+    title: `${count} de ${total} UGs selecionadas`
+  };
 }
 
 function defaultYearFromDados(dados) {
@@ -75,49 +164,123 @@ function getAvailableYears() {
   return years;
 }
 
-function getSelectedPolos() {
-  const set = new Set();
-  for (const ceg of state.selectedCegs) {
-    const u = (state.dados?.usinas || []).find((x) => x.cod_ceg === ceg);
-    if (u?.polo) set.add(normalizePoloName(u.polo));
-  }
-  return [...set];
-}
-
 function togglePoloSelection(poloName) {
-  const poloPlants = getPlantsByPolo(state.dados, poloName);
+  const poloPlants = getCatalogByPolo(poloName);
   if (!poloPlants.length) return;
-  const poloCegs = poloPlants.map((u) => u.cod_ceg);
-  const allPresent = poloCegs.every((c) => state.selectedCegs.includes(c));
+  const poloKeys = poloPlants.map((p) => p.key);
+  const allPresent = poloKeys.every((k) => state.selectedPlantKeys.includes(k));
   if (allPresent) {
-    state.selectedCegs = state.selectedCegs.filter((c) => !poloCegs.includes(c));
+    state.selectedPlantKeys = state.selectedPlantKeys.filter((k) => !poloKeys.includes(k));
+    for (const k of poloKeys) {
+      state.selectedUgsByPlant.delete(k);
+      if (state.openUgMenuPlantKey === k) state.openUgMenuPlantKey = null;
+    }
   } else {
-    for (const c of poloCegs) {
-      if (!state.selectedCegs.includes(c)) state.selectedCegs.push(c);
+    for (const k of poloKeys) {
+      if (!state.selectedPlantKeys.includes(k)) state.selectedPlantKeys.push(k);
     }
   }
   syncUrlAndRecompute();
 }
 
-function addPlant(codCeg) {
-  if (!codCeg || state.selectedCegs.includes(codCeg)) return;
-  state.selectedCegs.push(codCeg);
+function addPlant(plantKey) {
+  if (!plantKey || state.selectedPlantKeys.includes(plantKey)) return;
+  state.selectedPlantKeys.push(plantKey);
   syncUrlAndRecompute();
 }
 
-function removePlant(codCeg) {
-  state.selectedCegs = state.selectedCegs.filter((c) => c !== codCeg);
+function removePlant(plantKey) {
+  state.selectedPlantKeys = state.selectedPlantKeys.filter((k) => k !== plantKey);
+  state.selectedUgsByPlant.delete(plantKey);
+  if (state.openUgMenuPlantKey === plantKey) state.openUgMenuPlantKey = null;
   syncUrlAndRecompute();
 }
 
 function selectAllPlants() {
-  state.selectedCegs = (state.dados?.usinas || []).map((u) => u.cod_ceg);
+  state.selectedPlantKeys = state.plantsCatalog.map((p) => p.key);
   syncUrlAndRecompute();
 }
 
 function clearAllPlants() {
-  state.selectedCegs = [];
+  state.selectedPlantKeys = [];
+  state.selectedUgsByPlant.clear();
+  state.openUgMenuPlantKey = null;
   syncUrlAndRecompute();
+}
+
+function closeUgMenu() {
+  if (!state.openUgMenuPlantKey) return;
+  state.openUgMenuPlantKey = null;
+  renderPlantCards();
+}
+
+function toggleUgMenu(plantKey) {
+  state.openUgMenuPlantKey = state.openUgMenuPlantKey === plantKey ? null : plantKey;
+  renderPlantCards();
+  if (state.openUgMenuPlantKey) {
+    adjustOpenPopoverPosition();
+  }
+}
+
+function adjustOpenPopoverPosition() {
+  const popover = document.querySelector('#ps-plant-cards .ps-ug-popover');
+  if (!popover) return;
+  popover.classList.remove('is-align-right');
+  const rect = popover.getBoundingClientRect();
+  if (rect.right > window.innerWidth - 12) {
+    popover.classList.add('is-align-right');
+  }
+}
+
+function updatePlantUgTriggerDom(plant) {
+  const card = [...document.querySelectorAll('#ps-plant-cards .ps-plant-card')]
+    .find((el) => el.dataset.plantKey === plant.key);
+  if (!card) return;
+  const trigger = card.querySelector('.ps-ug-trigger');
+  if (!trigger) return;
+  const selectedIds = getSelectedUnitIdsForPlant(plant);
+  const info = formatUgTriggerInfo(plant, selectedIds);
+  const labelEl = trigger.querySelector('.ps-ug-trigger-label');
+  if (labelEl) labelEl.textContent = info.label;
+  trigger.title = info.title;
+  trigger.classList.toggle('is-filtered', info.stateClass === 'is-filtered');
+  trigger.classList.toggle('is-empty', info.stateClass === 'is-empty');
+}
+
+function togglePlantUg(plantKey, unitId, checked) {
+  const plant = getPlantByKey(plantKey);
+  if (!plant?.units?.length) return;
+  const numId = Number(unitId);
+  const currentSet = new Set(getSelectedUnitIdsForPlant(plant));
+  if (checked) currentSet.add(numId);
+  else currentSet.delete(numId);
+
+  if (currentSet.size === plant.units.length) {
+    state.selectedUgsByPlant.delete(plantKey);
+  } else {
+    state.selectedUgsByPlant.set(plantKey, currentSet);
+  }
+  updatePlantUgTriggerDom(plant);
+  renderHorimetroTable();
+}
+
+function setAllPlantUgs(plantKey, selectAll) {
+  const plant = getPlantByKey(plantKey);
+  if (!plant?.units?.length) return;
+  if (selectAll) {
+    state.selectedUgsByPlant.delete(plantKey);
+  } else {
+    state.selectedUgsByPlant.set(plantKey, new Set());
+  }
+  const card = [...document.querySelectorAll('#ps-plant-cards .ps-plant-card')]
+    .find((el) => el.dataset.plantKey === plantKey);
+  if (card) {
+    card.querySelectorAll('input[data-ug-unit-id]').forEach((cb) => {
+      cb.checked = selectAll;
+    });
+  }
+  updatePlantUgTriggerDom(plant);
+  renderHorimetroTable();
 }
 
 function syncUrl() {
@@ -138,10 +301,11 @@ function syncUrlAndRecompute() {
 function evaluateAll() {
   const results = [];
   const warnings = [];
-  for (const ceg of state.selectedCegs) {
+  for (const plant of getSelectedPlants()) {
+    if (plant.isPch || !plant.cod_ceg) continue;
     try {
       const ev = evaluatePlanPlant(state.dados, {
-        codCeg: ceg,
+        codCeg: plant.cod_ceg,
         year: state.selectedYear,
         chartEndYear: projectionEndYear,
         hdfMode: state.hdfMode,
@@ -150,7 +314,7 @@ function evaluateAll() {
       });
       results.push(ev);
     } catch (err) {
-      warnings.push(err?.message || `Falha ao calcular projeção para ${ceg}.`);
+      warnings.push(err?.message || `Falha ao calcular projeção para ${plant.usina}.`);
     }
   }
   state.evaluations = results;
@@ -163,6 +327,78 @@ function evaluateAll() {
   }
 }
 
+function renderPlantCards() {
+  const cardsEl = document.querySelector('#ps-plant-cards');
+  if (!cardsEl) return;
+  if (!state.selectedPlantKeys.length) {
+    cardsEl.innerHTML = '<span class="ps-empty-inline">Selecione um polo acima ou adicione uma usina para iniciar.</span>';
+    return;
+  }
+
+  cardsEl.innerHTML = state.selectedPlantKeys.map((plantKey, idx) => {
+    const plant = getPlantByKey(plantKey);
+    if (!plant) return '';
+    const color = getColorForPlant(plantKey, idx);
+    const hasUnits = plant.units.length > 0;
+    const isOpen = hasUnits && state.openUgMenuPlantKey === plantKey;
+    const selectedIds = hasUnits ? getSelectedUnitIdsForPlant(plant) : [];
+    const selectedSet = new Set(selectedIds);
+    const triggerInfo = hasUnits ? formatUgTriggerInfo(plant, selectedIds) : null;
+
+    const ugSelectorHtml = hasUnits
+      ? `
+        <div class="ps-ug-selector">
+          <button
+            type="button"
+            class="ps-ug-trigger ${triggerInfo.stateClass}"
+            data-ug-toggle="${escapeHtml(plantKey)}"
+            aria-haspopup="true"
+            aria-expanded="${isOpen ? 'true' : 'false'}"
+            title="${escapeHtml(triggerInfo.title)}"
+          >
+            <span class="ps-ug-trigger-label">${escapeHtml(triggerInfo.label)}</span>
+            <svg class="ps-ug-caret" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
+          </button>
+          ${isOpen ? `
+            <div class="ps-ug-popover" role="dialog" aria-label="Selecionar UGs de ${escapeHtml(plant.usina)}">
+              <div class="ps-ug-popover-head">
+                <span class="ps-ug-popover-title">UGs (${plant.units.length})</span>
+                <div class="ps-ug-popover-actions">
+                  <button type="button" class="ps-ug-action-btn" data-ug-all="${escapeHtml(plantKey)}">Todas</button>
+                  <button type="button" class="ps-ug-action-btn" data-ug-none="${escapeHtml(plantKey)}">Nenhuma</button>
+                </div>
+              </div>
+              <div class="ps-ug-popover-list ${plant.units.length > 6 ? 'is-multi-col' : ''}">
+                ${plant.units.map((u) => `
+                  <label class="ps-ug-option">
+                    <input
+                      type="checkbox"
+                      data-ug-plant="${escapeHtml(plantKey)}"
+                      data-ug-unit-id="${u.unitId}"
+                      ${selectedSet.has(u.unitId) ? 'checked' : ''}
+                    />
+                    <span>${escapeHtml(u.unitName)}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `
+      : '';
+
+    return `
+      <div class="ps-plant-card ${isOpen ? 'is-ug-open' : ''}" data-plant-key="${escapeHtml(plantKey)}" title="${escapeHtml(plant.usina)}${plant.isPch ? ' (PCH)' : ''} — ${escapeHtml(plant.polo)}">
+        <span class="ps-plant-dot" style="--plant-color:${escapeHtml(color)}"></span>
+        <span class="ps-plant-name">${escapeHtml(plant.usina)}</span>
+        ${plant.isPch ? '<span class="ps-plant-pch-tag">PCH</span>' : ''}
+        ${ugSelectorHtml}
+        <button type="button" class="ps-plant-remove" data-remove-key="${escapeHtml(plantKey)}" title="Remover ${escapeHtml(plant.usina)}" aria-label="Remover ${escapeHtml(plant.usina)}">×</button>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderControls() {
   const yearSel = document.querySelector('#ps-year-select');
   const years = getAvailableYears();
@@ -170,57 +406,42 @@ function renderControls() {
   yearSel.value = String(state.selectedYear);
 
   const countPill = document.querySelector('#ps-selected-pill');
-  const n = state.selectedCegs.length;
-  countPill.textContent = `${n} ${n === 1 ? 'UHE' : 'UHEs'} · ${state.selectedYear}`;
+  const n = state.selectedPlantKeys.length;
+  countPill.textContent = `${n} ${n === 1 ? 'usina' : 'usinas'} · ${state.selectedYear}`;
 
   // Polo buttons
-  const poloCatalog = getPolosCatalog(state.dados);
+  const poloCatalog = getUnifiedPolosCatalog();
   const poloMap = new Map(poloCatalog.map((p) => [p.polo, p]));
   document.querySelectorAll('#ps-polo-buttons .ps-polo-btn').forEach((btn) => {
     const pName = normalizePoloName(btn.dataset.polo);
     const info = poloMap.get(pName);
-    const cegs = info?.cegs || [];
-    btn.hidden = cegs.length === 0;
-    const selectedCount = cegs.filter((c) => state.selectedCegs.includes(c)).length;
-    btn.classList.toggle('is-active', cegs.length > 0 && selectedCount === cegs.length);
-    btn.classList.toggle('is-partial', selectedCount > 0 && selectedCount < cegs.length);
-    btn.title = cegs.length
-      ? `${pName}: ${(info?.usinas || []).map((u) => u.usina).join(', ')}`
+    const keys = info?.keys || [];
+    btn.hidden = keys.length === 0;
+    const selectedCount = keys.filter((k) => state.selectedPlantKeys.includes(k)).length;
+    btn.classList.toggle('is-active', keys.length > 0 && selectedCount === keys.length);
+    btn.classList.toggle('is-partial', selectedCount > 0 && selectedCount < keys.length);
+    btn.title = keys.length
+      ? `${pName}: ${(info?.usinas || []).map((u) => (u.isPch ? `${u.usina} (PCH)` : u.usina)).join(', ')}`
       : pName;
   });
 
   // Add plant select
   const addSel = document.querySelector('#ps-add-plant-select');
-  const remaining = (state.dados?.usinas || []).filter((u) => !state.selectedCegs.includes(u.cod_ceg));
+  const remaining = state.plantsCatalog.filter((p) => !state.selectedPlantKeys.includes(p.key));
   addSel.replaceChildren(
-    new Option(remaining.length ? '+ Adicionar UHE...' : 'Todas adicionadas', ''),
-    ...remaining.map((u) => new Option(`${u.usina} (${shortPoloLabel(u.polo)})`, u.cod_ceg))
+    new Option(remaining.length ? '+ Adicionar usina...' : 'Todas adicionadas', ''),
+    ...remaining.map((p) => new Option(
+      `${p.usina}${p.isPch ? ' · PCH' : ''} (${shortPoloLabel(p.polo)})`,
+      p.key
+    ))
   );
   addSel.disabled = remaining.length === 0;
 
-  // Selected plant cards
-  const cardsEl = document.querySelector('#ps-plant-cards');
-  if (!state.selectedCegs.length) {
-    cardsEl.innerHTML = '<span class="ps-empty-inline">Selecione um polo acima ou adicione uma UHE para iniciar.</span>';
-  } else {
-    cardsEl.innerHTML = state.selectedCegs.map((ceg, idx) => {
-      const u = (state.dados?.usinas || []).find((x) => x.cod_ceg === ceg);
-      if (!u) return '';
-      const color = getColorForCeg(ceg, idx);
-      return `
-        <div class="ps-plant-card" title="${escapeHtml(u.usina)} — ${escapeHtml(normalizePoloName(u.polo))}">
-          <span class="ps-plant-dot" style="--plant-color:${escapeHtml(color)}"></span>
-          <span class="ps-plant-name">${escapeHtml(u.usina)}</span>
-          <button type="button" class="ps-plant-remove" data-remove-ceg="${escapeHtml(ceg)}" title="Remover ${escapeHtml(u.usina)}" aria-label="Remover ${escapeHtml(u.usina)}">×</button>
-        </div>
-      `;
-    }).join('');
-  }
+  renderPlantCards();
 
   document.querySelector('#ps-hdf-mode').value = state.hdfMode;
   document.querySelector('#ps-idref-mode').value = state.idRefModeOfficial;
   document.querySelector('#ps-official-expurgos').checked = state.aplicarExpurgosOfficial;
-  document.querySelector('#ps-include-pchs').checked = state.includePchs;
 }
 
 function renderKpis() {
@@ -419,10 +640,6 @@ function renderHorimetroTable() {
   const tbody = document.querySelector('#ps-horimetro-tbody');
   const tableWrap = document.querySelector('.ps-horimetro-wrap') || tbody;
   const piBadge = document.querySelector('#ps-pi-status-badge');
-  const selectedPolos = getSelectedPolos();
-  const pchToggleWrap = document.querySelector('#ps-pch-toggle-wrap');
-  const hasChavantes = selectedPolos.includes('Polo Chavantes');
-  if (pchToggleWrap) pchToggleWrap.hidden = !hasChavantes;
 
   if (!state.mppConfig) {
     piBadge.textContent = 'Horímetro SQL indisponível';
@@ -430,11 +647,16 @@ function renderHorimetroTable() {
     return;
   }
 
+  const selectedPlants = getSelectedPlants();
+  const selectedCegs = selectedPlants.filter((p) => !p.isPch && p.cod_ceg).map((p) => p.cod_ceg);
+  const selectedPchPlantIds = selectedPlants.filter((p) => p.isPch && p.plantId != null).map((p) => p.plantId);
+  const selectedUnitIds = getAllSelectedUnitIds();
+
   const { rows, piStats } = buildHorimetroRows({
     mppConfig: state.mppConfig,
-    selectedCegs: state.selectedCegs,
-    selectedPolos,
-    includePchs: state.includePchs
+    selectedCegs,
+    selectedPchPlantIds,
+    selectedUnitIds
   });
 
   if (piStats.piConfigured > 0) {
@@ -500,7 +722,7 @@ function renderHorimetroTable() {
 
 function renderAll() {
   renderControls();
-  const hasPlants = state.selectedCegs.length > 0;
+  const hasPlants = state.selectedPlantKeys.length > 0;
   document.querySelector('#ps-empty-state').hidden = hasPlants;
   document.querySelector('#ps-workspace').hidden = !hasPlants;
   if (!hasPlants) {
@@ -531,8 +753,47 @@ function bindEvents() {
   });
 
   document.querySelector('#ps-plant-cards')?.addEventListener('click', (e) => {
-    const rmBtn = e.target.closest('[data-remove-ceg]');
-    if (rmBtn) removePlant(rmBtn.dataset.removeCeg);
+    const rmBtn = e.target.closest('[data-remove-key]');
+    if (rmBtn) {
+      removePlant(rmBtn.dataset.removeKey);
+      return;
+    }
+    const toggleBtn = e.target.closest('[data-ug-toggle]');
+    if (toggleBtn) {
+      e.stopPropagation();
+      toggleUgMenu(toggleBtn.dataset.ugToggle);
+      return;
+    }
+    const allBtn = e.target.closest('[data-ug-all]');
+    if (allBtn) {
+      e.stopPropagation();
+      setAllPlantUgs(allBtn.dataset.ugAll, true);
+      return;
+    }
+    const noneBtn = e.target.closest('[data-ug-none]');
+    if (noneBtn) {
+      e.stopPropagation();
+      setAllPlantUgs(noneBtn.dataset.ugNone, false);
+    }
+  });
+
+  document.querySelector('#ps-plant-cards')?.addEventListener('change', (e) => {
+    const cb = e.target.closest('input[data-ug-unit-id]');
+    if (!cb) return;
+    togglePlantUg(cb.dataset.ugPlant, cb.dataset.ugUnitId, cb.checked);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.openUgMenuPlantKey) return;
+    if (!e.target.closest('.ps-ug-selector')) {
+      closeUgMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.openUgMenuPlantKey) {
+      closeUgMenu();
+    }
   });
 
   document.querySelector('#ps-year-select')?.addEventListener('change', (e) => {
@@ -572,10 +833,6 @@ function bindEvents() {
     renderAll();
   });
 
-  document.querySelector('#ps-include-pchs')?.addEventListener('change', (e) => {
-    state.includePchs = e.target.checked;
-    renderHorimetroTable();
-  });
   document.querySelector('#ps-horimetro-search')?.addEventListener('input', (e) => {
     state.horimetroSearch = e.target.value;
     renderHorimetroTable();
@@ -626,28 +883,28 @@ function applyInitialSelectionFromUrl() {
   }
 
   const cegParam = params.get('ceg');
-  if (cegParam && !state.selectedCegs.length && state.dados.usinas.some(({ cod_ceg }) => cod_ceg === cegParam)) {
-    state.selectedCegs = [cegParam];
+  if (cegParam && !state.selectedPlantKeys.length && state.plantsCatalog.some((p) => p.key === cegParam)) {
+    state.selectedPlantKeys = [cegParam];
   }
   const poloParam = params.get('polo');
-  if (!state.selectedCegs.length && poloParam) {
-    const byPolo = getPlantsByPolo(state.dados, poloParam);
-    state.selectedCegs = byPolo.map((u) => u.cod_ceg);
+  if (!state.selectedPlantKeys.length && poloParam) {
+    const byPolo = getCatalogByPolo(poloParam);
+    state.selectedPlantKeys = byPolo.map((p) => p.key);
   }
 
-  if (!state.selectedCegs.length) {
+  if (!state.selectedPlantKeys.length) {
     // Carrega Polo Chavantes por padrão (ou o primeiro polo disponível no escopo RBAC)
     for (const p of PLAN_POLOS) {
-      const list = getPlantsByPolo(state.dados, p);
+      const list = getCatalogByPolo(p);
       if (p === 'Polo Chavantes' && list.length) {
-        state.selectedCegs = list.map((u) => u.cod_ceg);
+        state.selectedPlantKeys = list.map((u) => u.key);
         break;
       }
     }
-    if (!state.selectedCegs.length) {
-      const catalog = getPolosCatalog(state.dados);
-      if (catalog.length) state.selectedCegs = catalog[0].cegs.slice();
-      else state.selectedCegs = (state.dados?.usinas || []).slice(0, 4).map((u) => u.cod_ceg);
+    if (!state.selectedPlantKeys.length) {
+      const catalog = getUnifiedPolosCatalog();
+      if (catalog.length) state.selectedPlantKeys = catalog[0].keys.slice();
+      else state.selectedPlantKeys = state.plantsCatalog.slice(0, 4).map((p) => p.key);
     }
   }
 }
@@ -661,6 +918,7 @@ async function loadInitialData() {
 
     state.dados = dados;
     state.mppConfig = mppConfig;
+    state.plantsCatalog = buildHorimetroPlantsCatalog(dados, mppConfig);
 
     document.querySelector('#ps-ons-base').textContent = dados?.mes_base || '—';
 

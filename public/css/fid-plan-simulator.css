@@ -171,14 +171,22 @@
 }
 
 .ps-plant-card {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  height: 34px;
   min-height: 34px;
   padding: 3px 6px 3px 10px;
   border-radius: 8px;
   border: 1px solid var(--color-outline-variant);
   background: var(--color-surface-container-lowest);
+  box-sizing: border-box;
+}
+
+.ps-plant-card.is-ug-open {
+  z-index: 35;
+  border-color: var(--color-primary);
 }
 
 .ps-plant-dot {
@@ -193,6 +201,159 @@
   font: 600 12px/1.2 Inter, sans-serif;
   color: var(--color-on-surface);
   white-space: nowrap;
+}
+
+.ps-plant-pch-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+  font: 700 9px/1 Inter, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.ps-ug-selector {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ps-ug-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface-variant);
+  font: 600 10.5px/1 Inter, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.ps-ug-trigger:hover,
+.ps-ug-trigger[aria-expanded="true"] {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.ps-ug-trigger.is-filtered {
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-container-lowest));
+  color: var(--color-primary);
+}
+
+.ps-ug-trigger.is-empty {
+  border-color: color-mix(in srgb, var(--color-error, #dc2626) 50%, var(--color-outline-variant));
+  background: color-mix(in srgb, var(--color-error, #dc2626) 8%, var(--color-surface-container-lowest));
+  color: var(--color-error, #dc2626);
+}
+
+.ps-ug-caret {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  transition: transform 0.15s ease;
+}
+
+.ps-ug-trigger[aria-expanded="true"] .ps-ug-caret {
+  transform: rotate(180deg);
+}
+
+.ps-ug-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 50;
+  min-width: 170px;
+  max-width: 240px;
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  box-shadow: 0 10px 26px rgba(6, 19, 31, 0.16);
+}
+
+.ps-ug-popover.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+.ps-ug-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 65%, transparent);
+}
+
+.ps-ug-popover-title {
+  font: 700 10.5px/1.2 Inter, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-on-surface-variant);
+}
+
+.ps-ug-popover-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ps-ug-action-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font: 600 11px/1.2 Inter, sans-serif;
+  cursor: pointer;
+}
+
+.ps-ug-action-btn:hover {
+  text-decoration: underline;
+}
+
+.ps-ug-popover-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.ps-ug-popover-list.is-multi-col {
+  grid-template-columns: repeat(2, minmax(76px, 1fr));
+}
+
+.ps-ug-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: var(--color-on-surface);
+  font: 500 12px/1.2 Inter, sans-serif;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.ps-ug-option:hover {
+  background: var(--color-surface-container-low);
+}
+
+.ps-ug-option input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--color-primary);
 }
 
 .ps-plant-remove {
