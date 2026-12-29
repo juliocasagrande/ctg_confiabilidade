@@ -145,38 +145,39 @@ test('TLS enable leaves the environment untouched on certificate or encryption f
   }
 });
 
-test('availability shows identical table and unit charts with new or older server responses', async () => {
+test('availability uses the integrated response for each view and discards stale requests', async () => {
   const filename = path.resolve(__dirname, '../public/js/availability.js');
   const source = fs.readFileSync(filename, 'utf8');
-  const start = source.indexOf('async function loadAvailability()');
-  const end = source.indexOf('/**', start);
+  const start = source.indexOf('async function loadAnalysis()');
+  const end = source.indexOf('function bindSegmented', start);
   assert.ok(start >= 0 && end > start);
-  for (const bundled of [true, false]) {
-    const requests = [];
-    const unitItems = [{ UG_ID: 7, ANO: 2026, DISPONIBILIDADE: 99.123456 }];
-    const table = { items: [{ UHE_ID: 1, ANO: 2026, DISPONIBILIDADE: 98.765432 }], years: [2026], plants: [{ id: 1, name: 'Fixture' }] };
-    let renderedTable, renderedChart;
-    const context = {
-      module: { exports: {} }, URLSearchParams, schedulesPage: { hidden: true },
-      scheduleRequestId: 0, requestId: 0, currentYear: 2026,
-      charts: { showLoading() {}, render(data) { renderedChart = data; }, showError() { throw new Error('Unexpected chart error'); } },
-      analyticsCharts: { showLoading() {}, render() {}, showError() {} },
-      status: { textContent: '' }, document: { querySelector: () => ({ replaceChildren() {}, textContent: '' }) },
-      yearSelect: { value: '2026' }, plantSelect: { value: '1', selectedOptions: [{ textContent: 'Fixture' }] },
-      byUnitCheckbox: { checked: false }, setOptions() {}, updateUnitToggle() {},
-      render(data) { renderedTable = data.items; }, renderAnalytics() {},
-      buildAvailabilityChartData(items) { return items; },
-      async getJson(url) {
-        requests.push(url);
-        if (url.includes('/analytics')) return {};
-        if (url.includes('byUnit=true')) return { ...table, items: unitItems };
-        return bundled ? { ...table, unitItems } : table;
-      }
-    };
-    vm.runInNewContext(source.slice(start, end) + '\nmodule.exports = { loadAvailability };', context, { filename });
-    await context.module.exports.loadAvailability();
-    assert.deepEqual(renderedTable, table.items);
-    assert.deepEqual(renderedChart, unitItems);
-    assert.equal(requests.length, bundled ? 2 : 3);
-  }
+  const pending = [];
+  const data = { filters: { plants: [] }, auditoriaFranquias: [{ id: 7 }] };
+  const rendered = {};
+  const context = {
+    module: { exports: {} },
+    schedulesPage: { hidden: true }, scheduleRequestId: 0, requestId: 0, latestData: null,
+    setBanner() {}, statusEl: {}, syncFilterOptions(filters) { rendered.filters = filters; },
+    charts: { showLoading() {}, render(value) { rendered.charts = value; }, showError() { throw new Error('Unexpected chart error'); } },
+    buildQueryParams: () => 'source=integrated',
+    renderKpis(value) { rendered.kpis = value; },
+    renderMatrix() { rendered.matrix = context.latestData; },
+    syncCatalogFilters() {},
+    renderCatalogTable() { rendered.catalog = context.latestData; },
+    renderFranchises(value) { rendered.franchises = value; },
+    getJson(url) {
+      assert.equal(url, '/api/availability/analysis?source=integrated');
+      return new Promise((resolve) => pending.push(resolve));
+    }
+  };
+  vm.runInNewContext(source.slice(start, end) + '\nmodule.exports = { loadAnalysis };', context, { filename });
+  const first = context.module.exports.loadAnalysis();
+  const second = context.module.exports.loadAnalysis();
+  pending[1](data);
+  await second;
+  pending[0]({ filters: {} });
+  await first;
+  assert.deepEqual(rendered, {
+    filters: data.filters, kpis: data, charts: data, matrix: data, catalog: data, franchises: data.auditoriaFranquias
+  });
 });

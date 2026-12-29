@@ -551,7 +551,7 @@ test('extractCleanCellText remove selos .ps-factor-tag na exportação PNG mante
         }
       };
     };
-    return { cloneNode: () => createNode() };
+    return { ...createNode(), cloneNode: () => createNode() };
   };
 
   assert.equal(extractCleanCellText(makeCell('PI', '81,83%'), ['.ps-factor-tag']), '81,83%');
