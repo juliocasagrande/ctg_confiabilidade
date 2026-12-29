@@ -48,9 +48,11 @@ const LAKEHOUSE_SPA_PAGES = new Set([
   '/lakehouse-data.html',
   '/lakehouse-api.html'
 ]);
-const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|export-calendar-excel|commit-planning|scenarios(?:\/\d+(?:\/collab\/patch)?)?))$/;
+const LARGE_BODY_ROUTE_PATTERN = /^\/api\/(?:settings\/(?:uhes|funcionarios)(?:\/\d+)?|forecast\/sager\/(?:inspect|preview)|fid-simulator\/(?:import-excel|export-excel|export-projection-excel|export-calendar-excel|commit-planning|scenarios(?:\/\d+(?:\/collab\/patch)?)?))$/;
 const READ_ONLY_POST_ROUTES = new Set([
   '/api/mpp-scheduler/preview',
+  '/api/forecast/sager/inspect',
+  '/api/forecast/sager/preview',
   '/api/fid-simulator/export-excel',
   '/api/fid-simulator/export-projection-excel',
   '/api/fid-simulator/export-calendar-excel',
@@ -98,6 +100,7 @@ const MIN_COMPRESS_BYTES = 1024;
 const rateLimiter = createRateLimiter();
 const RATE_LIMIT_RULES = [
   { pattern: /^\/api\/auth\/azure-login$/, limit: 30, windowMs: 60_000 },
+  { pattern: /^\/api\/forecast\/sager\/(?:inspect|preview)$/, limit: 15, windowMs: 60_000 },
   { pattern: /^\/api\/fid-simulator\/(?:import-excel|export-excel|export-projection-excel|export-calendar-excel)$/, limit: 20, windowMs: 60_000 },
   { pattern: /^\/api\/settings\/ons-sync$/, method: 'POST', limit: 10, windowMs: 60_000 },
   { pattern: /^\/api\/mpp-scheduler\/preview$/, limit: 40, windowMs: 60_000 }

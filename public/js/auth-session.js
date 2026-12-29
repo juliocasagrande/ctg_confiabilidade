@@ -2,6 +2,37 @@ import { fetchWithRetry } from './http.js';
 import { bindGlobalModalEnterConfirm } from './ui-feedback.mjs?v=20261210-1';
 
 let currentUser = null;
+/** Retorna a fotografia do usuário autenticado na sessão atual. */
+export function getCurrentUser() {
+  return currentUser;
+}
+/** Retorna as UHEs explicitamente autorizadas para SAGER_IMPORTAR (sem bypass de ADMIN). */
+export function getSagerAllowedPlants() {
+  const list = currentUser?.access?.sagerPlantIds;
+  return Array.isArray(list) ? list.map(Number).filter(Number.isFinite) : [];
+}
+/** Verifica concessão explícita SAGER_IMPORTAR (sem bypass de ADMIN) + KPIS/VISUALIZAR. */
+export function canAccessSager(plantId = null) {
+  const allowed = getSagerAllowedPlants();
+  if (!allowed.length) return false;
+  if (plantId == null) return true;
+  return allowed.some((id) => String(id) === String(plantId));
+}
+/** Revalida a sessão e permissões diretamente no servidor sem recarregar a página. */
+export async function refreshSessionAuthorization() {
+  const response = await fetchWithRetry('/api/auth/session', {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin'
+  });
+  const session = await response.json().catch(() => ({ authenticated: false }));
+  if (!response.ok || !session.authenticated || !session.user) {
+    currentUser = null;
+    return null;
+  }
+  currentUser = session.user;
+  applyAccessVisibility();
+  return currentUser;
+}
 /** Consulta a fotografia da sessão; o servidor revalida permissões a cada operação. */
 export function canAccess(application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
   if (application === 'ENGENHARIA' && module === 'LAKEHOUSE' && !currentUser?.access?.lakehouseOwner) return false;

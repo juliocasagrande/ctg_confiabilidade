@@ -6,6 +6,8 @@ import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';
 import { getPlantColor } from './plant-colors.mjs';
 import { moverMes } from './fid-engine.mjs?v=20261215-1';
 import { buildPlantRateReferenceSeries, buildPlantIdReferenceSeries } from './plant-rate-references.mjs?v=20261218-3';
+import { buildEffectiveForecastContext, isMonthAffectedBySnapshot } from './forecast-sager-overlay.mjs';
+import { createForecastSagerController, formatCompetenceLabel, formatCutoffShort } from './forecast-sager.mjs';
 import {
   MONTH_LABELS,
   getPolosCatalog,
@@ -78,8 +80,57 @@ const chartState = {
 const DEFAULT_TABLE_TAB = 'id';
 let activeTableTab = DEFAULT_TABLE_TAB;
 let lastForecastData = null;
+let officialForecastData = null;
+let officialChartData = null;
+let activeSagerSnapshot = null;
+let overlayRevision = 'official';
+let isRecomputingOverlay = false;
+let sagerController = null;
 let requestId = 0;
 let chartRequestId = 0;
+
+function getSagerTooltipNote(ym) {
+  if (!activeSagerSnapshot || !ym) return '';
+  if (!isMonthAffectedBySnapshot(ym, activeSagerSnapshot.month)) return '';
+  const comp = formatCompetenceLabel(activeSagerSnapshot.month);
+  const cutoff = formatCutoffShort(activeSagerSnapshot.cutoff);
+  return `SAGER — simulação (${comp} · corte ${cutoff})`;
+}
+
+function isPlantCoveredBySager(codCeg, plantId = null) {
+  if (!activeSagerSnapshot) return false;
+  if (codCeg && activeSagerSnapshot.mensal?.some((m) => m.cod_ceg === codCeg)) return true;
+  if (plantId != null && activeSagerSnapshot.mensal?.some((m) => Number(m.plantId) === Number(plantId))) return true;
+  return false;
+}
+
+function applyEffectiveStateAndRender() {
+  isRecomputingOverlay = true;
+  try {
+    const ctx = buildEffectiveForecastContext({
+      officialForecastData,
+      officialChartData,
+      snapshot: activeSagerSnapshot
+    });
+    overlayRevision = ctx.revision;
+    chartState.dados = ctx.effectiveChartData;
+    lastForecastData = ctx.effectiveForecastData;
+    chartState.availabilityTargets = null;
+    chartState.availabilityTargetsKey = null;
+
+    if (chartState.dados) {
+      evaluateCharts();
+      syncDefaultChartYearRange();
+      renderMatrixTables();
+      syncTableCardView();
+      renderChartSection();
+    } else if (lastForecastData) {
+      ['fid', 'id'].forEach((key) => renderCard(key, lastForecastData));
+    }
+  } finally {
+    isRecomputingOverlay = false;
+  }
+}
 
 const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
@@ -177,11 +228,15 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
     grandTotal += tbl.total || 0;
   }
 
-  const renderCells = (arr, total) => arr.map((v, index) => {
+  const renderCells = (arr, total, { codCeg = null, isCtg = false } = {}) => arr.map((v, index) => {
     const val = Number(v) || 0;
     const valueClass = val === 0 ? 'ps-cell-zero' : 'ps-cell-nonzero';
     const projectedClass = projectedMonths[index] ? ' forecast-projected' : '';
-    return `<td class="${valueClass}${projectedClass}">${fmtNum(val, 1)}</td>`;
+    const ym = `${selectedYear}-${String(index + 1).padStart(2, '0')}`;
+    const isSagerMonth = Boolean(activeSagerSnapshot && ym === activeSagerSnapshot.month && (isCtg || isPlantCoveredBySager(codCeg)));
+    const sagerClass = isSagerMonth ? ' forecast-sager-simulated' : '';
+    const titleAttr = isSagerMonth ? ` title="${escapeHtml(getSagerTooltipNote(ym))}"` : '';
+    return `<td class="${valueClass}${projectedClass}${sagerClass}"${titleAttr}>${fmtNum(val, 1)}</td>`;
   }).join('') + `<td class="ps-col-total${projectedTotalClass}"><strong>${fmtNum(total, 1)}</strong></td>`;
 
   const rowsHtml = [];
@@ -196,7 +251,7 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
             <span>${escapeHtml(ev.usina)}</span>
           </button>
         </th>
-        ${renderCells(tbl.months, tbl.total)}
+        ${renderCells(tbl.months, tbl.total, { codCeg: ev.cod_ceg })}
       </tr>
     `);
 
@@ -205,7 +260,7 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
         rowsHtml.push(`
           <tr class="ps-row-unit">
             <th scope="row">${escapeHtml(ug.unitName)}</th>
-            ${renderCells(ug.months, ug.total)}
+            ${renderCells(ug.months, ug.total, { codCeg: ev.cod_ceg })}
           </tr>
         `);
       }
@@ -216,7 +271,7 @@ function renderHoursMatrix({ tbodySelector, keyField, expandedSet }) {
     rowsHtml.push(`
       <tr class="ps-row-year forecast-row-ctg">
         <th scope="row">CTG Brasil</th>
-        ${renderCells(grandMonths, grandTotal)}
+        ${renderCells(grandMonths, grandTotal, { isCtg: true })}
       </tr>
     `);
   }
@@ -246,10 +301,14 @@ function getGoalClassName(column) {
   return `forecast-goal ${GOAL_CLASS[column]}${column === '80%' ? ' forecast-first-goal' : ''}`;
 }
 
-function setAvailabilityCell(cell, key, column, value, isProjected) {
+function setAvailabilityCell(cell, key, column, value, isProjected, sagerNote = '') {
   cell.textContent = formatAvailabilityValue(key, value, { isGoal: goals.includes(column) });
   cell.className = getGoalClassName(column);
   if (isProjected && cell.textContent !== '—') cell.classList.add('forecast-projected');
+  if (sagerNote && cell.textContent !== '—') {
+    cell.classList.add('forecast-sager-simulated');
+    cell.title = sagerNote;
+  }
 }
 
 function findEvaluationForForecastItem(item) {
@@ -327,7 +386,10 @@ function renderCard(key, data) {
           cell.textContent = plantName;
         }
       } else {
-        setAvailabilityCell(cell, key, column, cellValue(item, column, ev?.cod_ceg), isProjectedColumn(column));
+        const monthIdx = months.indexOf(column);
+        const ym = monthIdx >= 0 ? `${data.year}-${String(monthIdx + 1).padStart(2, '0')}` : '';
+        const sagerNote = ym && isPlantCoveredBySager(ev?.cod_ceg, item.UHE_ID) ? getSagerTooltipNote(ym) : '';
+        setAvailabilityCell(cell, key, column, cellValue(item, column, ev?.cod_ceg), isProjectedColumn(column), sagerNote);
       }
       row.append(cell);
     });
@@ -345,7 +407,10 @@ function renderCard(key, data) {
             cell.textContent = ug.unitName;
           } else {
             const isProjected = ev.monthlyMetrics?.[index - 1]?.isHistorical === false;
-            setAvailabilityCell(cell, key, column, metricMonths[index - 1], isProjected);
+            const monthIdx = months.indexOf(column);
+            const ym = monthIdx >= 0 ? `${data.year}-${String(monthIdx + 1).padStart(2, '0')}` : '';
+            const sagerNote = ym && isPlantCoveredBySager(ev?.cod_ceg, item.UHE_ID) ? getSagerTooltipNote(ym) : '';
+            setAvailabilityCell(cell, key, column, metricMonths[index - 1], isProjected, sagerNote);
           }
           ugRow.append(cell);
         });
@@ -364,7 +429,10 @@ function renderCard(key, data) {
         cell.scope = 'row';
         cell.textContent = 'CTG Brasil';
       } else {
-        setAvailabilityCell(cell, key, column, cellValue(ctgRow, column, ''), isProjectedColumn(column));
+        const monthIdx = months.indexOf(column);
+        const ym = monthIdx >= 0 ? `${data.year}-${String(monthIdx + 1).padStart(2, '0')}` : '';
+        const sagerNote = ym && activeSagerSnapshot ? getSagerTooltipNote(ym) : '';
+        setAvailabilityCell(cell, key, column, cellValue(ctgRow, column, ''), isProjectedColumn(column), sagerNote);
       }
       row.append(cell);
     });
@@ -611,6 +679,9 @@ function initEnhancedPlanChart(dom) {
 }
 
 function buildPlanToolbox(p, mob) {
+  const sagerTag = activeSagerSnapshot
+    ? `_SAGER_Simulacao_${activeSagerSnapshot.month}`
+    : '';
   return {
     show: !mob,
     right: 12,
@@ -618,7 +689,8 @@ function buildPlanToolbox(p, mob) {
     emphasis: { iconStyle: { borderColor: p.blue } },
     feature: {
       saveAsImage: {
-        title: 'Salvar PNG',
+        title: activeSagerSnapshot ? 'Salvar PNG (Simulação SAGER)' : 'Salvar PNG',
+        name: `forecast_${chartState.chartMode}${sagerTag}`,
         backgroundColor: p.exportBg,
         pixelRatio: 2
       }
@@ -824,7 +896,7 @@ function getAvailabilityTargets({ startYear, endYear } = {}) {
     endYear ?? projectionEndYear,
     chartState.selectedYear || projectionEndYear
   );
-  const cacheKey = `${chartState.selectedYear}|${neededStart}|${neededEnd}`;
+  const cacheKey = `${overlayRevision}|${chartState.selectedYear}|${neededStart}|${neededEnd}`;
   if (!chartState.availabilityTargets || chartState.availabilityTargetsKey !== cacheKey) {
     const plants = chartState.evaluations.map((ev) => evaluateAvailabilityTargets(chartState.dados, {
       codCeg: ev.cod_ceg,
@@ -1025,16 +1097,21 @@ function renderChartMetric(evals, metric, p, mob) {
   chartState.chartFid1.setOption({
     tooltip: {
       ...tooltipChrome({ trigger: 'axis', appendToBody: !mob, confine: mob, isDark: p.dark }),
-      formatter: (items) => items.length ? renderTooltipCard({
-        title: items[0].axisValueLabel,
-        subtitle: metric.title,
-        rows: items.map(({ seriesIndex, seriesName, value, color }) => ({
-          label: evals[seriesIndex]?.usina || seriesName,
-          value: Number.isFinite(value) ? metric.format(value) : '—',
-          color
-        })),
-        isDark: p.dark
-      }) : ''
+      formatter: (items) => {
+        if (!items.length) return '';
+        const ym = timeline[items[0].dataIndex] || '';
+        const sagerNote = getSagerTooltipNote(ym);
+        return renderTooltipCard({
+          title: items[0].axisValueLabel,
+          subtitle: sagerNote ? `${metric.title} · ${sagerNote}` : metric.title,
+          rows: items.map(({ seriesIndex, seriesName, value, color }) => ({
+            label: evals[seriesIndex]?.usina || seriesName,
+            value: Number.isFinite(value) ? metric.format(value) : '—',
+            color
+          })),
+          isDark: p.dark
+        });
+      }
     },
     legend: { type: 'scroll', top: 4, textStyle: { color: p.legendText, fontSize: 12 } },
     toolbox: buildPlanToolbox(p, mob),
@@ -1151,9 +1228,11 @@ function renderChartFid1(evals, p, mob) {
             color: item.color
           };
         });
+        const ym = timeline[list[0].dataIndex] || '';
+        const sagerNote = getSagerTooltipNote(ym);
         return renderTooltipCard({
           title: list[0].axisValueLabel,
-          subtitle: 'Tempo para atingir FID = 1 (em meses de 1 UG média)',
+          subtitle: sagerNote ? `Tempo para FID = 1 · ${sagerNote}` : 'Tempo para atingir FID = 1 (em meses de 1 UG média)',
           rows,
           isDark: p.dark
         });
@@ -1283,10 +1362,13 @@ function renderChartTaxas(activeEvals, p, mob) {
             color: typeof item.color === 'string' ? item.color : ''
           };
         });
+        const ym = timeline[items[0].dataIndex] || '';
+        const sagerNote = getSagerTooltipNote(ym);
+        const baseSub = isSingle ? `${activeEvals[0].usina} (${activeEvals[0].sourceLabel})` : 'Comparativo multi-UHE';
         return renderTooltipCard({
           title: items[0].axisValueLabel,
-          badge: 'Taxas 60m',
-          subtitle: isSingle ? `${activeEvals[0].usina} (${activeEvals[0].sourceLabel})` : 'Comparativo multi-UHE',
+          badge: sagerNote ? 'SAGER · 60m' : 'Taxas 60m',
+          subtitle: sagerNote ? `${baseSub} · ${sagerNote}` : baseSub,
           rows,
           isDark: p.dark
         });
@@ -1638,12 +1720,13 @@ function renderChartAvailabilityTargets(evals, p, mob) {
         const idx = visible[0].dataIndex;
         const ym = targetMonths[idx] || '';
         const isActual = baseYm && ym && ym <= baseYm;
+        const sagerNote = getSagerTooltipNote(ym);
         return renderTooltipCard({
           title: visible[0].axisValueLabel,
-          subtitle: row.name,
+          subtitle: sagerNote ? `${row.name} · ${sagerNote}` : row.name,
           rows: visible.map((item) => {
             if (item.seriesName === 'ID Atual / Projeção') {
-              const tag = isActual ? 'Realizado' : 'Projeção';
+              const tag = sagerNote ? 'Simulação SAGER' : (isActual ? 'Realizado' : 'Projeção');
               return {
                 label: `ID (${tag})`,
                 value: Number.isFinite(item.value) ? fmtPct(item.value) : '—',
@@ -1742,17 +1825,15 @@ async function loadChartData() {
     const dados = await getJson('/api/forecast/chart-data');
     if (current !== chartRequestId) return;
     if (!dados.sql_conectado) throw new Error('Plano de manutenção indisponível para calcular os gráficos.');
-    chartState.dados = dados;
+    officialChartData = dados;
     const { minYear, maxYear } = resolveChartYearBounds(dados);
     chartState.chartMinYear = minYear;
     chartState.chartMaxYear = maxYear;
     populateChartYearSelectors();
+    chartState.dados = dados;
     renderChartPlantFilter();
-    evaluateCharts();
-    syncDefaultChartYearRange();
-    renderMatrixTables();
-    syncTableCardView();
-    renderChartSection();
+    await sagerController?.recheckOfficialBase?.();
+    applyEffectiveStateAndRender();
   } catch (error) {
     if (current !== chartRequestId) return;
     const container = document.querySelector('#ps-chart-fid1');
@@ -1787,7 +1868,7 @@ async function loadForecast() {
     const query = yearSelect.value ? `?${new URLSearchParams({ year: yearSelect.value })}` : '';
     const data = await getJson(`/api/forecast${query}`);
     if (current !== requestId) return;
-    lastForecastData = data;
+    officialForecastData = data;
     const years = [...new Set([data.currentYear, data.year, ...data.years].map(Number))].sort((a, b) => b - a);
     yearSelect.replaceChildren(...years.map((year) => new Option(year, year)));
     yearSelect.value = String(data.year);
@@ -1795,21 +1876,9 @@ async function loadForecast() {
 
     const nextYear = Number(data.year);
     const nextOrder = (data.fid || []).map((row) => Number(row.UHE_ID)).filter(Number.isFinite);
-    const orderChanged = nextOrder.length !== chartState.plantOrderIds.length
-      || nextOrder.some((id, idx) => id !== chartState.plantOrderIds[idx]);
     chartState.plantOrderIds = nextOrder;
-    if (chartState.selectedYear !== nextYear || orderChanged) {
-      chartState.selectedYear = nextYear;
-      syncTableCardView();
-      if (chartState.dados) {
-        evaluateCharts();
-        syncDefaultChartYearRange();
-        renderMatrixTables();
-        renderChartSection();
-        return;
-      }
-    }
-    cards.forEach((key) => renderCard(key, data));
+    chartState.selectedYear = nextYear;
+    applyEffectiveStateAndRender();
   } catch (error) {
     if (current === requestId) cards.forEach((key) => {
       document.querySelector(`#forecast-${key}-status`).textContent = error.message || 'Não foi possível carregar os dados.';
@@ -1964,31 +2033,61 @@ async function init() {
     renderMatrixTables();
   });
   document.querySelector('#btn-ps-matrix-png')?.addEventListener('click', async () => {
+    if (isRecomputingOverlay) return;
     const btn = document.querySelector('#btn-ps-matrix-png');
     const tab = activeTableTab || DEFAULT_TABLE_TAB;
     const tableEl = document.querySelector(`#forecast-panel-${tab} .ps-matrix-table`);
     if (!tableEl) return;
     if (btn) btn.disabled = true;
     try {
+      const sagerBadge = activeSagerSnapshot
+        ? ` · Simulação SAGER ${formatCompetenceLabel(activeSagerSnapshot.month)} (corte ${formatCutoffShort(activeSagerSnapshot.cutoff)})`
+        : '';
+      const sagerFilePart = activeSagerSnapshot ? `-sager-${activeSagerSnapshot.month}` : '';
       await exportTableToPng({
         tableEl,
         subtitle: document.querySelector('#forecast-table-eyebrow')?.textContent?.trim() || '',
         title: document.querySelector('#forecast-table-title')?.textContent?.trim() || 'Desempenho - Forecast',
-        badge: `Ano ${chartState.selectedYear || yearSelect?.value || '—'}${chartState.dados?.mes_base ? ` · Base ONS ${chartState.dados.mes_base}` : ''}`,
-        filename: `forecast-${tab}-${chartState.selectedYear || yearSelect?.value || 'atual'}.png`
+        badge: `Ano ${chartState.selectedYear || yearSelect?.value || '—'}${chartState.dados?.mes_base ? ` · Base ONS ${chartState.dados.mes_base}` : ''}${sagerBadge}`,
+        filename: `forecast-${tab}-${chartState.selectedYear || yearSelect?.value || 'atual'}${sagerFilePart}.png`
       });
     } finally {
       if (btn) btn.disabled = false;
     }
   });
   const refreshForecast = () => {
-    void Promise.all([loadForecast(), loadChartData()]);
+    void Promise.all([
+      sagerController?.revalidateAuthorization?.(),
+      loadForecast(),
+      loadChartData()
+    ]);
   };
   yearSelect.addEventListener('change', refreshForecast);
   document.querySelector('#forecast-refresh').addEventListener('click', refreshForecast);
+  sagerController = createForecastSagerController({
+    getOfficialBaseMonth: () => officialChartData?.mes_base || null,
+    getSelectedYear: () => chartState.selectedYear || Number(yearSelect?.value) || null,
+    onSelectYear: (year) => {
+      if (!yearSelect) return;
+      const yearStr = String(year);
+      if (![...yearSelect.options].some((opt) => opt.value === yearStr)) {
+        yearSelect.add(new Option(yearStr, yearStr));
+      }
+      yearSelect.value = yearStr;
+      refreshForecast();
+    },
+    onSnapshotChange: (snapshot) => {
+      activeSagerSnapshot = snapshot || null;
+      applyEffectiveStateAndRender();
+    }
+  });
   bindChartEvents();
   try {
-    await Promise.all([initializeAuthenticatedPage(), loadForecast(), loadChartData()]);
+    await Promise.all([
+      initializeAuthenticatedPage().then(() => sagerController?.initAfterAuth?.()),
+      loadForecast(),
+      loadChartData()
+    ]);
   } catch (error) {
     ['fid', 'id'].forEach((key) => { document.querySelector(`#forecast-${key}-status`).textContent = error.message; });
   }

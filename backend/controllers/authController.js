@@ -1,6 +1,6 @@
 const { getAuthConfig } = require('../config/auth');
 const { getConfiguredEmployeePhoto } = require('../repositories/employeeSettingsRepository');
-const { loadAuthorization } = require('../services/authorizationService');
+const { loadAuthorization, loadSagerAuthorization } = require('../services/authorizationService');
 const {
   authenticateAzureUser,
   createSessionToken,
@@ -162,7 +162,17 @@ async function handleAuthRequest(request, response, url, sendJson) {
 
   if (url.pathname === '/api/auth/session' && request.method === 'GET') {
     const user = await authenticateRequest(request);
-    if (user) user.access = await loadAuthorization(user);
+    if (user) {
+      const access = typeof loadSagerAuthorization === 'function'
+        ? await loadSagerAuthorization(user)
+        : await loadAuthorization(user);
+      user.access = {
+        admin: access.admin,
+        lakehouseOwner: access.lakehouseOwner,
+        permissions: access.permissions,
+        sagerPlantIds: Array.isArray(access.sagerPlantIds) ? access.sagerPlantIds : []
+      };
+    }
     sendJson(response, 200, { authenticated: Boolean(user), user });
     return true;
   }

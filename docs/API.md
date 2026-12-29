@@ -24,10 +24,18 @@ permissões no JSON não ampliam o acesso. `/api/settings/*` exige ADMIN inclusi
 disponíveis aos usuários autenticados para a visão executiva/detalhes somente leitura.
 
 `GET /api/auth/session` inclui `user.access:{admin,permissions:[{application,module,
-moduleId,plantId,permission}]}`. O frontend usa a fotografia para menus/ações; o
+moduleId,plantId,permission}],sagerPlantIds:[number]}`. O frontend usa a fotografia para menus/ações; o
 backend reconsulta RBAC em cada requisição operacional. Ver `CONTROLE_ACESSO.md`.
 No Forecast, `ctg` fica vazio para usuários cuja visualização não cobre todas as
 UHEs que compõem o consolidado no ano consultado.
+
+### Prévia SAGER (`/api/forecast/sager/inspect` e `/api/forecast/sager/preview`)
+
+Rotas **somente leitura** (`POST`, `Cache-Control: no-store`, limite de 5 MiB compactados / 8 MiB JSON base64, rate limit de 15 req/min por usuário) para simulação local de fechamento mensal na página `/forecast.html`:
+
+- Exigem sessão autenticada, `KPIS/VISUALIZAR` e concessão individual explícita `ENGENHARIA/PREVIA_SAGER/SAGER_IMPORTAR` (sem bypass automático de `ADMIN`).
+- `POST /api/forecast/sager/inspect`: valida assinatura ZIP/OOXML, rejeita macros/XLSM/fórmulas essenciais, filtra estritamente às UHEs autorizadas e retorna competência, último evento, cobertura por UHE/UG, distribuição de status e pendências de homologação (sem persistir o arquivo).
+- `POST /api/forecast/sager/preview`: exige `cutoffConfirmed: true` e `cutoff` válido em `America/Sao_Paulo`; reconstrói intervalos `[monthStart, cutoff)` e projeta `[cutoff, monthEndExclusive)` pelo modelo `adaptive-v1`, retornando o snapshot normalizado (`unitHours`, `mensal`, `coverage`, `coveredPlants`, `blockedPlants`, `warnings`) para overlay exclusivo no cache local do navegador (IndexedDB, TTL 24h). Nunca grava no SQL Server nem aciona sincronizações. Ver `docs/SAGER_PREVIEW.md`.
 
 ## Forecast anual
 

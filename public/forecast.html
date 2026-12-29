@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="/css/planning.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-simulator.css?v=20261210-sidebar" />
     <link rel="stylesheet" href="/css/fid-plan-simulator.css?v=20261208-10" />
-    <link rel="stylesheet" href="/css/forecast.css?v=20261218-3" />
+    <link rel="stylesheet" href="/css/forecast.css?v=20261229-sager-1" />
     <link rel="stylesheet" href="/css/pwa.css?v=20261204-9" />
     <link rel="stylesheet" href="/css/sidebar.css?v=1" />
     <link rel="icon" type="image/png" href="/assets/Confiabilidade.png" />
@@ -38,9 +38,16 @@
         </div>
       </aside>
       <main class="planning-main">
-        <header class="planning-header">
+        <header class="planning-header forecast-header">
           <button class="menu-button" id="menu-button" type="button" aria-label="Abrir menu"><i data-local-icon="menu"></i></button>
           <div class="planning-heading"><span>ANÁLISE DE DESEMPENHO · INDICADORES OPERACIONAIS</span><h1>Disponibilidade</h1><p>Projeções mensais e metas anuais das UHEs e da CTG</p></div>
+          <div class="forecast-header-actions" id="forecast-sager-header-actions" hidden>
+            <span class="sager-active-pill" id="sager-active-pill" hidden></span>
+            <button type="button" class="sager-header-btn" id="btn-sager-preview" hidden aria-haspopup="dialog" aria-controls="sager-preview-dialog" title="Importar planilha SAGER para prévia local de fechamento">
+              <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.5H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5L9.5 1.5Z"/><path d="M9.5 1.5v4h4"/><path d="M8 11.5v-4M6.2 9.3 8 7.5l1.8 1.8"/></svg>
+              <span id="btn-sager-preview-label">SAGER</span>
+            </button>
+          </div>
         </header>
         <div class="planning-page forecast-cards">
           <section class="planning-panel ps-section-panel forecast-card" id="forecast-table-card" aria-labelledby="forecast-table-title">
@@ -179,6 +186,88 @@
             <div id="ps-chart-fid1" class="sim-chart sim-chart-tall" role="img" aria-labelledby="ps-chart-title"></div>
           </section>
         </div>
+        <dialog class="sager-dialog" id="sager-preview-dialog" aria-labelledby="sager-dialog-title">
+          <div class="sager-dialog-shell">
+            <header class="sager-dialog-header">
+              <div>
+                <span class="sager-dialog-eyebrow">SIMULAÇÃO LOCAL · NÃO ALTERA BASE OFICIAL</span>
+                <h2 id="sager-dialog-title">Prévia de fechamento SAGER</h2>
+              </div>
+              <button type="button" class="sim-btn-mini" id="btn-sager-dialog-close" aria-label="Fechar janela SAGER">Fechar</button>
+            </header>
+            <div class="sager-dialog-body">
+              <div class="sager-active-banner" id="sager-active-banner" hidden>
+                <div class="sager-active-banner-copy">
+                  <strong id="sager-active-banner-title">Prévia SAGER ativa</strong>
+                  <span id="sager-active-banner-meta"></span>
+                </div>
+                <div class="sager-active-banner-actions">
+                  <button type="button" class="sim-btn-mini" id="btn-sager-toggle-details" aria-expanded="false">Detalhes da prévia</button>
+                  <button type="button" class="sim-btn-mini sager-btn-danger" id="btn-sager-remove">Remover prévia</button>
+                </div>
+              </div>
+
+              <section class="sager-details-panel" id="sager-details-panel" hidden aria-label="Memória de cálculo da prévia SAGER">
+                <h3>Memória de cálculo por UG</h3>
+                <p class="sager-muted" id="sager-details-meta"></p>
+                <div class="sager-details-table-wrap">
+                  <table class="sim-table sager-details-table" id="sager-details-table">
+                    <thead>
+                      <tr>
+                        <th>UHE / UG</th>
+                        <th>MW</th>
+                        <th>HP</th>
+                        <th>HS</th>
+                        <th>HRD</th>
+                        <th>HDCE</th>
+                        <th>HDP</th>
+                        <th>HDF</th>
+                        <th>HEDP</th>
+                        <th>HEDF</th>
+                        <th>Confiança</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sager-details-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <div class="sager-dropzone" id="sager-dropzone" tabindex="0" role="button" aria-label="Selecionar ou arrastar arquivo XLSX do SAGER">
+                <input type="file" id="sager-file-input" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
+                <p class="sager-dropzone-title" id="sager-dropzone-title">Selecione ou arraste a exportação bruta do SAGER (.xlsx)</p>
+                <p class="sager-muted">O arquivo é processado em memória e apenas o snapshot normalizado é mantido no cache local do navegador (TTL 24h).</p>
+              </div>
+
+              <div class="sager-feedback" id="sager-feedback" role="status" aria-live="polite" hidden></div>
+
+              <section class="sager-inspect-section" id="sager-inspect-section" hidden aria-label="Validação do arquivo SAGER">
+                <div class="sager-summary-grid" id="sager-summary-grid"></div>
+                <div class="sager-model-box">
+                  <strong>Modelo preditivo:</strong> Perfil temporal adaptativo (<code>adaptive-v1</code>) — combina mês acumulado (30%), últimos 7 dias (45%) e últimos 3 dias (25%) apenas sobre horas disponíveis ao despacho, preservando indisponibilidades ativas e manutenções aprovadas.
+                </div>
+                <div class="sager-cutoff-box">
+                  <label class="sager-cutoff-label" for="sager-cutoff-input">
+                    <span>Data/hora de corte de cobertura (America/Sao_Paulo)</span>
+                    <input type="datetime-local" id="sager-cutoff-input" required />
+                  </label>
+                  <p class="sager-muted" id="sager-cutoff-hint"></p>
+                  <label class="sager-confirm-check">
+                    <input type="checkbox" id="sager-cutoff-confirm" />
+                    <span>Confirmo que o arquivo SAGER cobre os eventos operativos até a data/hora de corte informada.</span>
+                  </label>
+                </div>
+                <div class="sager-plants-review" id="sager-plants-review"></div>
+              </section>
+            </div>
+            <footer class="sager-dialog-footer">
+              <span class="sager-muted" id="sager-footer-note">Somente consulta local — nenhum dado SAGER é gravado no banco.</span>
+              <div class="sager-dialog-footer-actions">
+                <button type="button" class="sim-btn-mini" id="btn-sager-cancel">Cancelar</button>
+                <button type="button" class="sager-primary-btn" id="btn-sager-apply" disabled>Aplicar prévia</button>
+              </div>
+            </footer>
+          </div>
+        </dialog>
       </main>
     </div>
   </body>

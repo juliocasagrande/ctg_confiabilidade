@@ -21,6 +21,7 @@ const { handlePlanningRequest } = require('./planningController');
 const { handleRiskRequest } = require('./riskController');
 const { handleFidRequest, FID_APP, FID_MODULE } = require('./fidController');
 const { handleUgRealtimeRequest, FATOR_UG_APP, FATOR_UG_MODULE } = require('./ugRealtimeController');
+const { handleSagerPreviewRequest } = require('./sagerPreviewController');
 
 function getCachedActiveUhes() {
   if (catalogCache && typeof catalogCache.get === 'function') {
@@ -124,6 +125,9 @@ async function getExecutiveDashboard(complexName = '') {
 /** Aplicação e módulos RBAC de Engenharia (Simulador FID e Fator Utilização UGs). */
 
 async function handleApiRequest(request, response, url, sendJson) {
+  if (url.pathname === '/api/forecast/sager/inspect' || url.pathname === '/api/forecast/sager/preview') {
+    return handleSagerPreviewRequest(request, response, url, sendJson);
+  }
   const isFidRoute = /^\/api\/fid-simulator(?:\/|$)/.test(url.pathname);
   const isAjiProjectionRoute = /^\/api\/aji-projection(?:\/|$)/.test(url.pathname);
   const isFatorUgRoute = /^\/api\/ug-realtime(?:\/|$)/.test(url.pathname);

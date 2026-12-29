@@ -1,5 +1,12 @@
-const { listUserPermissions, getRecordPlant } = require('../repositories/authorizationRepository');
+const authorizationRepository = require('../repositories/authorizationRepository');
 const LAKEHOUSE_OWNER_ID = '1806'; // Júlio Lima Casagrande, identificado pelo cadastro do SSO.
+const SAGER_PERMISSION = Object.freeze({
+  application: 'ENGENHARIA',
+  module: 'PREVIA_SAGER',
+  permission: 'SAGER_IMPORTAR',
+  requiredViewApplication: 'KPIS',
+  requiredViewModule: 'GERAL'
+});
 const PAGE_APPLICATIONS = Object.freeze({
   '/ug-status.html': { application: 'ENGENHARIA', module: 'FATOR_UTILIZACAO_UGS' },
   '/planning.html': 'PLANEJAMENTO',
@@ -32,7 +39,7 @@ async function loadAuthorization(user) {
   return {
     admin: Boolean(user.admin),
     lakehouseOwner: String(user.id) === LAKEHOUSE_OWNER_ID,
-    permissions: user.admin ? [] : await listUserPermissions(user.id)
+    permissions: user.admin ? [] : await authorizationRepository.listUserPermissions(user.id)
   };
 }
 function isLakehouseModule(application, module) {
@@ -54,13 +61,71 @@ function can(access, application, permission = 'VISUALIZAR', plantId = null, mod
 function assertPermission(access, application, permission = 'VISUALIZAR', plantId = null, module = 'GERAL') {
   if (!can(access, application, permission, plantId, module)) throw forbidden();
 }
+/** Verifica concessão explícita sem bypass de ADMIN; exige VISUALIZAR na mesma UHE (em KPIS para SAGER). */
+function canExplicit(access, application, permission, plantId = null, module = 'GERAL') {
+  if (!access) return false;
+  const rows = Array.isArray(access.explicitPermissions)
+    ? access.explicitPermissions
+    : (Array.isArray(access.permissions) ? access.permissions : []);
+  const viewApp = (application === SAGER_PERMISSION.application && permission === SAGER_PERMISSION.permission)
+    ? SAGER_PERMISSION.requiredViewApplication
+    : application;
+  const viewMod = (application === SAGER_PERMISSION.application && permission === SAGER_PERMISSION.permission)
+    ? SAGER_PERMISSION.requiredViewModule
+    : module;
+  return rows.some(row => row.application === application && row.permission === permission &&
+    (module == null || row.module === module) && (plantId == null || String(row.plantId) === String(plantId)) &&
+    can(access, viewApp, 'VISUALIZAR', row.plantId, viewMod));
+}
+/** Retorna as UHEs com concessão explícita (sem bypass de ADMIN), sempre como array numérico. */
+function allowedExplicitPlants(access, application, permission, module = 'GERAL') {
+  if (!access) return [];
+  const rows = Array.isArray(access.explicitPermissions)
+    ? access.explicitPermissions
+    : (Array.isArray(access.permissions) ? access.permissions : []);
+  const viewApp = (application === SAGER_PERMISSION.application && permission === SAGER_PERMISSION.permission)
+    ? SAGER_PERMISSION.requiredViewApplication
+    : application;
+  const viewMod = (application === SAGER_PERMISSION.application && permission === SAGER_PERMISSION.permission)
+    ? SAGER_PERMISSION.requiredViewModule
+    : module;
+  return [...new Set(
+    rows
+      .filter(row => row.application === application && row.permission === permission &&
+        (module == null || row.module === module) &&
+        can(access, viewApp, 'VISUALIZAR', row.plantId, viewMod))
+      .map(row => Number(row.plantId))
+      .filter(Number.isFinite)
+  )].sort((a, b) => a - b);
+}
+function assertExplicitPermission(access, application, permission, plantId = null, module = 'GERAL') {
+  if (!canExplicit(access, application, permission, plantId, module)) throw forbidden();
+}
+/** Carrega permissões efetivas incluindo concessões explícitas SAGER mesmo para ADMIN. */
+async function loadSagerAuthorization(user) {
+  if (!user) throw Object.assign(new Error('Sessão ausente ou expirada.'), { statusCode: 401 });
+  const explicitPermissions = await authorizationRepository.listUserPermissions(user.id);
+  const access = {
+    admin: Boolean(user.admin),
+    lakehouseOwner: String(user.id) === LAKEHOUSE_OWNER_ID,
+    permissions: user.admin ? [] : explicitPermissions,
+    explicitPermissions
+  };
+  const sagerPlantIds = allowedExplicitPlants(
+    access,
+    SAGER_PERMISSION.application,
+    SAGER_PERMISSION.permission,
+    SAGER_PERMISSION.module
+  );
+  return { ...access, sagerPlantIds };
+}
 function allowedPlants(access, application, permission = 'VISUALIZAR', module = 'GERAL') {
   if (isLakehouseModule(application, module) && !access.lakehouseOwner) return [];
   if (access.admin) return null;
   return [...new Set(access.permissions.filter(row => row.application === application && (module == null || row.module === module) && can(access, application, permission, row.plantId, row.module)).map(row => Number(row.plantId)))];
 }
 async function assertRecord(access, application, permission, kind, id, module = 'GERAL') {
-  const plant = await getRecordPlant(kind, id);
+  const plant = await authorizationRepository.getRecordPlant(kind, id);
   assertPermission(access, application, permission, plant, module);
   return plant;
 }
@@ -93,4 +158,19 @@ async function authorizePage(user, pathname) {
   }
   assertPermission(access, rule.application, rule.permission || 'VISUALIZAR', null, rule.module ?? 'GERAL');
 }
-module.exports = { loadAuthorization, can, allowedPlants, assertPermission, assertRecord, authorizePage, isOwnerUser, PAGE_APPLICATIONS, withForcedOutageAccess };
+module.exports = {
+  loadAuthorization,
+  loadSagerAuthorization,
+  can,
+  canExplicit,
+  allowedPlants,
+  allowedExplicitPlants,
+  assertPermission,
+  assertExplicitPermission,
+  assertRecord,
+  authorizePage,
+  isOwnerUser,
+  PAGE_APPLICATIONS,
+  SAGER_PERMISSION,
+  withForcedOutageAccess
+};
