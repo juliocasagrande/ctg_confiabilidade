@@ -419,15 +419,16 @@ export async function exportTelemetryRange(params: {
 
 export async function getLatestTelemetrySnapshot(sinceUtc?: Date) {
   if (usesEngineeringSql()) {
+    const sinceFilter = sinceUtc ? 'AND l.UPDATED_AT >= CONVERT(datetimeoffset(6), @sinceUtc, 127)' : '';
     return queryEngineeringSql(`
       SELECT l.TAG_ID AS tag_id, CONVERT(nvarchar(32), l.VALUE) AS value,
              l.QUALITY_CODE AS quality_code, l.EVENT_TIME_UTC AS event_time_utc
       FROM dbo.ENG_LAKEHOUSE_ULTIMA_LEITURA l
       JOIN dbo.ENG_LAKEHOUSE_TAGS t ON t.TAG_ID = l.TAG_ID
       WHERE t.ENABLED = 1
-        AND (@sinceUtc IS NULL OR l.UPDATED_AT >= CONVERT(datetimeoffset(6), @sinceUtc, 127))
+        ${sinceFilter}
       ORDER BY l.TAG_ID
-    `, { sinceUtc: sinceUtc?.toISOString() ?? null });
+    `, sinceUtc ? { sinceUtc: sinceUtc.toISOString() } : {});
   }
   if (sinceUtc) {
     const result = await pgPool.query(

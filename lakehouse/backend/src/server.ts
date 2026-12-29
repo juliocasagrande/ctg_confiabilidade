@@ -137,6 +137,8 @@ app.get('/metrics', (req: Request, res: Response) => {
       `lakehouse_http_slow_requests_total ${totalSlowRequests}`,
       `# TYPE lakehouse_sse_subscribers gauge`,
       `lakehouse_sse_subscribers ${sse.subscribers}`,
+      '# TYPE lakehouse_sse_slow_disconnects_total counter',
+      `lakehouse_sse_slow_disconnects_total ${sse.slow_disconnects}`,
       ...(!usesEngineeringSql() ? [
       `# TYPE lakehouse_pg_pool_total gauge`,
       `lakehouse_pg_pool_total ${pgPool.totalCount}`,
