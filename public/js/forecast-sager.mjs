@@ -322,7 +322,8 @@ export function createForecastSagerController({
       const base64 = await fileToBase64(file);
       const inspection = await postSagerJson('/api/forecast/sager/inspect', {
         fileName: file.name,
-        fileBase64: base64
+        fileBase64: base64,
+        reuseInspection: true
       });
       pendingFile = file;
       pendingFileBase64 = base64;
@@ -357,14 +358,22 @@ export function createForecastSagerController({
     showFeedback('Calculando prévia SAGER (perfil temporal adaptativo)...');
 
     try {
-      const snapshot = await postSagerJson('/api/forecast/sager/preview', {
-        fileName: pendingFile.name,
-        fileBase64: pendingFileBase64,
+      const endpoint = '/api/forecast/sager/preview';
+      const payload = {
         cutoff: cutoffIso,
         cutoffConfirmed: true,
         modelVersion: 'adaptive-v1',
         allowPartial: true
-      });
+      };
+      const inspectionId = lastInspection?.inspectionId;
+      const upload = { ...payload, fileName: pendingFile.name, fileBase64: pendingFileBase64 };
+      let snapshot;
+      try {
+        snapshot = await postSagerJson(endpoint, inspectionId ? { ...payload, inspectionId } : upload);
+      } catch (error) {
+        if (!inspectionId || error.statusCode !== 410) throw error;
+        snapshot = await postSagerJson(endpoint, upload);
+      }
 
       const cacheRes = await saveSagerSnapshot(snapshot);
       activeSnapshot = snapshot;

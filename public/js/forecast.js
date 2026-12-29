@@ -7,7 +7,7 @@ import { getPlantColor } from './plant-colors.mjs';
 import { moverMes } from './fid-engine.mjs?v=20261215-1';
 import { buildPlantRateReferenceSeries, buildPlantIdReferenceSeries } from './plant-rate-references.mjs?v=20261218-3';
 import { buildEffectiveForecastContext, isMonthAffectedBySnapshot } from './forecast-sager-overlay.mjs';
-import { createForecastSagerController, formatCompetenceLabel, formatCutoffShort } from './forecast-sager.mjs';
+import { createForecastSagerController, formatCompetenceLabel, formatCutoffShort } from './forecast-sager.mjs?v=20261229-inspection';
 import {
   MONTH_LABELS,
   getPolosCatalog,

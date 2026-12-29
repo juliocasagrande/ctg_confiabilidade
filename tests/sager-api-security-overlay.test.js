@@ -259,3 +259,16 @@ test('Página existente /forecast.html contém botão SAGER oculto inicialmente 
   assert.match(html, /id="sager-preview-dialog"/);
   assert.match(html, /id="sager-cutoff-confirm"/);
 });
+
+test('inspeção temporária reusa o parse apenas no escopo autorizado', () => {
+  const { storeInspection, getInspection } = require('../backend/services/sagerInspectionCache');
+  const parsed = { competence: '2026-11', events: [{ unitNumber: 1 }] };
+  const inspectionId = storeInspection('user-1-plants-9', parsed);
+  assert.ok(inspectionId);
+  assert.equal(getInspection(inspectionId, 'user-2-plants-9'), null);
+  assert.equal(getInspection(inspectionId, 'user-1-plants-8'), null);
+  const cached = getInspection(inspectionId, 'user-1-plants-9');
+  assert.deepEqual(cached, parsed);
+  cached.events[0].unitNumber = 2;
+  assert.deepEqual(getInspection(inspectionId, 'user-1-plants-9'), parsed);
+});

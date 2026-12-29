@@ -17,6 +17,7 @@
 const crypto = require('node:crypto');
 const { loadSagerAuthorization, assertExplicitPermission, SAGER_PERMISSION } = require('../services/authorizationService');
 const { parseSagerWorkbookBuffer, SAGER_LIMITS } = require('../services/sagerParserService');
+const { storeInspection, getInspection } = require('../services/sagerInspectionCache');
 const { validateCutoff, reconstructUnitTimeline } = require('../services/sagerTimelineService');
 const { classifyObservedIntervals, SAGER_CLASSIFICATION_VERSION } = require('../services/sagerClassificationService');
 const { projectUnitFuture, ADAPTIVE_MODEL_VERSION, DEFAULT_ADAPTIVE_CONFIG } = require('../services/sagerProjectionService');
@@ -350,18 +351,28 @@ async function handleSagerPreviewRequest(request, response, url, sendJson) {
   }
 
   const payload = await readJsonBody(request, MAX_SAGER_JSON_BODY_BYTES);
-  const { buffer, fileName } = decodeFilePayload(payload);
-
   // Valida modelo solicitado (fixo em adaptive-v1 nesta entrega)
   if (payload.modelVersion && !ALLOWED_MODELS.has(String(payload.modelVersion))) {
     sendJson(response, 400, { error: `Modelo de previsão não suportado: ${String(payload.modelVersion).slice(0, 40)}.` });
     return true;
   }
 
-  const parsed = await parseSagerWorkbookBuffer(buffer, { fileName });
-  const officialCtx = await loadOfficialSagerContext(allowedPlantIds);
   const permissionScopeHash = buildPermissionScopeHash(request.auth.id, allowedPlantIds);
   const scopeKey = buildScopeKey(request.auth.id);
+  let parsed;
+  if (isPreview && payload.inspectionId !== undefined) {
+    parsed = getInspection(payload.inspectionId, permissionScopeHash);
+    if (!parsed) {
+      sendJson(response, 410, {
+        error: 'A inspeção SAGER expirou. Valide novamente o arquivo para continuar.'
+      });
+      return true;
+    }
+  } else {
+    const { buffer, fileName } = decodeFilePayload(payload);
+    parsed = await parseSagerWorkbookBuffer(buffer, { fileName });
+  }
+  const officialCtx = await loadOfficialSagerContext(allowedPlantIds);
 
   if (isInspect) {
     const grouped = filterAndGroupAuthorizedEvents(parsed, officialCtx);
@@ -388,8 +399,10 @@ async function handleSagerPreviewRequest(request, response, url, sendJson) {
       };
     });
 
+    const inspectionId = payload.reuseInspection === true ? storeInspection(permissionScopeHash, parsed) : null;
     sendJson(response, 200, {
       inspect: true,
+      ...(inspectionId ? { inspectionId } : {}),
       modelVersion: ADAPTIVE_MODEL_VERSION,
       matrixVersion: SAGER_CLASSIFICATION_VERSION,
       month: parsed.competence,
