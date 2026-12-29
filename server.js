@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { negotiateEncoding, compressBuffer } = require('./backend/services/httpCompression');
 const { createRateLimiter } = require('./backend/services/requestRateLimiter');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
+const { watchRequest, measureStage, startPerformanceMetrics } = require('./backend/services/performanceMetrics');
 const { handleApiRequest } = require('./backend/controllers/dashboardController');
 const { handleAuthRequest, authenticateRequest, assertSameOrigin } = require('./backend/controllers/authController');
 const { getAuthConfig } = require('./backend/config/auth');
@@ -13,7 +14,9 @@ const LAKEHOUSE_PROXY_PREFIX = '/lakehouse-api';
 
 const { executiveCache, catalogCache, clearFidCaches } = require('./backend/services/readCache');
 const SERIALIZED_PAYLOAD_CACHE = new WeakMap();
-const FID_INVALIDATING_ROUTE_PATTERN = /^\/api\/(?:planning|forced-outages|(?:failure-analysis|failure-bank)\/(?:current-year\/)?event\/|fid-simulator\/(?:commit-planning|financial\/)|mpp-scheduler\/apply-planning|settings\/(?:uhes|ons-sync))/;
+const KPI_MUTATION_ROUTE = /^\/api\/(?:planning|forced-outages|(?:failure-analysis|failure-bank)\/(?:current-year\/)?event|fid-simulator\/commit-planning|mpp-scheduler\/apply-planning|settings\/(?:uhes|ativos|ons-sync))(?:\/|$)/;
+const CATALOG_MUTATION_ROUTE = /^\/api\/settings\/(?:uhes|ativos)(?:\/|$)/;
+const FID_FINANCIAL_MUTATION_ROUTE = /^\/api\/fid-simulator\/financial(?:\/|$)/;
 
 const PORT = Number(process.env.ENG_PORT || process.env.PORT) || 3000;
 const HOST = String(process.env.HOST || '0.0.0.0');
@@ -135,25 +138,28 @@ function getSharedCompression(entry, encoding) {
 
 /** Envia uma resposta JSON padronizada, comprimida quando benéfico (com cache/ETag opcional). */
 function sendJson(response, statusCode, payload, request = null, options = null) {
-  const cacheable = Boolean(options?.cacheable && statusCode === 200 && payload && typeof payload === 'object');
-  let entry = cacheable ? SERIALIZED_PAYLOAD_CACHE.get(payload) : null;
-  if (cacheable && !entry) {
+  const cacheable = Boolean(options?.cacheable);
+  const canReuse = (cacheable || options?.reuseSerialized) && statusCode === 200 && payload && typeof payload === 'object';
+  let entry = canReuse ? SERIALIZED_PAYLOAD_CACHE.get(payload) : null;
+  if (canReuse && !entry) {
     const json = JSON.stringify(payload);
     const raw = Buffer.from(json, 'utf8');
-    const etag = `W/"${raw.length.toString(16)}-${crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 14)}"`;
-    entry = { raw, etag, encoded: new Map(), pending: new Map() };
+    entry = { raw, encoded: new Map(), pending: new Map() };
     SERIALIZED_PAYLOAD_CACHE.set(payload, entry);
   }
 
   if (entry) {
     const headers = {
       'Content-Type': MIME_TYPES['.json'],
-      'Cache-Control': 'private, no-cache',
-      ETag: entry.etag,
+      'Cache-Control': cacheable ? 'private, no-cache' : 'no-store',
       Vary: 'Accept-Encoding'
     };
+    if (cacheable) {
+      entry.etag ??= `W/"${entry.raw.length.toString(16)}-${crypto.createHash('sha1').update(entry.raw).digest('base64url').slice(0, 14)}"`;
+      headers.ETag = entry.etag;
+    }
     const ifNoneMatch = request?.headers?.['if-none-match'];
-    if (ifNoneMatch && ifNoneMatch.trim() === entry.etag) {
+    if (cacheable && ifNoneMatch && ifNoneMatch.trim() === entry.etag) {
       response.writeHead(304, headers);
       response.end();
       return;
@@ -458,7 +464,7 @@ async function handleRequest(request, response) {
       }
 
       if (url.pathname !== '/api/health') {
-        const user = await authenticateRequest(request);
+        const user = await measureStage('session', () => authenticateRequest(request));
         if (!user) {
           respondJson(response, 401, { error: 'Sessão ausente ou expirada.' });
           return;
@@ -475,21 +481,23 @@ async function handleRequest(request, response) {
         respondJson(response, 429, { error: 'Muitas requisições em sequência. Aguarde um instante.' }); return;
       }
 
-      const invalidatesExecutive = !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
-        && !READ_ONLY_POST_ROUTES.has(url.pathname)
-        && !url.pathname.startsWith('/api/fid-simulator/scenarios');
-      if (invalidatesExecutive) {
-        const invalidatesFid = FID_INVALIDATING_ROUTE_PATTERN.test(url.pathname);
-        const clearReadCaches = () => {
-          executiveCache.clear();
-          if (catalogCache) catalogCache.clear();
-          if (invalidatesFid && typeof clearFidCaches === 'function') clearFidCaches();
-        };
-        clearReadCaches();
-        if (typeof response.once === 'function') response.once('finish', clearReadCaches);
+      const canMutate = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)
+        && !READ_ONLY_POST_ROUTES.has(url.pathname);
+      const affectsKpis = canMutate && KPI_MUTATION_ROUTE.test(url.pathname);
+      const affectsCatalogs = canMutate && CATALOG_MUTATION_ROUTE.test(url.pathname);
+      const affectsFid = affectsKpis || (canMutate && FID_FINANCIAL_MUTATION_ROUTE.test(url.pathname));
+      const invalidate = () => {
+        if (affectsKpis) executiveCache.clear();
+        if (affectsCatalogs) catalogCache?.clear();
+        if (affectsFid) clearFidCaches?.();
+      };
+      invalidate();
+      try {
+        const handled = await handleApiRequest(request, response, url, respondJson);
+        if (!handled) respondJson(response, 404, { error: 'Endpoint não encontrado.' });
+      } finally {
+        invalidate();
       }
-      const handled = await handleApiRequest(request, response, url, respondJson);
-      if (!handled) respondJson(response, 404, { error: 'Endpoint não encontrado.' });
     } catch (error) {
       console.error(`Falha na API ${url.pathname}:`, error.message);
       const statusCode = error.statusCode || 500;
@@ -520,7 +528,7 @@ async function handleRequest(request, response) {
 
   if (isProtectedPage(url.pathname)) {
     try {
-      const user = await authenticateRequest(request);
+      const user = await measureStage('session', () => authenticateRequest(request));
       if (!user) {
         redirectToLogin(response, url);
         return;
@@ -529,7 +537,7 @@ async function handleRequest(request, response) {
         lowerPathname === '/lakehouse' || lowerPathname === '/lakehouse/'
           ? '/lakehouse.html'
           : url.pathname;
-      await authorizePage(user, authTarget);
+      await measureStage('permissions', () => authorizePage(user, authTarget));
     } catch (error) {
       if (error.statusCode === 403) {
         response.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -545,7 +553,7 @@ async function handleRequest(request, response) {
   serveStatic(url.pathname, response, request);
 }
 
-const server = http.createServer((request, response) => handleRequest(request, response).catch(error => {
+const server = http.createServer((request, response) => watchRequest(request, response, () => handleRequest(request, response)).catch(error => {
   console.error('Falha ao processar requisição:', error.code || error.name);
   if (!response.headersSent) sendJson(response, 500, { error: 'Não foi possível processar a requisição.' }, request);
   else response.destroy();
@@ -561,6 +569,7 @@ getAuthConfig();
 
 server.listen(PORT, HOST, () => {
   console.log(`Dashboard disponível em http://localhost:${PORT}`);
+  startPerformanceMetrics();
   const realtime = require('./backend/services/ugRealtimeService');
   realtime.startRealtimeUpdates();
   try {

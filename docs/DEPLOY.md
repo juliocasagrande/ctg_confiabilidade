@@ -140,14 +140,29 @@ de ADMIN, RBAC e UHE continuam aplicadas. Host/URL inválidos retornam 400. O se
 limita cabeçalhos a 15 s e recebimento da requisição a 60 s. O proxy pode impor limites
 mais restritos, compressão gzip/Brotli e limites de requisições por cliente.
 
-O cache em memória atende somente /api/executive, depois da autenticação em cada
-requisição. ENG_READ_CACHE_TTL_MS controla a validade (padrão 15000 ms, máximo 60000;
-0 desativa). Há até 32 chaves, com reunião de consultas idênticas simultâneas, expiração
-após conclusão, sem guardar falhas. Mutações autenticadas invalidam o cache ao iniciar
-e ao terminar. Escritas externas e sincronizações automáticas podem levar até esse TTL
-para aparecer. Cada processo mantém seu próprio cache. Sessões, permissões e dados
-operacionais restritos por UHE não entram nesse cache. A consulta de capacidade não é
-duplicada no consolidado; /api/uhes deriva complexos da mesma consulta de usinas.
+O portal revalida sessão e permissões antes de consultar os caches de leitura. O
+painel executivo, o Forecast e os catálogos reaproveitam leituras simultâneas.
+Catálogos e Forecast incluem o escopo de UHEs na chave. O Forecast também inclui o
+ano e a revisão da base de entrada. Mutações de planejamento, KPIs e cadastros
+invalidam os caches dependentes. Os caches pertencem a cada processo e mudanças
+externas podem levar até o TTL da leitura para aparecer. ENG_READ_CACHE_TTL_MS
+define a base de 15.000 ms, com máximo de 60.000 ms. O valor 0 desativa os caches de leitura.
+
+O worker ONS prepara o snapshot antes da publicação. A troca do arquivo ocorre
+depois da etapa de sincronização SQL quando ela está habilitada. Para voltar ao
+processamento no próprio Node HTTP, defina ENG_ONS_WORKER=false e reinicie o portal.
+Para desativar a reutilização temporária da inspeção SAGER, defina
+ENG_SAGER_INSPECTION_CACHE=false e reinicie. O navegador reenviará o arquivo na
+confirmação. O reinício do portal aplica essas opções.
+
+Para coletar a linha de base em homologação, habilite ENG_PERF_METRICS=true no portal.
+O log engineering_performance registra p50, p95 e p99 por operação, etapas de
+sessão e permissões, espera por conexão, consultas SQL, bytes de respostas com
+Content-Length, contadores de cache e atraso do event loop. ENG_PERF_INTERVAL_MS
+controla a janela de agregação, com padrão de 60 segundos. O log usa nomes de
+rotas agrupados e exclui identificadores, parâmetros e textos de consultas.
+No Lakehouse, acompanhe lakehouse_sse_slow_disconnects_total junto com conexões
+e latência. Desative ENG_PERF_METRICS e reinicie o portal para encerrar a coleta.
 
 Arquivos HTML usam no-store. Assets usam ETag, revalidação e HEAD, evitando transferir
 novamente arquivos sem alteração. Os cabeçalhos nosniff, Referrer-Policy, SAMEORIGIN

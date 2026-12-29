@@ -335,7 +335,8 @@ async function handleApiRequest(request, response, url, sendJson) {
   const resolver = routes[url.pathname];
   if (!resolver) return false;
 
-  sendJson(response, 200, await resolver());
+  const reuseSerialized = url.pathname === '/api/executive' || url.pathname === '/api/forecast';
+  sendJson(response, 200, await resolver(), { reuseSerialized });
   return true;
 }
 
