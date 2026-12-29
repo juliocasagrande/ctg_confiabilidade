@@ -66,15 +66,16 @@ test('only explicitly trusted loopback proxy can supply a single valid client IP
   }
 });
 
-function serverHelpers() {
+function serverHelpers(compress = compressBuffer) {
   const filename = path.resolve(__dirname, '../server.js');
   const nativeRequire = createRequire(filename);
   const context = {
-    module: { exports: {} }, __dirname: path.dirname(filename), Buffer, URL, process,
+    module: { exports: {} }, __dirname: path.dirname(filename), Buffer, URL, process, setTimeout, clearTimeout,
     console: { log() {}, error() {} },
     require(name) {
       if (name === 'node:http') return { createServer() { return { listen() {} }; } };
       if (name === 'dotenv') return { config() {} };
+      if (name.endsWith('/httpCompression')) return { negotiateEncoding, compressBuffer: compress };
       if (name === './backend/controllers/dashboardController') return { handleApiRequest: async () => false };
       if (name === './backend/controllers/authController') return { authenticateRequest: async () => ({ id: 1 }), assertSameOrigin() {} };
       if (name === './backend/config/auth') return { getAuthConfig: () => ({ secureCookie: false }) };
@@ -128,4 +129,25 @@ test('JSON and static HTTP responses retain bytes, headers, HEAD and ETag behavi
   await finished;
   assert.equal(res.statusCode, 304);
   assert.equal(res.body().length, 0);
+});
+
+test('cold cacheable responses share compression for the same payload and encoding', async () => {
+  let calls = 0;
+  const app = serverHelpers(async (buffer, encoding) => {
+    calls += 1;
+    return await compressBuffer(buffer, encoding);
+  });
+  const payload = { items: Array(4096).fill('maintenance') };
+  const responses = await Promise.all(Array.from({ length: 16 }, async () => {
+    const response = new Response();
+    const finished = once(response, 'finish');
+    await app.sendJson(response, 200, payload, { headers: { 'accept-encoding': 'br' } }, { cacheable: true });
+    await finished;
+    return response;
+  }));
+  assert.equal(calls, 1);
+  for (const response of responses) {
+    assert.equal(response.headers['content-encoding'], 'br');
+    assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(response.body())), payload);
+  }
 });

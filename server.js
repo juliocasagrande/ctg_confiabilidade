@@ -96,6 +96,7 @@ const STATIC_COMPRESSIONS = new Map();
 const MAX_COMPRESSED_CACHE_ENTRIES = 48;
 const MAX_CACHEABLE_STATIC_BYTES = 2 * 1024 * 1024;
 const MIN_COMPRESS_BYTES = 1024;
+const SHARED_COMPRESSION_WAIT_MS = 250;
 
 const rateLimiter = createRateLimiter();
 const RATE_LIMIT_RULES = [
@@ -112,6 +113,26 @@ function checkRateLimit(request, pathname) {
   return rateLimiter(request, rule);
 }
 
+function getSharedCompression(entry, encoding) {
+  const encoded = entry.encoded.get(encoding);
+  if (encoded) return Promise.resolve(encoded);
+  let pending = entry.pending.get(encoding);
+  if (!pending) {
+    pending = compressBuffer(entry.raw, encoding, false).then((body) => {
+      if (body) entry.encoded.set(encoding, body);
+      return body;
+    }).finally(() => entry.pending.delete(encoding));
+    entry.pending.set(encoding, pending);
+    return pending;
+  }
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(resolve, SHARED_COMPRESSION_WAIT_MS, null);
+    timer.unref();
+  });
+  return Promise.race([pending, deadline]).finally(() => clearTimeout(timer));
+}
+
 /** Envia uma resposta JSON padronizada, comprimida quando benéfico (com cache/ETag opcional). */
 function sendJson(response, statusCode, payload, request = null, options = null) {
   const cacheable = Boolean(options?.cacheable && statusCode === 200 && payload && typeof payload === 'object');
@@ -120,7 +141,7 @@ function sendJson(response, statusCode, payload, request = null, options = null)
     const json = JSON.stringify(payload);
     const raw = Buffer.from(json, 'utf8');
     const etag = `W/"${raw.length.toString(16)}-${crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 14)}"`;
-    entry = { raw, etag, encoded: new Map() };
+    entry = { raw, etag, encoded: new Map(), pending: new Map() };
     SERIALIZED_PAYLOAD_CACHE.set(payload, entry);
   }
 
@@ -147,8 +168,7 @@ function sendJson(response, statusCode, payload, request = null, options = null)
         response.end(preCompressed);
         return;
       }
-      return compressBuffer(entry.raw, encoding, false).then(compressed => {
-        if (compressed) entry.encoded.set(encoding, compressed);
+      return getSharedCompression(entry, encoding).then(compressed => {
         if (response.destroyed || response.writableEnded) return;
         if (compressed) headers['Content-Encoding'] = encoding;
         const body = compressed || entry.raw;
