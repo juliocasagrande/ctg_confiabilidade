@@ -1,13 +1,16 @@
 const { sql, getPool } = require('../config/database');
 const { getFidSimulatorData } = require('./fidSimulatorRepository');
+const { forecastCache } = require('../services/readCache');
+
+const forecastRevisions = new WeakMap();
+let nextRevision = 0;
 
 const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 const goals = ['80%', '100%', '120%'];
 // Os dados anteriores podem compor a janela de 60 meses dos anos exibidos.
 const FIRST_FORECAST_YEAR = 2006;
 
-async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPlantIds) {
-  const data = await getFidSimulatorData({ allowedPlantIds, includeSager: false });
+async function applyOfficialPlan(forecast, catalog, canViewAnnualCtg, allowedPlantIds, data) {
   const [baseYear, baseMonth] = data.mes_base.split('-').map(Number);
   const horizon = (forecast.year - baseYear) * 12 + 12 - baseMonth;
   if (!data.sql_conectado) {
@@ -156,6 +159,18 @@ async function listForecast(value, allowedPlantIds = null) {
     error.statusCode = 400;
     throw error;
   }
+  const year = supplied ? Number(value) : null;
+  const scope = allowedPlantIds === null ? null : [...new Set(allowedPlantIds.map(Number))].sort((a, b) => a - b);
+  const data = scope?.length === 0 ? null : await getFidSimulatorData({
+    allowedPlantIds: scope, includeSager: false, includeFinancial: false
+  });
+  const load = () => queryForecast(year, scope, data);
+  if (!data?.sql_conectado) return load();
+  if (!forecastRevisions.has(data)) forecastRevisions.set(data, ++nextRevision);
+  return forecastCache.get(JSON.stringify([year, scope, forecastRevisions.get(data)]), load);
+}
+
+async function queryForecast(selectedYear, allowedPlantIds, data) {
   const pool = await getPool();
   const plantQuery = (kpi) => `SELECT [ORDEM], [UHE_ID], [UHE], [UHE_SIGLA],
     ${months.map((month) => `[${kpi}_${month}] AS [${month}]`).join(', ')},
@@ -171,7 +186,7 @@ async function listForecast(value, allowedPlantIds = null) {
     FROM #Annual WHERE UHE_ID = 0 AND ${canViewCtg}`;
   const result = await pool.request()
     .input('allowedPlants', sql.NVarChar(sql.MAX), allowedPlantIds == null ? null : JSON.stringify(allowedPlantIds))
-    .input('year', sql.Int, supplied ? Number(value) : null)
+    .input('year', sql.Int, selectedYear)
     .query(`
       DECLARE @selectedYear int = COALESCE(@year, YEAR(SYSDATETIME()));
       SELECT * INTO #Annual FROM dbo.vPERF_KPI_PARAMETROS_ANUAL WHERE ANO = @selectedYear;
@@ -207,7 +222,7 @@ async function listForecast(value, allowedPlantIds = null) {
     ctg: result.recordsets[2]
   };
   if (allowedPlantIds?.length !== 0) {
-    await applyOfficialPlan(forecast, result.recordsets[5], canViewAnnualCtg, allowedPlantIds);
+    await applyOfficialPlan(forecast, result.recordsets[5], canViewAnnualCtg, allowedPlantIds, data);
     applySqlGoalsFallback(forecast, result.recordsets[5], result.recordsets[6]);
   }
   forecast.years = forecast.years.filter((year) => year >= FIRST_FORECAST_YEAR).sort((a, b) => b - a);

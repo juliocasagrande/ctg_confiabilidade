@@ -56,6 +56,8 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   let allowed;
   let year = 2026;
   const db = require('../backend/config/database');
+  const { createReadCache, forecastCache } = require('../backend/services/readCache');
+  t.mock.method(forecastCache, 'get', createReadCache().get);
   const sim = require('../backend/repositories/fidSimulatorRepository');
   t.mock.method(db, 'getPool', async () => ({
     request: () => ({
@@ -80,10 +82,15 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
     })
   }));
   const projectionRequests = [];
+  const dataByScope = new Map();
   t.mock.method(sim, 'getFidSimulatorData', async ({ allowedPlantIds, includeSager, includeSin }) => {
     assert.equal(includeSager, false);
     if (includeSin) projectionRequests.push(allowedPlantIds);
-    return { ...dados, usinas: dados.usinas.filter(({ plantId }) => allowedPlantIds === null || allowedPlantIds.includes(plantId)) };
+    const scope = JSON.stringify(allowedPlantIds);
+    if (!dataByScope.has(scope)) {
+      dataByScope.set(scope, { ...dados, usinas: dados.usinas.filter(({ plantId }) => allowedPlantIds === null || allowedPlantIds.includes(plantId)) });
+    }
+    return dataByScope.get(scope);
   });
   const { listForecast } = require('../backend/repositories/forecastRepository');
   const { getIdRefProjectionData } = require('../backend/repositories/idRefProjectionRepository');
@@ -139,6 +146,11 @@ test('Forecast, Simulador FID e Projeção ID Ref usam a mesma base oficial para
   assert.equal(october.fid_bruto, ref24.fid_bruto);
 
   const restricted = await listForecast(2026, [1]);
+  assert.strictEqual(await listForecast(2026, [1, 1]), restricted);
+  dataByScope.delete('[1]');
+  const updated = await listForecast(2026, [1]);
+  assert.notStrictEqual(updated, restricted);
+  assert.deepEqual(updated, restricted);
   assert.deepEqual(restricted.ctg, []);
   assert.deepEqual(restricted.id.map((row) => row.UHE_ID), [1]);
   assert.equal(restricted.fid[0].NOV, forecast.fid[0].NOV);

@@ -162,6 +162,30 @@ function getPotMediaForCeg(dados, codCeg) {
   return { potMedia: 0, numUgs: 0 };
 }
 
+const historicalIndexes = new WeakMap();
+
+function historicalIndex(dados) {
+  if (!dados) return { monthlyByPlant: new Map(), powerByPlant: new Map() };
+  const { mensal, horas, ugs, mes_base: base } = dados;
+  const cached = historicalIndexes.get(dados);
+  if (cached && cached.mensal === mensal && cached.horas === horas && cached.ugs === ugs && cached.base === base) {
+    return cached;
+  }
+  const monthlyByPlant = new Map();
+  for (const row of mensal || []) {
+    if (!row) continue;
+    let entries = monthlyByPlant.get(row.cod_ceg);
+    if (!entries) {
+      entries = [];
+      monthlyByPlant.set(row.cod_ceg, entries);
+    }
+    entries.push({ ym: mesDe(row.mes), row });
+  }
+  const index = { mensal, horas, ugs, base, monthlyByPlant, powerByPlant: new Map() };
+  historicalIndexes.set(dados, index);
+  return index;
+}
+
 /**
  * Calcula métricas da janela móvel de 60 meses para um mês histórico (<= mes_base)
  * a partir da série mensal consolidada da ONS.
@@ -184,9 +208,8 @@ export function computeHistoricalWindowMetrics(dados, codCeg, targetMonth, idRef
   let DF = 0;
   let NP = 0;
   let DP = 0;
-  for (const m of (dados?.mensal || [])) {
-    if (!m || m.cod_ceg !== codCeg) continue;
-    const ym = mesDe(m.mes);
+  const { monthlyByPlant, powerByPlant } = historicalIndex(dados);
+  for (const { ym, row: m } of monthlyByPlant.get(codCeg) || []) {
     if (ym < start || ym > target) continue;
     if (m.mes_valido) validos += 1;
     NF += Number(m.numerador_teifa) || 0;
@@ -197,8 +220,8 @@ export function computeHistoricalWindowMetrics(dados, codCeg, targetMonth, idRef
 
   const janelaValida = validos === 60;
   const ind = indicadores(NF, DF, NP, DP, ref, janelaValida);
-  const { potMedia } = getPotMediaForCeg(dados, codCeg);
-  const margem = calcularMargemJanela(NF, DF, NP, DP, ref, potMedia, janelaValida);
+  if (!powerByPlant.has(codCeg)) powerByPlant.set(codCeg, getPotMediaForCeg(dados, codCeg).potMedia);
+  const margem = calcularMargemJanela(NF, DF, NP, DP, ref, powerByPlant.get(codCeg), janelaValida);
   const margemHoras = margem ? margem.margem_horas_hdp_ug_media : null;
 
   return {

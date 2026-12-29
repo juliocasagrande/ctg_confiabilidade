@@ -31,11 +31,13 @@ function createReadCache({ ttlMs = 15000, maxEntries = 32, now = Date.now } = {}
 const configuredTtl = Number(process.env.ENG_READ_CACHE_TTL_MS ?? 15000);
 const safeTtl = Number.isFinite(configuredTtl) ? Math.min(60000, Math.max(0, configuredTtl)) : 15000;
 const executiveCache = createReadCache({ ttlMs: safeTtl, maxEntries: 32 });
+const forecastCache = createReadCache({ ttlMs: safeTtl, maxEntries: 32 });
 const catalogCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 30000) : 0, maxEntries: 32 });
 const sagerFranchiseCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 60000) : 0, maxEntries: 8 });
 const fidDataCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 120000) : 0, maxEntries: 16 });
 const sagerEventsCache = createReadCache({ ttlMs: safeTtl > 0 ? Math.max(safeTtl, 300000) : 0, maxEntries: 16 });
 function clearFidCaches() {
+  forecastCache.clear();
   fidDataCache.clear();
   sagerEventsCache.clear();
 }
@@ -48,6 +50,7 @@ function clearAllCaches() {
 module.exports = {
   createReadCache,
   executiveCache,
+  forecastCache,
   catalogCache,
   sagerFranchiseCache,
   fidDataCache,
