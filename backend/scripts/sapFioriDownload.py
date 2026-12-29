@@ -871,7 +871,7 @@ async def download_reports(config: DownloadConfig, *, report_keys: list[str] | N
                 break
             res = await export_single_report(page, spec, config, cancel_check=lambda: time.monotonic() > job_deadline)
             results.append(res)
-            if res.error_code == FailureCode.AUTH_REQUIRED:
+            if res.error_code == FailureCode.AUTH_REQUIRED or page.is_closed():
                 break
 
     ok_count = sum(1 for r in results if r.state == ReportState.COMPLETED)
