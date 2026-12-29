@@ -3,7 +3,7 @@ const { asOptionalInt, getPartialScheduleColumns } = require('./fidParametersRep
 const { resolveCtgOnsMeta, normalizeKey } = require('../services/onsCatalog');
 const { normalizarEventoSql, CLASSIFICADORES_ONS, agregarManutencoesMensal } = require('../services/onsMaintenanceEngine');
 const { catalogCache, sagerEventsCache, fidDataCache } = require('../services/readCache');
-const { getOnsDataset, readStochasticOnsHours } = require('../services/onsSyncService');
+const { getOnsDataset, getStochasticOnsHours } = require('../services/onsSyncService');
 const { getFinancialSnapshot } = require('./fidFinancialRepository');
 const { AJI_ELIGIBLE_CEGS } = require('../services/fidFinancialImportService');
 const stochasticConfigs = require('../config/plants_stochastic_config.json');
@@ -599,7 +599,7 @@ async function getFidStochasticData({ allowedPlantIds = null } = {}) {
   return fidDataCache.get(key, async () => {
     const [base, hours] = await Promise.all([
       getFidSimulatorData({ allowedPlantIds, includeSager: false }),
-      fidDataCache.get('fid-hours-stochastic:ALL', () => readStochasticOnsHours())
+      fidDataCache.get('fid-hours-stochastic:ALL', () => getStochasticOnsHours())
     ]);
     const visible = new Set(base.usinas.map(({ cod_ceg }) => cod_ceg));
     return {

@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { Worker } = require('node:worker_threads');
 const {
   CTG_USINAS_ONS,
   CTG_BY_CEG,
@@ -27,7 +28,7 @@ const {
   CEG_BELO_MONTE,
   URL_REFERENCIA_MME
 } = require('./onsCatalog');
-const { syncOnsDataToSqlServer } = require('../repositories/onsSyncRepository');
+const { clearAllCaches } = require('./readCache');
 
 const ONS_BASE_URL = 'https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/';
 const DEFAULT_DATA_DIR = path.resolve(__dirname, '..', '..', 'data', 'ons');
@@ -40,6 +41,7 @@ let cachedMtime = 0;
 let cachedStatCheckedAt = 0;
 let cachedSnapPath = '';
 const inFlightDatasetLoads = new Map();
+let activeSync = null;
 let autoUpdateTimer = null;
 const jobState = {
   id: null,
@@ -86,7 +88,7 @@ function restoreSyncState() {
       if (Object.hasOwn(saved, key)) jobState[key] = saved[key];
     }
     if (!Array.isArray(jobState.logs)) jobState.logs = [];
-    if (jobState.status === 'running') {
+    if (activeSync || jobState.status === 'running') {
       jobState.status = 'error';
       jobState.error = 'Sincronização interrompida pelo reinício do serviço.';
     }
@@ -1042,16 +1044,53 @@ function getSnapshotPath(dataDir = getDataDir()) {
   return path.join(dataDir, 'ons_snapshot.json');
 }
 
-async function saveSnapshot(dataset, dataDir = getDataDir()) {
+function runOnsWorker(action, data) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(path.join(__dirname, 'onsDatasetWorker.js'), {
+      workerData: { action, ...data }
+    });
+    worker.once('message', ({ value, error }) => {
+      if (error) reject(Object.assign(new Error(error.message), { code: error.code }));
+      else resolve(value);
+    });
+    worker.once('error', reject);
+    worker.once('exit', (code) => reject(new Error('Worker ONS terminou sem resultado (código ' + code + ').')));
+  });
+}
+
+function useOnsWorker() {
+  return process.env.ENG_ONS_WORKER !== 'false';
+}
+
+async function getStochasticOnsHours(dataDir = getDataDir()) {
+  if (activeSync?.snapPath === getSnapshotPath(dataDir)) await activeSync.inputsReady.catch(() => {});
+  return useOnsWorker() ? runOnsWorker('stochastic', { dataDir }) : readStochasticOnsHours(dataDir);
+}
+
+async function rebuildSnapshot(dataDir, beforePublish = async () => {}) {
   const dest = getSnapshotPath(dataDir);
   await fsp.mkdir(path.dirname(dest), { recursive: true });
-  const tmp = `${dest}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(dataset), 'utf8');
-  await fsp.rename(tmp, dest);
-  cachedDataset = dataset;
-  cachedSnapPath = dest;
-  cachedMtime = Date.now();
-  cachedStatCheckedAt = Date.now();
+  const tmp = [dest, process.pid, crypto.randomUUID(), 'tmp'].join('.');
+  try {
+    let dataset;
+    if (useOnsWorker()) {
+      dataset = await runOnsWorker('prepare', { dataDir, tmp });
+    } else {
+      dataset = await computeOnsDatasetFromParquets(dataDir);
+      await fsp.writeFile(tmp, JSON.stringify(dataset), 'utf8');
+    }
+    await beforePublish(dataset);
+    await fsp.rename(tmp, dest);
+    const stat = await fsp.stat(dest);
+    cachedDataset = dataset;
+    cachedSnapPath = dest;
+    cachedMtime = stat.mtimeMs;
+    cachedStatCheckedAt = Date.now();
+    clearAllCaches();
+    return dataset;
+  } finally {
+    await fsp.unlink(tmp).catch(() => {});
+  }
 }
 
 async function hasNewerOnsParameters(dataDir, snapshotMtime) {
@@ -1078,30 +1117,37 @@ async function getOnsDataset(dataDir = getDataDir()) {
   if (inFlightDatasetLoads.has(snapPath)) {
     return inFlightDatasetLoads.get(snapPath);
   }
+  const runningSync = activeSync?.snapPath === snapPath ? activeSync.promise : null;
   const loadPromise = (async () => {
+    let stat;
     try {
-      const stat = await fsp.stat(snapPath);
-      if (await hasNewerOnsParameters(dataDir, stat.mtimeMs)) {
-        const dataset = await computeOnsDatasetFromParquets(dataDir);
-        await saveSnapshot(dataset, dataDir);
-        return dataset;
-      }
-      if (cachedDataset && cachedSnapPath === snapPath && cachedMtime >= stat.mtimeMs) {
-        cachedStatCheckedAt = Date.now();
-        return cachedDataset;
-      }
-      const parsed = JSON.parse(await fsp.readFile(snapPath, 'utf8'));
-      cachedDataset = parsed;
-      cachedSnapPath = snapPath;
-      cachedMtime = stat.mtimeMs;
-      cachedStatCheckedAt = Date.now();
-      return parsed;
+      stat = await fsp.stat(snapPath);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
-      const dataset = await computeOnsDatasetFromParquets(dataDir);
-      await saveSnapshot(dataset, dataDir);
-      return dataset;
+      if (!runningSync) return rebuildSnapshot(dataDir);
+      await runningSync;
+      if (cachedDataset && cachedSnapPath === snapPath) return cachedDataset;
+      return rebuildSnapshot(dataDir);
     }
+    // Enquanto o job baixa ou prepara os dados, deixa o snapshot publicado disponível.
+    if (!runningSync && await hasNewerOnsParameters(dataDir, stat.mtimeMs)) {
+      return rebuildSnapshot(dataDir);
+    }
+    if (cachedDataset && cachedSnapPath === snapPath && cachedMtime >= stat.mtimeMs) {
+      cachedStatCheckedAt = Date.now();
+      return cachedDataset;
+    }
+    const parsed = useOnsWorker()
+      ? await runOnsWorker('read', { snapPath })
+      : JSON.parse(await fsp.readFile(snapPath, 'utf8'));
+    if (cachedDataset && cachedSnapPath === snapPath && cachedMtime >= stat.mtimeMs) {
+      return cachedDataset;
+    }
+    cachedDataset = parsed;
+    cachedSnapPath = snapPath;
+    cachedMtime = stat.mtimeMs;
+    cachedStatCheckedAt = Date.now();
+    return parsed;
   })().finally(() => {
     inFlightDatasetLoads.delete(snapPath);
   });
@@ -1127,6 +1173,8 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
   const shouldDownload = action === 'atualizar_ons' || action === 'somente_baixar' || action === 'recriar_parametros_sql';
   const shouldReplaceAll = Boolean(replaceParameters) || action === 'recriar_parametros_sql';
   const dataDir = getDataDir();
+  const snapPath = getSnapshotPath(dataDir);
+  const previousLoad = inFlightDatasetLoads.get(snapPath);
   jobState.id = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
   jobState.action = action;
   jobState.status = 'running';
@@ -1137,17 +1185,25 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
   jobState.summary = null;
   appendLog(`Iniciando job ONS (${action}${shouldReplaceAll ? ', limpeza+recarga SQL' : ''})`);
 
-  (async () => {
+  const inputsReady = (async () => {
+    await previousLoad?.catch(() => {});
+    if (shouldDownload) {
+      await downloadOnsFiles(dataDir, years.start, years.end);
+      jobState.lastCheckedAt = new Date().toISOString();
+    }
+  })();
+  const promise = (async () => {
     try {
-      if (shouldDownload) {
-        await downloadOnsFiles(dataDir, years.start, years.end);
-        jobState.lastCheckedAt = new Date().toISOString();
-      }
+      await inputsReady;
       if (action !== 'somente_baixar') {
         appendLog('Processando e validando Parquets ONS/MME (60 meses + projeção SIN 2028)...');
-        const dataset = await computeOnsDatasetFromParquets(dataDir);
-        appendLog(`Base ONS recalculada: mês base ${dataset.mes_base} · conciliação ${dataset.conciliacao_resumo.ok}/${dataset.conciliacao_resumo.total} OK.`);
-        const sqlSync = await syncOnsDataToSqlServer(dataset, { replaceParameters: shouldReplaceAll });
+        let sqlSync;
+        const dataset = await rebuildSnapshot(dataDir, async (computed) => {
+          appendLog('Base ONS recalculada: mês base ' + computed.mes_base
+            + ' · conciliação ' + computed.conciliacao_resumo.ok + '/' + computed.conciliacao_resumo.total + ' OK.');
+          const { syncOnsDataToSqlServer } = require('../repositories/onsSyncRepository');
+          sqlSync = await syncOnsDataToSqlServer(computed, { replaceParameters: shouldReplaceAll });
+        });
         if (sqlSync.skipped) {
           appendLog(`SQL Server: ${sqlSync.reason}`);
         } else {
@@ -1159,7 +1215,6 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
             + `PERF_KPI_PARAMETROS (+${sqlSync.kpiParametros.inserted} / ~${sqlSync.kpiParametros.updated}, YTD ~${sqlSync.kpiParametros.ytdFixed}, alinhados ~${sqlSync.kpiParametros.alignedOther}).`
           );
         }
-        await saveSnapshot(dataset, dataDir);
         jobState.summary = {
           mes_base: dataset.mes_base,
           conciliacao: dataset.conciliacao_resumo,
@@ -1185,7 +1240,8 @@ function triggerSync({ action = 'recalcular', yearStart = 2020, yearEnd = new Da
         console.error("Falha ao persistir estado ONS:", error.message);
       });
     }
-  })();
+  })().finally(() => { activeSync = null; });
+  activeSync = { snapPath, inputsReady, promise };
 
   return getSyncStatus();
 }
@@ -1240,6 +1296,7 @@ module.exports = {
   computeOnsDatasetFromParquets,
   getOnsDataset,
   readStochasticOnsHours,
+  getStochasticOnsHours,
   triggerSync,
   startAutoUpdate,
   stopAutoUpdate,

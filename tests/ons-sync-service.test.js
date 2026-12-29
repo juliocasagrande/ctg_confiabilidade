@@ -2,7 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { computeOnsDatasetFromParquets, getDataDir } = require('../backend/services/onsSyncService');
+const os = require('node:os');
+const { computeOnsDatasetFromParquets, getDataDir, getOnsDataset } = require('../backend/services/onsSyncService');
 const { syncKpisToSqlServer } = require('../backend/repositories/onsSyncRepository');
 
 test('computeOnsDatasetFromParquets reproduz conciliacao ONS, ressalva Ilha Solteira e 5 faixas SIN', async () => {
@@ -38,6 +39,16 @@ test('computeOnsDatasetFromParquets reproduz conciliacao ONS, ressalva Ilha Solt
   assert.equal(pimental.faixa, 2);
   assert.ok(pimental.usina_cadastro && pimental.usina);
   assert.ok(pimental.pot_unit_mw > 29 && pimental.pot_unit_mw <= 59);
+});
+
+test('leitura fria do snapshot no worker retorna a mesma base para pedidos simultâneos', async (t) => {
+  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'eng-ons-test-'));
+  t.after(() => fs.promises.rm(directory, { recursive: true, force: true }));
+  const snapshot = { mes_base: '2026-11', horas: [{ HP: 720 }] };
+  await fs.promises.writeFile(path.join(directory, 'ons_snapshot.json'), JSON.stringify(snapshot));
+  const [first, second] = await Promise.all([getOnsDataset(directory), getOnsDataset(directory)]);
+  assert.deepEqual(first, snapshot);
+  assert.strictEqual(first, second);
 });
 
 test('syncKpisToSqlServer nao grava no banco por padrao (ONS_SYNC_WRITE_SQL=false)', async () => {

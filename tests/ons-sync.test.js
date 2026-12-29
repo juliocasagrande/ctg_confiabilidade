@@ -23,6 +23,8 @@ function harness({ saved = null, sqlError = null, skipped = false } = {}) {
       };
       if (name === 'node:fs/promises') return {
         async mkdir() {},
+        async stat() { return { mtimeMs: Date.now() }; },
+        async unlink(file) { files.delete(file); },
         async writeFile(file, value) { files.set(file, value); },
         async rename(from, to) {
           files.set(to, files.get(from));
@@ -30,6 +32,7 @@ function harness({ saved = null, sqlError = null, skipped = false } = {}) {
           events.push(to.endsWith('ons_snapshot.json') ? 'snapshot' : 'state');
         }
       };
+      if (name === './readCache') return { clearAllCaches() {} };
       if (name === '../repositories/onsSyncRepository') return {
         async syncOnsDataToSqlServer() {
           events.push('sql');
@@ -41,7 +44,7 @@ function harness({ saved = null, sqlError = null, skipped = false } = {}) {
       return realRequire(name);
     },
     module: { exports: {} }, __dirname: path.dirname(filename),
-    process: { pid: 1, env: { ONS_DATA_DIR: '/test-ons' } }, console,
+    process: { pid: 1, env: { ONS_DATA_DIR: '/test-ons', ENG_ONS_WORKER: 'false' } }, console,
     setTimeout(fn, ms) { const timer = { fn, ms, unref() {} }; timers.set(timer, 'timeout'); return timer; },
     setInterval(fn, ms) { const timer = { fn, ms, unref() {} }; timers.set(timer, 'interval'); return timer; },
     clearTimeout(timer) { timers.delete(timer); }, clearInterval(timer) { timers.delete(timer); },
