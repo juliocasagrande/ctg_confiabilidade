@@ -3,7 +3,7 @@ import {
 } from './planning-partial-schedule-form.mjs';
 import { getJson } from './api.js';
 import { createFidCollaboration, renderFidCollaborationPresence } from './fid-collaboration.mjs?v=20261207-3';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261230-eng-rbac';
 import { bindScenarioDraftLinks, readScenarioDraft, replaceScenarioUrl, scenarioContext, updateScenarioLinks } from './fid-scenario-navigation.mjs';
 import { replaceLocalIcons } from './icons.js';
 import { confirmAction, createToast } from './ui-feedback.mjs?v=20261210-1';
@@ -162,7 +162,8 @@ function canEditCurrentScenario() {
 
 function canSaveCopy() {
   if (!state.scenario) return false;
-  return canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.scenario.plantId, 'SIMULADOR_FID');
+  return canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.scenario.plantId, 'SIMULADOR_PLANEJAMENTO')
+    || canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.scenario.plantId, 'SIMULADOR_FID');
 }
 
 async function sendJson(url, method, body) {

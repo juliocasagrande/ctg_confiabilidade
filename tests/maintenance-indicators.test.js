@@ -81,8 +81,8 @@ test('classifyOrderType, normalizeTeamGroup, normalizeEquipmentGroup e backlog h
 });
 
 test('páginas Indicadores e Backlog de Manutenção estão registradas em RBAC, sidebar e contêm estrutura completa', () => {
-  assert.equal(PAGE_APPLICATIONS['/maintenance-indicators.html'], 'PLANEJAMENTO');
-  assert.equal(PAGE_APPLICATIONS['/maintenance-backlog.html'], 'PLANEJAMENTO');
+  assert.deepEqual({ ...PAGE_APPLICATIONS['/maintenance-indicators.html'] }, { application: 'ENGENHARIA', module: 'MANUTENCAO_INDICADORES' });
+  assert.deepEqual({ ...PAGE_APPLICATIONS['/maintenance-backlog.html'] }, { application: 'ENGENHARIA', module: 'MANUTENCAO_BACKLOG' });
 
   const sidebar = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'sidebar.mjs'), 'utf8');
   assert.match(sidebar, /id="maintenance-menu-toggle"[\s\S]*<span>Manutenção<\/span>/);

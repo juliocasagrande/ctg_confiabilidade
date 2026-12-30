@@ -1,5 +1,6 @@
 import { getJson } from "./api.js";
 import { replaceLocalIcons } from "./icons.js";
+import { buildEngenhariaTree, getEngenhariaModuleNotice, isEngenhariaApp, resolveEngenhariaModuleCode } from "./engenharia-access-tree.mjs?v=20261230-eng-rbac";
 
 const escape = (value) =>
   String(value ?? "").replace(
@@ -132,17 +133,68 @@ export async function openUserAccess(employeeId) {
     const currentApp = data.applications.find((app) => same(app.id, applicationId));
     const currentModule = data.modules.find((mod) => same(mod.id, moduleId));
     const defaultModuleNotice =
-      currentApp?.code === "ENGENHARIA" && currentModule?.code === "SIMULADOR_FID"
-        ? "Padrão ativo para todos os usuários em todas as UHEs: Simulador de Cenários. Demais opções (como Efetivação de Cenários no Planejamento) são delegadas manualmente abaixo."
-        : currentApp?.code === "ENGENHARIA" && currentModule?.code === "LAKEHOUSE"
-          ? "O Lakehouse é restrito à conta de Júlio Lima Casagrande."
-          : currentApp?.code === "ENGENHARIA" && currentModule?.code === "FATOR_UTILIZACAO_UGS"
-            ? "Padrão ativo para todos os usuários em todas as UHEs: Supervisão (somente visualização). A opção Configuração (ajuste manual de horas) é delegada manualmente abaixo."
-            : currentApp?.code === "ENGENHARIA" && currentModule?.code === "ANALISE_FALHAS"
-              ? "Acesso por delegação manual. Atribua Visualização, Editor ou Administrador abaixo."
-              : currentApp?.code === "ENGENHARIA" && currentModule?.code === "PREVIA_SAGER"
-                ? "Acesso individual e desabilitado por padrão, inclusive para administradores. Habilita o botão SAGER na página Indicadores (Disponibilidade) somente nas UHEs em que o usuário também possua visualização em KPIs."
-                : "";
+      isEngenhariaApp(currentApp) && currentModule
+        ? getEngenhariaModuleNotice(resolveEngenhariaModuleCode(currentModule))
+        : "";
+    function moduleGroupGrants(appId, modId) {
+      return (data.groupGrants || []).filter(
+        (gg) => same(gg.applicationId, appId) && same(gg.moduleId, modId),
+      );
+    }
+    function renderModuleNode(app, module) {
+      const grantsForMod = moduleGrants(app.id, module.id);
+      const groupGrantsForMod = moduleGroupGrants(app.id, module.id);
+      const summaryParts = [];
+      if (grantsForMod.length) {
+        summaryParts.push(
+          grantsForMod.length === activeUhes.length
+            ? `Todas (${grantsForMod.length} UHEs)`
+            : `${grantsForMod.length} UHE${grantsForMod.length > 1 ? "s" : ""}`,
+        );
+      }
+      if (groupGrantsForMod.length) {
+        const gNames = [...new Set(groupGrantsForMod.map((gg) => gg.groupName))];
+        summaryParts.push(`Grupo: ${gNames.join(", ")}`);
+      }
+      return `<li><details data-access-branch="module-${escape(module.id)}" ${expanded.has(`module-${module.id}`) ? "open" : ""}><summary><button type="button" data-access-module="${escape(module.id)}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="combine"></i><span class="user-access-node-text">${escape(module.name)}${module.active ? "" : "<small>Módulo inativo</small>"}${summaryParts.length ? `<small class="user-access-module-summary">${escape(summaryParts.join(" · "))}</small>` : ""}</span></button></summary>
+        <ul>${
+          grantsForMod
+            .map(
+              (grant) =>
+                `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? "selected" : ""}" data-access-grant="${escape(grant.id)}" data-access-module-id="${escape(module.id)}"><i class="user-access-tree-icon" data-local-icon="building-gear"></i><span class="user-access-node-text"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>Acesso ${stateLabel(grant)}${grant.moduleId == null ? " · Toda a aplicação" : ""}</small></span></button>
+                  <ul class="user-access-permissions" aria-label="Permissões vinculadas nesta UHE">${grantPermissions(grant, module.id).map((permission) => `<li class="user-access-permission"><i class="user-access-tree-icon" data-local-icon="user-round-check"></i><span class="user-access-node-text">${escape(permission.name)}${permission.active ? "" : " (inativa)"}</span></li>`).join("") || '<li class="user-access-tree-empty">Sem permissões vinculadas neste módulo.</li>'}</ul></li>`,
+            )
+            .join("") ||
+          (groupGrantsForMod.length
+            ? `<li class="user-access-tree-empty">Acesso via grupo (${escape([...new Set(groupGrantsForMod.map((gg) => gg.groupName))].join(", "))}).</li>`
+            : '<li class="user-access-tree-empty">Nenhuma UHE configurada.</li>')
+        }</ul>
+      </details></li>`;
+    }
+    function renderAppChildren(app) {
+      const appModules = data.modules.filter((module) => same(module.applicationId, app.id));
+      if (!appModules.length) return '<li class="user-access-tree-empty">Nenhum módulo cadastrado.</li>';
+      if (!isEngenhariaApp(app)) {
+        return appModules.map((module) => renderModuleNode(app, module)).join("");
+      }
+      return buildEngenhariaTree(appModules).map((section) => {
+        const secKey = `sec-${app.id}-${section.key}`;
+        return `<li class="user-access-sidebar-section"><details data-access-branch="${escape(secKey)}" ${expanded.has(secKey) ? "open" : ""}>
+          <summary class="user-access-node user-access-folder-node"><i class="user-access-tree-icon" data-local-icon="${escape(section.icon)}"></i><span class="user-access-node-text"><strong>${escape(section.label)}</strong></span></summary>
+          <ul>${
+            section.groups.map((group) => {
+              const grpKey = `grp-${app.id}-${group.key}`;
+              return `<li class="user-access-sidebar-group"><details data-access-branch="${escape(grpKey)}" ${expanded.has(grpKey) ? "open" : ""}>
+                <summary class="user-access-node user-access-folder-node"><i class="user-access-tree-icon" data-local-icon="${escape(group.icon)}"></i><span class="user-access-node-text"><strong>${escape(group.label)}</strong></span></summary>
+                <ul>${group.modules.map((module) => renderModuleNode(app, module)).join("")}</ul>
+              </details></li>`;
+            }).join("")
+          }${
+            section.modules.map((module) => renderModuleNode(app, module)).join("")
+          }</ul>
+        </details></li>`;
+      }).join("");
+    }
     dialog.innerHTML = `<header class="user-access-header"><div><span class="eyebrow">USUÁRIO E ACESSOS</span><h2 id="user-access-title">${escape(data.user.name)}</h2></div>
       <button type="button" class="secondary-button" data-access-close>Fechar</button></header>
       <form class="user-account-form" aria-label="Conta de usuário">
@@ -168,28 +220,7 @@ export async function openUserAccess(employeeId) {
             (
               app,
             ) => `<li><details data-access-branch="app-${escape(app.id)}" ${expanded.has(`app-${app.id}`) ? "open" : ""}><summary><button type="button" data-access-app="${escape(app.id)}" class="user-access-node ${same(app.id, applicationId) && !moduleId ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="app-window"></i><span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? "" : "<small>Aplicação inativa</small>"}</span></button></summary>
-        <ul>${
-          data.modules
-            .filter((module) => same(module.applicationId, app.id))
-            .map(
-              (
-                module,
-              ) => `<li><details data-access-branch="module-${escape(module.id)}" ${expanded.has(`module-${module.id}`) ? "open" : ""}><summary><button type="button" data-access-module="${escape(module.id)}" class="user-access-node ${same(module.id, moduleId) && !selected && !inherited ? "selected" : ""}"><i class="user-access-tree-icon" data-local-icon="combine"></i><span class="user-access-node-text">${escape(module.name)}${module.active ? "" : "<small>Módulo inativo</small>"}</span></button></summary>
-          <ul>${
-            moduleGrants(app.id, module.id)
-              .map(
-                (grant) =>
-                  `<li><button type="button" class="user-access-node user-access-uhe ${same(module.id, moduleId) && same(grant.id, selected?.id || inherited?.id) ? "selected" : ""}" data-access-grant="${escape(grant.id)}" data-access-module-id="${escape(module.id)}"><i class="user-access-tree-icon" data-local-icon="building-gear"></i><span class="user-access-node-text"><strong>${escape(name(data.uhes, grant.uheId))}</strong><small>Acesso ${stateLabel(grant)}${grant.moduleId == null ? " · Toda a aplicação" : ""}</small></span></button>
-                    <ul class="user-access-permissions" aria-label="Permissões vinculadas nesta UHE">${grantPermissions(grant, module.id).map((permission) => `<li class="user-access-permission"><i class="user-access-tree-icon" data-local-icon="user-round-check"></i><span class="user-access-node-text">${escape(permission.name)}${permission.active ? "" : " (inativa)"}</span></li>`).join("") || '<li class="user-access-tree-empty">Sem permissões vinculadas neste módulo.</li>'}</ul></li>`,
-              )
-              .join("") ||
-            '<li class="user-access-tree-empty">Nenhuma UHE configurada.</li>'
-          }</ul>
-        </details></li>`,
-            )
-            .join("") ||
-          '<li class="user-access-tree-empty">Nenhum módulo cadastrado.</li>'
-        }</ul>
+        <ul>${renderAppChildren(app)}</ul>
       </details></li>`,
           )
           .join("") ||
@@ -285,17 +316,65 @@ export async function openUserAccess(employeeId) {
           ) ||
             (selected && assigned.some((id) => same(id, role.id)))),
       );
-      const chosen = assigned;
-      dialog.querySelector("[data-access-roles]").innerHTML =
+      const grantsForMod = allUhes ? moduleGrants(app, moduleId) : [];
+      const groupGrantsForMod = moduleGroupGrants(app, moduleId);
+      const roleMeta = new Map();
+      for (const role of roles) {
+        if (allUhes) {
+          const directUheIds = new Set(
+            grantsForMod
+              .filter((g) => data.userRoles.some((link) => same(link.grantId, g.id) && same(link.roleId, role.id)))
+              .map((g) => String(g.uheId)),
+          );
+          const groupMatches = groupGrantsForMod.filter((gg) => same(gg.roleId, role.id));
+          const groupNames = [...new Set(groupMatches.map((gg) => gg.groupName))];
+          const groupCoversAll = groupMatches.some((gg) => gg.uheId == null) ||
+            (activeUhes.length > 0 && activeUhes.every((u) => groupMatches.some((gg) => same(gg.uheId, u.id))));
+          const effectiveUheIds = new Set(directUheIds);
+          if (groupCoversAll) activeUhes.forEach((u) => effectiveUheIds.add(String(u.id)));
+          else groupMatches.forEach((gg) => { if (gg.uheId != null) effectiveUheIds.add(String(gg.uheId)); });
+          const totalActive = activeUhes.length;
+          const allChecked = totalActive > 0 && effectiveUheIds.size >= totalActive;
+          const partial = !allChecked && effectiveUheIds.size > 0;
+          const badges = [];
+          if (directUheIds.size > 0) {
+            badges.push(
+              directUheIds.size >= totalActive
+                ? `Direto: todas as ${totalActive} UHEs`
+                : `Direto: ${directUheIds.size} de ${totalActive} UHEs`,
+            );
+          }
+          if (groupNames.length) {
+            badges.push(`Via grupo: ${groupNames.join(", ")}${groupCoversAll ? " (todas as UHEs)" : ""}`);
+          }
+          roleMeta.set(String(role.id), { checked: allChecked, indeterminate: partial, badges });
+        } else {
+          const direct = assigned.some((id) => same(id, role.id));
+          const groupMatches = groupGrantsForMod.filter(
+            (gg) => same(gg.roleId, role.id) && (gg.uheId == null || same(gg.uheId, uheScope)),
+          );
+          const groupNames = [...new Set(groupMatches.map((gg) => gg.groupName))];
+          const badges = [];
+          if (direct) badges.push("Direto nesta UHE");
+          if (groupNames.length) badges.push(`Via grupo: ${groupNames.join(", ")}`);
+          roleMeta.set(String(role.id), { checked: direct || groupNames.length > 0, indeterminate: false, badges });
+        }
+      }
+      const container = dialog.querySelector("[data-access-roles]");
+      container.innerHTML =
         roles
-          .map(
-            (role) =>
-              `<label class="rbac-check"><input type="checkbox" name="roleIds" value="${escape(role.id)}" ${chosen.some((id) => same(id, role.id)) ? "checked" : ""}><span>${escape(role.name)}${role.active ? "" : " (inativo)"}${!data.roleModules.some((link) => same(link.roleId, role.id) && same(link.moduleId, moduleId)) ? "<small>Sem permissões neste módulo. O vínculo existente pode ser mantido para manutenção ou desmarcado para remoção.</small>" : ""}${role.description ? `<small>${escape(role.description)}</small>` : ""}</span></label>`,
-          )
+          .map((role) => {
+            const meta = roleMeta.get(String(role.id)) || { checked: false, indeterminate: false, badges: [] };
+            return `<label class="rbac-check"><input type="checkbox" name="roleIds" value="${escape(role.id)}" ${meta.checked ? "checked" : ""}><span><strong>${escape(role.name)}</strong>${role.active ? "" : " (inativo)"}${meta.badges.length ? `<small class="user-access-role-badge">${escape(meta.badges.join(" · "))}</small>` : ""}${!data.roleModules.some((link) => same(link.roleId, role.id) && same(link.moduleId, moduleId)) ? "<small>Sem permissões neste módulo. O vínculo existente pode ser mantido para manutenção ou desmarcado para remoção.</small>" : ""}${role.description ? `<small>${escape(role.description)}</small>` : ""}</span></label>`;
+          })
           .join("") ||
         (moduleId
           ? "Nenhum perfil possui permissões neste módulo."
           : "Selecione um módulo.");
+      container.querySelectorAll('input[name="roleIds"]').forEach((input) => {
+        const meta = roleMeta.get(String(input.value));
+        if (meta?.indeterminate) input.indeterminate = true;
+      });
     }
     renderRoles();
     replaceLocalIcons(dialog);

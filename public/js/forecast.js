@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';

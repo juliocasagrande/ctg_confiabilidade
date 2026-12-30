@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-1';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { replaceLocalIcons } from './icons.js';
 import { formatDateBr } from './fid-scenario-model.mjs?v=20261204-5';
 import { exportTableToPng } from './table-to-png.mjs?v=20261208-1';

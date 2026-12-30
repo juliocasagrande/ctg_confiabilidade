@@ -6,14 +6,14 @@ const { getMppConfiguration, previewMppSchedule, applyMppScheduleToPlanning } = 
 
 const { readJsonBody, withResponseSignal } = require('./dashboardRequest');
 
-async function handlePlanningRequest(request, response, url, sendJson, access, application) {
+async function handlePlanningRequest(request, response, url, sendJson, access, application, moduleCode = 'MANUTENCAO_CRONOGRAMA') {
   if (url.pathname === '/api/planning/horimetro') {
     if (request.method !== 'GET') {
       sendJson(response, 405, { error: 'A consulta do Horímetro UGs aceita apenas GET.' });
       return true;
     }
     const data = await getFidSimulatorData({
-      allowedPlantIds: allowedPlants(access, application),
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode),
       includeSager: false,
       includeFinancial: false
     });
@@ -33,7 +33,7 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
     }
     const data = await withResponseSignal(response, (signal) => getPlanningCascade({
       signal,
-      allowedPlantIds: allowedPlants(access, application),
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode),
       plantIds: url.searchParams.getAll('plant'),
       year: url.searchParams.get('year'),
       endYear: url.searchParams.get('endYear')
@@ -49,8 +49,8 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
       sendJson(response, 405, { error: 'A alteração de estado aceita apenas POST.' });
       return true;
     }
-    await assertRecord(access,application,'EDITAR','planning',planningStateMatch[1]);
-    const item = await changePlanningState(planningStateMatch[1], await readJsonBody(request),allowedPlants(access,application,'EDITAR'));
+    await assertRecord(access, application, 'EDITAR', 'planning', planningStateMatch[1], moduleCode);
+    const item = await changePlanningState(planningStateMatch[1], await readJsonBody(request), allowedPlants(access, application, 'EDITAR', moduleCode));
     sendJson(response, 201, { item });
     return true;
   }
@@ -58,7 +58,7 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
     if (request.method === 'GET' && !planningMatch[1]) {
       const data = await withResponseSignal(response, (signal) => listPlannings({
         signal,
-        allowedPlantIds: allowedPlants(access,application),
+        allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode),
         plantIds: url.searchParams.getAll('plant'),
         unitIds: url.searchParams.getAll('unit'),
         typeIds: url.searchParams.getAll('type'),
@@ -70,18 +70,18 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
     }
     if (request.method === 'POST' && !planningMatch[1]) {
       const payload = await readJsonBody(request);
-      await assertRecord(access,application,'EDITAR','unit',payload.unitId);
-      const item = await createPlanning(payload,allowedPlants(access,application,'EDITAR'));
+      await assertRecord(access, application, 'EDITAR', 'unit', payload.unitId, moduleCode);
+      const item = await createPlanning(payload, allowedPlants(access, application, 'EDITAR', moduleCode));
       sendJson(response, 201, { item });
       return true;
     }
     if (request.method === 'PUT' && planningMatch[1]) {
       const payload = await readJsonBody(request);
       await Promise.all([
-        assertRecord(access, application, 'EDITAR', 'planning', planningMatch[1]),
-        assertRecord(access, application, 'EDITAR', 'unit', payload.unitId)
+        assertRecord(access, application, 'EDITAR', 'planning', planningMatch[1], moduleCode),
+        assertRecord(access, application, 'EDITAR', 'unit', payload.unitId, moduleCode)
       ]);
-      const item = await updatePlanning(planningMatch[1], payload, allowedPlants(access, application, 'EDITAR'));
+      const item = await updatePlanning(planningMatch[1], payload, allowedPlants(access, application, 'EDITAR', moduleCode));
       sendJson(response, 200, { item });
       return true;
     }
@@ -94,7 +94,7 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
       sendJson(response, 405, { error: 'O contexto do recalculador MPP aceita apenas GET.' });
       return true;
     }
-    const data = await getMppConfiguration({ allowedPlantIds: allowedPlants(access, application) });
+    const data = await getMppConfiguration({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode) });
     sendJson(response, 200, data);
     return true;
   }
@@ -105,7 +105,7 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
       return true;
     }
     const payload = await readJsonBody(request);
-    const data = await previewMppSchedule(payload, allowedPlants(access, application));
+    const data = await previewMppSchedule(payload, allowedPlants(access, application, 'VISUALIZAR', moduleCode));
     sendJson(response, 200, data);
     return true;
   }
@@ -115,9 +115,9 @@ async function handlePlanningRequest(request, response, url, sendJson, access, a
       sendJson(response, 405, { error: 'A aplicação no planejamento aceita apenas POST.' });
       return true;
     }
-    assertPermission(access, application, 'EDITAR');
+    assertPermission(access, application, 'EDITAR', null, moduleCode);
     const payload = await readJsonBody(request);
-    const result = await applyMppScheduleToPlanning(payload, request.auth, allowedPlants(access, application, 'EDITAR'));
+    const result = await applyMppScheduleToPlanning(payload, request.auth, allowedPlants(access, application, 'EDITAR', moduleCode));
     sendJson(response, 201, result);
     return true;
   }

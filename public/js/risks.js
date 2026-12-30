@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage, canAccess } from './auth-session.js?v=20261230-eng-rbac';
 import { replaceLocalIcons } from './icons.js';
 import { initializeRiskForm } from './risk-form.js';
 
@@ -45,7 +45,7 @@ function renderRows() {
       if (longColumns.has(key)) cell.classList.add('risk-long');
       if (key === 'edit') {
         cell.classList.add('risk-edit');
-        if (!canAccess('CONTROLE_RISCOS','EDITAR',data.selectedPlant)) { row.append(cell); return; }
+        if (!canAccess('ENGENHARIA','EDITAR',data.selectedPlant,'CONTROLE_RISCOS')) { row.append(cell); return; }
         const edit = element('button'); edit.type = 'button'; edit.className = 'secondary-action risk-edit-button';
         // edit.title = 'Editar';
         const icon = element('i'); icon.setAttribute('data-local-icon','pencil'); edit.append(icon);
@@ -53,14 +53,14 @@ function renderRows() {
         edit.addEventListener('click',() => openRisk(item.id)); cell.append(edit);
       } else if (key === 'code') {
         const code = element('button'); code.type = 'button'; code.className = 'risk-code-button';
-        code.title = canAccess('CONTROLE_RISCOS','EDITAR',data.selectedPlant) ? 'Editar' : 'Risco';
+        code.title = canAccess('ENGENHARIA','EDITAR',data.selectedPlant,'CONTROLE_RISCOS') ? 'Editar' : 'Risco';
         code.setAttribute('aria-label', `Editar risco ${item.code || item.id}`);
         const dot = element('span'); dot.className = 'risk-code-dot';
         dot.setAttribute('aria-hidden', 'true');
         const color = riskColor(item.riskColor);
         if (color) dot.style.backgroundColor = color;
         code.append(dot, element('span', item.code || String(item.id)));
-        if (canAccess('CONTROLE_RISCOS','EDITAR',data.selectedPlant)) code.addEventListener('click', () => openRisk(item.id));
+        if (canAccess('ENGENHARIA','EDITAR',data.selectedPlant,'CONTROLE_RISCOS')) code.addEventListener('click', () => openRisk(item.id));
         else code.disabled = true;
         cell.append(code);
       } else if (key === 'evidence' && item.evidence) {
@@ -134,7 +134,7 @@ function renderTree() {
         const child = element('li'); child.className = 'risk-subsystem-row';
         child.append(button(subsystem.subsystemName, { field:'subsystemId', id:subsystem.subsystemId, locationId:location.locationId, name:`${location.locationName} / ${subsystem.subsystemName}` }));
         const add = element('button'); add.type = 'button'; add.className = 'risk-add-button';
-        add.hidden = !canAccess('CONTROLE_RISCOS','EDITAR',data.selectedPlant);
+        add.hidden = !canAccess('ENGENHARIA','EDITAR',data.selectedPlant,'CONTROLE_RISCOS');
         const addIcon = element('i'); addIcon.setAttribute('data-local-icon','plus'); add.append(addIcon);
         add.title = 'Novo risco';
         add.setAttribute('aria-label',`Novo risco em ${location.locationName} / ${subsystem.subsystemName}`);

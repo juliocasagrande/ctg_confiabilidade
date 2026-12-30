@@ -34,7 +34,7 @@ test('authorizationService controla /failure-analysis.html via RBAC ENGENHARIA/A
   await assert.rejects(() => authorizePage(userWithoutGrant, '/failure-analysis.html'), { statusCode: 403 });
 
   permissions = [{ application: 'FORCED_OUTAGES', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' }];
-  await authorizePage(userWithView, '/failure-analysis.html');
+  await assert.rejects(() => authorizePage(userWithView, '/failure-analysis.html'), { statusCode: 403 });
 
   permissions = [{ application: 'ENGENHARIA', module: 'ANALISE_FALHAS', plantId: 1, permission: 'VISUALIZAR' }];
   await authorizePage(userWithView, '/failure-analysis.html');

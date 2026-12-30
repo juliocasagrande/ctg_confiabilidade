@@ -1,4 +1,4 @@
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-mi';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { fetchMaintenanceIndicators } from './api.js?v=20261216-mi-3';
 import { createMultiSelectFilter } from './gantt-controls.mjs?v=20261208-5';
 import { replaceLocalIcons } from './icons.js';

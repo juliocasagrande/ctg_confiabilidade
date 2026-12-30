@@ -276,7 +276,7 @@ test('calculatePiFactor atualiza horímetro sem duplicar e referenceDate ignora 
   const html = fs.readFileSync(path.resolve(__dirname, '../public/ug-status.html'), 'utf8');
   assert.equal(html.includes('Fator Utilização UGs'), true);
   const sidebar = fs.readFileSync(path.resolve(__dirname, '../public/js/sidebar.mjs'), 'utf8');
-  assert.ok(sidebar.includes('href="/ug-status.html"><i data-local-icon="circle-gauge"'));
+  assert.match(sidebar, /href="\/ug-status\.html"[^>]*><i data-local-icon="circle-gauge"/);
   assert.ok(html.includes('<details class="page-filters" open>'));
   assert.ok(html.includes('id="ug-page-filters"'));
   assert.equal(html.includes('ug-toolbar-card'), false);

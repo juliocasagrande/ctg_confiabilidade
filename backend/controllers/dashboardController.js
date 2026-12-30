@@ -1,4 +1,4 @@
-const { loadAuthorization, can, assertPermission, assertRecord, allowedPlants, withForcedOutageAccess } = require('../services/authorizationService');
+const { loadAuthorization, can, assertPermission, assertAnyModulePermission, assertRecord, allowedPlants, FID_VIEW_MODULES, withForcedOutageAccess } = require('../services/authorizationService');
 const { listActiveUhes, listActiveCapacityByPrefix, toSlug } = require('../repositories/uheRepository');
 const { getPlantDashboard } = require('../repositories/plantDashboardRepository');
 const { listForecast } = require('../repositories/forecastRepository');
@@ -133,43 +133,57 @@ async function handleApiRequest(request, response, url, sendJson) {
   const isFatorUgRoute = /^\/api\/ug-realtime(?:\/|$)/.test(url.pathname);
   const isFailureAnalysisRoute = /^\/api\/failure-analysis(?:\/|$)/.test(url.pathname);
   const isFailureBankRoute = /^\/api\/failure-bank(?:\/|$)/.test(url.pathname);
+  const isHorimetroRoute = url.pathname === '/api/planning/horimetro';
+  const isPlanningRoute = !isHorimetroRoute && /^\/api\/planning(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)/.test(url.pathname);
+  const isMaintenanceIndicatorsRoute = /^\/api\/maintenance-indicators(?:\/|$)/.test(url.pathname);
+  const isAvailabilityRoute = /^\/api\/availability(?:\/|$)/.test(url.pathname);
+  const isRisksRoute = /^\/api\/risks(?:\/|$)/.test(url.pathname);
+  const isForecastRoute = url.pathname === '/api/forecast' || url.pathname === '/api/forecast/chart-data' || url.pathname === '/api/id-ref-projection';
+  const isForcedOutagesRoute = /^\/api\/forced-outages(?:\/|$)/.test(url.pathname);
   const isCurrentYearOutages = /^\/api\/(?:failure-analysis|failure-bank)\/current-year(?:\/|$)/.test(url.pathname);
   const isLegacyAnnualRoute = isCurrentYearOutages && !isFailureBankRoute;
-  const application = isFidRoute ? FID_APP
-    : isFatorUgRoute ? FATOR_UG_APP
-      : (isFailureAnalysisRoute || isFailureBankRoute) ? 'ENGENHARIA'
-        : /^\/api\/planning(?:\/|$)|^\/api\/availability(?:\/|$)|^\/api\/mpp-scheduler(?:\/|$)|^\/api\/maintenance-indicators(?:\/|$)/.test(url.pathname) ? 'PLANEJAMENTO'
-          : /^\/api\/forced-outages(?:\/|$)/.test(url.pathname) ? 'FORCED_OUTAGES'
-            : /^\/api\/risks(?:\/|$)/.test(url.pathname) ? 'CONTROLE_RISCOS'
-              : (isAjiProjectionRoute || url.pathname === '/api/forecast' || url.pathname === '/api/forecast/chart-data' || url.pathname === '/api/id-ref-projection') ? 'KPIS' : null;
-  const moduleCode = isFidRoute ? FID_MODULE : isFatorUgRoute ? FATOR_UG_MODULE : isFailureBankRoute ? 'BANCO_FALHAS' : isFailureAnalysisRoute ? 'ANALISE_FALHAS' : 'GERAL';
+  const application = isForcedOutagesRoute ? 'FORCED_OUTAGES'
+    : (isFidRoute || isFatorUgRoute || isFailureAnalysisRoute || isFailureBankRoute || isHorimetroRoute || isPlanningRoute || isMaintenanceIndicatorsRoute || isAvailabilityRoute || isRisksRoute || isForecastRoute || isAjiProjectionRoute)
+      ? 'ENGENHARIA'
+      : null;
+  const moduleCode = isFidRoute ? FID_MODULE
+    : isFatorUgRoute ? FATOR_UG_MODULE
+      : isFailureBankRoute ? 'BANCO_FALHAS'
+        : isFailureAnalysisRoute ? 'ANALISE_FALHAS'
+          : isHorimetroRoute ? 'MANUTENCAO_HORIMETRO_UGS'
+            : isPlanningRoute ? 'MANUTENCAO_CRONOGRAMA'
+              : isMaintenanceIndicatorsRoute ? 'MANUTENCAO_INDICADORES'
+                : isAvailabilityRoute ? 'ANALISE_PARADAS'
+                  : isRisksRoute ? 'CONTROLE_RISCOS'
+                    : isForecastRoute ? 'DESEMPENHO_DISPONIBILIDADE'
+                      : isAjiProjectionRoute ? 'DESEMPENHO_PROJECAO_AJI'
+                        : 'GERAL';
   let access = null;
   if (application) {
     access = await loadAuthorization(request.auth);
     if (isLegacyAnnualRoute) access = withForcedOutageAccess(access);
-    if (isAjiProjectionRoute) {
-      const hasKpis = can(access, 'KPIS', 'VISUALIZAR', null, 'GERAL');
-      const hasFid = can(access, FID_APP, 'VISUALIZAR', null, FID_MODULE);
-      if (!hasKpis && !hasFid) assertPermission(access, 'KPIS', 'VISUALIZAR', null, 'GERAL');
+    if (isFidRoute) {
+      assertAnyModulePermission(access, application, 'VISUALIZAR', null, FID_VIEW_MODULES);
+      if (url.searchParams.get('plant')) assertAnyModulePermission(access, application, 'VISUALIZAR', url.searchParams.get('plant'), FID_VIEW_MODULES);
     } else {
       assertPermission(access, application, 'VISUALIZAR', null, moduleCode);
       if (url.searchParams.get('plant')) assertPermission(access, application, 'VISUALIZAR', url.searchParams.get('plant'), moduleCode);
     }
   }
-  if (application === 'CONTROLE_RISCOS' || application === 'FORCED_OUTAGES') {
-    if (await handleRiskRequest(request, response, url, sendJson, access, application)) return true;
+  if (isRisksRoute || isForcedOutagesRoute) {
+    if (await handleRiskRequest(request, response, url, sendJson, access, application, moduleCode)) return true;
   }
   if (url.pathname.startsWith('/api/settings/')) {
     return handleSettingsRequest(request, response, url, sendJson);
   }
-  if (application === 'PLANEJAMENTO' && await handlePlanningRequest(request, response, url, sendJson, access, application)) return true;
+  if ((isPlanningRoute || isHorimetroRoute) && await handlePlanningRequest(request, response, url, sendJson, access, application, moduleCode)) return true;
 
   if (url.pathname === '/api/forecast/chart-data') {
     if (request.method !== 'GET') {
       sendJson(response, 405, { error: 'A consulta dos gráficos do Forecast aceita apenas GET.' });
       return true;
     }
-    const data = await getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application), includeSager: false });
+    const data = await getFidSimulatorData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode), includeSager: false });
     sendJson(response, 200, data, { cacheable: true });
     return true;
   }
@@ -178,21 +192,17 @@ async function handleApiRequest(request, response, url, sendJson) {
       sendJson(response, 405, { error: 'A consulta da Projeção de AjI aceita apenas GET.' });
       return true;
     }
-    const kpisPlants = allowedPlants(access, 'KPIS', 'VISUALIZAR', 'GERAL');
-    const fidPlants = allowedPlants(access, FID_APP, 'VISUALIZAR', FID_MODULE);
-    const mergedPlants = (kpisPlants === null || fidPlants === null)
-      ? null
-      : [...new Set([...(kpisPlants || []), ...(fidPlants || [])])];
+    const ajiPlants = allowedPlants(access, application, 'VISUALIZAR', moduleCode);
 
     if (url.pathname === '/api/aji-projection/data') {
-      const data = await getFidSimulatorData({ allowedPlantIds: mergedPlants, includeSager: false });
+      const data = await getFidSimulatorData({ allowedPlantIds: ajiPlants, includeSager: false });
       sendJson(response, 200, data, { cacheable: true });
       return true;
     }
     if (url.pathname === '/api/aji-projection/scenarios') {
       const result = await listScenarios({
         authUser: request.auth,
-        allowedPlantIds: mergedPlants,
+        allowedPlantIds: ajiPlants,
         includeEvents: false
       });
       sendJson(response, 200, result);
@@ -202,7 +212,7 @@ async function handleApiRequest(request, response, url, sendJson) {
     if (ajiScenarioMatch) {
       const item = await getScenarioById(Number(ajiScenarioMatch[1]), {
         authUser: request.auth,
-        allowedPlantIds: mergedPlants
+        allowedPlantIds: ajiPlants
       });
       if (!item) {
         sendJson(response, 404, { error: 'Cenário de simulação não encontrado ou sem acesso.' });
@@ -266,11 +276,11 @@ async function handleApiRequest(request, response, url, sendJson) {
   });
   const routes = {
     '/api/ug-realtime': () => getRealtimeStatus(allowedPlants(access, application, 'VISUALIZAR', FATOR_UG_MODULE)),
-    '/api/risks': () => listRisks({ allowedPlantIds:allowedPlants(access,application), plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status'), specialty: url.searchParams.get('specialty') }),
-    '/api/forecast': () => listForecast(url.searchParams.get('year'),allowedPlants(access,application)),
-    '/api/id-ref-projection': () => getIdRefProjectionData({ allowedPlantIds: allowedPlants(access, application) }),
+    '/api/risks': () => listRisks({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode), plant: url.searchParams.get('plant'), year: url.searchParams.get('year'), report: url.searchParams.get('report'), status: url.searchParams.get('status'), specialty: url.searchParams.get('specialty') }),
+    '/api/forecast': () => listForecast(url.searchParams.get('year'), allowedPlants(access, application, 'VISUALIZAR', moduleCode)),
+    '/api/id-ref-projection': () => getIdRefProjectionData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode) }),
     '/api/maintenance-indicators': () => getMaintenanceIndicators({
-      allowedPlantIds: allowedPlants(access, application),
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode),
       year: url.searchParams.get('year'),
       startYear: url.searchParams.get('startYear'),
       endYear: url.searchParams.get('endYear'),
@@ -279,7 +289,7 @@ async function handleApiRequest(request, response, url, sendJson) {
       team: url.searchParams.get('team')
     }),
     '/api/availability/analysis': () => getStoppageAnalysis({
-      allowedPlantIds: allowedPlants(access, application),
+      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode),
       year: url.searchParams.get('year'),
       startYear: url.searchParams.get('startYear'),
       endYear: url.searchParams.get('endYear'),
@@ -291,8 +301,8 @@ async function handleApiRequest(request, response, url, sendJson) {
       typesFiltered: url.searchParams.get('typesFiltered'),
       search: url.searchParams.get('search')
     }),
-    '/api/availability/analytics': () => listAvailabilityAnalytics({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), scope: url.searchParams.get('scope') }),
-    '/api/availability/schedules': () => listAvailabilitySchedules({ allowedPlantIds: allowedPlants(access, application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
+    '/api/availability/analytics': () => listAvailabilityAnalytics({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), scope: url.searchParams.get('scope') }),
+    '/api/availability/schedules': () => listAvailabilitySchedules({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), unit: url.searchParams.get('unit') }),
     '/api/forced-outages': getOutages,
     '/api/failure-analysis/current-year': getOutages,
     '/api/failure-bank/current-year': getOutages,
@@ -309,7 +319,7 @@ async function handleApiRequest(request, response, url, sendJson) {
       countedCTG: url.searchParams.get('countedCTG'),
       allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode)
     }),
-    '/api/availability': () => listAvailability({ allowedPlantIds:allowedPlants(access,application), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true', includeUnits: url.searchParams.get('includeUnits') === 'true' }),
+    '/api/availability': () => listAvailability({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', moduleCode), year: url.searchParams.get('year'), plant: url.searchParams.get('plant'), byUnit: url.searchParams.get('byUnit') === 'true', includeUnits: url.searchParams.get('includeUnits') === 'true' }),
     '/api/dashboard': () => getSelectedDashboard(url.searchParams.get('plant'), url.searchParams.get('date')),
     '/api/executive': async () => {
       const complex = String(url.searchParams.get('complex') || '').trim();

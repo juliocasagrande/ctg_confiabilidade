@@ -1,4 +1,4 @@
-import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage, redirectToLogin, canAccess } from './auth-session.js?v=20261230-eng-rbac';
 import { replaceLocalIcons } from './icons.js';
 import {
   STATUS,

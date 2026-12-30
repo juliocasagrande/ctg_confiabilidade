@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { replaceLocalIcons } from './icons.js';
 import { bindFilters, buildFilterParams, createFilterState, esc, fmt, showBanner, syncFilterCatalogs } from './failure-filters.js?v=20261217-ctg';
 import {

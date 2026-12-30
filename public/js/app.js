@@ -2,7 +2,7 @@ import { fetchActiveUhes, fetchDashboard, getJson } from './api.js';
 import { renderAvailabilityChart, renderSystemsChart, renderCausesChart, resizeCharts, disposeCharts } from './charts.js?v=20261228-uhe3';
 import { bindScrollableGanttTooltip, maintenanceBarColor } from './gantt-controls.mjs?v=20261208-5';
 import { replaceLocalIcons } from './icons.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261216-fa';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { createToast } from './ui-feedback.mjs?v=20261207-3';
 
 let dashboardData = null;

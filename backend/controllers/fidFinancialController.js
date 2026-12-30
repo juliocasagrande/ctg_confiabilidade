@@ -2,7 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { getPool } = require('../config/database');
-const { allowedPlants } = require('../services/authorizationService');
+const { allowedPlantsAnyModule, FID_VIEW_MODULES } = require('../services/authorizationService');
 const { readJsonBody, MAX_JSON_BODY_BYTES } = require('./dashboardRequest');
 const {
   getFinancialSnapshot,
@@ -137,7 +137,7 @@ async function handleFidFinancialRequest(request, response, url, sendJson, acces
     }
 
     const [stochasticData, snapshot, finEngine] = await Promise.all([
-      getFidStochasticData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) }),
+      getFidStochasticData({ allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES) }),
       getFinancialSnapshot({ visibleCegs: [codCeg] }),
       import('../../public/js/fid-financial-engine.mjs')
     ]);

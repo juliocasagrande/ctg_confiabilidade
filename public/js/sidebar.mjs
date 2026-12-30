@@ -25,21 +25,21 @@ const markup = `
 
   <div class="nav-section">
     <span class="nav-section-title">Disponibilidade &amp; FID</span>
-    <div hidden class="sim-nav-group" data-access-application="PLANEJAMENTO">
+    <div hidden class="sim-nav-group" data-nav-group-auto-hide>
       <button class="nav-item nav-group-toggle sim-nav-parent" id="maintenance-menu-toggle" type="button" aria-expanded="false" aria-controls="maintenance-nav-submenu" title="Manutenção">
         <i data-local-icon="wrench"></i><span>Manutenção</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
       </button>
       <div class="sim-submenu" id="maintenance-nav-submenu" hidden>
-        <a hidden id="planning-link" class="sim-submenu-link" href="/planning.html" title="Cronograma de Manutenção"
+        <a hidden id="planning-link" class="sim-submenu-link" href="/planning.html" data-access-application="ENGENHARIA" data-access-module="MANUTENCAO_CRONOGRAMA" title="Cronograma de Manutenção"
           ><i data-local-icon="calendar-clock"></i><span>Cronograma</span></a
         >
-        <a hidden class="sim-submenu-link" href="/maintenance-indicators.html" title="Indicadores de execução e desempenho de manutenção"
+        <a hidden class="sim-submenu-link" href="/maintenance-indicators.html" data-access-application="ENGENHARIA" data-access-module="MANUTENCAO_INDICADORES" title="Indicadores de execução e desempenho de manutenção"
           ><i data-local-icon="chart-no-axes-combined"></i><span>Indicadores</span></a
         >
-        <a hidden class="sim-submenu-link" href="/maintenance-backlog.html" title="Gestão de backlog de manutenção"
+        <a hidden class="sim-submenu-link" href="/maintenance-backlog.html" data-access-application="ENGENHARIA" data-access-module="MANUTENCAO_BACKLOG" title="Gestão de backlog de manutenção"
           ><i data-local-icon="folder-kanban"></i><span>Backlog</span></a
         >
-        <a hidden class="sim-submenu-link" href="/fid-plan-simulator.html"><i data-local-icon="clock-3"></i><span>Horímetro UGs</span></a>
+        <a hidden class="sim-submenu-link" href="/fid-plan-simulator.html" data-access-application="ENGENHARIA" data-access-module="MANUTENCAO_HORIMETRO_UGS"><i data-local-icon="clock-3"></i><span>Horímetro UGs</span></a>
       </div>
     </div>
     <div hidden class="sim-nav-group" data-nav-group-auto-hide>
@@ -47,7 +47,7 @@ const markup = `
         <i data-local-icon="clock-alert"></i><span>Análise de Eventos</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
       </button>
       <div class="sim-submenu" id="events-nav-submenu" hidden>
-        <a hidden class="sim-submenu-link" href="/availability.html" title="Análise de paradas"
+        <a hidden class="sim-submenu-link" href="/availability.html" data-access-application="ENGENHARIA" data-access-module="ANALISE_PARADAS" title="Análise de paradas"
           ><i data-local-icon="clock-3"></i><span>Análise de Paradas</span></a
         >
         <a hidden class="sim-submenu-link" href="/failure-analysis.html" data-access-application="ENGENHARIA" data-access-module="ANALISE_FALHAS" title="Análise de falhas das unidades geradoras"
@@ -63,17 +63,17 @@ const markup = `
         <i data-local-icon="orbit"></i><span>Desempenho</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
       </button>
       <div class="sim-submenu" id="performance-nav-submenu" hidden>
-        <a hidden class="sim-submenu-link" href="/forecast.html" title="Projeções de disponibilidade e metas"
+        <a hidden class="sim-submenu-link" href="/forecast.html" data-access-application="ENGENHARIA" data-access-module="DESEMPENHO_DISPONIBILIDADE" title="Projeções de disponibilidade e metas"
           ><i data-local-icon="circle-gauge"></i><span>Disponibilidade</span></a
         >
-        <a hidden class="sim-submenu-link" href="/aji-projection.html" title="Projeção e simulação de AjI para Ilha Solteira e Jupiá"
+        <a hidden class="sim-submenu-link" href="/aji-projection.html" data-access-application="ENGENHARIA" data-access-module="DESEMPENHO_PROJECAO_AJI" title="Projeção e simulação de AjI para Ilha Solteira e Jupiá"
           ><i data-local-icon="trending-up"></i><span>Projeção de AjI</span></a
         >
       </div>
     </div>
-    <div hidden class="sim-nav-group" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID">
-      <div class="sim-nav-row">
-        <a class="nav-item sim-nav-parent" href="/fid-simulator.html" title="Simulador de ID em 60 meses"
+    <div hidden class="sim-nav-group" data-nav-group-auto-hide data-sim-hybrid-group>
+      <div class="sim-nav-row" data-sim-parent-row>
+        <a hidden class="nav-item sim-nav-parent" href="/fid-simulator.html" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_FID" title="Simulador de ID em 60 meses"
           ><i data-local-icon="trending-up"></i
           ><span>Simulador ID</span></a
         >
@@ -81,23 +81,26 @@ const markup = `
           <i class="sim-nav-chevron" data-local-icon="chevron-down"></i>
         </button>
       </div>
+      <button hidden class="nav-item nav-group-toggle sim-nav-parent" id="sim-menu-fallback-toggle" data-sim-fallback-toggle type="button" aria-expanded="false" aria-controls="sim-nav-submenu" title="Simulador ID">
+        <i data-local-icon="trending-up"></i><span>Simulador ID</span><i class="nav-group-chevron" data-local-icon="chevron-down"></i>
+      </button>
       <div class="sim-submenu" id="sim-nav-submenu" hidden>
-        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-compare.html"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
-        <a class="sim-submenu-link" data-sim-scenario-link href="/fid-scenario-planning.html"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
-        <a class="sim-submenu-link" data-fid-stochastic href="/fid-stochastic.html"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
-        <a class="sim-submenu-link" data-fid-optimizer href="/fid-calendar-optimizer.html"><i data-local-icon="chart-gantt"></i><span>Otimizador Manut</span></a>
+        <a hidden class="sim-submenu-link" data-sim-scenario-link href="/fid-compare.html" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_COMPARADOR"><i data-local-icon="columns-3"></i><span>Comparador Cenários</span></a>
+        <a hidden class="sim-submenu-link" data-sim-scenario-link href="/fid-scenario-planning.html" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_PLANEJAMENTO"><i data-local-icon="chart-gantt"></i><span>Planejamento</span></a>
+        <a hidden class="sim-submenu-link" data-fid-stochastic href="/fid-stochastic.html" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_ESTOCASTICA"><i data-local-icon="chart-no-axes-combined"></i><span>Análise Estocástica</span></a>
+        <a hidden class="sim-submenu-link" data-fid-optimizer href="/fid-calendar-optimizer.html" data-access-application="ENGENHARIA" data-access-module="SIMULADOR_OTIMIZADOR"><i data-local-icon="chart-gantt"></i><span>Otimizador Manut</span></a>
       </div>
     </div>
   </div>
 
   <div class="nav-section">
     <span class="nav-section-title">Engenharia</span>
-    <a hidden class="nav-item" href="/ug-status.html"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
+    <a hidden class="nav-item" href="/ug-status.html" data-access-application="ENGENHARIA" data-access-module="FATOR_UTILIZACAO_UGS"><i data-local-icon="circle-gauge"></i><span>Fator Utilização UGs</span></a>
     <a hidden class="nav-item" href="https://engenharia.ctgbr.com.br:9293/" target="_blank" rel="noopener noreferrer" title="Rotas MDM"
       ><i data-local-icon="clock-arrow-up"></i
       ><span>Rotas Off-line</span></a
     >
-    <a hidden class="nav-item" href="/risks.html" title="Controle de Riscos"
+    <a hidden class="nav-item" href="/risks.html" data-access-application="ENGENHARIA" data-access-module="CONTROLE_RISCOS" title="Controle de Riscos"
       ><i data-local-icon="server-crash"></i
       ><span>Controle de Riscos</span></a
     >
@@ -180,17 +183,23 @@ export function syncSidebarRoute(sidebar) {
 
   sidebar.querySelector('#plants-menu-toggle').classList.toggle('active', path === '/uhe.html');
   sidebar.querySelectorAll('.sim-nav-group').forEach((group) => {
-    const parent = group.querySelector('.sim-nav-parent');
     const childActive = Boolean(group.querySelector('.sim-submenu-link.active'));
-    parent.classList.toggle('is-branch-active', childActive);
-    if (childActive) setExpanded(group.querySelector('[aria-controls]'), true);
+    group.querySelectorAll('.sim-nav-parent').forEach((parent) => {
+      parent.classList.toggle('is-branch-active', childActive);
+    });
+    if (childActive) {
+      group.querySelectorAll('[aria-controls]').forEach((btn) => setExpanded(btn, true));
+    }
   });
 }
 
 function setExpanded(button, expanded) {
-  const submenu = document.getElementById(button.getAttribute('aria-controls'));
+  const controlsId = button.getAttribute('aria-controls');
+  const submenu = document.getElementById(controlsId);
   submenu.hidden = !expanded;
-  button.setAttribute('aria-expanded', String(expanded));
+  document.querySelectorAll(`[aria-controls="${controlsId}"]`).forEach((el) => {
+    el.setAttribute('aria-expanded', String(expanded));
+  });
 }
 
 export function renderSidebarPlants(plants) {

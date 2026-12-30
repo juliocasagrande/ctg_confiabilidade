@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { canAccess } from './auth-session.js?v=20261216-fa';
+import { canAccess } from './auth-session.js?v=20261230-eng-rbac';
 import { classifyRisk } from './risk-classification.mjs';
 
 const fields = [
@@ -85,7 +85,7 @@ export function initializeRiskForm(onSaved, context) {
     }
   });
   async function open(id = null, defaults = {}) {
-    if (!canAccess('CONTROLE_RISCOS','EDITAR',id ? null : defaults.UHE_ID || context().plant || null)) return;
+    if (!canAccess('ENGENHARIA','EDITAR',id ? null : defaults.UHE_ID || context().plant || null,'CONTROLE_RISCOS')) return;
     const current = ++opening;
     editingId = id;
     form.reset(); feedback.textContent = 'Carregando formulário...';

@@ -1,4 +1,4 @@
-const { can, assertPermission, allowedPlants } = require('../services/authorizationService');
+const { can, canAnyModule, assertPermission, assertAnyModulePermission, allowedPlants, allowedPlantsAnyModule, FID_VIEW_MODULES, FID_SAVE_MODULES } = require('../services/authorizationService');
 const { getFidSimulatorData, getFidStochasticData, getFidCatalogData, getFidSagerEvents, listScenarios, getScenarioById, getScenarioAccess, createScenario, updateScenario, updateScenarioMetadata, deleteScenario, listShareableUsers, getScenarioShares, updateScenarioShares, revokeScenarioShare, parseScenarioPayload, commitSimulatedEventsToPlanning } = require('../repositories/fidSimulatorRepository');
 const fidCollabService = require('../services/fidCollabService');
 const { buildFidEventsWorkbookBuffer, buildFidProjectionWorkbookBuffer, buildFidCalendarWorkbookBuffer, parseFidEventsWorkbookBuffer } = require('../services/fidExcelService');
@@ -19,9 +19,10 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
       return true;
     }
     const lazySager = url.searchParams.get('lazySager') === '1';
+    const viewPlants = allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES);
     const opts = lazySager
-      ? { allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE), includeSager: false }
-      : { allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) };
+      ? { allowedPlantIds: viewPlants, includeSager: false }
+      : { allowedPlantIds: viewPlants };
     const data = await getFidSimulatorData(opts);
     sendJson(response, 200, data, { cacheable: true });
     return true;
@@ -33,7 +34,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
       return true;
     }
     const data = await getFidStochasticData({
-      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE)
+      allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES)
     });
     sendJson(response, 200, data, { cacheable: true });
     return true;
@@ -45,7 +46,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
       return true;
     }
     const data = await getFidSagerEvents({
-      allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE),
+      allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES),
       plantId: url.searchParams.get('plant')
     });
     sendJson(response, 200, data, { cacheable: true });
@@ -59,7 +60,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
     }
     const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
     const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
-    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    const data = await loadCatalog({ allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -104,7 +105,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
     }
     const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
     const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
-    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    const data = await loadCatalog({ allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -142,7 +143,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
       return true;
     }
     const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
-    const data = await getFidCatalogData({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    const data = await getFidCatalogData({ allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES) });
     if (!data.usinas.some(({ cod_ceg }) => cod_ceg === payload?.cod_ceg)) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
       return true;
@@ -168,7 +169,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
       return true;
     }
     const loadCatalog = typeof getFidCatalogData === 'function' ? getFidCatalogData : getFidSimulatorData;
-    const data = await loadCatalog({ allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE) });
+    const data = await loadCatalog({ allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES) });
     const usina = data.usinas.find((u) => u.cod_ceg === payload.cod_ceg) || data.usinas[0];
     if (!usina) {
       sendJson(response, 404, { error: 'Usina não encontrada ou sem acesso.' });
@@ -383,7 +384,7 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
     if (request.method === 'GET' && !scenarioMatch[1]) {
       const data = await listScenarios({
         authUser: request.auth,
-        allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE),
+        allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES),
         plantId: url.searchParams.get('plant'),
         includeEvents: url.searchParams.get('includeEvents') === '1'
       });
@@ -393,23 +394,23 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
     if (request.method === 'GET' && scenarioMatch[1]) {
       const item = await getScenarioById(scenarioMatch[1], {
         authUser: request.auth,
-        allowedPlantIds: allowedPlants(access, application, 'VISUALIZAR', FID_MODULE)
+        allowedPlantIds: allowedPlantsAnyModule(access, application, 'VISUALIZAR', FID_VIEW_MODULES)
       });
       sendJson(response, 200, { item });
       return true;
     }
     if (request.method === 'POST' && !scenarioMatch[1]) {
-      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
+      assertAnyModulePermission(access, application, 'SALVAR_CENARIO', null, FID_SAVE_MODULES);
       const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
-      if (payload.plantId) assertPermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_MODULE);
-      const item = await createScenario(payload, request.auth, allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE));
+      if (payload.plantId) assertAnyModulePermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_SAVE_MODULES);
+      const item = await createScenario(payload, request.auth, allowedPlantsAnyModule(access, application, 'SALVAR_CENARIO', FID_SAVE_MODULES));
       sendJson(response, 201, { item });
       return true;
     }
     if (request.method === 'PUT' && scenarioMatch[1]) {
-      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
+      assertAnyModulePermission(access, application, 'SALVAR_CENARIO', null, FID_SAVE_MODULES);
       const payload = await readJsonBody(request, MAX_JSON_BODY_BYTES);
-      if (payload.plantId) assertPermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_MODULE);
+      if (payload.plantId) assertAnyModulePermission(access, application, 'SALVAR_CENARIO', payload.plantId, FID_SAVE_MODULES);
       const item = await fidCollabService.saveScenario(scenarioMatch[1], {
         payload,
         by: request.auth,
@@ -417,15 +418,15 @@ async function handleFidRequest(request, response, url, sendJson, access, applic
           scenarioMatch[1],
           { ...payload, version },
           request.auth,
-          allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE)
+          allowedPlantsAnyModule(access, application, 'SALVAR_CENARIO', FID_SAVE_MODULES)
         )
       });
       sendJson(response, 200, { item });
       return true;
     }
     if (request.method === 'DELETE' && scenarioMatch[1]) {
-      assertPermission(access, application, 'SALVAR_CENARIO', null, FID_MODULE);
-      const item = await deleteScenario(scenarioMatch[1], request.auth, allowedPlants(access, application, 'SALVAR_CENARIO', FID_MODULE));
+      assertAnyModulePermission(access, application, 'SALVAR_CENARIO', null, FID_SAVE_MODULES);
+      const item = await deleteScenario(scenarioMatch[1], request.auth, allowedPlantsAnyModule(access, application, 'SALVAR_CENARIO', FID_SAVE_MODULES));
       fidCollabService?.notifyDeleted?.(scenarioMatch[1], { by: request.auth });
       sendJson(response, 200, { item });
       return true;

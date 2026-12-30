@@ -8,7 +8,7 @@ import {
   getSagerAllowedPlants,
   getCurrentUser,
   refreshSessionAuthorization
-} from './auth-session.js?v=20261217-aji-page';
+} from './auth-session.js?v=20261230-eng-rbac';
 import {
   saveSagerSnapshot,
   loadSagerSnapshot,

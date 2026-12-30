@@ -48,15 +48,22 @@ export function canAccess(application, permission = 'VISUALIZAR', plantId = null
     (row.application !== 'ENGENHARIA' || row.module !== 'LAKEHOUSE' || currentUser.access.lakehouseOwner));
 }
 const NAV_APPLICATIONS = [
-  ['a[href^="/planning.html"],a[href^="/maintenance-indicators.html"],a[href^="/maintenance-backlog.html"],a[href^="/availability.html"],.sim-nav-group[data-access-application="PLANEJAMENTO"]', 'PLANEJAMENTO', null, 'VISUALIZAR'],
-  ['a[href^="/fid-plan-simulator.html"]', 'PLANEJAMENTO', 'GERAL', 'VISUALIZAR'],
-  ['a[href^="/fid-simulator.html"],a[href^="/fid-compare.html"],a[href^="/fid-scenario-planning.html"],a[href^="/fid-stochastic.html"],a[href^="/fid-calendar-optimizer.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
-  ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
-  ['a[href^="/failure-analysis.html"],[data-access-application="ENGENHARIA"][data-access-module="ANALISE_FALHAS"]', 'ENGENHARIA', 'ANALISE_FALHAS', 'VISUALIZAR', 'FORCED_OUTAGES'],
+  ['a[href^="/planning.html"],[data-access-application="ENGENHARIA"][data-access-module="MANUTENCAO_CRONOGRAMA"]', 'ENGENHARIA', 'MANUTENCAO_CRONOGRAMA', 'VISUALIZAR'],
+  ['a[href^="/maintenance-indicators.html"],[data-access-application="ENGENHARIA"][data-access-module="MANUTENCAO_INDICADORES"]', 'ENGENHARIA', 'MANUTENCAO_INDICADORES', 'VISUALIZAR'],
+  ['a[href^="/maintenance-backlog.html"],[data-access-application="ENGENHARIA"][data-access-module="MANUTENCAO_BACKLOG"]', 'ENGENHARIA', 'MANUTENCAO_BACKLOG', 'VISUALIZAR'],
+  ['a[href^="/fid-plan-simulator.html"],[data-access-application="ENGENHARIA"][data-access-module="MANUTENCAO_HORIMETRO_UGS"]', 'ENGENHARIA', 'MANUTENCAO_HORIMETRO_UGS', 'VISUALIZAR'],
+  ['a[href^="/availability.html"],[data-access-application="ENGENHARIA"][data-access-module="ANALISE_PARADAS"]', 'ENGENHARIA', 'ANALISE_PARADAS', 'VISUALIZAR'],
+  ['a[href^="/failure-analysis.html"],[data-access-application="ENGENHARIA"][data-access-module="ANALISE_FALHAS"]', 'ENGENHARIA', 'ANALISE_FALHAS', 'VISUALIZAR'],
   ['a[href^="/failure-bank.html"],[data-access-application="ENGENHARIA"][data-access-module="BANCO_FALHAS"]', 'ENGENHARIA', 'BANCO_FALHAS', 'VISUALIZAR'],
-  ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"]', 'KPIS', null, 'VISUALIZAR'],
-  ['a[href^="/aji-projection.html"]', 'KPIS', null, 'VISUALIZAR', 'ENGENHARIA', 'SIMULADOR_FID'],
-  ['a[href^="/risks.html"]', 'CONTROLE_RISCOS', null, 'VISUALIZAR'],
+  ['a[href^="/forecast.html"],a[href^="/id-ref-projection.html"],[data-access-application="ENGENHARIA"][data-access-module="DESEMPENHO_DISPONIBILIDADE"]', 'ENGENHARIA', 'DESEMPENHO_DISPONIBILIDADE', 'VISUALIZAR'],
+  ['a[href^="/aji-projection.html"],[data-access-application="ENGENHARIA"][data-access-module="DESEMPENHO_PROJECAO_AJI"]', 'ENGENHARIA', 'DESEMPENHO_PROJECAO_AJI', 'VISUALIZAR'],
+  ['a[href^="/fid-simulator.html"],[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_FID"]', 'ENGENHARIA', 'SIMULADOR_FID', 'VISUALIZAR'],
+  ['a[href^="/fid-compare.html"],[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_COMPARADOR"]', 'ENGENHARIA', 'SIMULADOR_COMPARADOR', 'VISUALIZAR'],
+  ['a[href^="/fid-scenario-planning.html"],[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_PLANEJAMENTO"]', 'ENGENHARIA', 'SIMULADOR_PLANEJAMENTO', 'VISUALIZAR'],
+  ['a[href^="/fid-stochastic.html"],[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_ESTOCASTICA"]', 'ENGENHARIA', 'SIMULADOR_ESTOCASTICA', 'VISUALIZAR'],
+  ['a[href^="/fid-calendar-optimizer.html"],[data-access-application="ENGENHARIA"][data-access-module="SIMULADOR_OTIMIZADOR"]', 'ENGENHARIA', 'SIMULADOR_OTIMIZADOR', 'VISUALIZAR'],
+  ['a[href^="/ug-status.html"],[data-access-application="ENGENHARIA"][data-access-module="FATOR_UTILIZACAO_UGS"]', 'ENGENHARIA', 'FATOR_UTILIZACAO_UGS', 'VISUALIZAR'],
+  ['a[href^="/risks.html"],[data-access-application="ENGENHARIA"][data-access-module="CONTROLE_RISCOS"]', 'ENGENHARIA', 'CONTROLE_RISCOS', 'VISUALIZAR'],
   ['a[title="Rotas MDM"],a[data-access-application="ROTEWEB"]', 'ROTEWEB', null, 'VISUALIZAR'],
   ['a[title="Atividades da Preditiva"],a[data-access-application="PREDITIVA"]', 'PREDITIVA', null, 'VISUALIZAR'],
   ['a[href^="/lakehouse.html"],a[href^="/lakehouse-analysis.html"],.sim-nav-group[data-access-application="ENGENHARIA"][data-access-module="LAKEHOUSE"]', 'ENGENHARIA', 'LAKEHOUSE', 'VISUALIZAR'],
@@ -65,8 +72,21 @@ const NAV_APPLICATIONS = [
 ];
 function syncNavSectionsVisibility() {
   document.querySelectorAll('.sim-nav-group[data-nav-group-auto-hide]').forEach((group) => {
-    const links = group.querySelectorAll('.sim-submenu-link');
-    group.hidden = [...links].every((link) => link.hidden);
+    const links = [...group.querySelectorAll('.sim-submenu-link')];
+    const anyChildVisible = links.some((link) => !link.hidden);
+    if (group.hasAttribute('data-sim-hybrid-group')) {
+      const parentRow = group.querySelector('[data-sim-parent-row]');
+      const parentLink = parentRow?.querySelector('a.sim-nav-parent');
+      const expander = parentRow?.querySelector('[data-sim-submenu-toggle]');
+      const fallbackToggle = group.querySelector('[data-sim-fallback-toggle]');
+      const parentVisible = Boolean(parentLink && !parentLink.hidden);
+      if (parentRow) parentRow.hidden = !parentVisible;
+      if (expander) expander.hidden = !anyChildVisible;
+      if (fallbackToggle) fallbackToggle.hidden = parentVisible || !anyChildVisible;
+      group.hidden = !parentVisible && !anyChildVisible;
+    } else {
+      group.hidden = !anyChildVisible;
+    }
   });
   document.querySelectorAll('.nav-section').forEach((section) => {
     const items = section.querySelectorAll('.nav-item');

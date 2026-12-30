@@ -1,5 +1,6 @@
 import { getJson } from './api.js';
 import { replaceLocalIcons } from './icons.js';
+import { buildEngenhariaTree, isEngenhariaApp } from './engenharia-access-tree.mjs?v=20261230-eng-rbac';
 
 const endpoint = '/api/settings/access-groups';
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -160,21 +161,53 @@ function openAccessGroup(group, data, catalog) {
     replaceLocalIcons(branch);
   }
 
+  function renderModuleNode(module) {
+    return `<li><details ${same(module.id, selectedModule?.id) ? 'open' : ''}>
+      <summary class="user-access-node" data-group-module="${escape(module.id)}">
+        <i class="user-access-tree-icon" data-local-icon="combine"></i>
+        <span class="user-access-node-text">${escape(module.name)}${module.active ? '' : '<small>Módulo inativo</small>'}</span>
+      </summary>
+      <ul data-group-module-scopes="${escape(module.id)}"></ul>
+    </details></li>`;
+  }
+
+  function renderAppChildren(app) {
+    const appModules = catalog.modules.filter(module => same(module.applicationId, app.id));
+    if (!appModules.length) return '<li class="user-access-tree-empty">Nenhum módulo cadastrado.</li>';
+    if (!isEngenhariaApp(app)) {
+      return appModules.map(renderModuleNode).join('');
+    }
+    return buildEngenhariaTree(appModules).map(section => {
+      const sectionOpen = section.modules.some(mod => same(mod.id, selectedModule?.id)) ||
+        section.groups.some(grp => grp.modules.some(mod => same(mod.id, selectedModule?.id)));
+      return `<li class="user-access-sidebar-section"><details ${sectionOpen ? 'open' : ''}>
+        <summary class="user-access-node user-access-folder-node"><i class="user-access-tree-icon" data-local-icon="${escape(section.icon)}"></i>
+          <span class="user-access-node-text"><strong>${escape(section.label)}</strong></span>
+        </summary>
+        <ul>${
+          section.groups.map(group => {
+            const groupOpen = group.modules.some(mod => same(mod.id, selectedModule?.id));
+            return `<li class="user-access-sidebar-group"><details ${groupOpen ? 'open' : ''}>
+              <summary class="user-access-node user-access-folder-node"><i class="user-access-tree-icon" data-local-icon="${escape(group.icon)}"></i>
+                <span class="user-access-node-text"><strong>${escape(group.label)}</strong></span>
+              </summary>
+              <ul>${group.modules.map(renderModuleNode).join('')}</ul>
+            </details></li>`;
+          }).join('')
+        }${
+          section.modules.map(renderModuleNode).join('')
+        }</ul>
+      </details></li>`;
+    }).join('');
+  }
+
   function renderTree() {
     tree.innerHTML = catalog.applications.map(app => `
       <li><details ${same(app.id, selectedModule?.applicationId) ? 'open' : ''}>
         <summary class="user-access-node"><i class="user-access-tree-icon" data-local-icon="app-window"></i>
           <span class="user-access-node-text"><strong>${escape(app.name)}</strong>${app.active ? '' : '<small>Aplicação inativa</small>'}</span>
         </summary>
-        <ul>${catalog.modules.filter(module => same(module.applicationId, app.id)).map(module => `
-          <li><details ${same(module.id, selectedModule?.id) ? 'open' : ''}>
-            <summary class="user-access-node" data-group-module="${escape(module.id)}">
-              <i class="user-access-tree-icon" data-local-icon="combine"></i>
-              <span class="user-access-node-text">${escape(module.name)}${module.active ? '' : '<small>Módulo inativo</small>'}</span>
-            </summary>
-            <ul data-group-module-scopes="${escape(module.id)}"></ul>
-          </details></li>`
-        ).join('') || '<li class="user-access-tree-empty">Nenhum módulo cadastrado.</li>'}</ul>
+        <ul>${renderAppChildren(app)}</ul>
       </details></li>`
     ).join('') || '<li class="user-access-tree-empty">Nenhuma aplicação cadastrada.</li>';
     tree.querySelectorAll('[data-group-module-scopes]').forEach(branch => {

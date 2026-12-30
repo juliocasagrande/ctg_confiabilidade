@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
+import { canAccess, initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { initializeCalendarPicker, storeOptimizedCalendar } from './fid-calendar-handoff.mjs?v=20261211-1';
 import { buildOptimizedScenarioPayload } from './fid-calendar-scenario.mjs?v=20261211-3';
 import { normalizeScenario } from './fid-scenario-model.mjs';
@@ -319,7 +319,10 @@ function exportRows(result) {
 function renderResults(result) {
   field('results').hidden = false;
   field('simulate').hidden = false;
-  field('save').hidden = !canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.payload.plant.plantId, 'SIMULADOR_FID');
+  field('save').hidden = !(
+    canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.payload.plant.plantId, 'SIMULADOR_OTIMIZADOR')
+    || canAccess('ENGENHARIA', 'SALVAR_CENARIO', state.payload.plant.plantId, 'SIMULADOR_FID')
+  );
   renderKpis(result, state.payload.config);
   const rows = exportRows(result).map(({ ug, tipo, hours, originalMonth, optimizedMonth, delta, reason }) => {
     const row = document.createElement('tr');

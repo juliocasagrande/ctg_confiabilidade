@@ -4,27 +4,39 @@ const SAGER_PERMISSION = Object.freeze({
   application: 'ENGENHARIA',
   module: 'PREVIA_SAGER',
   permission: 'SAGER_IMPORTAR',
-  requiredViewApplication: 'KPIS',
-  requiredViewModule: 'GERAL'
+  requiredViewApplication: 'ENGENHARIA',
+  requiredViewModule: 'DESEMPENHO_DISPONIBILIDADE'
 });
+const FID_VIEW_MODULES = Object.freeze([
+  'SIMULADOR_FID',
+  'SIMULADOR_COMPARADOR',
+  'SIMULADOR_PLANEJAMENTO',
+  'SIMULADOR_ESTOCASTICA',
+  'SIMULADOR_OTIMIZADOR'
+]);
+const FID_SAVE_MODULES = Object.freeze([
+  'SIMULADOR_FID',
+  'SIMULADOR_PLANEJAMENTO',
+  'SIMULADOR_OTIMIZADOR'
+]);
 const PAGE_APPLICATIONS = Object.freeze({
   '/ug-status.html': { application: 'ENGENHARIA', module: 'FATOR_UTILIZACAO_UGS' },
-  '/planning.html': 'PLANEJAMENTO',
-  '/maintenance-indicators.html': 'PLANEJAMENTO',
-  '/maintenance-backlog.html': 'PLANEJAMENTO',
-  '/fid-plan-simulator.html': 'PLANEJAMENTO',
-  '/availability.html': 'PLANEJAMENTO',
+  '/planning.html': { application: 'ENGENHARIA', module: 'MANUTENCAO_CRONOGRAMA' },
+  '/maintenance-indicators.html': { application: 'ENGENHARIA', module: 'MANUTENCAO_INDICADORES' },
+  '/maintenance-backlog.html': { application: 'ENGENHARIA', module: 'MANUTENCAO_BACKLOG' },
+  '/fid-plan-simulator.html': { application: 'ENGENHARIA', module: 'MANUTENCAO_HORIMETRO_UGS' },
+  '/availability.html': { application: 'ENGENHARIA', module: 'ANALISE_PARADAS' },
   '/fid-simulator.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
-  '/fid-compare.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
-  '/fid-scenario-planning.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
-  '/fid-stochastic.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
-  '/fid-calendar-optimizer.html': { application: 'ENGENHARIA', module: 'SIMULADOR_FID' },
+  '/fid-compare.html': { application: 'ENGENHARIA', module: 'SIMULADOR_COMPARADOR' },
+  '/fid-scenario-planning.html': { application: 'ENGENHARIA', module: 'SIMULADOR_PLANEJAMENTO' },
+  '/fid-stochastic.html': { application: 'ENGENHARIA', module: 'SIMULADOR_ESTOCASTICA' },
+  '/fid-calendar-optimizer.html': { application: 'ENGENHARIA', module: 'SIMULADOR_OTIMIZADOR' },
   '/failure-bank.html': { application: 'ENGENHARIA', module: 'BANCO_FALHAS' },
   '/failure-analysis.html': { application: 'ENGENHARIA', module: 'ANALISE_FALHAS' },
-  '/forecast.html': 'KPIS',
-  '/aji-projection.html': 'KPIS',
-  '/id-ref-projection.html': 'KPIS',
-  '/risks.html': 'CONTROLE_RISCOS',
+  '/forecast.html': { application: 'ENGENHARIA', module: 'DESEMPENHO_DISPONIBILIDADE' },
+  '/aji-projection.html': { application: 'ENGENHARIA', module: 'DESEMPENHO_PROJECAO_AJI' },
+  '/id-ref-projection.html': { application: 'ENGENHARIA', module: 'DESEMPENHO_DISPONIBILIDADE' },
+  '/risks.html': { application: 'ENGENHARIA', module: 'CONTROLE_RISCOS' },
   '/lakehouse.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
   '/lakehouse/index.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
   '/lakehouse-analysis.html': { application: 'ENGENHARIA', module: 'LAKEHOUSE', permission: 'VISUALIZAR' },
@@ -124,6 +136,22 @@ function allowedPlants(access, application, permission = 'VISUALIZAR', module = 
   if (access.admin) return null;
   return [...new Set(access.permissions.filter(row => row.application === application && (module == null || row.module === module) && can(access, application, permission, row.plantId, row.module)).map(row => Number(row.plantId)))];
 }
+function canAnyModule(access, application, permission = 'VISUALIZAR', plantId = null, modules = []) {
+  return modules.some((mod) => can(access, application, permission, plantId, mod));
+}
+function assertAnyModulePermission(access, application, permission = 'VISUALIZAR', plantId = null, modules = []) {
+  if (!canAnyModule(access, application, permission, plantId, modules)) throw forbidden();
+}
+function allowedPlantsAnyModule(access, application, permission = 'VISUALIZAR', modules = []) {
+  if (access?.admin) return null;
+  const merged = new Set();
+  for (const mod of modules) {
+    const list = allowedPlants(access, application, permission, mod);
+    if (list === null) return null;
+    for (const id of list) merged.add(id);
+  }
+  return [...merged];
+}
 async function assertRecord(access, application, permission, kind, id, module = 'GERAL') {
   const plant = await authorizationRepository.getRecordPlant(kind, id);
   assertPermission(access, application, permission, plant, module);
@@ -150,8 +178,6 @@ async function authorizePage(user, pathname) {
   if (path === '/settings.html') throw forbidden();
   if (!rule) return;
   const access = await loadAuthorization(user);
-  if (path === '/failure-analysis.html' && can(access, 'FORCED_OUTAGES')) return;
-  if (path === '/aji-projection.html' && can(access, 'ENGENHARIA', 'VISUALIZAR', null, 'SIMULADOR_FID')) return;
   if (typeof rule === 'string') {
     assertPermission(access, rule);
     return;
@@ -162,15 +188,20 @@ module.exports = {
   loadAuthorization,
   loadSagerAuthorization,
   can,
+  canAnyModule,
   canExplicit,
   allowedPlants,
+  allowedPlantsAnyModule,
   allowedExplicitPlants,
   assertPermission,
+  assertAnyModulePermission,
   assertExplicitPermission,
   assertRecord,
   authorizePage,
   isOwnerUser,
   PAGE_APPLICATIONS,
   SAGER_PERMISSION,
+  FID_VIEW_MODULES,
+  FID_SAVE_MODULES,
   withForcedOutageAccess
 };

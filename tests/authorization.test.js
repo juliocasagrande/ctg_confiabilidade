@@ -77,7 +77,7 @@ function controller(access) {
   }
   return {invoke,calls};
 }
-const planning={admin:false,permissions:[row('PLANEJAMENTO',1,'VISUALIZAR'),row('PLANEJAMENTO',1,'EDITAR'),row('PLANEJAMENTO',2,'VISUALIZAR')]};
+const planning={admin:false,permissions:[row('ENGENHARIA',1,'VISUALIZAR','MANUTENCAO_CRONOGRAMA'),row('ENGENHARIA',1,'EDITAR','MANUTENCAO_CRONOGRAMA'),row('ENGENHARIA',2,'VISUALIZAR','MANUTENCAO_CRONOGRAMA')]};
 test('GET planejamento recebe somente as UHEs com visualizacao',async()=>{
   const c=controller(planning);
   assert.equal((await c.invoke('GET','/api/planning?plant=1&plant=3&unit=11&unit=12&type=4&type=6&year=2027&endYear=2028')).status,200);
@@ -116,7 +116,7 @@ test('POST/PUT planejamento valida UHE real da UG e origem/destino; mudanca de e
   assert.equal((await c.invoke('POST','/api/planning',{unitId:1})).status,201);
 });
 test('risco transferido exige edicao na origem e no destino, independentemente do JSON',async()=>{
-  const c=controller({admin:false,permissions:[row('CONTROLE_RISCOS',1,'VISUALIZAR'),row('CONTROLE_RISCOS',1,'EDITAR')]});
+  const c=controller({admin:false,permissions:[row('ENGENHARIA',1,'VISUALIZAR','CONTROLE_RISCOS'),row('ENGENHARIA',1,'EDITAR','CONTROLE_RISCOS')]});
   await assert.rejects(c.invoke('PUT','/api/risks/2',{UHE_ID:1}),e=>e.statusCode===403);
   await assert.rejects(c.invoke('PUT','/api/risks/1',{UHE_ID:2}),e=>e.statusCode===403);
   assert.equal(c.calls.length,0);

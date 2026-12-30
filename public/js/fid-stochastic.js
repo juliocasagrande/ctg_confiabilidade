@@ -1,5 +1,5 @@
 import { getJson } from './api.js';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { initializeCalendarPicker } from './fid-calendar-handoff.mjs?v=20261211-2';
 import { normalizeScenario } from './fid-scenario-model.mjs';
 import { readScenarioDraft, scenarioPage } from './fid-scenario-navigation.mjs';

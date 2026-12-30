@@ -85,10 +85,10 @@ describe('Projeção de AjI — Menu Desempenho, Layout, CSP e RBAC', () => {
     const user = { id: '2001', admin: false };
     await assert.rejects(() => accessSvc.authorizePage(user, '/aji-projection.html'), { statusCode: 403 });
 
-    permissions = [{ application: 'KPIS', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' }];
+    permissions = [{ application: 'ENGENHARIA', module: 'DESEMPENHO_PROJECAO_AJI', plantId: 1, permission: 'VISUALIZAR' }];
     await accessSvc.authorizePage(user, '/aji-projection.html');
 
-    permissions = [{ application: 'ENGENHARIA', module: 'SIMULADOR_FID', plantId: 2, permission: 'VISUALIZAR' }];
+    permissions = [{ application: 'ENGENHARIA', module: 'DESEMPENHO_PROJECAO_AJI', plantId: 2, permission: 'VISUALIZAR' }];
     await accessSvc.authorizePage(user, '/aji-projection.html');
 
     const calls = [];

@@ -32,35 +32,10 @@ async function listUserPermissions(employeeId) {
       SELECT CAST(NULL AS varchar(50)) AS application, CAST(NULL AS varchar(50)) AS module,
         CAST(NULL AS int) AS moduleId, CAST(NULL AS int) AS plantId, CAST(NULL AS varchar(50)) AS permission
       WHERE 1=0;
-
-    /* Permissões padrão para todo usuário autenticado em todas as UHEs ativas:
-       - ENGENHARIA / SIMULADOR_FID: Simulador de Cenários (VISUALIZAR, SALVAR_CENARIO)
-       - ENGENHARIA / FATOR_UTILIZACAO_UGS: Supervisão (VISUALIZAR)
-       Respeita eventual bloqueio/inativação explícita na UHE/módulo. */
-    SELECT DISTINCT a.CODIGO AS application, m.CODIGO AS module, m.MODULO_ID AS moduleId,
-      h.UP_COD AS plantId, p.CODIGO AS permission
-    FROM dbo.ENG_USUARIOS u
-    JOIN dbo.ENG_FUNCIONARIOS f ON f.FUNCIONARIO_COD=u.FUNCIONARIO_COD AND f.ATIVO=1
-    JOIN dbo.ENG_UHES h ON h.ATIVO=1
-    JOIN dbo.ENG_ACESSO_APLICACOES a ON a.CODIGO='ENGENHARIA' AND a.ATIVO=1
-    JOIN dbo.ENG_ACESSO_MODULOS m ON m.APLICACAO_ID=a.APLICACAO_ID AND m.ATIVO=1
-    JOIN dbo.ENG_ACESSO_PERMISSOES p ON p.APLICACAO_ID=a.APLICACAO_ID AND p.MODULO_ID=m.MODULO_ID AND p.ATIVO=1
-    WHERE u.FUNCIONARIO_COD=@user AND u.BLOQUEADO=0 AND u.SSO_HABILITADO=1
-      AND (
-        (m.CODIGO='SIMULADOR_FID' AND p.CODIGO IN ('VISUALIZAR','SALVAR_CENARIO'))
-        OR (m.CODIGO='FATOR_UTILIZACAO_UGS' AND p.CODIGO='VISUALIZAR')
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE blk
-        WHERE blk.FUNCIONARIO_COD=u.FUNCIONARIO_COD AND blk.APLICACAO_ID=a.APLICACAO_ID
-          AND blk.UP_COD=h.UP_COD AND (blk.MODULO_ID=m.MODULO_ID OR blk.MODULO_ID IS NULL)
-          AND (blk.ATIVO=0 OR blk.BLOQUEADO=1)
-      );
   `);
   const allRows = [
     ...(result.recordsets?.[0] || []),
-    ...(result.recordsets?.[1] || []),
-    ...(result.recordsets?.[2] || [])
+    ...(result.recordsets?.[1] || [])
   ];
   const permissions = new Map();
   for (const row of allRows) {

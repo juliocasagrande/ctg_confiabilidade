@@ -45,10 +45,10 @@ test('Autorização SAGER bloqueia ADMIN sem concessão explícita e respeita es
   const noViewAccess = await authService.loadSagerAuthorization({ id: '2', admin: false });
   assert.deepEqual(noViewAccess.sagerPlantIds, []);
 
-  // Usuário comum com KPIS/VISUALIZAR (UHE 1 e 2) + SAGER_IMPORTAR apenas na UHE 1 -> somente [1]
+  // Usuário comum com Disponibilidade/VISUALIZAR (UHE 1 e 2) + SAGER_IMPORTAR apenas na UHE 1 -> somente [1]
   t.mock.method(authRepo, 'listUserPermissions', async () => [
-    { application: 'KPIS', module: 'GERAL', plantId: 1, permission: 'VISUALIZAR' },
-    { application: 'KPIS', module: 'GERAL', plantId: 2, permission: 'VISUALIZAR' },
+    { application: 'ENGENHARIA', module: 'DESEMPENHO_DISPONIBILIDADE', plantId: 1, permission: 'VISUALIZAR' },
+    { application: 'ENGENHARIA', module: 'DESEMPENHO_DISPONIBILIDADE', plantId: 2, permission: 'VISUALIZAR' },
     { application: 'ENGENHARIA', module: 'PREVIA_SAGER', plantId: 1, permission: 'SAGER_IMPORTAR' }
   ]);
   const scopedAccess = await authService.loadSagerAuthorization({ id: '3', admin: false });
@@ -88,7 +88,7 @@ test('Endpoint POST /api/forecast/sager/preview aplica escopo UHE, rejeita sem p
 
   // 2. Usuário autorizado apenas para STO (plantId 10) envia arquivo contendo STO + GAR -> GAR não vaza!
   t.mock.method(authRepo, 'listUserPermissions', async () => [
-    { application: 'KPIS', module: 'GERAL', plantId: 10, permission: 'VISUALIZAR' },
+    { application: 'ENGENHARIA', module: 'DESEMPENHO_DISPONIBILIDADE', plantId: 10, permission: 'VISUALIZAR' },
     { application: 'ENGENHARIA', module: 'PREVIA_SAGER', plantId: 10, permission: 'SAGER_IMPORTAR' }
   ]);
   t.mock.method(fidSimRepo, 'getFidSimulatorData', async ({ allowedPlantIds }) => {

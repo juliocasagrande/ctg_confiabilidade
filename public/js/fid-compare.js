@@ -1,6 +1,6 @@
 import { getJson } from './api.js';
 import { updateScenarioLinks } from './fid-scenario-navigation.mjs';
-import { initializeAuthenticatedPage } from './auth-session.js?v=20261217-aji-page';
+import { initializeAuthenticatedPage } from './auth-session.js?v=20261230-eng-rbac';
 import { replaceLocalIcons } from './icons.js';
 import { tooltipChrome, renderTooltipCard } from './chart-tooltip.mjs?v=20261203-1';
 import { downloadComparisonChartPng } from './fid-compare-chart-export.mjs';

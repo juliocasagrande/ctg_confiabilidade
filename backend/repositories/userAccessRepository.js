@@ -36,9 +36,9 @@ async function getUserAccess(employeeId) {
       f.EMAIL AS email, u.LOGIN AS login,
       u.BLOQUEADO AS blocked, u.ADMIN AS admin, u.SSO_HABILITADO AS ssoEnabled
     FROM dbo.ENG_FUNCIONARIOS f LEFT JOIN dbo.ENG_USUARIOS u ON u.FUNCIONARIO_COD=f.FUNCIONARIO_COD WHERE f.FUNCIONARIO_COD=@user;
-    SELECT APLICACAO_ID AS id,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_APLICACOES ORDER BY NOME;
+    SELECT APLICACAO_ID AS id,CODIGO AS code,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_APLICACOES ORDER BY NOME;
     SELECT UP_COD AS id,NOME AS name,ATIVO AS active FROM dbo.ENG_UHES WHERE ATIVO=1 ORDER BY NOME;
-    SELECT PERFIL_ID AS id,APLICACAO_ID AS applicationId,NOME AS name,DESCRICAO AS description,ATIVO AS active FROM dbo.ENG_ACESSO_PERFIS ORDER BY NOME;
+    SELECT PERFIL_ID AS id,APLICACAO_ID AS applicationId,CODIGO AS code,NOME AS name,DESCRICAO AS description,ATIVO AS active FROM dbo.ENG_ACESSO_PERFIS ORDER BY NOME;
     SELECT CONVERT(varchar(20),g.USUARIO_APLICACAO_UHE_ID) AS id,g.APLICACAO_ID AS applicationId,g.MODULO_ID AS moduleId,g.UP_COD AS uheId,
       g.ATIVO AS active,g.BLOQUEADO AS blocked,g.VALIDO_DE AS validFrom,g.VALIDO_ATE AS validUntil,
       g.CRIADO_EM AS createdAt,g.ALTERADO_EM AS updatedAt,c.NOME AS createdByName,a.NOME AS updatedByName
@@ -47,17 +47,23 @@ async function getUserAccess(employeeId) {
     LEFT JOIN dbo.ENG_FUNCIONARIOS a ON a.FUNCIONARIO_COD=g.ALTERADO_POR WHERE g.FUNCIONARIO_COD=@user;
     SELECT CONVERT(varchar(20),p.USUARIO_APLICACAO_UHE_ID) AS grantId,p.PERFIL_ID AS roleId
     FROM dbo.ENG_ACESSO_USUARIO_PERFIS p JOIN dbo.ENG_ACESSO_USUARIO_APLICACAO_UHE g ON g.USUARIO_APLICACAO_UHE_ID=p.USUARIO_APLICACAO_UHE_ID WHERE g.FUNCIONARIO_COD=@user;
-    SELECT MODULO_ID AS id,APLICACAO_ID AS applicationId,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_MODULOS ORDER BY NOME;
+    SELECT MODULO_ID AS id,APLICACAO_ID AS applicationId,CODIGO AS code,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_MODULOS ORDER BY NOME;
     SELECT DISTINCT p.PERFIL_ID AS roleId, r.MODULO_ID AS moduleId FROM dbo.ENG_ACESSO_PERFIL_PERMISSOES p JOIN dbo.ENG_ACESSO_PERMISSOES r ON r.PERMISSAO_ID=p.PERMISSAO_ID AND r.APLICACAO_ID=p.APLICACAO_ID;
-    SELECT PERMISSAO_ID AS id,APLICACAO_ID AS applicationId,MODULO_ID AS moduleId,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_PERMISSOES ORDER BY NOME;
+    SELECT PERMISSAO_ID AS id,APLICACAO_ID AS applicationId,MODULO_ID AS moduleId,CODIGO AS code,NOME AS name,ATIVO AS active FROM dbo.ENG_ACESSO_PERMISSOES ORDER BY NOME;
     SELECT PERFIL_ID AS roleId,PERMISSAO_ID AS permissionId FROM dbo.ENG_ACESSO_PERFIL_PERMISSOES;
     IF OBJECT_ID(N'dbo.ENG_ACESSO_PERMISSOES_GRUPO', N'V') IS NOT NULL
       EXEC sys.sp_executesql N'SELECT g.NOME AS name FROM dbo.ENG_ACESSO_GRUPO_USUARIOS gu
         JOIN dbo.ENG_ACESSO_GRUPOS g ON g.GRUPO_ID=gu.GRUPO_ID
         WHERE gu.FUNCIONARIO_COD=@user AND g.ATIVO=1 ORDER BY g.NOME;', N'@user bigint', @user;
+    IF OBJECT_ID(N'dbo.ENG_ACESSO_PERMISSOES_GRUPO', N'V') IS NOT NULL
+      EXEC sys.sp_executesql N'SELECT g.NOME AS groupName, gp.APLICACAO_ID AS applicationId, gp.MODULO_ID AS moduleId, gp.UP_COD AS uheId, gp.PERFIL_ID AS roleId
+        FROM dbo.ENG_ACESSO_GRUPO_USUARIOS gu
+        JOIN dbo.ENG_ACESSO_GRUPOS g ON g.GRUPO_ID=gu.GRUPO_ID AND g.ATIVO=1
+        JOIN dbo.ENG_ACESSO_GRUPO_PERFIS gp ON gp.GRUPO_ID=g.GRUPO_ID
+        WHERE gu.FUNCIONARIO_COD=@user ORDER BY g.NOME;', N'@user bigint', @user;
   `);
   if (!result.recordsets[0][0]) throw fail('Funcionário não encontrado.', 404);
-  return { user: result.recordsets[0][0], applications: result.recordsets[1], uhes: result.recordsets[2], roles: result.recordsets[3], grants: result.recordsets[4], userRoles: result.recordsets[5], modules: result.recordsets[6], roleModules: result.recordsets[7], permissions:result.recordsets[8] || [], rolePermissions:result.recordsets[9] || [], groups: result.recordsets[10] || [] };
+  return { user: result.recordsets[0][0], applications: result.recordsets[1], uhes: result.recordsets[2], roles: result.recordsets[3], grants: result.recordsets[4], userRoles: result.recordsets[5], modules: result.recordsets[6], roleModules: result.recordsets[7], permissions:result.recordsets[8] || [], rolePermissions:result.recordsets[9] || [], groups: result.recordsets[10] || [], groupGrants: result.recordsets[11] || [] };
 }
 /** Salva a concessão e o conjunto de perfis atomicamente, sempre no usuário da URL. */
 async function saveUserGrant(employeeId, key, payload, actorId) {
